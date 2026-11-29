@@ -141,8 +141,8 @@ export default function ImageView() {
   const score = data?.score ?? 0;
   const quarantined = !!data?.quarantined;
 
-  // With the panel shut, a score set here lands on the image's corner as the
-  // gallery tile's mark, holds a moment, then fades. It carries the score
+  // A score set here lands on the image's corner as the gallery tile's mark,
+  // holds a moment, then fades, the details panel open or shut. It carries the score
   // being set (the cache takes it a tick later); keyed by a count so a repeat
   // pops it in again.
   const [scoreMark, setScoreMark] = useState<{ n: number; key: number; leaving: boolean } | null>(null);
@@ -153,13 +153,13 @@ export default function ImageView() {
       : setTimeout(() => setScoreMark((m) => m && { ...m, leaving: true }), MARK_HOLD_MS);
     return () => clearTimeout(timer);
   }, [scoreMark]);
-  // It belongs to the image it was set on, and to the panel staying shut.
-  useEffect(() => setScoreMark(null), [id, infoOpen]);
+  // It belongs to the image it was set on.
+  useEffect(() => setScoreMark(null), [id]);
 
   const applyScore = useCallback(
     async (n: number) => {
       if (!id) return;
-      if (!infoOpen) setScoreMark((m) => (n > 0 ? { n, key: (m?.key ?? 0) + 1, leaving: false } : null));
+      setScoreMark((m) => (n > 0 ? { n, key: (m?.key ?? 0) + 1, leaving: false } : null));
       const canonical = data?._id ?? id;
       // Shown at once, here and on the gallery tile; undone if the write fails.
       try {
@@ -170,7 +170,7 @@ export default function ImageView() {
         push(`Failed to set score: ${errorText(e)}`, "error");
       }
     },
-    [id, data?._id, infoOpen, push, refreshImage, queryClient],
+    [id, data?._id, push, refreshImage, queryClient],
   );
 
   const toggleQuarantine = useCallback(async () => {
@@ -368,6 +368,8 @@ export default function ImageView() {
   const stageH = shown?.height ?? data?.height;
   // On a phone the open details sheet covers the strip's place.
   const stripShown = stripOn && stripPossible;
+  // What the stage keeps clear at its foot: the phone sheet's peek, or the filmstrip.
+  const stageInset = phone && infoOpen ? SHEET_PEEK : stripShown ? `${FILMSTRIP_ROOM}px` : "0px";
 
   return (
     <div
@@ -382,9 +384,7 @@ export default function ImageView() {
       <div
         className="flex-1 h-full flex items-center justify-center relative overflow-hidden [container-type:size] transition-[padding] duration-300 ease-out"
         // The image sits above the resting sheet, not under it.
-        style={
-          phone && infoOpen ? { paddingBottom: SHEET_PEEK } : stripShown ? { paddingBottom: FILMSTRIP_ROOM } : undefined
-        }
+        style={stageInset !== "0px" ? { paddingBottom: stageInset } : undefined}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
@@ -498,13 +498,16 @@ export default function ImageView() {
           <span role="status" className="sr-only">
             {scoreMark ? `Score ${scoreMark.n} of 5` : ""}
           </span>
-          {!infoOpen && scoreMark && (
+          {scoreMark && (
             <div
               key={scoreMark.key}
               aria-hidden="true"
-              className={`score-stamp pointer-events-none absolute bottom-3 right-4 z-30 transition-opacity duration-300 ${
-                scoreMark.leaving ? "opacity-0" : ""
-              }`}
+              // On the stage's free corner: above the phone sheet's peek or
+              // the filmstrip, and left of the panel where it slides over.
+              className={`score-stamp pointer-events-none absolute right-4 z-30 transition-opacity duration-300 ${
+                infoOpen && !phone ? "sm:max-lg:right-[396px]" : ""
+              } ${scoreMark.leaving ? "opacity-0" : ""}`}
+              style={{ bottom: `calc(${stageInset} + 12px)` }}
             >
               <ScoreMark score={scoreMark.n} className="text-[44px]" />
             </div>

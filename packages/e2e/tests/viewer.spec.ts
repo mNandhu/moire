@@ -62,7 +62,7 @@ test("a score set in the viewer sticks", async ({ page, request }) => {
   await expect.poll(async () => (await imageById(request, _id)).score).toBe(4);
 });
 
-test("with the details panel shut, a score set lands on the image and fades", async ({ page, request }) => {
+test("a score set lands on the image and fades, the details panel open or shut", async ({ page, request }) => {
   const { _id } = await imageByPath(request, "frieren/frieren_31.png");
   const before = (await imageById(request, _id)).score ?? 0;
   try {
@@ -74,9 +74,10 @@ test("with the details panel shut, a score set lands on the image and fades", as
     await expect.poll(async () => (await imageById(request, _id)).score).toBe(3);
     // It doesn't stay.
     await expect(mark).toHaveCount(0);
-    // The open panel shows the score itself: no mark.
+    // With the panel open, too.
     await page.getByRole("button", { name: "Show details" }).click();
     await page.keyboard.press("4");
+    await expect(mark).toHaveText("Score 4 of 5");
     await expect.poll(async () => (await imageById(request, _id)).score).toBe(4);
     await expect(mark).toHaveCount(0);
   } finally {
@@ -300,4 +301,21 @@ test("an image view whose code fails to load shows the error over the gallery", 
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("button", { name: "Show details" }).or(page.getByRole("tab", { name: /^Tags/ }))).toBeVisible();
+});
+
+test("the tag part key leads the Tags tab and fades the other parts", async ({ page, request }) => {
+  const { _id } = await imageByPath(request, "frieren/frieren_31.png");
+  await page.goto(viewerUrl(_id));
+  await page.getByRole("tab", { name: /^Tags/ }).click();
+  const panel = page.getByRole("tabpanel");
+  const look = panel.getByRole("button", { name: /^look/ });
+  await expect(look).toHaveAttribute("aria-pressed", "false");
+  // Above the tags, not under a long list of them.
+  const keyTop = (await look.boundingBox())!.y;
+  const lastTag = panel.getByRole("link").last();
+  expect(keyTop).toBeLessThan((await lastTag.boundingBox())!.y);
+  await look.click();
+  await expect(look).toHaveAttribute("aria-pressed", "true");
+  await look.click();
+  await expect(look).toHaveAttribute("aria-pressed", "false");
 });
