@@ -5,14 +5,22 @@ import {
   useRef,
   useState,
 } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { X, Search } from "lucide-react";
 import { formatSearchTag } from "@/features/tags/lib/tags";
 import { TagSuggestList } from "./TagSuggestList";
 import { resourceLabel, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import { useDismiss } from "@/hooks/useDismiss";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useSuggestNav, useTagMatches } from "@/features/tags/hooks/useSuggestNav";
+import { imageNameSearchQuery } from "@/features/images/lib/queries";
+import {
+  fileQuery,
+  gallerySuggestions,
+  type SearchCharacter,
+  type SearchLibrary,
+} from "@/features/images/lib/gallerySearch";
 
-export type { TagSuggestion };
 
 type Props = {
   /** Selected tag ids (the chips). */
@@ -23,8 +31,14 @@ type Props = {
   suggestions: TagSuggestion[];
   /** Loras and embeddings to offer too (ids `lora:name`, `embedding:name`). */
   resources?: TagSuggestion[];
+  /** The gallery's search: characters and libraries offered too, files
+   * found by name, tags by partial match, each row saying what it is
+   * (`gallerySuggestions`). */
+  gallery?: { characters: readonly SearchCharacter[]; libraries: readonly SearchLibrary[] };
   placeholder?: string;
 };
+
+const NO_RESOURCES: TagSuggestion[] = [];
 
 /**
  * Tag search box: selected tags render as removable chips, and typing fuzzy-
@@ -34,7 +48,7 @@ type Props = {
  * an empty input removes the last chip.
  */
 export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
-  function TagSearchInput({ value, onChange, suggestions, resources, placeholder }, ref) {
+  function TagSearchInput({ value, onChange, suggestions, resources, gallery, placeholder }, ref) {
     const [text, setText] = useState("");
     const [open, setOpen] = useState(false);
 
@@ -52,7 +66,31 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
       () => (resources ?? []).filter((s) => !selected.has(s._id)),
       [resources, selected],
     );
-    const matches = useTagMatches(text, pool, resourcePool);
+    const plain = useTagMatches(text, pool, gallery ? NO_RESOURCES : resourcePool);
+    // The gallery's file names are the server's to search, once typing pauses.
+    const fileText = gallery ? fileQuery(text) : null;
+    const asked = useDebouncedValue(fileText, 200);
+    const { data: fileHits } = useQuery({
+      ...imageNameSearchQuery(asked ?? ""),
+      enabled: !!asked,
+      placeholderData: keepPreviousData,
+    });
+    const files = asked && asked === fileText ? fileHits : undefined;
+    const matches = useMemo(
+      () =>
+        gallery
+          ? gallerySuggestions(text, {
+              tagRows: plain,
+              tags: suggestions,
+              resources: resources ?? NO_RESOURCES,
+              characters: gallery.characters,
+              libraries: gallery.libraries,
+              files,
+              selected,
+            })
+          : plain,
+      [gallery, text, plain, suggestions, resources, files, selected],
+    );
 
     const showDropdown = open && matches.length > 0;
 
@@ -104,10 +142,10 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
               key={tag}
               className="inline-flex items-center gap-1 rounded-md bg-brand-900/30 border border-brand-700/60 pl-2 pr-1 py-0.5 text-brand-100"
             >
-              {resourceLabel(tag) && (
-                <span className="text-2xs uppercase tracking-wide text-brand-300">{resourceLabel(tag)!.kind}</span>
+              {resourceLabel(tag, { patterns: !!gallery }) && (
+                <span className="text-2xs uppercase tracking-wide text-brand-300">{resourceLabel(tag, { patterns: !!gallery })!.kind}</span>
               )}
-              <span className="truncate max-w-[12rem]">{resourceLabel(tag)?.name ?? formatSearchTag(tag)}</span>
+              <span className="truncate max-w-[12rem]">{resourceLabel(tag, { patterns: !!gallery })?.name ?? formatSearchTag(tag)}</span>
               <button
                 type="button"
                 onClick={(e) => {
@@ -115,7 +153,7 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
                   removeTag(tag);
                 }}
                 className="rounded hover:bg-brand-700/40 p-0.5 text-brand-300 hover:text-brand-100"
-                aria-label={`Remove ${formatSearchTag(tag)}`}
+                aria-label={`Remove ${resourceLabel(tag, { patterns: !!gallery })?.name ?? formatSearchTag(tag)}`}
               >
                 <X size={13} />
               </button>

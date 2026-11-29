@@ -75,6 +75,9 @@ def feed_filter(
     unviewed_days: int | None = Query(default=None),
     made_from: float | None = Query(default=None),
     made_to: float | None = Query(default=None),
+    name: list[str] | None = Query(default=None),
+    character: list[str] | None = Query(default=None),
+    tag_match: list[str] | None = Query(default=None),
     sort: str = Query(default="newest"),
 ) -> FeedFilter:
     """The gallery filter from the query string: one parameter set for every
@@ -109,6 +112,9 @@ def feed_filter(
             unviewed_days=unviewed_days,
             made_from=made_from,
             made_to=made_to,
+            name=name,
+            character=character,
+            tag_match=tag_match,
             sort=sort,
         )
     except FeedFilterError as exc:
@@ -154,7 +160,10 @@ SELECT_ALL_CAP = image_feed.SELECT_ALL_CAP
 async def list_image_ids(f: FeedFilter = Depends(feed_filter)):
     """Every image matching the gallery filter, as ids ("Select all"). Same
     filter as the feed, batch grouping aside: these are images, not batches."""
-    ids = await image_feed.list_ids(f, limit=SELECT_ALL_CAP + 1)
+    try:
+        ids = await image_feed.list_ids(f, limit=SELECT_ALL_CAP + 1)
+    except FeedFilterError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     return JSONResponse(
         {"ids": ids[:SELECT_ALL_CAP], "truncated": len(ids) > SELECT_ALL_CAP}
     )
@@ -167,7 +176,10 @@ async def random_images(
 ):
     """Random images matching the gallery filter ("I'm feeling lucky"), a
     new pick each call. Hidden images stay out, as in the feed."""
-    items = await image_feed.random_run(f, limit=limit, start=random.random())
+    try:
+        items = await image_feed.random_run(f, limit=limit, start=random.random())
+    except FeedFilterError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     await _attach_thumb_urls(items)
     return JSONResponse(items)
 

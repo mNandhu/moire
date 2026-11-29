@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { DEFAULT_FILTERS, serializeFilters, type Filters } from "@/features/images/lib/imageFilter";
-import { resourceOf, searchTerms, withSearchTerms } from "./searchTerms";
+import { isTagPattern, patternMatcher, resourceOf, searchTerms, typedKind, withSearchTerms } from "./searchTerms";
 
 describe("search terms", () => {
   it("shows loras and embeddings as prefixed chips after the tags", () => {
@@ -24,5 +24,55 @@ describe("search terms", () => {
     expect(resourceOf("embedding:lazypos")).toEqual({ kind: "embedding", name: "lazypos" });
     expect(resourceOf("prompt:lora")).toBeNull();
     expect(resourceOf("lora:")).toBeNull();
+  });
+});
+
+describe("more kinds in the search box", () => {
+  const ctx = {
+    libraries: [{ id: "L1", name: "Outputs" }],
+    model: ["ponyXL.safetensors"],
+    characters: [{ tag: "hu_tao_(genshin_impact)", names: ["hu_tao", "Hu Tao"] }],
+  };
+
+  it("maps character, file, library, checkpoint and pattern terms", () => {
+    const f = withSearchTerms(
+      DEFAULT_FILTERS,
+      ["char:hu tao", "file:ComfyUI_001", "library:outputs", "checkpoint:PONYxl.safetensors", "sakura*", "1girl"],
+      ctx,
+    );
+    expect(f.character).toEqual(["hu_tao_(genshin_impact)"]);
+    expect(f.name).toEqual(["ComfyUI_001"]);
+    expect(f.libraryId).toBe("L1");
+    expect(f.model).toBe("ponyXL.safetensors");
+    expect(f.tagMatch).toEqual(["sakura*"]);
+    expect(f.tags).toEqual(["1girl"]);
+  });
+
+  it("shows only multi-valued kinds as chips: a library or checkpoint is the filter's own", () => {
+    const f = withSearchTerms(DEFAULT_FILTERS, ["library:outputs", "char:hu_tao", "file:x", "*sky*"], ctx);
+    expect(searchTerms(f)).toEqual(["*sky*", "character:hu_tao_(genshin_impact)", "file:x"]);
+    // Removing a chip keeps the library it set.
+    const less = withSearchTerms(f, ["*sky*"], ctx);
+    expect([less.libraryId, less.character, less.name]).toEqual(["L1", [], []]);
+  });
+
+  it("keeps an unknown character (lower case, as character tags are), and drops an unknown library", () => {
+    const f = withSearchTerms(DEFAULT_FILTERS, ["character:Fern", "library:nope"], ctx);
+    expect([f.character, f.libraryId]).toEqual([["fern"], undefined]);
+  });
+
+  it("knows a pattern only with two letters and no kind", () => {
+    expect(isTagPattern("sakura*")).toBe(true);
+    expect(isTagPattern("*a*")).toBe(false);
+    expect(isTagPattern("file:a*b")).toBe(false);
+    expect(typedKind("emb:")).toEqual({ kind: "embedding", rest: "" });
+    expect(typedKind("prompt:sky")).toBeNull();
+  });
+
+  it("matches tag names as the backend does", () => {
+    expect(patternMatcher("sakura")("sakurajima_mai")).toBe(true);
+    expect(patternMatcher("sakura*")("cherry_sakura")).toBe(false);
+    expect(patternMatcher("*y blossom")("cherry_blossom")).toBe(true);
+    expect(patternMatcher("a.b")("axb")).toBe(false);
   });
 });

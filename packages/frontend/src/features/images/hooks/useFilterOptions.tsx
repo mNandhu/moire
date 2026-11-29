@@ -2,13 +2,17 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui";
 import { generatorFor } from "@/features/generate/components/InGenerate";
-import type { TagSuggestion } from "@/features/tags/components/TagSearchInput";
+import type { TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import type { Filters } from "@/features/images/lib/imageFilter";
+import { useCharacters } from "@/features/characters/lib/queries";
+import { useLibraries } from "@/features/library/lib/libraries";
+import { formatTag } from "@/features/tags/lib/tags";
+import type { SearchCharacter, SearchLibrary } from "@/features/images/lib/gallerySearch";
 import { outfitsQuery, useGenerators, useStarterOutfits } from "@/features/generate/lib/generate";
 import { imageEmbeddingsQueryIn, imageLorasQueryIn, imageModelsQueryIn } from "@/features/images/lib/queries";
 import { mergedTagsQuery } from "@/features/tags/lib/queries";
 import { useSignatures } from "@/features/metadata/lib/rules";
-import { RESOURCE_PREFIXES } from "@/features/tags/lib/searchTerms";
+import { RESOURCE_PREFIXES, type SearchContext } from "@/features/tags/lib/searchTerms";
 import { workflowPickerOptions as buildWorkflowPickerOptions } from "@/features/metadata/lib/workflowPicker";
 import { groupWorkflows } from "@/features/metadata/lib/workflows";
 
@@ -75,12 +79,39 @@ export function useFilterOptions(filters: Filters, filtersOpen: boolean, ready: 
       ...loraOptions.map((o) => ({ _id: RESOURCE_PREFIXES.lora + o.name, count: o.count })),
       ...embeddingOptions.map((o) => ({ _id: RESOURCE_PREFIXES.embedding + o.name, count: o.count })),
       ...knownOutfits.map((o) => ({ _id: RESOURCE_PREFIXES.outfit + o.name, count: 0 })),
+      ...modelOptions.map((o) => ({ _id: RESOURCE_PREFIXES.model + o.model, count: o.count })),
     ],
-    [loraOptions, embeddingOptions, knownOutfits],
+    [loraOptions, embeddingOptions, knownOutfits, modelOptions],
   );
-  const knownResources = useMemo(
-    () => ({ lora: loraOptions.map((o) => o.name), embedding: embeddingOptions.map((o) => o.name) }),
-    [loraOptions, embeddingOptions],
+  // Characters and libraries the search box offers, by every name they go by.
+  const { data: characterList } = useCharacters({ enabled: ready });
+  const searchCharacters = useMemo<SearchCharacter[]>(
+    () =>
+      (characterList ?? []).map((c) => ({
+        tag: c.tag,
+        names: [c.tag, ...c.aliases, ...(c.name ? [c.name] : [])],
+        label: c.name || formatTag(c.tag),
+        count: c.count,
+      })),
+    [characterList],
+  );
+  const { data: libraryList } = useLibraries({ poll: false });
+  const searchLibraries = useMemo<SearchLibrary[]>(
+    () => (libraryList ?? []).map((l) => ({ id: l._id, name: l.name || l.path, count: l.indexed_count ?? 0 })),
+    [libraryList],
+  );
+  // What typed names resolve against (matching is exact on the server).
+  const searchContext = useMemo<SearchContext>(
+    () => ({
+      lora: loraOptions.map((o) => o.name),
+      embedding: embeddingOptions.map((o) => o.name),
+      model: modelOptions.map((o) => o.model),
+      libraries: searchLibraries,
+      characters: searchCharacters,
+      outfits: knownOutfits,
+      tags: tagNames,
+    }),
+    [loraOptions, embeddingOptions, modelOptions, searchLibraries, searchCharacters, knownOutfits, tagNames],
   );
   const { data: generators } = useGenerators({ enabled: ready });
   const workflowPickerOptions = useMemo(
@@ -96,9 +127,10 @@ export function useFilterOptions(filters: Filters, filtersOpen: boolean, ready: 
     embeddingOptions,
     loraOptions,
     knownOutfits,
-    tagNames,
     resourceSuggestions,
-    knownResources,
+    searchCharacters,
+    searchLibraries,
+    searchContext,
       workflowPickerOptions,
     }),
     [
@@ -108,9 +140,10 @@ export function useFilterOptions(filters: Filters, filtersOpen: boolean, ready: 
       embeddingOptions,
       loraOptions,
       knownOutfits,
-      tagNames,
       resourceSuggestions,
-      knownResources,
+      searchCharacters,
+      searchLibraries,
+      searchContext,
       workflowPickerOptions,
     ],
   );

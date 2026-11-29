@@ -1,4 +1,4 @@
-import type { Dispatch, Ref, SetStateAction } from "react";
+import { useMemo, type Dispatch, type Ref, type SetStateAction } from "react";
 import {
   Check,
   CheckSquare,
@@ -60,7 +60,10 @@ export function GalleryToolbar({
   filterCount: number;
   filterButtonRef: Ref<HTMLButtonElement>;
   searchInputRef: Ref<HTMLInputElement>;
-  options: Pick<FilterOptions, "tagOptions" | "resourceSuggestions" | "knownOutfits" | "knownResources" | "tagNames">;
+  options: Pick<
+    FilterOptions,
+    "tagOptions" | "resourceSuggestions" | "knownOutfits" | "searchCharacters" | "searchLibraries" | "searchContext"
+  >;
   /** The gallery shows batches, not images (no Select all there). */
   grouped: boolean;
   /** The grouping setting the toggle shows: on inside one batch's members too. */
@@ -82,7 +85,11 @@ export function GalleryToolbar({
   onReshuffle: () => void;
   reshuffling: boolean;
 }) {
-  const { tagOptions, resourceSuggestions, knownOutfits, knownResources, tagNames } = options;
+  const { tagOptions, resourceSuggestions, knownOutfits, searchCharacters, searchLibraries, searchContext } = options;
+  const gallery = useMemo(
+    () => ({ characters: searchCharacters, libraries: searchLibraries }),
+    [searchCharacters, searchLibraries],
+  );
   // Grouping and selection, one definition for the phone menu and the
   // desktop buttons: the same name, icon and on/off state in both.
   const toggles = [
@@ -152,12 +159,11 @@ export function GalleryToolbar({
         <TagSearchInput
           ref={searchInputRef}
           value={searchTerms(filters, knownOutfits)}
-          onChange={(terms) =>
-            setFilters(withSearchTerms(filters, terms, knownResources, { list: knownOutfits, tags: tagNames }))
-          }
+          onChange={(terms) => setFilters(withSearchTerms(filters, terms, searchContext))}
           suggestions={tagOptions}
           resources={resourceSuggestions}
-          placeholder="Search tags, outfits, lora:, embedding:…"
+          gallery={gallery}
+          placeholder="Search tags, characters, files, libraries…"
         />
       </div>
       {/* Phones: sort, grouping and selection fold into one menu so the

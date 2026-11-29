@@ -15,8 +15,8 @@ const charactersQuery = {
 };
 
 /** Every character in the library; shared by the image view and character pages. */
-export function useCharacters() {
-  return useQuery(charactersQuery);
+export function useCharacters({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...charactersQuery, enabled });
 }
 
 /** Loads the characters at startup: a cold list takes the server a second or

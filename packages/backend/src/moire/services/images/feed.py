@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, replace
 
 import sqlalchemy as sa
@@ -23,8 +24,12 @@ from sqlalchemy.sql.util import ClauseAdapter
 
 from ...database.db import async_conn
 from ...database import schema as t
-from . import shapes as image_shapes, visibility as image_visibility
-from ..tags import image_tags, kinds as tag_kinds
+from . import (
+    search as image_search,
+    shapes as image_shapes,
+    visibility as image_visibility,
+)
+from ..tags import image_tags, index as tag_index, kinds as tag_kinds
 from ..metadata import workflow_family
 from ..characters.outfit_wear import WearRule, wear_condition
 from ..tags.names import canonical_name
@@ -162,6 +167,14 @@ class FeedFilter:
     # before `made_to`, epoch seconds: a day of the Overview calendar.
     made_from: float | None = None
     made_to: float | None = None
+    # File names (the path inside the library) holding each of these, as the
+    # Ctrl/Cmd+K image search matches them (`search.name_matches`).
+    name: list[str] | None = None
+    # Characters, each: any of the character's names, from any source.
+    character: list[str] | None = None
+    # Tag patterns, each: any tag whose name matches (`*` any run of
+    # characters; no `*` at all means "contains"), from any source.
+    tag_match: list[str] | None = None
     sort: str = "newest"
     # `unviewed_days`' cutoff (epoch seconds), fixed when the filter is made
     # so every query of one request agrees on it (not a user input).
@@ -178,6 +191,9 @@ class FeedFilter:
     # `gen_batch`'s images, resolved by `_resolved` (a handful: they drive
     # the query too).
     gen_batch_ids: tuple[str, ...] | None = None
+    # Each character's names and each tag pattern's matching names, resolved
+    # by `_resolved`: one AND group of tag bases each (not a user input).
+    base_groups: tuple[tuple[str, ...], ...] | None = None
 
     def __post_init__(self) -> None:
         if self.sort not in SORTS:
@@ -207,6 +223,25 @@ class FeedFilter:
             raise FeedFilterError("made_to must be after made_from")
         if self.outfit and len(self.outfit) > 10:
             raise FeedFilterError("too many outfits (max 10)")
+        for field, values in (
+            ("name", self.name),
+            ("character", self.character),
+            ("tag_match", self.tag_match),
+        ):
+            if not values:
+                continue
+            if len(values) > 10:
+                raise FeedFilterError(f"too many {field} terms (max 10)")
+            for v in values:
+                # A name normalizes as the image search does: `__` is empty.
+                empty = image_search.normalize(v) if field == "name" else v.strip()
+                if not isinstance(v, str) or not empty:
+                    raise FeedFilterError(f"{field} terms must be non-empty")
+                if len(v) > 200:
+                    raise FeedFilterError(f"{field} term too long (max 200)")
+        for pattern in self.tag_match or []:
+            if len(pattern.replace("*", "").strip()) < 2:
+                raise FeedFilterError("tag_match needs two or more letters")
         if self.tags:
             if len(self.tags) > 100:
                 raise FeedFilterError("too many tags (max 100)")
@@ -240,6 +275,30 @@ def _tag_groups(f: FeedFilter) -> list[list[str]]:
     return tag_kinds.tag_match_groups(wanted, f.logic)
 
 
+def _base_groups(f: FeedFilter) -> tuple[tuple[str, ...], ...]:
+    """The filter's characters and tag patterns, as tag bases: AND across
+    groups, any source of any base within one."""
+    if not f.character and not f.tag_match:
+        return ()
+    if f.base_groups is None:
+        raise RuntimeError("character / tag_match filter used before _resolved()")
+    return f.base_groups
+
+
+def _base_group_exists(bases: tuple[str, ...]):
+    """An EXISTS clause: the image carries a tag on one of ``bases``. An
+    empty group (an unknown character, a pattern matching no tag) matches
+    nothing."""
+    if not bases:
+        return sa.false()
+    return sa.exists(
+        sa.select(1).where(
+            t.image_tags.c.image_id == t.images.c._id,
+            t.image_tags.c.base.in_(bases),
+        )
+    )
+
+
 def _pterms(f: FeedFilter) -> list[str]:
     """The filter's prompt terms, as ``image_gen_terms`` spells them."""
     return [canonical_name(p.lower()) for p in f.pterms or [] if p and p.strip()]
@@ -257,6 +316,8 @@ def _tag_conds(f: FeedFilter) -> list:
     # One EXISTS per tag group.
     for group in _tag_groups(f):
         conds.append(_tag_group_exists(group))
+    for bases in _base_groups(f):
+        conds.append(_base_group_exists(bases))
     if not f.tags and f.no_tags == 1:
         conds.append(t.images.c.has_tags.is_(False))
     if f.no_ai_tags == 1:
@@ -289,6 +350,8 @@ def _gen_conds(f: FeedFilter) -> list:
         models = [m for m in f.model if m]
         if models:
             conds.append(t.images.c.gen_model.in_(models))
+    for needle in f.name or []:
+        conds.append(image_search.name_matches(needle))
     if f.lora:
         # Every chosen lora must have been used (AND), like the tag filter.
         for name in {n for n in f.lora if n}:
@@ -431,7 +494,86 @@ async def _resolved(conn, f: FeedFilter, *, all_rows: bool = False) -> FeedFilte
             had = set(f.driver_ids)
             ids = tuple(i for i in ids if i in had)
         f = replace(f, gen_batch_ids=ids, driver_ids=ids)
+    if (f.character or f.tag_match) and f.base_groups is None:
+        f = replace(f, base_groups=await _resolve_base_groups(f))
     return await _drive_by_rarest(conn, f, all_rows=all_rows)
+
+
+# The most tag names the filter's patterns and characters may stand for, all
+# told: past it the IN lists stop being a cheap lookup, and the grouped view,
+# which renders the WHERE twice, would near SQLite's bound-parameter limit
+# (32766).
+TAG_MATCH_CAP = 5000
+# Patterns whose names are remembered, most recent last; an entry holds the
+# tag generation it was read at, so any tag write makes it stale.
+_TAG_MATCH_MEMO: OrderedDict[str, tuple[int, tuple[str, ...]]] = OrderedDict()
+_TAG_MATCH_MEMO_SIZE = 64
+_LIKE_ESC = "^"
+
+
+def tag_match_like(pattern: str) -> str:
+    """A LIKE pattern over ``image_tags.base`` for a search pattern: the
+    canonical spelling (``sakura taisen`` is ``sakura_taisen``), ``*`` any run
+    of characters, and no ``*`` at all meaning "contains". LIKE ignores ASCII
+    case, as the tag names mostly are. Pure."""
+    p = canonical_name(pattern.strip())
+    if "*" not in p:
+        p = f"*{p}*"
+    out = []
+    for ch in p:
+        if ch == "*":
+            out.append("%")
+        elif ch in ("%", "_", _LIKE_ESC):
+            out.append(_LIKE_ESC + ch)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+async def _tag_match_bases(pattern: str) -> tuple[str, ...]:
+    """Every tag name the library has that ``pattern`` matches (up to one past
+    the cap). Remembered for the last few patterns until the next tag write,
+    so paging a partial search reads the tag index once."""
+    like = tag_match_like(pattern).lower()
+    gen = tag_index.current_generation()
+    hit = _TAG_MATCH_MEMO.get(like)
+    if hit is not None and hit[0] == gen:
+        _TAG_MATCH_MEMO.move_to_end(like)
+        bases = hit[1]
+    else:
+        async with async_conn() as conn:
+            rows = await conn.execute(
+                sa.select(t.image_tags.c.base)
+                .where(t.image_tags.c.base.like(like, escape=_LIKE_ESC))
+                .distinct()
+                .limit(TAG_MATCH_CAP + 1)
+            )
+            bases = tuple(rows.scalars())
+        _TAG_MATCH_MEMO[like] = (gen, bases)
+        _TAG_MATCH_MEMO.move_to_end(like)
+        while len(_TAG_MATCH_MEMO) > _TAG_MATCH_MEMO_SIZE:
+            _TAG_MATCH_MEMO.popitem(last=False)
+    if len(bases) > TAG_MATCH_CAP:
+        raise FeedFilterError(f"'{pattern}' matches too many tags; narrow it")
+    return bases
+
+
+async def _resolve_base_groups(f: FeedFilter) -> tuple[tuple[str, ...], ...]:
+    """One group of tag bases per character (all its names, a bare alias
+    included) and per tag pattern (every name it matches)."""
+    from ..characters import pages as characters
+
+    groups: list[tuple[str, ...]] = []
+    # Character tags are lower case (the tagger's, and those made by hand), so
+    # `Hu Tao` from a link finds `hu_tao`.
+    for name in dict.fromkeys(canonical_name(c).lower() for c in f.character or []):
+        _, names, _ = await characters.names_of(name)
+        groups.append(tuple(dict.fromkeys(canonical_name(n) for n in names)))
+    for pattern in dict.fromkeys(p.strip() for p in f.tag_match or []):
+        groups.append(await _tag_match_bases(pattern))
+    if sum(len(g) for g in groups) > TAG_MATCH_CAP:
+        raise FeedFilterError("these searches match too many tags; narrow one")
+    return tuple(groups)
 
 
 # Below this many matches, fetching a tag's ids first beats walking `images`
@@ -479,6 +621,7 @@ async def _drive_by_rarest(
         return f
     # The same groups feed_where ANDs in, so the driver never prunes a match.
     groups = [(t.image_tags, t.image_tags.c.tag, grp) for grp in _tag_groups(f)]
+    groups += [(t.image_tags, t.image_tags.c.base, list(b)) for b in _base_groups(f)]
     if f.plogic == "and":
         for term in _pterms(f):
             groups.append((t.image_gen_terms, t.image_gen_terms.c.term, [term]))

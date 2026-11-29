@@ -1,7 +1,7 @@
 import { fuzzyRank, fuzzyScore } from "@/lib/fuzzy";
 import { splitBoilerplate } from "./boilerplate";
-import { ANY_PREFIX, formatSearchTag, tagName, tagQueryText } from "./tags";
-import { resourceOf } from "./searchTerms";
+import { ANY_PREFIX, formatSearchTag, formatTag, tagName, tagQueryText } from "./tags";
+import { isTagPattern, resourceOf, TERM_KINDS, typedKind } from "./searchTerms";
 
 export type TagSuggestion = {
   _id: string;
@@ -9,6 +9,13 @@ export type TagSuggestion = {
   /** The Danbooru alias the typed text matched, when the tag's own name
    * doesn't: the row shows it led here. */
   via?: string;
+  /** Where the row comes from, said on it (the gallery search: Tag,
+   * Character, Library…); rows without one show only their tag kind. */
+  source?: string;
+  /** The row's name, when it isn't its id's (a character's own name). */
+  label?: string;
+  /** A line under the name (a few of the tags a pattern matches). */
+  detail?: string;
 };
 
 /** A tag's Danbooru aliases in display form (`anime_screenshot` ->
@@ -21,7 +28,6 @@ const MAX_SUGGESTIONS = 8;
 // Rows kept for loras and embeddings when tags also match: they rank below
 // tags, but a long tag list mustn't hide them.
 const RESOURCE_ROWS = 2;
-const TYPED_KIND = /^(lora|embedding|emb|outfit):\s*(.*)$/i;
 
 /**
  * The suggestions for typed text: tags fuzzy-ranked on their display form
@@ -43,12 +49,10 @@ export function rankSuggestions(
   const q = text.trim();
   if (!q) return [];
   const nameOf = (s: TagSuggestion) => s._id.slice(s._id.indexOf(":") + 1);
-  const typed = TYPED_KIND.exec(q);
+  const typed = typedKind(q);
   if (typed) {
-    const k = typed[1].toLowerCase();
-    const kind = k === "lora" ? "lora:" : k === "outfit" ? "outfit:" : "embedding:";
-    const ofKind = resources.filter((r) => r._id.startsWith(kind));
-    const rest = typed[2].trim();
+    const ofKind = resources.filter((r) => r._id.startsWith(TERM_KINDS[typed.kind].prefix));
+    const rest = typed.rest;
     return rest
       ? fuzzyRank(rest, ofKind, nameOf, MAX_SUGGESTIONS)
       : [...ofKind].sort((a, b) => b.count - a.count).slice(0, MAX_SUGGESTIONS);
@@ -84,10 +88,18 @@ function withVia(s: TagSuggestion, query: string, aliasesOf: AliasesOf | undefin
   return via ? { ...s, via } : s;
 }
 
-/** A lora or embedding search term's kind and name, or null for a tag. */
-export function resourceLabel(id: string): { kind: string; name: string } | null {
+/** A search term's kind and name as a chip shows them (a character or
+ * pattern spelled with spaces), or null for a tag. `patterns`: the gallery
+ * search, where `sakura*` is a pattern; elsewhere it is just a tag. */
+export function resourceLabel(id: string, { patterns = false } = {}): { kind: string; name: string } | null {
+  if (patterns && isTagPattern(id)) {
+    // "Tags containing x" reads as just x; other patterns keep their `*`.
+    const inner = /^\*([^*]+)\*$/.exec(id.trim())?.[1];
+    return { kind: "Partial", name: formatTag(inner ?? id.trim()) };
+  }
   const r = resourceOf(id);
-  return r ? { kind: r.kind === "lora" ? "LoRA" : r.kind === "outfit" ? "Outfit" : "Embedding", name: r.name } : null;
+  if (!r) return null;
+  return { kind: TERM_KINDS[r.kind].label, name: r.kind === "character" ? formatTag(r.name) : r.name };
 }
 
 export type SuggestKeyAction = "down" | "up" | "accept" | "close" | "none";

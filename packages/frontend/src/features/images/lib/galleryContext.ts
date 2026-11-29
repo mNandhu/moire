@@ -18,7 +18,12 @@ export function galleryContext(
   const parts = [
     ...(library ? [library] : []),
     ...(batch ? ["Batch"] : []),
-    ...terms.map((t) => (resourceOf(t) ? t : formatTag(t.startsWith(ANY_PREFIX) ? t.slice(ANY_PREFIX.length) : t))),
+    ...terms.map((t) => {
+      const r = resourceOf(t);
+      // A character by its name, as its chip reads.
+      if (r?.kind === "character") return formatTag(r.name);
+      return r ? t : formatTag(t.startsWith(ANY_PREFIX) ? t.slice(ANY_PREFIX.length) : t);
+    }),
     ...chips.map((c) => c.label),
   ];
   return parts.length ? parts.join(" · ") : undefined;

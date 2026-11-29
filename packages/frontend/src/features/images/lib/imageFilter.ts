@@ -148,6 +148,15 @@ export type Filters = {
   /** Outfits the image wears, each (most of its tags): saved outfit ids, or
    * `default:<character>`. `outfit:Name` chips in the search box. */
   outfit: string[];
+  /** Characters, each (any of their names, from any source): their tags.
+   * `character:name` chips in the search box. */
+  character: string[];
+  /** Tag patterns, each: any tag whose name matches (`*` any run of
+   * letters; none means "contains"). Chips as typed (`sakura*`). */
+  tagMatch: string[];
+  /** File names (the path inside the library) holding each of these;
+   * `file:text` chips in the search box. */
+  name: string[];
   /** Size presets ("2:3"): the image's shape is any of them. Matched by
    * ratio, so upscales count (services/images/shapes.py). */
   shape: string[];
@@ -199,6 +208,9 @@ export const DEFAULT_FILTERS: Filters = {
   lora: [],
   embedding: [],
   outfit: [],
+  character: [],
+  tagMatch: [],
+  name: [],
   shape: [],
   minW: undefined,
   maxW: undefined,
@@ -274,6 +286,10 @@ export function parseFilters(sp: URLSearchParams): Filters {
     lora: sp.getAll("lora").filter(Boolean),
     embedding: sp.getAll("embedding").filter(Boolean),
     outfit: sp.getAll("outfit").filter(Boolean),
+    character: sp.getAll("character").filter(Boolean),
+    // Two letters at least, as the server asks (`a*` would be refused).
+    tagMatch: sp.getAll("tag_match").filter((p) => p.replace(/\*/g, "").trim().length >= 2),
+    name: sp.getAll("name").filter(Boolean),
     shape: sp.getAll("shape").filter(Boolean),
     minW: numOrUndef(sp.get("min_w")),
     maxW: numOrUndef(sp.get("max_w")),
@@ -326,6 +342,9 @@ export function serializeFilters(f: Filters): URLSearchParams {
   filters.lora.forEach((n) => sp.append("lora", n));
   filters.embedding.forEach((n) => sp.append("embedding", n));
   filters.outfit.forEach((n) => sp.append("outfit", n));
+  filters.character.forEach((n) => sp.append("character", n));
+  filters.tagMatch.forEach((p) => sp.append("tag_match", p));
+  filters.name.forEach((n) => sp.append("name", n));
   filters.shape.forEach((s) => sp.append("shape", s));
   if (filters.minW != null) sp.set("min_w", String(filters.minW));
   if (filters.maxW != null) sp.set("max_w", String(filters.maxW));
@@ -439,7 +458,8 @@ export function hasActiveFilter(f: Filters): boolean {
 
 /**
  * `f` with its filters cleared: what "Clear filters" means everywhere. The
- * search (tags, loras, embeddings), the library tab, the order and the
+ * search box's terms (tags, patterns, characters, loras, embeddings, outfits,
+ * file names), the library tab, the order and the
  * grouping aren't filters the viewer set in the panel, so they stay.
  */
 export function withoutFilters(f: Filters): Filters {
@@ -449,6 +469,9 @@ export function withoutFilters(f: Filters): Filters {
     lora: f.lora,
     embedding: f.embedding,
     outfit: f.outfit,
+    character: f.character,
+    tagMatch: f.tagMatch,
+    name: f.name,
     logic: f.logic,
     libraryId: f.libraryId,
     sort: f.sort,

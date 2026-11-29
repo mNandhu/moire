@@ -9,10 +9,9 @@ import { useCharacters } from "@/features/characters/lib/queries";
 import { NAV_PAGES } from "@/app/lib/nav";
 import { SETTINGS_SECTIONS } from "@/features/settings/components/registry";
 import { cn } from "@/lib/cn";
-import { api } from "@/lib/api";
-import { useDebouncedValue } from "@/app/hooks/useDebouncedValue";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { smallThumb } from "@/lib/media";
-import { imageEmbeddingsQuery, imageLorasQuery, imageModelsQuery } from "@/features/images/lib/queries";
+import { imageEmbeddingsQuery, imageLorasQuery, imageModelsQuery, imageNameSearchQuery } from "@/features/images/lib/queries";
 import { useLibraries } from "@/features/library/lib/libraries";
 import { useTagBrowse, useTagGroups } from "@/features/tags/lib/queries";
 import { useBatches, useGenerators } from "@/features/generate/lib/generate";
@@ -27,7 +26,6 @@ import {
   tagItems,
   groupItems,
   workflowItems,
-  type ImageHit,
   type SearchGroup,
   type SearchItem,
 } from "@/app/lib/search";
@@ -100,12 +98,9 @@ function SearchBody({ onClose }: { onClose: () => void }) {
   // `loading`: a keystroke shouldn't swap the results for "Loading…".
   const imageQuery = useDebouncedValue(query.trim(), 200);
   const images = useQuery({
-    queryKey: ["image-search", imageQuery],
-    queryFn: ({ signal }) =>
-      api<ImageHit[]>(`/api/v1/images/search?${new URLSearchParams({ q: imageQuery, limit: "8" })}`, { signal }),
+    ...imageNameSearchQuery(imageQuery),
     enabled: imageQuery.length >= 2,
     placeholderData: keepPreviousData,
-    staleTime: 30_000,
   });
   const imageHits = query.trim().length >= 2 ? images.data : undefined;
   const loading = [characters, tags, workflows, batches, libraries, loras, embeddings, models].some((q) => q.isLoading);

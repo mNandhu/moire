@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { ArrowRight } from "lucide-react";
-import { Badge } from "@/components/ui/Badge";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { cn } from "@/lib/cn";
 import { formatSearchTag, isManual, isPrompt } from "@/features/tags/lib/tags";
 import { resourceLabel, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
@@ -64,7 +64,9 @@ export function TagSuggestList({
       role="listbox"
     >
       {matches.map((s, i) => {
-        const description = descriptionOf?.(s._id);
+        const description = s.detail ?? descriptionOf?.(s._id);
+        const resource = resourceLabel(s._id);
+        const source = s.source ?? resource?.kind;
         return (
           <li key={s._id} role="option" aria-selected={i === active} data-index={i}>
             <button
@@ -97,11 +99,11 @@ export function TagSuggestList({
                       </span>
                     )}
                     <span className="truncate text-neutral-100">
-                      {resourceLabel(s._id)?.name ?? formatSearchTag(s._id)}
+                      {s.label ?? resource?.name ?? formatSearchTag(s._id)}
                     </span>
-                    {resourceLabel(s._id) && (
-                      <Badge tone="warning" className="text-2xs shrink-0">
-                        {resourceLabel(s._id)!.kind}
+                    {source && (
+                      <Badge tone={SOURCE_TONE[source] ?? "warning"} className="text-2xs shrink-0">
+                        {source}
                       </Badge>
                     )}
                     {isManual(s._id) && (
@@ -133,6 +135,17 @@ export function TagSuggestList({
     </ul>
   );
 }
+
+// Each source its own colour, so a mixed list reads at a glance. Loras,
+// embeddings and checkpoints share one: they are all what made the image.
+const SOURCE_TONE: Record<string, BadgeTone> = {
+  Tag: "neutral",
+  Partial: "neutral",
+  Character: "brand",
+  Library: "info",
+  File: "info",
+  Outfit: "success",
+};
 
 /** A tag's cover in the list, or an empty square to keep rows aligned. */
 function Thumb({ url }: { url: string | null }) {

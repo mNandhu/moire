@@ -273,6 +273,17 @@ belongs in this file.
   toggles. Its URL round-trip is pure: `parseFilters` / `serializeFilters`
   (`features/images/lib/imageFilter.ts`) are the single source of truth, so the URL and the
   query never drift.
+- **Gallery search box**: the Image filter's typed half. Its chips are
+  search terms (`features/tags/lib/searchTerms.ts`, one `TERM_KINDS` table
+  of prefixes): tags, tag patterns (`sakura*`; "every tag holding" a text is
+  `*text*`, the backend's `tag_match`), and `character:`, `lora:`,
+  `embedding:`, `outfit:`, `file:` (the path inside the library, matched as
+  the Ctrl/Cmd+K image search matches it, `name`) terms. `library:` and
+  `model:` set the filter's one library or checkpoint and leave no chip. A
+  character term matches any of the character's names (the backend resolves
+  its aliases). Each is its own AND group: Tag logic (`or`) joins plain
+  tags only. Suggestions say which kind each row is
+  (`features/images/lib/gallerySearch.ts`).
 - **Tag kinds (frontend)**: the `manual:` / `prompt:` / `any:` prefixes and the
   predicates over them live once in `features/tags/lib/tags.ts` (`isManual`, `isPrompt`,
   `isAiTag`, `partitionTags`, `formatTag`, `formatSearchTag`), mirroring the

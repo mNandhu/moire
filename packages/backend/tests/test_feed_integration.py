@@ -519,3 +519,76 @@ async def test_score_filter(client, seed):
     assert await ids(unscored=1) == {"L1:none", "L1:null"}
     for bad in ({"min_score": 0}, {"min_score": 6}, {"min_score": 4, "unscored": 1}):
         assert (await client.get("/images", params=bad)).status_code == 422
+
+
+async def test_name_filter_matches_the_path_inside_the_library(client, seed):
+    seed("L1:out/ComfyUI_00123_.png", library_id="L1")
+    seed("L1:out/other.png", library_id="L1")
+    seed("L1:keep/comfyui_00999_.png", library_id="L1")
+    # `_` and space are one, case is ignored, every term must match.
+    assert set(await _ids(client, name="comfyui 001")) == {"L1:out/ComfyUI_00123_.png"}
+    assert set(await _ids(client, name="comfyui")) == {
+        "L1:out/ComfyUI_00123_.png",
+        "L1:keep/comfyui_00999_.png",
+    }
+    assert await _ids(client, name=["comfyui", "keep/"]) == [
+        "L1:keep/comfyui_00999_.png"
+    ]
+    # The library id itself is not part of the name.
+    assert await _ids(client, name="L1") == []
+
+
+async def test_tag_match_finds_tags_holding_the_text_from_any_source(client, seed):
+    seed("L1:a", tags=("cherry_blossom",))
+    seed("L1:b", tags=("manual:cherry_pie",))
+    seed("L1:c", tags=("prompt:blossom_tree",))
+    seed("L1:d", tags=("dog",))
+    assert set(await _ids(client, tag_match="cherry")) == {"L1:a", "L1:b"}
+    assert set(await _ids(client, tag_match="blossom")) == {"L1:a", "L1:c"}
+    # `*` anchors: a prefix only, spaces spelled as underscores.
+    assert set(await _ids(client, tag_match="blossom*")) == {"L1:c"}
+    assert set(await _ids(client, tag_match="*y blossom")) == {"L1:a"}
+    # Each pattern is its own AND group; a pattern matching nothing, nothing.
+    assert await _ids(client, tag_match=["cherry", "blossom"]) == ["L1:a"]
+    assert await _ids(client, tag_match="zzz") == []
+
+
+async def test_tag_match_needs_two_letters(client, seed):
+    resp = await client.get("/images", params={"tag_match": "*a*"})
+    assert resp.status_code == 422
+
+
+async def test_character_filter_matches_any_of_its_names(client, seed, monkeypatch):
+    from moire.services.characters import pages
+
+    async def names_of(base):
+        if base in ("hero_(series)", "hero"):
+            return "hero_(series)", ["hero_(series)", "hero"], True
+        return base, [base], False
+
+    monkeypatch.setattr(pages, "names_of", names_of)
+    seed("L1:a", tags=("hero_(series)",))
+    seed("L1:b", tags=("manual:hero",))
+    seed("L1:c", tags=("dog",))
+    seed("L1:d", tags=("hero", "dog"))
+    assert set(await _ids(client, character="hero_(series)")) == {
+        "L1:a",
+        "L1:b",
+        "L1:d",
+    }
+    # Beside a tag, both must hold.
+    assert await _ids(client, character="hero", tags="dog") == ["L1:d"]
+    # Not a character: just that name.
+    assert set(await _ids(client, character="dog")) == {"L1:c", "L1:d"}
+
+
+async def test_character_filter_ignores_case(client, seed):
+    seed("L1:a", tags=("hu_tao",))
+    assert await _ids(client, character="Hu Tao") == ["L1:a"]
+
+
+@pytest.mark.parametrize("path", ["/images", "/images/ids", "/images/random"])
+async def test_bad_search_terms_are_422_on_every_feed_route(client, seed, path):
+    for params in ({"name": "__"}, {"tag_match": "a*"}):
+        resp = await client.get(path, params=params)
+        assert resp.status_code == 422, (path, params, resp.text)

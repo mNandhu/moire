@@ -63,22 +63,34 @@ def _rank(needle: str, name: str) -> int:
     return 1 if needle in n else 2
 
 
+def name_matches(query: str):
+    """Images whose path inside their library holds ``query`` (compared in
+    :func:`normalize` form): the one rule this search and the feed's ``name``
+    filter share, so a file the search offers is one the filter shows. An
+    empty query matches everything."""
+    needle = normalize(query)
+    if not needle:
+        return sa.true()
+    # SQLite has no regex replace; collapsing repeated spaces on the stored
+    # side would need one, so a doubled `__` only matches a doubled space.
+    spelled = sa.func.lower(
+        sa.func.replace(sa.func.replace(_relative_path(), "_", " "), "\\", "/")
+    )
+    return sa.and_(
+        # First, so SQLite tests it before fetching the row.
+        t.images.c._id.like(_rough(needle), escape=_ESC),
+        spelled.contains(needle, autoescape=True),
+    )
+
+
 async def search(query: str, limit: int) -> list[dict]:
     needle = normalize(query)
     if not needle:
         return []
     rel = _relative_path()
-    # SQLite has no regex replace; collapsing repeated spaces on the stored
-    # side would need one, so a doubled `__` only matches a doubled space.
-    spelled = sa.func.lower(sa.func.replace(sa.func.replace(rel, "_", " "), "\\", "/"))
     stmt = (
         sa.select(t.images.c._id, rel.label("rel"), t.images.c.thumb_key)
-        .where(
-            # First, so SQLite tests it before fetching the row.
-            t.images.c._id.like(_rough(needle), escape=_ESC),
-            spelled.contains(needle, autoescape=True),
-            image_visibility.visible(),
-        )
+        .where(name_matches(query), image_visibility.visible())
         .order_by(t.SORT_RECENT.desc(), t.images.c._id.desc())
         .limit(SCAN)
     )

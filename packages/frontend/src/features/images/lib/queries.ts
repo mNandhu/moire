@@ -92,3 +92,15 @@ export function useImageStats() {
       ),
   });
 }
+
+/** An image the file-name search found. */
+export type ImageNameHit = { _id: string; name: string; folder: string; thumb_url: string };
+
+/** Images whose file name (or folder, inside its library) holds `q`: the
+ * Ctrl/Cmd+K search's and the gallery search box's file rows. */
+export const imageNameSearchQuery = (q: string, limit = 8) => ({
+  queryKey: ["image-search", q, limit],
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api<ImageNameHit[]>(`/api/v1/images/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
+  staleTime: 30_000,
+});

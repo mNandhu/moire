@@ -161,17 +161,17 @@ describe("outfits in the search box", () => {
     const f = { ...base, outfit: ["o1", "default:nahida"] };
     const terms = searchTerms(f, list);
     expect(terms).toEqual(["outfit:Night out", "outfit:Default, nahida"]);
-    expect(withSearchTerms(f, terms, {}, { list }).outfit).toEqual(["o1", "default:nahida"]);
+    expect(withSearchTerms(f, terms, { outfits: list }).outfit).toEqual(["o1", "default:nahida"]);
   });
 
   it("resolves a typed outfit name, prefixed or plain, unless it is a tag", () => {
-    expect(withSearchTerms(base, ["outfit:night OUT"], {}, { list }).outfit).toEqual(["o1"]);
-    const plain = withSearchTerms(base, ["Night out"], {}, { list });
+    expect(withSearchTerms(base, ["outfit:night OUT"], { outfits: list }).outfit).toEqual(["o1"]);
+    const plain = withSearchTerms(base, ["Night out"], { outfits: list });
     expect([plain.outfit, plain.tags]).toEqual([["o1"], []]);
-    const tag = withSearchTerms(base, ["Night out"], {}, { list, tags: new Set(["Night_out"]) });
+    const tag = withSearchTerms(base, ["Night out"], { outfits: list, tags: new Set(["Night_out"]) });
     expect([tag.outfit, tag.tags]).toEqual([[], ["Night out"]]);
     // An unknown name is dropped, not searched as an id.
-    expect(withSearchTerms(base, ["outfit:nope"], {}, { list }).outfit).toEqual([]);
+    expect(withSearchTerms(base, ["outfit:nope"], { outfits: list }).outfit).toEqual([]);
   });
 });
 

@@ -1,9 +1,9 @@
 import React from "react";
 import { cn } from "@/lib/cn";
 
-type Tone = "neutral" | "brand" | "success" | "danger" | "warning" | "info";
+export type BadgeTone = "neutral" | "brand" | "success" | "danger" | "warning" | "info";
 
-const TONES: Record<Tone, string> = {
+const TONES: Record<BadgeTone, string> = {
   neutral: "bg-raised border-line-strong text-neutral-300",
   brand: "bg-brand-900/30 border-brand-700 text-brand-200",
   success: "bg-emerald-900/30 border-emerald-700 text-emerald-200",
@@ -17,7 +17,7 @@ export function Badge({
   className,
   children,
 }: {
-  tone?: Tone;
+  tone?: BadgeTone;
   className?: string;
   children: React.ReactNode;
 }) {

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { API, imageById, imageByPath, sandbox } from "./helpers";
 
 const tiles = "[data-tile-index]";
+const SEARCH = "Search tags, characters, files, libraries…";
 
 test("the feed pages in the rest of the library on scroll", async ({ page }) => {
   const pages: string[] = [];
@@ -30,7 +31,7 @@ test("searching a tag filters the gallery and the URL", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(tiles).first()).toBeVisible();
 
-  const search = page.getByPlaceholder("Search tags, outfits, lora:, embedding:…");
+  const search = page.getByPlaceholder(SEARCH);
   await search.fill("blue_hair");
   await search.press("Enter");
 
@@ -42,6 +43,30 @@ test("searching a tag filters the gallery and the URL", async ({ page }) => {
   await page.reload();
   await expect(page.locator(tiles)).toHaveCount(2);
   await expect(page.getByRole("button", { name: /^Remove blue[_ ]hair$/ })).toBeVisible();
+});
+
+test("the search offers every tag holding the text, and files by name", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(tiles).first()).toBeVisible();
+  const search = page.getByPlaceholder(SEARCH);
+
+  // Not a tag of its own: the first row is every tag holding it.
+  await search.fill("hair");
+  const partial = page.getByRole("option").first();
+  await expect(partial).toContainText("Partial");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/[?&]tag_match=(\*|%2A)hair(\*|%2A)(&|$)/);
+  await expect(page.getByRole("button", { name: "Remove hair" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove hair" }).click();
+  await expect(page).not.toHaveURL(/tag_match=/);
+
+  // A file name, from the image search, under its own label.
+  await search.fill("filler 04");
+  const file = page.getByRole("option").filter({ hasText: "File" }).filter({ hasText: "filler_04" });
+  await expect(file).toBeVisible();
+  await file.click();
+  await expect(page).toHaveURL(/[?&]name=filler(\+|%20)04(&|$)/);
+  await expect(page.locator(tiles)).toHaveCount(10);
 });
 
 test("Ctrl+K finds an image by its file name and opens it", async ({ page }) => {

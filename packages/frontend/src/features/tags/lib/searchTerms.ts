@@ -1,35 +1,90 @@
-// The gallery search box's terms: tags, plus loras, embeddings and outfits
-// typed as `lora:name` etc., mapped to and from the Image filter. Pure.
+// The gallery search box's terms: tags, plus the other things it can find
+// (characters, loras, embeddings, outfits, file names, a library, a
+// checkpoint) typed as `kind:name`, and tag patterns (`sakura*`), mapped to
+// and from the Image filter. Pure.
 
 import type { Filters } from "@/features/images/lib/imageFilter";
 import { canonicalName } from "./tags";
 
-/** How a lora, embedding or outfit reads as a search term: `lora:name`.
- * ComfyUI's own spelling; `emb:` is accepted as short for `embedding:`. */
-export const RESOURCE_PREFIXES = { lora: "lora:", embedding: "embedding:", outfit: "outfit:" } as const;
-export type ResourceKind = keyof typeof RESOURCE_PREFIXES;
-const TYPED_PREFIX = /^(lora|embedding|emb|outfit):\s*(.+)$/i;
+/**
+ * Every kind a search term can name, the one table the prefixes are read
+ * from: its prefix, the short spellings also accepted (`emb:` for
+ * `embedding:`), and its label on chips and suggestions. Library and
+ * checkpoint set the gallery's single library / checkpoint; their chip is
+ * the filter's own (the library tabs, the Model chip), not the search box's.
+ */
+export const TERM_KINDS = {
+  character: { prefix: "character:", short: ["char"], label: "Character" },
+  lora: { prefix: "lora:", short: [], label: "LoRA" },
+  embedding: { prefix: "embedding:", short: ["emb"], label: "Embedding" },
+  outfit: { prefix: "outfit:", short: [], label: "Outfit" },
+  file: { prefix: "file:", short: [], label: "File" },
+  library: { prefix: "library:", short: ["lib"], label: "Library" },
+  model: { prefix: "model:", short: ["checkpoint", "ckpt"], label: "Checkpoint" },
+} as const;
+export type TermKind = keyof typeof TERM_KINDS;
 
-/** A typed search term's lora, embedding or outfit, if it names one. Pure. */
-export function resourceOf(term: string): { kind: ResourceKind; name: string } | null {
-  const m = TYPED_PREFIX.exec(term.trim());
+/** Each kind's prefix: `lora:` and so on (ComfyUI's own spelling for loras
+ * and embeddings). */
+export const RESOURCE_PREFIXES = Object.fromEntries(
+  Object.entries(TERM_KINDS).map(([k, v]) => [k, v.prefix]),
+) as { [K in TermKind]: (typeof TERM_KINDS)[K]["prefix"] };
+
+const KIND_BY_WORD = new Map<string, TermKind>(
+  (Object.keys(TERM_KINDS) as TermKind[]).flatMap((k) => [k, ...TERM_KINDS[k].short].map((w) => [w, k] as const)),
+);
+const TYPED = new RegExp(`^(${[...KIND_BY_WORD.keys()].join("|")}):\\s*(.*)$`, "i");
+
+/** Text typed as `kind:` with whatever follows (maybe nothing yet), or null
+ * when it names no kind. Pure. */
+export function typedKind(text: string): { kind: TermKind; rest: string } | null {
+  const m = TYPED.exec(text.trim());
   if (!m) return null;
-  const k = m[1].toLowerCase();
-  return { kind: k === "lora" ? "lora" : k === "outfit" ? "outfit" : "embedding", name: m[2].trim() };
+  return { kind: KIND_BY_WORD.get(m[1].toLowerCase())!, rest: m[2].trim() };
 }
+
+/** A typed search term's kind and name, if it names one. Pure. */
+export function resourceOf(term: string): { kind: TermKind; name: string } | null {
+  const t = typedKind(term);
+  return t && t.rest ? { kind: t.kind, name: t.rest } : null;
+}
+
+/** Whether a term is a tag pattern (`sakura*`, `*sakura*`): every tag whose
+ * name it matches, `*` standing for any run of letters. Pure. */
+export function isTagPattern(term: string): boolean {
+  return !typedKind(term) && term.includes("*") && term.replace(/\*/g, "").trim().length >= 2;
+}
+
+/** The pattern for "tags containing `text`". Pure. */
+export function containsPattern(text: string): string {
+  return `*${text.trim()}*`;
+}
+
+/** A tag pattern as a test of a tag's name (either spelling, any case). Pure. */
+export function patternMatcher(pattern: string): (name: string) => boolean {
+  const p = canonicalName(pattern.trim()).toLowerCase();
+  const glob = p.includes("*") ? p : `*${p}*`;
+  const re = new RegExp(`^${glob.split("*").map(escapeRe).join(".*")}$`);
+  return (name) => re.test(canonicalName(name).toLowerCase());
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A saved outfit as the search box knows it. */
 export type KnownOutfit = { id: string; name: string };
 
-/** Everything the search box shows as chips: tags, then loras, embeddings
- * and outfits (by name; `outfits` gives the names for the ids), each as its
- * search term. Pure. */
+/** Everything the search box shows as chips: tags, tag patterns, then
+ * characters, loras, embeddings, outfits (by name; `outfits` gives the names
+ * for the ids) and file names, each as its search term. Pure. */
 export function searchTerms(f: Filters, outfits: readonly KnownOutfit[] = []): string[] {
   return [
     ...f.tags,
+    ...f.tagMatch.map((p) => (p.includes("*") ? p : containsPattern(p))),
+    ...f.character.map((n) => RESOURCE_PREFIXES.character + n),
     ...f.lora.map((n) => RESOURCE_PREFIXES.lora + n),
     ...f.embedding.map((n) => RESOURCE_PREFIXES.embedding + n),
     ...f.outfit.map((id) => RESOURCE_PREFIXES.outfit + outfitName(id, outfits)),
+    ...f.name.map((n) => RESOURCE_PREFIXES.file + n),
   ];
 }
 
@@ -41,46 +96,101 @@ function outfitName(id: string, outfits: readonly KnownOutfit[]): string {
   return id.startsWith("default:") ? `Default, ${id.slice(8).replace(/_/g, " ")}` : id;
 }
 
+/** What the search box resolves typed names against: the library's own
+ * spellings (matching is exact, so `nahidaxl` must become `NahidaXL`). */
+export type SearchContext = {
+  lora?: readonly string[];
+  embedding?: readonly string[];
+  model?: readonly string[];
+  /** Libraries by id, with their shown name. */
+  libraries?: readonly { id: string; name: string }[];
+  /** Characters by tag, with every name they go by (aliases, a display name). */
+  characters?: readonly { tag: string; names: readonly string[] }[];
+  outfits?: readonly KnownOutfit[];
+  /** The library's tag names, so a plain name that is a tag stays one. */
+  tags?: ReadonlySet<string>;
+};
+
 /**
- * `f` with the search box's chips put back where they belong: `lora:` and
- * `embedding:` terms into their lists (never into tags, whose names the
- * backend respells), the rest as tags. `known` resolves a typed name to the
- * one the library uses (`nahidaxl` is `NahidaXL`): matching is exact. Pure.
+ * `f` with the search box's chips put back where they belong: typed kinds
+ * into their lists (never into tags, whose names the backend respells),
+ * patterns into `tagMatch`, the rest as tags. A `library:` or `model:` term
+ * sets that single field instead and leaves no chip. Pure.
  */
-export function withSearchTerms(
-  f: Filters,
-  terms: readonly string[],
-  known: Partial<Record<"lora" | "embedding", readonly string[]>> = {},
-  outfits: { list: readonly KnownOutfit[]; tags?: ReadonlySet<string> } = { list: [] },
-): Filters {
-  const next = { tags: [] as string[], lora: [] as string[], embedding: [] as string[], outfit: [] as string[] };
+export function withSearchTerms(f: Filters, terms: readonly string[], ctx: SearchContext = {}): Filters {
+  const next = {
+    tags: [] as string[],
+    tagMatch: [] as string[],
+    character: [] as string[],
+    lora: [] as string[],
+    embedding: [] as string[],
+    outfit: [] as string[],
+    name: [] as string[],
+  };
+  let { libraryId, model } = f;
+  const add = (list: string[], v: string) => {
+    if (!list.includes(v)) list.push(v);
+  };
+  const outfits = ctx.outfits ?? [];
   const outfitNamed = (name: string) => {
     const lower = name.toLowerCase();
-    return outfits.list.find((o) => o.name.toLowerCase() === lower);
+    return outfits.find((o) => o.name.toLowerCase() === lower);
+  };
+  const spelled = (list: readonly string[] | undefined, name: string) => {
+    const lower = name.toLowerCase();
+    return list?.find((k) => k.toLowerCase() === lower) ?? name;
   };
   // An outfit chip already in the filter keeps its id (a Default has no name
   // in the list): the term it shows maps back to it.
-  const shown = new Map(f.outfit.map((id) => [RESOURCE_PREFIXES.outfit + outfitName(id, outfits.list), id]));
+  const shown = new Map(f.outfit.map((id) => [RESOURCE_PREFIXES.outfit + outfitName(id, outfits), id]));
   for (const term of terms) {
+    const typed = typedKind(term);
     // A bare `lora:` with no name yet is nothing to search for.
-    if (/^(lora|embedding|emb|outfit):\s*$/i.test(term.trim())) continue;
-    const r = resourceOf(term);
-    if (!r) {
+    if (typed && !typed.rest) continue;
+    if (!typed) {
+      if (isTagPattern(term)) {
+        add(next.tagMatch, term.trim());
+        continue;
+      }
       // A plain name that is an outfit, and not a tag the library has.
       const o = outfitNamed(term.trim());
-      if (o && !outfits.tags?.has(canonicalName(term))) {
-        if (!next.outfit.includes(o.id)) next.outfit.push(o.id);
-      } else next.tags.push(term);
+      if (o && !ctx.tags?.has(canonicalName(term))) add(next.outfit, o.id);
+      else next.tags.push(term);
       continue;
     }
-    if (r.kind === "outfit") {
-      const id = shown.get(term) ?? outfitNamed(r.name)?.id;
-      if (id && !next.outfit.includes(id)) next.outfit.push(id);
-      continue;
+    const name = typed.rest;
+    switch (typed.kind) {
+      case "outfit": {
+        const id = shown.get(term) ?? outfitNamed(name)?.id;
+        if (id) add(next.outfit, id);
+        break;
+      }
+      case "lora":
+      case "embedding":
+        add(next[typed.kind], spelled(ctx[typed.kind], name));
+        break;
+      case "character": {
+        const key = canonicalName(name).toLowerCase();
+        const c = ctx.characters?.find(
+          (x) => x.tag.toLowerCase() === key || x.names.some((n) => canonicalName(n).toLowerCase() === key),
+        );
+        // Character tags are lower case; the server resolves an alias.
+        add(next.character, c?.tag ?? key);
+        break;
+      }
+      case "file":
+        add(next.name, name);
+        break;
+      case "library": {
+        const lower = name.toLowerCase();
+        const lib = ctx.libraries?.find((l) => l.id === name || l.name.toLowerCase() === lower);
+        if (lib) libraryId = lib.id;
+        break;
+      }
+      case "model":
+        model = spelled(ctx.model, name);
+        break;
     }
-    const lower = r.name.toLowerCase();
-    const name = known[r.kind]?.find((k) => k.toLowerCase() === lower) ?? r.name;
-    if (!next[r.kind].includes(name)) next[r.kind].push(name);
   }
-  return { ...f, ...next };
+  return { ...f, ...next, libraryId, model };
 }
