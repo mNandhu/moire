@@ -1,9 +1,23 @@
-import { useEffect, useRef } from "react";
-import { ArrowRight } from "lucide-react";
+import React, { useEffect, useRef } from "react";
+import {
+  ArrowRight,
+  Asterisk,
+  ChevronDown,
+  ChevronRight,
+  Box,
+  FileImage,
+  FolderOpen,
+  Layers,
+  Puzzle,
+  Shirt,
+  Tag,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { cn } from "@/lib/cn";
 import { formatSearchTag, isManual, isPrompt } from "@/features/tags/lib/tags";
-import { resourceLabel, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
+import { resourceLabel, sourceOf, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import { smallThumb } from "@/lib/media";
 import { scrollTopFor } from "@/features/tags/lib/scrollRow";
 
@@ -22,6 +36,7 @@ export function TagSuggestList({
   descriptionOf,
   className,
   style,
+  sections,
 }: {
   matches: readonly TagSuggestion[];
   active: number;
@@ -34,6 +49,14 @@ export function TagSuggestList({
   descriptionOf?: (id: string) => string | undefined;
   className?: string;
   style?: React.CSSProperties;
+  /** Rows grouped under a header per source (the gallery search), each
+   * foldable; `matches` then holds only the rows of open sections, in
+   * section order, and `list` every section with its row count. */
+  sections?: {
+    list: readonly { source: string; count: number }[];
+    folded: readonly string[];
+    onToggle: (source: string) => void;
+  };
 }) {
   const listRef = useRef<HTMLUListElement>(null);
   // The row the pointer last made active: it is already under the cursor,
@@ -53,6 +76,72 @@ export function TagSuggestList({
     const top = scrollTopFor(list, { offsetTop, offsetHeight: row.offsetHeight });
     if (top !== null) list.scrollTop = top;
   }, [active, shownKey]);
+  // One row; `badge` says its source on it (no section header to say it).
+  const row = (s: TagSuggestion, i: number, badge: boolean) => {
+    const description = s.detail ?? descriptionOf?.(s._id);
+    const resource = resourceLabel(s._id);
+    const source = s.source ?? resource?.kind;
+    return (
+      <li key={s._id} role="option" aria-selected={i === active} data-index={i}>
+        <button
+          type="button"
+          onMouseEnter={() => {
+            if (i === active) return;
+            pointerAt.current = i;
+            onActive(i);
+          }}
+          onMouseDown={(e) => {
+            // mousedown (not click) so it fires before input blur.
+            e.preventDefault();
+            onPick(s);
+          }}
+          className={cn(
+            "flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-sm",
+            i === active ? "bg-brand-900/30" : "hover:bg-neutral-800/60",
+          )}
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            {thumbOf && <Thumb url={thumbOf(s._id)} />}
+            <span className="min-w-0">
+              <span className="flex items-center gap-2 min-w-0">
+                {/* Typed an alias: what was typed, then the tag it stands for. */}
+                {s.via && (
+                  <span className="flex shrink-0 items-center gap-1.5 text-faint">
+                    <span className="max-w-[10rem] truncate">{s.via}</span>
+                    <ArrowRight size={12} aria-hidden />
+                    <span className="sr-only">is an alias of</span>
+                  </span>
+                )}
+                <span className="truncate text-neutral-100">{s.label ?? resource?.name ?? formatSearchTag(s._id)}</span>
+                {badge && source && (
+                  <Badge tone={SOURCE_TONE[source] ?? "warning"} className="text-2xs shrink-0">
+                    {source}
+                  </Badge>
+                )}
+                {isManual(s._id) && (
+                  <Badge tone="success" className="text-2xs shrink-0">
+                    manual
+                  </Badge>
+                )}
+                {noteOf?.(s._id) && (
+                  <Badge tone="neutral" className="text-2xs shrink-0">
+                    {noteOf(s._id)}
+                  </Badge>
+                )}
+                {isPrompt(s._id) && (
+                  <Badge tone="info" className="text-2xs shrink-0">
+                    prompt
+                  </Badge>
+                )}
+              </span>
+              {description && <span className="line-clamp-2 text-xs leading-snug text-muted">{description}</span>}
+            </span>
+          </span>
+          {s.count > 0 && <span className="tabular-nums text-xs text-faint shrink-0">{s.count.toLocaleString()}</span>}
+        </button>
+      </li>
+    );
+  };
   return (
     <ul
       ref={listRef}
@@ -63,78 +152,56 @@ export function TagSuggestList({
       style={style}
       role="listbox"
     >
-      {matches.map((s, i) => {
-        const description = s.detail ?? descriptionOf?.(s._id);
-        const resource = resourceLabel(s._id);
-        const source = s.source ?? resource?.kind;
-        return (
-          <li key={s._id} role="option" aria-selected={i === active} data-index={i}>
-            <button
-              type="button"
-              onMouseEnter={() => {
-                if (i === active) return;
-                pointerAt.current = i;
-                onActive(i);
-              }}
-              onMouseDown={(e) => {
-                // mousedown (not click) so it fires before input blur.
-                e.preventDefault();
-                onPick(s);
-              }}
-              className={cn(
-                "flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-sm",
-                i === active ? "bg-brand-900/30" : "hover:bg-neutral-800/60",
-              )}
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                {thumbOf && <Thumb url={thumbOf(s._id)} />}
-                <span className="min-w-0">
-                  <span className="flex items-center gap-2 min-w-0">
-                    {/* Typed an alias: what was typed, then the tag it stands for. */}
-                    {s.via && (
-                      <span className="flex shrink-0 items-center gap-1.5 text-faint">
-                        <span className="max-w-[10rem] truncate">{s.via}</span>
-                        <ArrowRight size={12} aria-hidden />
-                        <span className="sr-only">is an alias of</span>
-                      </span>
+      {sections
+        ? sections.list.map(({ source, count }, n) => {
+            const meta = SOURCE_META[source];
+            const folded = sections.folded.includes(source);
+            const Icon = meta?.icon;
+            return (
+              <React.Fragment key={source}>
+                <li role="presentation" className={cn(n > 0 && "mt-1 border-t border-line/60 pt-1")}>
+                  <button
+                    type="button"
+                    // Keeps focus (and the list) in the search box.
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => sections.onToggle(source)}
+                    aria-expanded={!folded}
+                    aria-label={`${meta?.plural ?? source}, ${folded ? "show" : "hide"}`}
+                    className={cn(
+                      "flex w-full items-center gap-1.5 px-3 py-1 text-2xs font-medium uppercase tracking-wider hover:bg-neutral-800/40",
+                      meta?.text ?? "text-faint",
                     )}
-                    <span className="truncate text-neutral-100">
-                      {s.label ?? resource?.name ?? formatSearchTag(s._id)}
+                  >
+                    {Icon && <Icon size={12} aria-hidden />}
+                    <span>{meta?.plural ?? source}</span>
+                    <span className="ml-auto flex items-center gap-1.5 text-faint">
+                      {folded && <span className="tabular-nums normal-case tracking-normal">{count}</span>}
+                      {folded ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
                     </span>
-                    {source && (
-                      <Badge tone={SOURCE_TONE[source] ?? "warning"} className="text-2xs shrink-0">
-                        {source}
-                      </Badge>
-                    )}
-                    {isManual(s._id) && (
-                      <Badge tone="success" className="text-2xs shrink-0">
-                        manual
-                      </Badge>
-                    )}
-                    {noteOf?.(s._id) && (
-                      <Badge tone="neutral" className="text-2xs shrink-0">
-                        {noteOf(s._id)}
-                      </Badge>
-                    )}
-                    {isPrompt(s._id) && (
-                      <Badge tone="info" className="text-2xs shrink-0">
-                        prompt
-                      </Badge>
-                    )}
-                  </span>
-                  {description && <span className="line-clamp-2 text-xs leading-snug text-muted">{description}</span>}
-                </span>
-              </span>
-              {s.count > 0 && (
-                <span className="tabular-nums text-xs text-faint shrink-0">{s.count.toLocaleString()}</span>
-              )}
-            </button>
-          </li>
-        );
-      })}
+                  </button>
+                </li>
+                {!folded &&
+                  matches.map((s, i) => (sourceOf(s) === source ? row(s, i, false) : null))}
+              </React.Fragment>
+            );
+          })
+        : matches.map((s, i) => row(s, i, true))}
     </ul>
   );
 }
+
+// Each source's section: its icon, colour and heading.
+const SOURCE_META: Record<string, { icon: LucideIcon; text: string; plural: string }> = {
+  Tag: { icon: Tag, text: "text-neutral-400", plural: "Tags" },
+  Partial: { icon: Asterisk, text: "text-neutral-300", plural: "Partial match" },
+  Character: { icon: UserRound, text: "text-brand-300", plural: "Characters" },
+  Library: { icon: FolderOpen, text: "text-sky-300", plural: "Libraries" },
+  File: { icon: FileImage, text: "text-sky-300", plural: "Files" },
+  LoRA: { icon: Layers, text: "text-amber-300", plural: "LoRAs" },
+  Embedding: { icon: Puzzle, text: "text-amber-300", plural: "Embeddings" },
+  Checkpoint: { icon: Box, text: "text-amber-300", plural: "Checkpoints" },
+  Outfit: { icon: Shirt, text: "text-emerald-300", plural: "Outfits" },
+};
 
 // Each source its own colour, so a mixed list reads at a glance. Loras,
 // embeddings and checkpoints share one: they are all what made the image.

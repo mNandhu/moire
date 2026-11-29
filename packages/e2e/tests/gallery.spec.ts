@@ -50,10 +50,17 @@ test("the search offers every tag holding the text, and files by name", async ({
   await expect(page.locator(tiles).first()).toBeVisible();
   const search = page.getByPlaceholder(SEARCH);
 
-  // Not a tag of its own: the first row is every tag holding it.
+  // Not a tag of its own: the first section is every tag holding it.
   await search.fill("hair");
-  const partial = page.getByRole("option").first();
-  await expect(partial).toContainText("Partial");
+  const partialHeader = page.getByRole("button", { name: "Partial match, hide" });
+  await expect(partialHeader).toBeVisible();
+  // A section folds from its header, its rows out of the list the keys walk.
+  const rows = page.getByRole("option");
+  const before = await rows.count();
+  await partialHeader.click();
+  await expect(rows).toHaveCount(before - 1);
+  await page.getByRole("button", { name: "Partial match, show" }).click();
+  await expect(rows).toHaveCount(before);
   await search.press("Enter");
   await expect(page).toHaveURL(/[?&]tag_match=(\*|%2A)hair(\*|%2A)(&|$)/);
   await expect(page.getByRole("button", { name: "Remove hair" })).toBeVisible();
@@ -62,7 +69,8 @@ test("the search offers every tag holding the text, and files by name", async ({
 
   // A file name, from the image search, under its own label.
   await search.fill("filler 04");
-  const file = page.getByRole("option").filter({ hasText: "File" }).filter({ hasText: "filler_04" });
+  await expect(page.getByRole("button", { name: "Files, hide" })).toBeVisible();
+  const file = page.getByRole("option").filter({ hasText: "filler_04" });
   await expect(file).toBeVisible();
   await file.click();
   await expect(page).toHaveURL(/[?&]name=filler(\+|%20)04(&|$)/);

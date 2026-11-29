@@ -102,6 +102,11 @@ export function resourceLabel(id: string, { patterns = false } = {}): { kind: st
   return { kind: TERM_KINDS[r.kind].label, name: r.kind === "character" ? formatTag(r.name) : r.name };
 }
 
+/** A suggestion's source: its section in the gallery search. */
+export function sourceOf(s: TagSuggestion): string {
+  return s.source ?? resourceLabel(s._id)?.kind ?? "Tag";
+}
+
 export type SuggestKeyAction = "down" | "up" | "accept" | "close" | "none";
 
 /**

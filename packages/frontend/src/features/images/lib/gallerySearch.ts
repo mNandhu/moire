@@ -4,7 +4,7 @@
 // it comes from. Pure.
 
 import { fuzzyRank } from "@/lib/fuzzy";
-import type { TagSuggestion } from "@/features/tags/lib/tagSuggest";
+import { sourceOf, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import { ANY_PREFIX, formatTag, tagName } from "@/features/tags/lib/tags";
 import {
   RESOURCE_PREFIXES,
@@ -34,9 +34,9 @@ export type GallerySources = {
   selected: ReadonlySet<string>;
 };
 
-export const MAX_ROWS = 10;
-// Rows kept for each other kind when tags also match: a long tag list
-// mustn't hide them.
+export const MAX_ROWS = 12;
+// Rows each kind is promised when others also match: a long tag list
+// mustn't hide them. Rows a kind leaves unused go to the others.
 const KIND_ROWS = 2;
 // A partial match lists this many of the tags it covers.
 const PARTIAL_EXAMPLES = 3;
@@ -81,19 +81,37 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
   }
   if (isTagPattern(q)) return fresh([partialRow(q, src.tags, 1)].filter((r) => r !== null));
 
-  const chars = fresh(characterRows(q, src.characters)).slice(0, KIND_ROWS);
+  const chars = fresh(characterRows(q, src.characters)).slice(0, MAX_ROWS);
   const charNames = new Set(chars.flatMap((c) => src.characters.find((x) => c._id === RESOURCE_PREFIXES.character + x.tag)?.names.map(norm) ?? []));
   const tags = src.tagRows.filter((t) => !charNames.has(norm(bare(t._id)))).map((t) => ({ ...t, source: "Tag" }));
   const exact = tags.length && norm(bare(tags[0]._id)) === norm(q) ? tags.slice(0, 1) : [];
   const partial = fresh([partialRow(q, src.tags, 2, charNames)].filter((r) => r !== null));
-  const libs = fresh(libraryRows(q, src.libraries)).slice(0, KIND_ROWS);
+  const libs = fresh(libraryRows(q, src.libraries)).slice(0, MAX_ROWS);
   const res = fresh(
-    fuzzyRank(q, src.resources, (r) => r._id.slice(r._id.indexOf(":") + 1), KIND_ROWS).map((r) => withSource(r)),
+    fuzzyRank(q, src.resources, (r) => r._id.slice(r._id.indexOf(":") + 1), MAX_ROWS).map((r) => withSource(r)),
   );
   const file = fresh(fileRow(q, src.files));
-  const fixed = exact.length + partial.length + chars.length + libs.length + res.length + file.length;
-  const rest = tags.slice(exact.length, exact.length + Math.max(0, MAX_ROWS - fixed));
-  return [...exact, ...partial, ...chars, ...rest, ...libs, ...res, ...file];
+  const [shownChars, rest, shownLibs, shownRes] = shareRows(
+    // Tags first, so a common word still lists its tags before more libraries.
+    [chars, tags.slice(exact.length), libs, res],
+    [1, 0, 2, 3],
+    MAX_ROWS - exact.length - partial.length - file.length,
+  );
+  return [...exact, ...partial, ...shownChars, ...rest, ...shownLibs, ...shownRes, ...file];
+}
+
+/** `lists` cut to share `budget` rows: each gets up to KIND_ROWS, then the
+ * rows left over go to the lists in `order` (indexes), each taking all it
+ * can. Pure. */
+function shareRows<T>(lists: readonly (readonly T[])[], order: readonly number[], budget: number): T[][] {
+  const take = lists.map((l) => Math.min(l.length, KIND_ROWS));
+  let left = budget - take.reduce((a, b) => a + b, 0);
+  for (const i of order) {
+    const more = Math.max(0, Math.min(lists[i].length - take[i], left));
+    take[i] += more;
+    left -= more;
+  }
+  return lists.map((l, i) => l.slice(0, take[i]));
 }
 
 /** A resource row with its kind said on it. */
@@ -152,11 +170,15 @@ function characterRows(q: string, characters: readonly SearchCharacter[]): TagSu
     }));
 }
 
-/** Libraries whose name holds `q` (all of them for an empty one). */
+/** Libraries whose name holds `q` (all of them for an empty one), in
+ * natural order. */
 function libraryRows(q: string, libraries: readonly SearchLibrary[]): TagSuggestion[] {
   const needle = norm(q);
+  const starts = (l: SearchLibrary) => (norm(l.name).startsWith(needle) ? 0 : 1);
   return libraries
     .filter((l) => norm(l.name).includes(needle))
+    // Names starting with it first, then as people count: 2 before 10.
+    .sort((a, b) => starts(a) - starts(b) || a.name.localeCompare(b.name, undefined, { numeric: true }))
     .map((l) => ({ _id: RESOURCE_PREFIXES.library + l.name, count: l.count, source: TERM_KINDS.library.label, label: l.name }));
 }
 
@@ -173,4 +195,23 @@ function fileRow(q: string, files: readonly FileHit[] | undefined): TagSuggestio
       detail: `${shown.join(", ")}${files.length > shown.length ? ", …" : ""}`,
     },
   ];
+}
+
+/** The rows grouped by source, each group where its first row was (so the
+ * row Enter takes leads), and every group with its row count. Pure. */
+export function bySource(rows: readonly TagSuggestion[]): {
+  rows: TagSuggestion[];
+  sections: { source: string; count: number }[];
+} {
+  const groups = new Map<string, TagSuggestion[]>();
+  for (const r of rows) {
+    const k = sourceOf(r);
+    const g = groups.get(k);
+    if (g) g.push(r);
+    else groups.set(k, [r]);
+  }
+  return {
+    rows: [...groups.values()].flat(),
+    sections: [...groups].map(([source, g]) => ({ source, count: g.length })),
+  };
 }

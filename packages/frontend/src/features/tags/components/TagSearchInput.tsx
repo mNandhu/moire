@@ -9,12 +9,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { X, Search } from "lucide-react";
 import { formatSearchTag } from "@/features/tags/lib/tags";
 import { TagSuggestList } from "./TagSuggestList";
-import { resourceLabel, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
+import { resourceLabel, sourceOf, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import { useDismiss } from "@/hooks/useDismiss";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useSuggestNav, useTagMatches } from "@/features/tags/hooks/useSuggestNav";
+import { useLocalPref } from "@/hooks/useLocalPref";
 import { imageNameSearchQuery } from "@/features/images/lib/queries";
 import {
+  bySource,
   fileQuery,
   gallerySuggestions,
   type SearchCharacter,
@@ -92,6 +94,14 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
       [gallery, text, plain, suggestions, resources, files, selected],
     );
 
+    // The gallery's rows sit under a header per source, each foldable; a
+    // folded section's rows leave the list the keys walk.
+    const [folded, setFolded] = useLocalPref<string[]>("moire.gallery.searchFolded", []);
+    const grouped = useMemo(() => (gallery ? bySource(matches) : null), [gallery, matches]);
+    const shown = useMemo(
+      () => (grouped ? grouped.rows.filter((r) => !folded.includes(sourceOf(r))) : matches),
+      [grouped, folded, matches],
+    );
     const showDropdown = open && matches.length > 0;
 
     const addTag = (tag: string) => {
@@ -109,11 +119,11 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
 
     // Keep the active row in range whenever the text changes.
     const nav = useSuggestNav({
-      matches,
+      matches: shown,
       open: showDropdown,
       onPick: (s) => addTag(s._id),
       onClose: () => setOpen(false),
-      resetKey: text,
+      resetKey: `${text}\n${folded.join("\n")}`,
     });
 
     const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -176,10 +186,20 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
 
         {showDropdown && (
           <TagSuggestList
-            matches={matches}
+            matches={shown}
             active={nav.active}
             onActive={nav.setActive}
             onPick={(s) => addTag(s._id)}
+            sections={
+              grouped
+                ? {
+                    list: grouped.sections,
+                    folded,
+                    onToggle: (source) =>
+                      setFolded((f) => (f.includes(source) ? f.filter((x) => x !== source) : [...f, source])),
+                  }
+                : undefined
+            }
           />
         )}
       </div>

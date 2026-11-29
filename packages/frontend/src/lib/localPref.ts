@@ -19,6 +19,7 @@
  *   generate:output-cleared-at   OutputFeed: newest batch's created_at when cleared, and the queued ones kept (JSON)
  *   libraries:collapsedFolders   LibrariesPage: JSON array of folder keys
  *   rules:collapsedWorkflows     RulesPage: JSON array of workflow keys
+ *   moire.gallery.searchFolded   TagSearchInput: JSON array of folded gallery search sections
  *   onboarding:shortcut-hint     one-shot flag set by first-run setup
  *   onboarding:set-up            RootRoutes: the server said setup is over ("1")
  *   ambient:palette              lib/ambient: last wash palette, JSON array

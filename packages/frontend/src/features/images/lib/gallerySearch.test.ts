@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileQuery, gallerySuggestions, MAX_ROWS, type GallerySources } from "./gallerySearch";
+import { bySource, fileQuery, gallerySuggestions, MAX_ROWS, type GallerySources } from "./gallerySearch";
 import { rankSuggestions, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 
 const tags: TagSuggestion[] = [
@@ -78,5 +78,52 @@ describe("gallery search suggestions", () => {
     expect(fileQuery("lora:x")).toBeNull();
     expect(fileQuery("sakura*")).toBeNull();
     expect(fileQuery("a")).toBeNull();
+  });
+});
+
+describe("sharing rows between kinds", () => {
+  const libraries = ["Unorganized", ...Array.from({ length: 10 }, (_, i) => `Unorganized${i + 2}`)].map((name, i) => ({
+    id: `L${i}`,
+    name,
+    count: 1,
+  }));
+
+  it("gives a kind the rows the others leave unused", () => {
+    const got = gallerySuggestions("unorganized", src("unorganized", { libraries })).filter((r) => r.source === "Library");
+    expect(got.length).toBe(libraries.length);
+    expect(got.slice(0, 3).map((r) => r.label)).toEqual(["Unorganized", "Unorganized2", "Unorganized3"]);
+  });
+
+  it("still keeps two rows for each kind beside a long tag list", () => {
+    const many: TagSuggestion[] = Array.from({ length: 30 }, (_, i) => ({ _id: `any:sakura_${i}`, count: 1 }));
+    const rows = gallerySuggestions("sakura", {
+      ...src("sakura"),
+      tagRows: rankSuggestions("sakura", many, [], () => false),
+      tags: many,
+      libraries: [
+        { id: "A", name: "Sakura one", count: 1 },
+        { id: "B", name: "Sakura two", count: 1 },
+        { id: "C", name: "Sakura three", count: 1 },
+      ],
+    });
+    expect(rows.filter((r) => r.source === "Library")).toHaveLength(2);
+    expect(rows.length).toBe(MAX_ROWS);
+  });
+});
+
+describe("sections", () => {
+  it("groups rows by source where each source first showed, with counts", () => {
+    const { rows, sections } = bySource([
+      { _id: "any:sky", count: 1, source: "Tag" },
+      { _id: "*sky*", count: 0, source: "Partial" },
+      { _id: "any:skyline", count: 1, source: "Tag" },
+      { _id: "lora:SkyXL", count: 1 },
+    ]);
+    expect(rows.map((r) => r._id)).toEqual(["any:sky", "any:skyline", "*sky*", "lora:SkyXL"]);
+    expect(sections).toEqual([
+      { source: "Tag", count: 2 },
+      { source: "Partial", count: 1 },
+      { source: "LoRA", count: 1 },
+    ]);
   });
 });
