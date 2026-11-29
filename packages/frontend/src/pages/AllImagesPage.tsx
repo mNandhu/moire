@@ -9,13 +9,10 @@ import { BulkTagDialog } from "@/features/images/components/BulkTagDialog";
 import { Keyboard, ImageOff, ArrowLeft, FolderSearch, Plus, Wand2 } from "lucide-react";
 import { AddLibraryDialog } from "@/features/library/components/AddLibraryDialog";
 import {
-  DEFAULT_FILTERS,
   serializeFilters,
   serializeFiltersForPeek,
   imageHref,
   hasActiveFilter,
-  hasClearableFilter,
-  withoutFilters,
   type Filters,
   activeFilterChips,
   enterGroup,
@@ -60,6 +57,7 @@ import { withBackgroundLocation } from "@/lib/backgroundLocation";
 import { contextState } from "@/lib/viewContext";
 import { galleryContext } from "@/features/images/lib/galleryContext";
 import { searchTerms } from "@/features/tags/lib/searchTerms";
+import { emptyGallery } from "@/features/images/lib/emptyGallery";
 
 /** `f` without its library scope (a tab, not a filter). */
 const withoutLibrary = (f: Filters): Filters => ({ ...f, libraryId: undefined });
@@ -129,6 +127,11 @@ export default function AllImagesPage() {
       batch: () => genBatchName,
     }),
     [libs, genBatchName],
+  );
+  // The empty feed's line and ways out (all libraries, clear filters, clear search).
+  const empty = useMemo(
+    () => emptyGallery(filters, filters.libraryId ? galleryNames.library?.(filters.libraryId) : undefined),
+    [filters, galleryNames],
   );
   // The filter, named in the corner of an image opened here: the library
   // tab and a drilled-into batch too, which the chips leave to the tabs and
@@ -479,13 +482,7 @@ export default function AllImagesPage() {
           icon={ImageOff}
           title={hasActiveFilter(filters) ? "No images found" : "No images yet"}
           description={
-            !hasActiveFilter(filters)
-              ? "Add a library to import your images, or generate some."
-              : hasClearableFilter(filters)
-                ? filters.tags.length
-                  ? "No images match your search with these filters. Clear the filters to search everything."
-                  : "No images match your current filters."
-                : "No images match your search."
+            hasActiveFilter(filters) ? empty.description : "Add a library to import your images, or generate some."
           }
           actions={
             !hasActiveFilter(filters) ? (
@@ -498,24 +495,17 @@ export default function AllImagesPage() {
                 </ButtonLink>
               </>
             ) : (
-            <>
-              {/* Filters first, keeping the search; then the search itself. */}
-              {hasClearableFilter(filters) ? (
-                <Button variant="primary" onClick={() => setFilters(withoutFilters(filters))}>
-                  Clear filters
-                </Button>
-              ) : filters.tags.length > 0 ? (
-                <Button
-                  variant="primary"
-                  onClick={() =>
-                    setFilters({ ...filters, tags: [], lora: [], embedding: [], logic: DEFAULT_FILTERS.logic })
-                  }
-                >
-                  Clear search
-                </Button>
-              ) : null}
-              <ButtonLink to="/libraries">Go to Libraries</ButtonLink>
-            </>
+              empty.actions.map((a, i) =>
+                a.next ? (
+                  <Button key={a.kind} variant={i === 0 ? "primary" : undefined} onClick={() => setFilters(a.next!)}>
+                    {a.label}
+                  </Button>
+                ) : (
+                  <ButtonLink key={a.kind} to="/libraries">
+                    {a.label}
+                  </ButtonLink>
+                ),
+              )
             )
           }
         />

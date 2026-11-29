@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, imageById, imageByPath, sandbox } from "./helpers";
+import { API, imageById, imageByPath, libraries, sandbox } from "./helpers";
 
 const tiles = "[data-tile-index]";
 const SEARCH = "Search tags, characters, files, libraries…";
@@ -75,6 +75,27 @@ test("the search offers every tag holding the text, and files by name", async ({
   await file.click();
   await expect(page).toHaveURL(/[?&]name=filler(\+|%20)04(&|$)/);
   await expect(page.locator(tiles)).toHaveCount(10);
+});
+
+test("an empty gallery offers each way out: clear filters, all libraries, clear search", async ({ page, request }) => {
+  const [lib] = await libraries(request);
+  await page.goto(`/?library_id=${encodeURIComponent(lib._id)}&tags=any%3Ano_such_tag&min_score=5`);
+  const empty = page.getByText(/^Nothing in .+ matches your search with these filters$/);
+  await expect(empty).toBeVisible();
+  // A library-scoped search never sends you off to the Libraries page.
+  await expect(page.getByRole("link", { name: "Go to Libraries" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page).not.toHaveURL(/min_score/);
+  await expect(page.getByText(/^Nothing in .+ matches your search$/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Search all libraries" }).click();
+  await expect(page).not.toHaveURL(/library_id/);
+  await expect(page.getByText("Nothing matches your search")).toBeVisible();
+
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page).not.toHaveURL(/tags=/);
+  await expect(page.locator(tiles).first()).toBeVisible();
 });
 
 test("Ctrl+K finds an image by its file name and opens it", async ({ page }) => {
