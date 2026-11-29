@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
-import { BoilerplateVariantChip, useBoilerplateVariant } from "./BoilerplateVariant";
+import { ChevronDown } from "lucide-react";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useTagMarks } from "@/features/tags/hooks/useTagMarks";
 import { isIdentityTag } from "@/features/images/lib/identityHighlight";
@@ -203,75 +202,31 @@ export function TagFlow({ tags, trailing }: { tags: FlowTag[]; trailing?: React.
         {i < list.length - 1 && <span className="text-line-strong">, </span>}
       </React.Fragment>
     ));
-  const variant = useBoilerplateVariant();
-  const toggleBoilerplate = () => setShowBoilerplate((v) => !v);
-  const PILL =
-    "inline-flex items-center gap-0.5 h-5 px-1.5 rounded-full border text-2xs align-middle";
-  const boilerplateToggle =
-    boilerplate.length === 0 ? null : variant === "chip" ? (
-      // One chip either way, no verb: pressed, it opens sideways into the
-      // dimmed tags that follow it.
-      <button
-        type="button"
-        onClick={toggleBoilerplate}
-        aria-expanded={showBoilerplate}
-        className={`${PILL} ${
-          showBoilerplate
-            ? "border-line-strong bg-raised text-neutral-200 hover:text-neutral-100"
-            : "border-line text-faint hover:text-neutral-100 hover:border-line-strong"
-        }`}
-      >
-        {showBoilerplate ? (
-          <>
-            boilerplate
-            <ChevronLeft size={12} className="-mr-0.5" />
-          </>
-        ) : (
-          <>
-            {boilerplate.length} boilerplate
-            <ChevronRight size={12} className="-mr-0.5" />
-          </>
-        )}
-      </button>
-    ) : variant === "heading" && showBoilerplate ? null : (
-      <button
-        type="button"
-        onClick={toggleBoilerplate}
-        aria-expanded={showBoilerplate}
-        className={`${PILL} border-line text-faint hover:text-neutral-100 hover:border-line-strong`}
-      >
-        {showBoilerplate ? "fold boilerplate" : `+${boilerplate.length} boilerplate`}
-      </button>
-    );
-  // What every layout ends on: boilerplate (folded, or shown dimmed) and the
-  // add-tags pill.
-  const tail =
-    variant === "heading" && showBoilerplate ? (
-      // Open, it is one more group: its heading folds it back.
-      <>
+  // What every layout ends on: the add-tags pill, then boilerplate as one
+  // more group whose heading folds it away or opens it, its tags dimmed.
+  const tail = (
+    <>
+      {trailing}
+      {boilerplate.length > 0 && (
         <div className="mt-2 leading-normal">
           <button
             type="button"
-            onClick={toggleBoilerplate}
-            aria-expanded
+            onClick={() => setShowBoilerplate((v) => !v)}
+            aria-expanded={showBoilerplate}
             className="mb-0.5 flex items-baseline gap-1.5 text-2xs uppercase tracking-wide text-faint hover:text-neutral-200"
           >
             Boilerplate
             <span className="tabular-nums text-line-strong">{boilerplate.length}</span>
-            <ChevronUp size={11} className="self-center" />
+            <ChevronDown
+              size={11}
+              className={`self-center transition-transform ${showBoilerplate ? "rotate-180" : ""}`}
+            />
           </button>
-          <div className={`${RUN_TEXT} opacity-50`}>{run(boilerplate)}</div>
+          {showBoilerplate && <div className={`${RUN_TEXT} opacity-50`}>{run(boilerplate)}</div>}
         </div>
-        {trailing}
-      </>
-    ) : (
-      <>
-        {boilerplateToggle}
-        {showBoilerplate && <span className="opacity-50"> {run(boilerplate)}</span>}
-        {boilerplate.length > 0 && trailing && " "}
-        {trailing}
-      </>
-    );
+      )}
+    </>
+  );
   // The facet key is a filter: it leads, so a long list doesn't bury it.
   const facetKey = shownFacets.length > 0 && (
     <div className="flex flex-wrap gap-1.5 text-2xs">
@@ -294,7 +249,6 @@ export function TagFlow({ tags, trailing }: { tags: FlowTag[]; trailing?: React.
   const asked = groups ? groups.matched.length + groups.missed.length : 0;
   return (
     <div className="space-y-4">
-      <BoilerplateVariantChip />
       {groups ? (
         <>
           {/* How much of the prompt shows in the image, and what came unasked. */}
