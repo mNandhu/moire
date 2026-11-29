@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
 import { scanLabel, type Library } from "@/features/library/lib/libraries";
 
@@ -16,7 +17,27 @@ export function LibraryScopeTabs({
   value: string | undefined;
   onChange: (libraryId: string | undefined) => void;
 }) {
-  if (libraries.length < 2) return null;
+  const navRef = useRef<HTMLElement>(null);
+  const shown = useRef(false);
+  const many = libraries.length >= 2;
+  // The active tab is always in view, however it was picked (the search box,
+  // a link, Back): the row scrolls to it, the page doesn't move.
+  useEffect(() => {
+    const nav = navRef.current;
+    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !tab) return;
+    // Where the tab sits in the row's content, whatever the row's offset parent.
+    const left = tab.getBoundingClientRect().left - nav.getBoundingClientRect().left + nav.scrollLeft;
+    const right = left + tab.offsetWidth;
+    const pad = 24;
+    let to: number | null = null;
+    if (left - pad < nav.scrollLeft) to = left - pad;
+    else if (right + pad > nav.scrollLeft + nav.clientWidth) to = right + pad - nav.clientWidth;
+    // At once on the first paint; a glide when it changes after.
+    if (to !== null) nav.scrollTo({ left: Math.max(0, to), behavior: shown.current ? "smooth" : "auto" });
+    shown.current = true;
+  }, [value, many]);
+  if (!many) return null;
   const tabs = [
     { id: undefined, label: "All libraries", count: undefined, scan: undefined },
     ...libraries.map((l) => ({
@@ -28,6 +49,7 @@ export function LibraryScopeTabs({
   ];
   return (
     <nav
+      ref={navRef}
       className="flex gap-1 overflow-x-auto px-4 md:px-6 [scrollbar-width:none]"
       aria-label="Library"
     >
