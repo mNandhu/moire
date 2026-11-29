@@ -37,11 +37,17 @@ test("tags added in the viewer are saved as manual tags", async ({ page, request
   // In the tab bar, above the tags.
   await page.getByRole("button", { name: "Add tags" }).click();
   const input = panel.getByRole("combobox", { name: "Add tags" });
-  // The tag being typed is completed from the library's tags: Tab takes it.
+  // The tag being typed is completed from the library's tags: Enter (or
+  // Tab) takes the highlighted one rather than adding the fragment.
   await input.fill("e2e manual, smi");
   await expect(page.getByRole("option", { name: /^smile/ })).toBeVisible();
-  await input.press("Tab");
+  await input.press("Enter");
   await expect(input).toHaveValue("e2e manual, smile, ");
+  // Escape hides the list and keeps the text.
+  await input.fill("e2e manual, smi");
+  await input.press("Escape");
+  await expect(page.getByRole("option", { name: /^smile/ })).toHaveCount(0);
+  await expect(input).toHaveValue("e2e manual, smi");
   await input.fill("e2e manual, cozy");
   await input.press("Enter");
   await expect(panel.getByRole("link", { name: "e2e manual" })).toBeVisible();
@@ -54,6 +60,13 @@ test("tags added in the viewer are saved as manual tags", async ({ page, request
   await page.reload();
   await page.getByRole("tab", { name: /^Tags/ }).click();
   await expect(page.getByRole("tabpanel").getByRole("link", { name: "e2e manual" })).toBeVisible();
+
+  // Your own tags can be taken off again; the prompt's stay.
+  await page.getByRole("button", { name: "Add tags" }).click();
+  await panel.getByRole("button", { name: "Remove cozy" }).click();
+  await expect(panel.getByRole("link", { name: "cozy", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Remove smile" })).toHaveCount(0);
+  await expect.poll(async () => (await imageById(request, _id)).tags).not.toContain("manual:cozy");
 });
 
 test("a score set in the viewer sticks", async ({ page, request }) => {

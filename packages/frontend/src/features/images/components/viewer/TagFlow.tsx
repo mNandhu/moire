@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useTagMarks } from "@/features/tags/hooks/useTagMarks";
 import { isIdentityTag } from "@/features/images/lib/identityHighlight";
@@ -47,6 +47,7 @@ function tagDetail(t: FlowTag): string {
 // and blurred into everything else drawn lighter. Below this, a tag is dimmed.
 const UNSURE_BELOW = 0.5;
 const UNSURE_OPACITY = 0.55;
+const isMine = (t: FlowTag) => t.kind === "manual" || !!t.also?.includes("manual");
 const unsure = (t: FlowTag) => t.confidence != null && t.confidence < UNSURE_BELOW;
 
 // The side panel's background (tailwind `surface`): what a rainbow-outlined
@@ -117,7 +118,17 @@ function GroupHeading({
  * (features/tags/lib/tagColour.ts). Each tag opens its tag page (a character's, its
  * character page).
  */
-export function TagFlow({ tags }: { tags: FlowTag[] }) {
+export function TagFlow({
+  tags,
+  onRemove,
+  removable,
+}: {
+  tags: FlowTag[];
+  /** Removes your own copy of a tag (its bare name). */
+  onRemove?: (name: string) => void;
+  /** Show every remove button, not only on hover (while adding tags). */
+  removable?: boolean;
+}) {
   const { data: facets } = useTagFacets();
   const facetOf = useCallback(
     (raw: string): Facet | null => facets?.[tagName(raw).toLowerCase()] ?? null,
@@ -170,6 +181,7 @@ export function TagFlow({ tags }: { tags: FlowTag[] }) {
   const run = (list: FlowTag[]) =>
     list.map((t, i) => (
       <React.Fragment key={t.raw}>
+        <span className="group/tag relative">
         <Tooltip
           bubble
           side="up"
@@ -199,6 +211,23 @@ export function TagFlow({ tags }: { tags: FlowTag[] }) {
             )}
           </Link>
         </Tooltip>
+        {onRemove && isMine(t) && (
+          // A badge on the tag's corner: no room taken, nothing reflows.
+          <button
+            type="button"
+            // Focus stays where it was: blurring an empty add field closes
+            // it, and the tags shifting up would lose this click.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onRemove(tagName(t.raw))}
+            aria-label={`Remove ${t.label}`}
+            className={`absolute -right-2 -top-2 z-10 inline-flex h-4 w-4 items-center justify-center rounded-full border border-line bg-raised text-muted leading-none hover:border-red-400/60 hover:text-red-300 focus-visible:opacity-100 ${
+              removable ? "" : "opacity-0 group-hover/tag:opacity-100"
+            }`}
+          >
+            <X size={10} />
+          </button>
+        )}
+        </span>
         {i < list.length - 1 && <span className="text-line-strong">, </span>}
       </React.Fragment>
     ));

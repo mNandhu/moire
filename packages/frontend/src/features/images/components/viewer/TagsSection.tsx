@@ -4,7 +4,7 @@ import { Copy, Loader2, Plus, RotateCcw, Sparkles, X } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { aiJobLabel } from "@/features/ai/lib/ai";
 import { describeTask } from "@/features/activity/lib/backgroundTasks";
-import { applyTags } from "@/features/images/lib/imageMutations";
+import { applyTags, bulkManualTags } from "@/features/images/lib/imageMutations";
 import type { FlowTag } from "@/features/tags/lib/tags";
 import { useAiTagging } from "@/features/ai/hooks/useAiTagging";
 import { useBackgroundTasks } from "@/features/activity/hooks/useBackgroundTasks";
@@ -75,9 +75,18 @@ export function TagsSection({
   // Open for the image it was opened on: the next image starts closed.
   const [addingTo, setAddingTo] = useState<string | null>(null);
   const addOpen = addingTo === id;
+  const { push } = useToast();
+  const removeTag = async (name: string) => {
+    try {
+      await bulkManualTags([id], { remove: [name] });
+      onChange();
+    } catch (e) {
+      push(`Couldn't remove ${formatTag(name)}: ${errorText(e)}`, "error");
+    }
+  };
   // Your own tags are already here: no use suggesting them again.
   const mine = useMemo(
-    () => new Set(tags.filter((t) => t.kind === "manual" || t.also?.includes("manual")).map((t) => tagName(t.raw))),
+    () => new Set(tags.filter((t) => t.kind === "manual" || !!t.also?.includes("manual")).map((t) => tagName(t.raw))),
     [tags],
   );
 
@@ -131,7 +140,7 @@ export function TagsSection({
         <AddTagsField id={id} taken={mine} onAdded={onChange} onClose={() => setAddingTo(null)} />
       )}
       {!hasTags && <div className="text-xs text-faint">No tags yet.</div>}
-      <TagFlow key={id} tags={tags} />
+      <TagFlow key={id} tags={tags} onRemove={removeTag} removable={addOpen} />
     </section>
   );
 }
@@ -178,7 +187,8 @@ function AiTagStatus({
 }
 
 /** Adds manual tags, comma separated, with the library's tags suggested for
- * the one being typed: Tab (or Enter once arrowed to) takes a suggestion. */
+ * the one being typed: Tab or Enter takes the highlighted one; with the list
+ * shut (Escape), Enter adds what was typed. */
 function AddTagsField({
   id,
   taken,
@@ -208,7 +218,10 @@ function AddTagsField({
     [tagAgg, taken, typed],
   );
   const matches = useTagMatches(current, pool);
-  const listOpen = !!current && matches.length > 0;
+  // Escape hides the list for the text it was pressed on, keeping the text:
+  // Enter then adds exactly what was typed.
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const listOpen = !!current && matches.length > 0 && dismissed !== current;
   const take = (tag: string) => {
     setVal(`${val.slice(0, cut)}${cut ? " " : ""}${formatTag(tag)}, `);
     field.current?.focus();
@@ -217,8 +230,9 @@ function AddTagsField({
     matches,
     open: listOpen,
     onPick: (m) => take(m._id),
-    onClose: () => setVal(val.slice(0, cut)),
-    enter: "moved",
+    onClose: () => setDismissed(current),
+    // Open, the list owns Enter: it takes the highlighted match.
+    enter: "highlight",
     tab: true,
     resetKey: current,
   });
