@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Copy, Loader2, Plus, RotateCcw, Sparkles, X } from "lucide-react";
 import { errorText } from "@/lib/api";
@@ -12,6 +12,10 @@ import { useToast } from "@/components/ui/Toasts";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Input } from "@/components/ui/Input";
+import { useTagAggregate } from "@/features/tags/lib/queries";
+import { bareTagPool, canonicalName, formatTag, tagName } from "@/features/tags/lib/tags";
+import { useSuggestNav, useTagMatches } from "@/features/tags/hooks/useSuggestNav";
+import { TagSuggestList } from "@/features/tags/components/TagSuggestList";
 import { TagFlow } from "./TagFlow";
 import { TabActions, TAB_ACTION } from "./TabActions";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -68,9 +72,24 @@ export function TagsSection({
     ? "Starting…"
     : aiJobLabel(job ?? (jobId ? { status: "queued" } : null));
 
+  // Open for the image it was opened on: the next image starts closed.
+  const [addingTo, setAddingTo] = useState<string | null>(null);
+  const addOpen = addingTo === id;
+  // Your own tags are already here: no use suggesting them again.
+  const mine = useMemo(
+    () => new Set(tags.filter((t) => t.kind === "manual" || t.also?.includes("manual")).map((t) => tagName(t.raw))),
+    [tags],
+  );
+
   return (
     <section className="px-4 py-4 space-y-3">
       <TabActions>
+        {/* In the tab bar, which stays put: reachable however long the list. */}
+        {!addOpen && (
+          <button type="button" onClick={() => setAddingTo(id)} className={`${HEADER_ACTION} px-1.5`}>
+            <Plus size={12} /> Add tags
+          </button>
+        )}
         {/* While it runs, the status line below says so. */}
         {!busy &&
           (aiTagged ? (
@@ -108,10 +127,11 @@ export function TagsSection({
           cancelling={cancelling || job?.status === "cancelling"}
         />
       )}
+      {addOpen && (
+        <AddTagsField id={id} taken={mine} onAdded={onChange} onClose={() => setAddingTo(null)} />
+      )}
       {!hasTags && <div className="text-xs text-faint">No tags yet.</div>}
-      {/* Adding sits where the tags end, as one more pill in the run. One
-          place either way, so the open field survives the first tag. */}
-      <TagFlow key={id} tags={tags} trailing={<AddTags id={id} onAdded={onChange} />} />
+      <TagFlow key={id} tags={tags} />
     </section>
   );
 }
@@ -157,14 +177,20 @@ function AiTagStatus({
   );
 }
 
-/**
- * Manual tags: a small "Add tags" pill that opens into a field, so it costs
- * one line until used. Takes several at once, comma separated; stays open
- * after adding for more, and closes on Escape or when left empty.
- */
-function AddTags({ id, onAdded }: { id: string; onAdded: () => void }) {
+/** Adds manual tags, comma separated, with the library's tags suggested for
+ * the one being typed: Tab (or Enter once arrowed to) takes a suggestion. */
+function AddTagsField({
+  id,
+  taken,
+  onAdded,
+  onClose,
+}: {
+  id: string;
+  taken: ReadonlySet<string>;
+  onAdded: () => void;
+  onClose: () => void;
+}) {
   const { push } = useToast();
-  const [open, setOpen] = useState(false);
   const [val, setVal] = useState("");
   const [adding, setAdding] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -172,6 +198,30 @@ function AddTags({ id, onAdded }: { id: string; onAdded: () => void }) {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  // Suggestions are for the tag being typed: the text after the last comma.
+  const cut = val.lastIndexOf(",") + 1;
+  const current = val.slice(cut).trim();
+  const { data: tagAgg } = useTagAggregate({ includePrompt: true });
+  const typed = useMemo(() => new Set(tags.map(canonicalName)), [tags]);
+  const pool = useMemo(
+    () => bareTagPool(tagAgg ?? []).filter((t) => !taken.has(t._id) && !typed.has(t._id)),
+    [tagAgg, taken, typed],
+  );
+  const matches = useTagMatches(current, pool);
+  const listOpen = !!current && matches.length > 0;
+  const take = (tag: string) => {
+    setVal(`${val.slice(0, cut)}${cut ? " " : ""}${formatTag(tag)}, `);
+    field.current?.focus();
+  };
+  const nav = useSuggestNav({
+    matches,
+    open: listOpen,
+    onPick: (m) => take(m._id),
+    onClose: () => setVal(val.slice(0, cut)),
+    enter: "moved",
+    tab: true,
+    resetKey: current,
+  });
   const add = async () => {
     if (adding || !tags.length) return;
     setAdding(true);
@@ -187,20 +237,9 @@ function AddTags({ id, onAdded }: { id: string; onAdded: () => void }) {
       setAdding(false);
     }
   };
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-0.5 h-5 px-1.5 rounded-full border border-dashed border-line text-2xs text-muted hover:text-neutral-100 hover:border-line-strong align-middle"
-      >
-        <Plus size={11} /> Add tags
-      </button>
-    );
-  }
   return (
     <form
-      className="relative mt-1"
+      className="relative"
       onSubmit={(e) => {
         e.preventDefault();
         void add();
@@ -212,26 +251,38 @@ function AddTags({ id, onAdded }: { id: string; onAdded: () => void }) {
         value={val}
         onChange={(e) => setVal(e.target.value)}
         onKeyDown={(e) => {
+          if (nav.onKeyDown(e)) return;
           if (e.key === "Escape") {
             setVal("");
-            setOpen(false);
+            onClose();
           }
         }}
         onBlur={() => {
-          if (!val.trim() && !adding) setOpen(false);
+          if (!val.trim() && !adding) onClose();
         }}
         placeholder="Tags, comma separated"
         aria-label="Add tags"
         className="h-8 text-xs pr-9"
+        {...nav.ariaProps}
       />
       <button
         type="submit"
         disabled={adding || !tags.length}
-        className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted hover:bg-raised hover:text-neutral-100 disabled:opacity-40 disabled:pointer-events-none"
+        className="absolute right-1 top-4 -translate-y-1/2 rounded-md p-1.5 text-muted hover:bg-raised hover:text-neutral-100 disabled:opacity-40 disabled:pointer-events-none"
         aria-label="Add tags"
       >
         {adding ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
       </button>
+      {listOpen && (
+        <div className="absolute left-0 right-0 top-full z-30 mt-1">
+          <TagSuggestList
+            matches={matches}
+            active={nav.active}
+            onActive={nav.setActive}
+            onPick={(m) => take(m._id)}
+          />
+        </div>
+      )}
     </form>
   );
 }

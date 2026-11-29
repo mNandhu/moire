@@ -117,7 +117,7 @@ function GroupHeading({
  * (features/tags/lib/tagColour.ts). Each tag opens its tag page (a character's, its
  * character page).
  */
-export function TagFlow({ tags, trailing }: { tags: FlowTag[]; trailing?: React.ReactNode }) {
+export function TagFlow({ tags }: { tags: FlowTag[] }) {
   const { data: facets } = useTagFacets();
   const facetOf = useCallback(
     (raw: string): Facet | null => facets?.[tagName(raw).toLowerCase()] ?? null,
@@ -202,11 +202,10 @@ export function TagFlow({ tags, trailing }: { tags: FlowTag[]; trailing?: React.
         {i < list.length - 1 && <span className="text-line-strong">, </span>}
       </React.Fragment>
     ));
-  // What every layout ends on: the add-tags pill, then boilerplate as one
-  // more group whose heading folds it away or opens it, its tags dimmed.
+  // What every layout ends on: boilerplate as one more group, whose heading
+  // folds it away or opens it, its tags dimmed.
   const tail = (
     <>
-      {trailing}
       {boilerplate.length > 0 && (
         <div className="mt-2 leading-normal">
           <button
@@ -281,7 +280,6 @@ export function TagFlow({ tags, trailing }: { tags: FlowTag[]; trailing?: React.
               </div>
             ) : null,
           )}
-          {/* A div, not a p: the trailing add-tags field is a form. */}
           <div className={RUN_TEXT}>{tail}</div>
         </>
       ) : byFacet ? (
@@ -304,7 +302,6 @@ export function TagFlow({ tags, trailing }: { tags: FlowTag[]; trailing?: React.
         {facetKey}
         <div className={RUN_TEXT}>
           {run(kept)}
-          {kept.length > 0 && " "}
           {tail}
         </div>
         </>

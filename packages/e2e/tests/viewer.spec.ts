@@ -34,8 +34,14 @@ test("tags added in the viewer are saved as manual tags", async ({ page, request
   await page.goto(viewerUrl(_id));
   await page.getByRole("tab", { name: /^Tags/ }).click();
   const panel = page.getByRole("tabpanel");
-  await panel.getByRole("button", { name: "Add tags" }).click();
-  const input = panel.getByRole("textbox", { name: "Add tags" });
+  // In the tab bar, above the tags.
+  await page.getByRole("button", { name: "Add tags" }).click();
+  const input = panel.getByRole("combobox", { name: "Add tags" });
+  // The tag being typed is completed from the library's tags: Tab takes it.
+  await input.fill("e2e manual, smi");
+  await expect(page.getByRole("option", { name: /^smile/ })).toBeVisible();
+  await input.press("Tab");
+  await expect(input).toHaveValue("e2e manual, smile, ");
   await input.fill("e2e manual, cozy");
   await input.press("Enter");
   await expect(panel.getByRole("link", { name: "e2e manual" })).toBeVisible();
