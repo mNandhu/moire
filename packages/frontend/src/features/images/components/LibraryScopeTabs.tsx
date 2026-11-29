@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
-import { scanLabel, type Library } from "@/features/library/lib/libraries";
+import { scanLabel, useLibraryShownCounts, type Library } from "@/features/library/lib/libraries";
 
 /**
  * Which libraries the gallery shows: all of them (the default, newest first)
@@ -20,6 +20,7 @@ export function LibraryScopeTabs({
   const navRef = useRef<HTMLElement>(null);
   const shown = useRef(false);
   const many = libraries.length >= 2;
+  const { data: shownCounts, isPlaceholderData } = useLibraryShownCounts(libraries, many);
   // The active tab is always in view, however it was picked (the search box,
   // a link, Back): the row scrolls to it, the page doesn't move.
   useEffect(() => {
@@ -43,7 +44,9 @@ export function LibraryScopeTabs({
     ...libraries.map((l) => ({
       id: l._id as string | undefined,
       label: l.name || l.path,
-      count: l.indexed_count,
+      // What its gallery would show; the scanned count until that answers.
+      // (A library the last answer predates keeps its scanned count too.)
+      count: shownCounts && (l._id in shownCounts || !isPlaceholderData) ? (shownCounts[l._id] ?? 0) : l.indexed_count,
       scan: l.scanning ? scanLabel(l) : undefined,
     })),
   ];

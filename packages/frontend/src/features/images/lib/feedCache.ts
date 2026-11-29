@@ -17,6 +17,7 @@ import { IMAGE_SIZES_KEY, IMAGE_STATS_KEY, imageEmbeddingsQuery, imageLorasQuery
 import { TAGS_KEY } from "@/features/tags/lib/queries";
 import type { FeedItem, ImageDetail, ImageFields } from "./imageFilter";
 import { IMAGE_FEED_PREFIX, IMAGE_GROUPS_PREFIX, IMAGE_PICKS_PREFIX, imageDocKey, type FeedPage } from "./imageApi";
+import { LIBRARY_SHOWN_KEY } from "@/features/library/lib/libraries";
 
 // The cache keys live with the fetchers (imageApi.ts); re-exported for
 // the readers that patch through here.
@@ -303,6 +304,8 @@ export function invalidateFeeds(qc: QueryClient): void {
   qc.invalidateQueries({ queryKey: IMAGE_GROUPS_PREFIX });
   qc.invalidateQueries({ queryKey: TAGS_KEY });
   qc.invalidateQueries({ queryKey: IMAGE_STATS_KEY });
+  // The library tabs count what the gallery shows: quarantine moves them.
+  qc.invalidateQueries({ queryKey: LIBRARY_SHOWN_KEY });
   // Facet counts follow the view (quarantined or not), so quarantine moves
   // them too; each prefix covers both views.
   for (const key of [imageModelsQuery.queryKey, imageLorasQuery.queryKey, imageEmbeddingsQuery.queryKey, IMAGE_SIZES_KEY]) {

@@ -331,3 +331,28 @@ async def test_ai_tagging_that_hides_an_image_is_seen_at_once(client, seed):
     )
     image_tags.end_bulk_writes(refresh=True)
     assert await _tag_ids(client) == set()
+
+
+async def test_library_counts_show_what_the_gallery_would(client, seed):
+    _library(seed)
+    seed("L2:general", library_id="L2", tags=("1girl",), rating="general")
+    seed(
+        "L2:quarantined",
+        library_id="L2",
+        tags=("1girl",),
+        rating="general",
+        quarantined=True,
+    )
+
+    async def counts():
+        resp = await client.get("/libraries/shown-counts")
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    # Off: everything out of quarantine.
+    assert await counts() == {"L1": 5, "L2": 1}
+    # On: only what the filter lets through, never a hint of the rest.
+    await _set(client, "general")
+    assert await counts() == {"L1": 1, "L2": 1}
+    await _set(client, "sensitive")
+    assert await counts() == {"L1": 2, "L2": 1}

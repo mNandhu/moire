@@ -106,6 +106,26 @@ export function useLibraries({ poll = true, idleMs = false }: { poll?: boolean; 
   });
 }
 
+/** Under the list's key, so whatever refetches the list refetches it too. */
+export const LIBRARY_SHOWN_KEY = [...LIBRARIES_KEY, "shown-counts"] as const;
+
+/**
+ * Each library's image count as the gallery shows it, by id: quarantine and
+ * the sensitivity filter applied, so a tab never hints at what the filter
+ * hides (`indexed_count` is every file scanned). Read again whenever a
+ * scan moves a library's own count; quarantine and the filter refetch it
+ * by key. Until it answers, the scanned count stands in.
+ */
+export function useLibraryShownCounts(libraries: readonly Library[], enabled: boolean) {
+  const moved = libraries.map((l) => `${l._id}=${l.indexed_count ?? 0}`).join(",");
+  return useQuery({
+    queryKey: [...LIBRARY_SHOWN_KEY, moved],
+    queryFn: ({ signal }) => api<Record<string, number>>("/api/v1/libraries/shown-counts", { signal }),
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
 /** Calls `fn(previous, next)` after every read of the list, `previous` being
  * the one before (undefined on the first). Derives scan transitions from query
  * data instead of a second poller. */

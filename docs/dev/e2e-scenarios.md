@@ -22,7 +22,7 @@ Scenarios worth testing end to end, for the Playwright suite in `packages/e2e` (
 
 ## Still to cover
 
-Removing and renaming tags, the gallery search's character, library and checkpoint rows (the sandbox's characters need the tagger's word list), rules, the rest of the Outfits page (editing, deleting, hiding a shared one), the Generations page and the rest of the batch view, Remix, the rest of phone width (swipes on the viewer stage, the gallery), the empty library (Overview's Add library and Generate; the sandbox always has a library, so only `LatestSession.test.tsx` covers it), the Tags page grid filling its last row before Show more (only `gridFill.test.ts` covers the rounding), the image view's Boilerplate group opening and folding (no sandbox image carries a boilerplate tag).
+Removing and renaming tags, the library tabs counting only what the sensitivity filter shows (the sandbox has one library, so no tabs; `test_sensitivity_filter_integration.py` covers the counts), the gallery search's character, library and checkpoint rows (the sandbox's characters need the tagger's word list), rules, the rest of the Outfits page (editing, deleting, hiding a shared one), the Generations page and the rest of the batch view, Remix, the rest of phone width (swipes on the viewer stage, the gallery), the empty library (Overview's Add library and Generate; the sandbox always has a library, so only `LatestSession.test.tsx` covers it), the Tags page grid filling its last row before Show more (only `gridFill.test.ts` covers the rounding), the image view's Boilerplate group opening and folding (no sandbox image carries a boilerplate tag).
 
 ## Generate: Tags by part, Clear and Undo
 

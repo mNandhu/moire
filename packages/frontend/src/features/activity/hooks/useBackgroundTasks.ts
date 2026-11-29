@@ -9,7 +9,7 @@ import {
   type EndedCounts,
 } from "@/features/activity/lib/backgroundTasks";
 import { AI_COVERAGE_KEY } from "@/features/images/lib/queries";
-import { LIBRARIES_KEY } from "@/features/library/lib/libraries";
+import { LIBRARIES_KEY, LIBRARY_SHOWN_KEY } from "@/features/library/lib/libraries";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
 import { AI_STATUS_KEY, cancelJobMessage, postAiJobCancel } from "@/features/ai/lib/ai";
 import { SENSITIVITY_KEY } from "@/features/tags/lib/sensitivityQueries";
@@ -101,8 +101,10 @@ export function useRefreshOnFinish() {
       // every loaded gallery page either: the server counts the runs that
       // may have (many images, or the hidden ones) as "ai_job_bulk".
       void qc.invalidateQueries({ queryKey: SENSITIVITY_KEY });
-      if (qc.getQueryData<SensitivityState>(SENSITIVITY_KEY)?.max_level && ended.has("ai_job_bulk"))
-        invalidateFeeds(qc);
+      const filtered = !!qc.getQueryData<SensitivityState>(SENSITIVITY_KEY)?.max_level;
+      if (filtered && ended.has("ai_job_bulk")) invalidateFeeds(qc);
+      // A small run can still bring an image into view: the tab counts are cheap.
+      else if (filtered) void qc.invalidateQueries({ queryKey: LIBRARY_SHOWN_KEY });
     }
     if (ended.has("reproject")) {
       // Prompt tags were re-derived: the open image and the gallery show them.

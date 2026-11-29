@@ -20,9 +20,9 @@ from ...core.config import settings
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
 from .. import activity
-from ..images import delete as image_delete
+from ..images import delete as image_delete, visibility as image_visibility
 from . import nesting as library_nesting, watch as library_watch
-from ..tags import index as tag_index
+from ..tags import index as tag_index, sensitivity_filter
 from .scanner import cancel_scan, restart_scan, scan_library_async
 from .storage_fs import delete_by_prefix
 
@@ -43,6 +43,29 @@ LIST_COLS = (
     t.libraries.c.watch_enabled,
     t.libraries.c.last_event_at,
 )
+
+
+async def shown_counts() -> dict[str, int]:
+    """Each library's images as its gallery tab shows them: out of
+    quarantine and within the sensitivity filter, so a tab's number never
+    gives away what the filter keeps out of view (``indexed_count`` is every
+    file scanned). One grouped read over every image, kept in the tag
+    index's derived cache, which scans, deletes, quarantine, tag writes and
+    the filter itself clear; keyed by the filter's level too."""
+    return await tag_index.cached(
+        "derived", ("library-shown", sensitivity_filter.max_level()), _shown_counts
+    )
+
+
+async def _shown_counts() -> dict[str, int]:
+    im = t.images.c
+    async with async_conn() as conn:
+        rows = await conn.execute(
+            sa.select(im.library_id, sa.func.count())
+            .where(image_visibility.visible())
+            .group_by(im.library_id)
+        )
+        return {lib: n for lib, n in rows}
 
 
 class BadPath(ValueError):

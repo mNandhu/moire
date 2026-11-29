@@ -102,6 +102,7 @@ describe("useLibraryWrites", () => {
     ["image-groups"],
     ["tags"],
     ["image-stats"],
+    ["libraries", "shown-counts"],
     ["image-models"],
     ["image-loras"],
     ["image-embeddings"],

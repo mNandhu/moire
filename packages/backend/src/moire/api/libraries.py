@@ -22,6 +22,13 @@ async def list_libraries():
     return await library_ops.listing()
 
 
+@router.get("/shown-counts")
+async def shown_counts():
+    """Each library's image count as the gallery shows it (the sensitivity
+    filter and quarantine applied), by library id."""
+    return await library_ops.shown_counts()
+
+
 @router.post("/discover")
 async def discover_libraries(body: LibraryDiscoverIn):
     """Dry run for the Add Library dialog: the libraries that adding `paths`
