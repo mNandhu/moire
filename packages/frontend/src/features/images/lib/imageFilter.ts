@@ -456,8 +456,10 @@ export function leaveGroupLabel(f: Filters, names: GalleryNames = {}): string {
 }
 
 /** Whether any filter axis is set (vs the empty default feed): whatever the
- * URL codec writes beyond the view settings (match logic, order, grouping),
- * so a new axis counts as soon as it is serialized. */
+ * URL codec writes beyond the view settings (order, grouping, and the
+ * search's Match any, written only when not the default), so a new axis
+ * counts as soon as it is serialized. The prompt search's own Match any is
+ * written only beside prompt terms, which count anyway. */
 export function hasActiveFilter(f: Filters): boolean {
   const sp = serializeFilters({ ...f, sort: DEFAULT_FILTERS.sort, group: false });
   sp.delete("logic");

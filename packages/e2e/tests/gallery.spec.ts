@@ -312,6 +312,25 @@ test("Random image opens a random image and steps through more of them", async (
   await expect(page).not.toHaveURL(/\/image\//);
   await page.keyboard.press("r");
   await expect(page).toHaveURL(/\/image\//);
+
+  // R in the view picks again in place, opened from a tile too, and one
+  // Escape still lands back on the gallery.
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/\/image\//);
+  await page.locator(tiles).first().click();
+  await expect(page).toHaveURL(/\/image\//);
+  await expect(page.getByRole("button", { name: "Next", exact: true })).toBeEnabled();
+  const opened = new URL(page.url()).pathname;
+  const picked = page.waitForResponse((r) => r.url().includes("/api/v1/images/random"));
+  await page.keyboard.press("r");
+  expect((await picked).ok()).toBe(true);
+  // Never the image already open.
+  await expect.poll(() => new URL(page.url()).pathname).not.toBe(opened);
+  await expect(page).toHaveURL(/\/image\//);
+  await expect(page.getByRole("button", { name: "Next", exact: true })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator(tiles).first()).toBeVisible();
 });
 
 test("the filter panel stays open while filters are picked, a Made range among them", async ({ page }) => {

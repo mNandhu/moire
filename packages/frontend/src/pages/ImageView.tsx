@@ -20,6 +20,7 @@ import { ImageCharacters } from "@/features/images/components/viewer/ImageCharac
 import { parseFilters, serializeFiltersForPeek } from "@/features/images/lib/imageFilter";
 import { fetchImage, markImageViewed } from "@/features/images/lib/imageApi";
 import { IMAGE_DOC_STALE_MS, useImageStepper } from "@/features/images/hooks/useImageStepper";
+import { useLucky } from "@/features/images/hooks/useLucky";
 import { fetchWorkflow, workflowClipboardText } from "@/features/metadata/lib/rules";
 import {
   setScore as apiSetScore,
@@ -90,6 +91,9 @@ export default function ImageView() {
   // Somewhere for a strip: the image is in the list, and on a phone the open
   // details sheet doesn't cover the strip's place.
   const stripPossible = index >= 0 && !(phone && infoOpen);
+  // R: another random image of the filter the view was opened with (none: any
+  // image), in place, whichever page opened the view.
+  const { feelLucky } = useLucky(filters, undefined, { inView: true, current: id });
   // Current image document (full doc with tags/rating); refetched after edits.
   const { data, refetch, dataUpdatedAt, error } = useQuery({
     queryKey: imageDocKey(id!),
@@ -245,6 +249,13 @@ export default function ImageView() {
         run: (e) => {
           e.preventDefault();
           goBack();
+        },
+      },
+      {
+        ...IMAGE.lucky,
+        run: (e) => {
+          e.preventDefault();
+          if (!e.repeat) void feelLucky();
         },
       },
       // Curation acts on the image on screen. While the view is held mid-swap

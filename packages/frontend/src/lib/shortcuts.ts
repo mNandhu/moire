@@ -76,6 +76,7 @@ export const IMAGE = {
   quarantine: { keys: QUARANTINE_KEYS, label: "X / Del", desc: "Quarantine (or restore) it" },
   back: { keys: ["Escape"], label: "Esc", desc: "Back to the gallery" },
   filmstrip: { keys: ["f", "F"], label: "F", desc: "Show or hide the filmstrip" },
+  lucky: { keys: ["r", "R"], label: "R", desc: "Open a random image" },
 } satisfies Record<string, ShortcutSpec>;
 
 /** Whether a step key goes back (the rest go forward). */
