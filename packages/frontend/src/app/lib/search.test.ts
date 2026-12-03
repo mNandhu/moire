@@ -74,7 +74,7 @@ describe("search rows", () => {
     expect(w.href).toBe("/generate?workflow=g1");
     expect(generationItems([batch(7, "Hu Tao beach")])[0]).toMatchObject({ href: "/generations/7", hint: "4 images" });
     expect(libraryItems([{ _id: "l1", path: "/pics" }, { _id: "l2", path: "/old", deleting: true }])).toHaveLength(1);
-    expect(resourceItems("loras", [{ name: "detail", count: 2 }])[0].href).toBe("/?logic=and&lora=detail");
+    expect(resourceItems("loras", [{ name: "detail", count: 2 }])[0].href).toBe("/?lora=detail");
     expect(resourceItems("checkpoints", [{ name: "pony", count: 2 }])[0].href).toContain("model=pony");
   });
 });

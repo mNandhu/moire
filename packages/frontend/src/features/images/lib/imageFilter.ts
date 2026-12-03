@@ -335,15 +335,16 @@ export function serializeFilters(f: Filters): URLSearchParams {
   const filters = normalizeFilters(f);
   const sp = new URLSearchParams();
   filters.tags.forEach((t) => sp.append("tags", t));
-  if (filters.logic) sp.set("logic", filters.logic);
+  // "and" is the default on both ends, so only "or" is written.
+  if (filters.logic === "or") sp.set("logic", "or");
   if (filters.libraryId) sp.set("library_id", filters.libraryId);
   if (filters.noTags) sp.set("no_tags", "1");
   if (filters.noAiTags) sp.set("no_ai_tags", "1");
   if (filters.aiTagged) sp.set("ai_tagged", "1");
   if (filters.quarantined) sp.set("quarantined", "1");
   filters.promptTerms.forEach((t) => sp.append("pterms", t));
-  if (filters.promptTerms.length && filters.promptLogic)
-    sp.set("plogic", filters.promptLogic);
+  if (filters.promptTerms.length && filters.promptLogic === "or")
+    sp.set("plogic", "or");
   if (filters.model) sp.set("model", filters.model);
   filters.lora.forEach((n) => sp.append("lora", n));
   filters.embedding.forEach((n) => sp.append("embedding", n));
