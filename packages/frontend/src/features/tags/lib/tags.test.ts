@@ -105,6 +105,10 @@ describe("formatSearchTag", () => {
     expect(formatSearchTag("manual:cat")).toBe("cat");
     expect(formatSearchTag("cat")).toBe("cat");
   });
+  it("spells a merged entry with spaces, like any other tag", () => {
+    expect(formatSearchTag("any:hair_bow")).toBe("hair bow");
+    expect(formatSearchTag("any:^_^")).toBe("^_^");
+  });
 });
 
 describe("tagFlow", () => {

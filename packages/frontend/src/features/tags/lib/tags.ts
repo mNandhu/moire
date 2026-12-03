@@ -138,8 +138,7 @@ export function toPromptText(tags: readonly string[], weights?: PromptWeights | 
  * the gallery search deals in `any:`; everywhere else uses formatTag.
  */
 export function formatSearchTag(raw: string): string {
-  if (raw.startsWith(ANY_PREFIX)) return raw.slice(ANY_PREFIX.length);
-  return formatTag(raw);
+  return formatTag(raw.startsWith(ANY_PREFIX) ? raw.slice(ANY_PREFIX.length) : raw);
 }
 
 export type PartitionedTags = {
