@@ -58,7 +58,7 @@ export function serverQuery(text: string, kind: "file" | "promptText"): string |
 
 /**
  * The rows for typed text. A tag spelled exactly as typed leads; then
- * "every tag holding it" (a partial match, when more than one tag does),
+ * "every tag holding it" (a partial match, unless it only repeats a tag row),
  * characters whose name holds it, the other tags, then libraries, loras,
  * embeddings, outfits and checkpoints, and last the file-name and prompt
  * rows (the server answers after the rest, so they land where they move no
@@ -84,25 +84,39 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
       : [...ofKind].sort((a, b) => b.count - a.count).slice(0, MAX_ROWS);
     return fresh(rows.map((r) => withSource(r)));
   }
-  if (isTagPattern(q)) return fresh([partialRow(q, src.tags, 1)].filter((r) => r !== null));
+  if (isTagPattern(q)) {
+    const typed = partialMatch(q, src.tags);
+    return typed ? fresh([typed.row]) : [];
+  }
 
   const chars = fresh(characterRows(q, src.characters)).slice(0, MAX_ROWS);
   const charNames = new Set(chars.flatMap((c) => src.characters.find((x) => c._id === RESOURCE_PREFIXES.character + x.tag)?.names.map(norm) ?? []));
   const tags = src.tagRows.filter((t) => !charNames.has(norm(bare(t._id)))).map((t) => ({ ...t, source: "Tag" }));
   const exact = tags.length && norm(bare(tags[0]._id)) === norm(q) ? tags.slice(0, 1) : [];
-  const partial = fresh([partialRow(q, src.tags, 2, charNames)].filter((r) => r !== null));
   const libs = fresh(libraryRows(q, src.libraries)).slice(0, MAX_ROWS);
   const res = fresh(
     fuzzyRank(q, src.resources, (r) => r.label ?? r._id.slice(r._id.indexOf(":") + 1), MAX_ROWS).map((r) => withSource(r)),
   );
   const server = fresh([...fileRow(q, src.files), ...promptRow(q, src.prompts)]);
-  const [shownChars, rest, shownLibs, shownRes] = shareRows(
-    // Tags first, so a common word still lists its tags before more libraries.
-    [chars, tags.slice(exact.length), libs, res],
-    [1, 0, 2, 3],
-    MAX_ROWS - exact.length - partial.length - server.length,
-  );
-  return [...exact, ...partial, ...shownChars, ...rest, ...shownLibs, ...shownRes, ...server];
+  const lay = (partial: TagSuggestion[]) => {
+    const [shownChars, rest, shownLibs, shownRes] = shareRows(
+      // Tags first, so a common word still lists its tags before more libraries.
+      [chars, tags.slice(exact.length), libs, res],
+      [1, 0, 2, 3],
+      MAX_ROWS - exact.length - partial.length - server.length,
+    );
+    return [...exact, ...partial, ...shownChars, ...rest, ...shownLibs, ...shownRes, ...server];
+  };
+  // The partial match, unless the one tag it covers is listed anyway: then
+  // it would only repeat that row.
+  const partial = partialMatch(q, src.tags, charNames);
+  if (!partial || src.selected.has(partial.row._id)) return lay([]);
+  if (partial.names.length === 1) {
+    const without = lay([]);
+    const only = norm(partial.names[0]);
+    if (without.some((r) => r.source === "Tag" && norm(bare(r._id)) === only)) return without;
+  }
+  return lay([partial.row]);
 }
 
 /** `lists` cut to share `budget` rows: each gets up to KIND_ROWS, then the
@@ -125,15 +139,15 @@ function withSource(r: TagSuggestion): TagSuggestion {
   return kind ? { ...r, source: TERM_KINDS[kind].label } : r;
 }
 
-/** Every tag `q` (a pattern, or text a tag holds) matches, as one row, when
- * at least `min` distinct tags do besides the names of characters already
- * offered (`shown`, in `norm` form); its detail names the commonest. */
-function partialRow(
+/** Every tag `q` (a pattern, or text a tag holds) matches, as one row (its
+ * detail names the commonest), with the names it covers besides those of
+ * characters already offered (`shown`, in `norm` form); null when that
+ * leaves none. */
+function partialMatch(
   q: string,
   tags: readonly TagSuggestion[],
-  min: number,
   shown: ReadonlySet<string> = new Set(),
-): TagSuggestion | null {
+): { row: TagSuggestion; names: string[] } | null {
   const pattern = q.includes("*") ? q : containsPattern(q);
   if (!isTagPattern(pattern)) return null;
   const test = patternMatcher(pattern);
@@ -142,16 +156,18 @@ function partialRow(
     const name = bare(t._id);
     if (test(name)) counts.set(name, Math.max(counts.get(name) ?? 0, t.count));
   }
-  if ([...counts.keys()].filter((n) => !shown.has(norm(n))).length < min) return null;
+  const names = [...counts.keys()].filter((n) => !shown.has(norm(n)));
+  if (!names.length) return null;
   const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, PARTIAL_EXAMPLES).map(([n]) => formatTag(n));
   const more = counts.size - top.length;
-  return {
+  const row = {
     _id: pattern,
     count: 0,
     source: "Partial",
     label: q.includes("*") ? q : formatTag(q),
     detail: `${counts.size.toLocaleString()} ${counts.size === 1 ? "tag" : "tags"}: ${top.join(", ")}${more > 0 ? ", …" : ""}`,
   };
+  return { row, names };
 }
 
 /** Characters any of whose names holds `q` (all of them, most images first,

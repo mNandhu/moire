@@ -39,6 +39,18 @@ describe("gallery search suggestions", () => {
     expect(rows.find((r) => r.source === "Library")?._id).toBe("library:Sakura shots");
   });
 
+  it("leaves out a partial match that would only repeat its one tag's row", () => {
+    // Only sakura_taisen holds `taise`, and its own row is listed.
+    expect(ids("taise")).toContain("any:sakura_taisen");
+    expect(ids("taise")).not.toContain("*taise*");
+  });
+
+  it("keeps a partial match for one tag the list doesn't show", () => {
+    // Its tag row pushed out (here: none ranked), the partial match stands in.
+    const rows = gallerySuggestions("taise", src("taise", { tagRows: [] }));
+    expect(rows[0]).toMatchObject({ _id: "*taise*", source: "Partial", detail: "1 tag: sakura taisen" });
+  });
+
   it("puts a tag spelled exactly as typed first", () => {
     expect(ids("sky")[0]).toBe("any:sky");
   });
