@@ -76,6 +76,7 @@ export const IMAGE = {
   quarantine: { keys: QUARANTINE_KEYS, label: "X / Del", desc: "Quarantine (or restore) it" },
   back: { keys: ["Escape"], label: "Esc", desc: "Back to the gallery" },
   filmstrip: { keys: ["f", "F"], label: "F", desc: "Show or hide the filmstrip" },
+  rows: { keys: ["ArrowDown", "ArrowUp"], label: "↓ ↑", desc: "Into its batch's row, or back to the feed" },
   lucky: { keys: ["r", "R"], label: "R", desc: "Open a random image" },
 } satisfies Record<string, ShortcutSpec>;
 

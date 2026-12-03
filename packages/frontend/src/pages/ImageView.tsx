@@ -17,7 +17,8 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Ban, Download, EyeOff, FolderOpen
 import { imageFileUrl } from "@/lib/media";
 import { useToast } from "@/components/ui/Toasts";
 import { ImageCharacters } from "@/features/images/components/viewer/ImageCharacters";
-import { parseFilters, serializeFiltersForPeek } from "@/features/images/lib/imageFilter";
+import { parseFilters } from "@/features/images/lib/imageFilter";
+import { useBatchRows, useFoldedBatches } from "@/features/images/hooks/useBatchRows";
 import { fetchImage, markImageViewed } from "@/features/images/lib/imageApi";
 import { IMAGE_DOC_STALE_MS, useImageStepper } from "@/features/images/hooks/useImageStepper";
 import { useLucky } from "@/features/images/hooks/useLucky";
@@ -44,7 +45,8 @@ import { DetailTabs } from "@/features/images/components/viewer/DetailTabs";
 import { CharacterHoverProvider } from "@/features/images/components/viewer/CharacterHover";
 import { TagsSection } from "@/features/images/components/viewer/TagsSection";
 import { ImagePath } from "@/features/images/components/viewer/ImagePath";
-import { FILMSTRIP_ROOM, FilmStrip } from "@/features/images/components/viewer/FilmStrip";
+import { FILMSTRIP_ROOM } from "@/features/images/components/viewer/FilmStrip";
+import { FilmStripRows } from "@/features/images/components/viewer/FilmStripRows";
 import { useLocalPref } from "@/hooks/useLocalPref";
 
 import { OVERLAY_BTN, ViewContext } from "@/features/images/components/viewer/ImageViewLoading";
@@ -85,12 +87,16 @@ export default function ImageView() {
   // Image filter carried in the URL, drives the shared Image feed so the
   // pages the gallery already fetched are reused here (no separate paging code).
   const filters = useMemo(() => parseFilters(searchParams), [searchParams]);
+  // Batches the view has read show as one tile in the feed (see useBatchRows).
+  const folded = useFoldedBatches(routeId);
   const { id, shown, pending, index, list, fileUrl, goPrev, goNext, goBack, hasMore, jumpTo, loadMore } =
-    useImageStepper(filters, routeId);
+    useImageStepper(filters, routeId, folded.batchFrom ? undefined : folded.fold);
   const [stripOn, setStripOn] = useLocalPref("imageView:filmstrip", true);
-  // Somewhere for a strip: the image is in the list, and on a phone the open
-  // details sheet doesn't cover the strip's place.
-  const stripPossible = index >= 0 && !(phone && infoOpen);
+  // Somewhere for a strip: the image is in the list (or, just into its
+  // batch, the rows have the feed it came from and the batch's members while
+  // the batch's list loads), and on a phone the open details sheet doesn't
+  // cover the strip's place.
+  const stripPossible = (index >= 0 || !!folded.batchFrom) && !(phone && infoOpen);
   // R: another random image of the filter the view was opened with (none: any
   // image), in place, whichever page opened the view.
   const { feelLucky } = useLucky(filters, undefined, { inView: true, current: id });
@@ -224,6 +230,18 @@ export default function ImageView() {
     setThumbFailed(false);
   }, [thumbUrl]);
 
+  // The filmstrip's rows: the feed, and the open image's batch under it.
+  const { feedRow, batchRow, inTheBatch, batchKey, batchScope, move } = useBatchRows({
+    id,
+    routeId,
+    doc: data,
+    filters,
+    stepper: { items: list, index, onPick: jumpTo, loadMore },
+    pending,
+    thumbUrl,
+    folded,
+  });
+
   // This view IS the overlay, so it keeps listening while one is open.
   useHotkeys(
     [
@@ -242,6 +260,13 @@ export default function ImageView() {
           // Held down, F would flicker the strip on and off.
           if (e.repeat || !stripPossible) return;
           setStripOn((on) => !on);
+        },
+      },
+      {
+        ...IMAGE.rows,
+        run: (e) => {
+          // With nowhere to go, the key does what it would.
+          if (move(e.key === "ArrowDown")) e.preventDefault();
         },
       },
       {
@@ -379,7 +404,8 @@ export default function ImageView() {
   const stageH = shown?.height ?? data?.height;
   // On a phone the open details sheet covers the strip's place.
   const stripShown = stripOn && stripPossible;
-  // What the stage keeps clear at its foot: the phone sheet's peek, or the filmstrip.
+  // What the stage keeps clear at its foot: the phone sheet's peek, or the
+  // filmstrip's feed row (the batch's row under it runs off the screen).
   const stageInset = phone && infoOpen ? SHEET_PEEK : stripShown ? `${FILMSTRIP_ROOM}px` : "0px";
 
   return (
@@ -560,7 +586,7 @@ export default function ImageView() {
           >
             {stripShown && (
               <div className="min-w-0 flex-1">
-                <FilmStrip items={list} index={index} onPick={jumpTo} loadMore={loadMore} />
+                <FilmStripRows feedRow={feedRow} batchRow={batchRow} inTheBatch={inTheBatch} batchKey={batchKey} />
               </div>
             )}
             {/* Strip toggle: quiet, beside the strip, never over a tile; F does the same. */}
@@ -709,7 +735,7 @@ export default function ImageView() {
                           width={data.width ?? undefined}
                           height={data.height ?? undefined}
                           onCopyAll={() => void copyWorkflow()}
-                          batchScope={serializeFiltersForPeek(filters)}
+                          batchScope={batchScope}
                           thumbUrl={data.thumb_url}
                           genBatch={data.gen_batch}
                         />

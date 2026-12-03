@@ -30,7 +30,12 @@ const NO_PAGES = { hasNextPage: false, isFetchingNextPage: false, fetchNextPage:
  * ahead, stepping, and leaving the view. Opened with a list of its own (see
  * `StepListContext`, e.g. from Generate), it steps through just that list.
  */
-export function useImageStepper(filters: Filters, routeId: string | undefined) {
+export function useImageStepper(
+  filters: Filters,
+  routeId: string | undefined,
+  /** Folds the walk: batch-mates as one tile (see useFoldedBatches). */
+  fold?: <T extends { _id: string }>(items: readonly T[]) => readonly T[],
+) {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -88,7 +93,8 @@ export function useImageStepper(filters: Filters, routeId: string | undefined) {
   const steps = useSteps(location);
   const query = useImageFeed(filters, PAGE_LIMIT, !steps);
   const feed = steps ? { ...NO_PAGES, items: steps } : query;
-  const list = feed.items;
+  const items = feed.items;
+  const list = useMemo(() => (fold ? (fold(items) as typeof items) : items), [items, fold]);
   const index = useMemo(
     () => (routeId ? list.findIndex((x) => x._id === routeId) : -1),
     [routeId, list],

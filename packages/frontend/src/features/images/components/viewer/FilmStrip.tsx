@@ -5,9 +5,12 @@ import { smallThumb } from "@/lib/media";
 import { imageFileName } from "@/features/ai/lib/ai";
 import { centreOf, stripWindow, tileLeft, type StripMetrics } from "@/features/images/lib/filmstrip";
 
-/** Strip height (the thumbnails' box), and how much room the stage gives it. */
-const TILE_H = 52;
+/** A row's height (its thumbnails' box), and how much room the stage gives the strip. */
+export const FILMSTRIP_ROW = 52;
 export const FILMSTRIP_ROOM = 76;
+// Tiles and the row grow and shrink together when a row changes size.
+const RESIZE = "320ms cubic-bezier(0.22, 1, 0.36, 1)";
+const SIZE_MOTION = `left ${RESIZE}, width ${RESIZE}, height ${RESIZE}, opacity 200ms`;
 // Tiles rendered either side of the current one; the rest of the feed is not
 // in the DOM, so a long feed costs nothing.
 const REACH = 40;
@@ -21,8 +24,10 @@ const PAGE_AHEAD = 15;
 const LINE_PX = 16;
 
 // Equal portrait frames.
-const METRICS: StripMetrics = { tile: 38, gap: 6 };
-const STEP = METRICS.tile + METRICS.gap;
+const FULL: StripMetrics = { tile: 38, gap: 6 };
+// The smaller row: the open image's batch, under the feed.
+const COMPACT: StripMetrics = { tile: 26, gap: 5 };
+const COMPACT_ROW = 36;
 
 /**
  * The gallery feed as a strip of thumbnails under the open image, centred on
@@ -37,13 +42,27 @@ export function FilmStrip({
   index,
   onPick,
   loadMore,
+  underline,
+  compact,
+  dim,
+  label,
 }: {
   items: readonly StepItem[];
   index: number;
   onPick: (id: string) => void;
   /** Fetches the next feed page if there is one and none is on its way. */
   loadMore: () => void;
+  /** A line under its tiles: the strip is one batch. */
+  underline?: boolean;
+  /** The smaller row. */
+  compact?: boolean;
+  /** Not the row the arrows walk: held back. */
+  dim?: boolean;
+  label?: string;
 }) {
+  const METRICS = compact ? COMPACT : FULL;
+  const STEP = METRICS.tile + METRICS.gap;
+  const tileH = compact ? 30 : 44;
   // Fractional place in the list while scrubbing; null at rest.
   const [scrub, setScrub] = useState<number | null>(null);
   // The same, read by event handlers that fire faster than renders (wheel ticks).
@@ -139,6 +158,16 @@ export function FilmStrip({
   const marked = Math.round(pos);
   const [lo, hi] = stripWindow(pos, items.length, REACH);
   const tiles = [];
+  if (underline) {
+    tiles.push(
+      <span
+        key="underline"
+        aria-hidden="true"
+        className="absolute bottom-0 h-[3px] rounded-full bg-brand-400/80"
+        style={{ left: 0, width: tileLeft(items.length - 1, METRICS) + METRICS.tile, transition: SIZE_MOTION }}
+      />,
+    );
+  }
   for (let i = lo; i <= hi; i++) {
     const it = items[i];
     const here = i === marked;
@@ -149,10 +178,15 @@ export function FilmStrip({
         onClick={() => onPick(it._id)}
         aria-label={imageFileName(it._id)}
         aria-current={i === index ? "true" : undefined}
-        className={`absolute top-0 h-full overflow-hidden rounded-md bg-raised transition-opacity duration-200 ${
+        className={`absolute top-0 overflow-hidden rounded-md bg-raised ${
           here ? "opacity-100" : "opacity-55 hover:opacity-90"
         }`}
-        style={{ left: tileLeft(i, METRICS), width: METRICS.tile }}
+        style={{
+          left: tileLeft(i, METRICS),
+          width: METRICS.tile,
+          height: tileH,
+          transition: SIZE_MOTION,
+        }}
       >
         {it.thumb_url && (
           <img
@@ -163,7 +197,9 @@ export function FilmStrip({
             className="h-full w-full object-cover"
           />
         )}
-        {here && <span className="absolute inset-0 rounded-md ring-2 ring-inset ring-brand-400" />}
+        {here && (
+          <span className={`absolute inset-0 rounded-md ring-2 ring-inset ${dim ? "ring-white/60" : "ring-brand-400"}`} />
+        )}
       </button>,
     );
   }
@@ -172,10 +208,13 @@ export function FilmStrip({
     <div
       ref={stripRef}
       role="navigation"
-      aria-label="Filmstrip"
-      className="relative w-full touch-none select-none overflow-hidden overscroll-x-contain"
+      aria-label={label ?? "Filmstrip"}
+      className={`relative w-full touch-none select-none overflow-hidden overscroll-x-contain ${
+        dim ? "opacity-45 hover:opacity-80" : ""
+      }`}
       style={{
-        height: TILE_H,
+        height: compact ? COMPACT_ROW : FILMSTRIP_ROW,
+        transition: `height ${RESIZE}, opacity 500ms`,
         maskImage: "linear-gradient(to right, transparent, black 10%, black 90%, transparent)",
       }}
       onPointerDown={onPointerDown}
@@ -195,7 +234,7 @@ export function FilmStrip({
         className="absolute inset-y-0 left-1/2"
         style={{
           transform: `translateX(${-centreOf(pos, METRICS)}px)`,
-          transition: scrub === null ? "transform 250ms ease-out" : "none",
+          transition: scrub === null ? "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)" : "none",
         }}
       >
         {tiles}

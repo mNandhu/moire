@@ -118,7 +118,7 @@ test("a second Queue press of the same prompt is its own batch", async ({ page, 
   };
   const first = await queue(2);
   const second = await queue(1);
-  const [a] = await batchImages(request, first, 2);
+  const [a, b] = await batchImages(request, first, 2);
   const [c] = await batchImages(request, second, 1);
 
   // The first batch's strip holds its own two images, and names its page.
@@ -128,12 +128,28 @@ test("a second Queue press of the same prompt is its own batch", async ({ page, 
   await expect(strip.getByRole("link")).toHaveCount(2);
   await expect(page.getByRole("link", { name: "This batch", exact: true })).toHaveAttribute("href", `/generations/${first}`);
 
+  // Under the feed's filmstrip, a row of the batch; the feed shows the batch
+  // as one tile. Down takes the arrows into the batch's row, up back out.
+  const fileName = (id: string) => id.split(/[\\/]/).pop()!;
+  const feedRow = page.getByRole("navigation", { name: "Filmstrip", exact: true });
+  const batchRow = page.getByRole("navigation", { name: "Batch filmstrip" });
+  await expect(batchRow.getByRole("button")).toHaveCount(2);
+  await expect(feedRow.getByRole("button", { name: fileName(a), exact: true })).toBeVisible();
+  await expect(feedRow.getByRole("button", { name: fileName(b), exact: true })).toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => new URL(page.url()).searchParams.get("gen_batch")).toBe(String(first));
+  await expect(batchRow.getByRole("button", { name: fileName(a), exact: true })).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(() => new URL(page.url()).searchParams.get("gen_batch")).toBeNull();
+  expect(decodeURIComponent(new URL(page.url()).pathname)).toBe(`/image/${a}`);
+
   // The second is alone in its batch: no strip, though the prompt is the same.
   const read = page.waitForResponse((r) => new URL(r.url()).searchParams.get("gen_batch") === String(second));
   await page.goto(viewerUrl(c));
   await page.getByRole("tab", { name: /^Generation/ }).click();
   await read;
   await expect(strip).toHaveCount(0);
+  await expect(batchRow).toHaveCount(0);
 
   // The gallery still stacks every run of the prompt. Its back control says
   // where it goes, and goes there.

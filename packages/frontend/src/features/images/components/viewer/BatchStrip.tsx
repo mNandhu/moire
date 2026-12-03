@@ -1,14 +1,10 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
-import { BATCH_STRIP_KEY } from "@/features/images/lib/feedCache";
-import { imageHref, type FeedItem } from "@/features/images/lib/imageFilter";
+import { imageHref, parseFilters, type FeedItem } from "@/features/images/lib/imageFilter";
 import { smallThumb } from "@/lib/media";
-import { withoutContext } from "@/lib/viewContext";
-import { batchStripQuery, type BatchOf } from "@/features/images/lib/batchStrip";
-
-const BATCH_STRIP_MAX = 40;
+import { getViewContext } from "@/lib/viewContext";
+import { batchCount, enterBatchState, inBatch, type BatchOf } from "@/features/images/lib/batchStrip";
+import { useBatchMembers } from "@/features/images/hooks/useBatchMembers";
 
 /** A strip thumbnail: a feed row, or the open image before it loads. */
 type Member = Pick<FeedItem, "_id"> & Partial<Pick<FeedItem, "path" | "thumb_url">>;
@@ -31,13 +27,13 @@ export function BatchStrip({
   currentThumb?: string | null;
 }) {
   const location = useLocation();
-  const query = batchStripQuery(of, scope);
-  const { data: fetched } = useQuery({
-    queryKey: [...BATCH_STRIP_KEY, query],
-    queryFn: ({ signal }) =>
-      api<FeedItem[]>(`/api/v1/images?${query}&limit=${BATCH_STRIP_MAX}`, { signal }),
-    staleTime: 60_000,
-  });
+  const { members: fetched, query } = useBatchMembers(of, scope);
+  // Like the stage's batch toggle, which can then lead back out.
+  const enterState = enterBatchState(
+    location.state,
+    { id: currentId, search: location.search.replace(/^\?/, ""), context: getViewContext(location) },
+    inBatch(parseFilters(new URLSearchParams(location.search)), of),
+  );
   // The open image is always in it, even past the members fetched.
   const members = useMemo<Member[] | undefined>(
     () =>
@@ -79,7 +75,7 @@ export function BatchStrip({
           "This batch"
         )}{" "}
         <span className="text-faint tabular-nums">
-          {fetched && fetched.length >= BATCH_STRIP_MAX ? `${BATCH_STRIP_MAX}+` : members.length}
+          {batchCount(fetched, currentId).label}
         </span>
       </div>
       {/* Relative: the thumbs' offsetLeft is measured from it. */}
@@ -99,7 +95,7 @@ export function BatchStrip({
               // Like the arrows: in place, and still over the gallery; a
               // batch-mate is no longer what the context names.
               replace
-              state={withoutContext(location.state)}
+              state={enterState}
               aria-current={here ? "true" : undefined}
               aria-label={m.path?.split(/[\\/]/).pop()}
               className={`relative h-16 w-12 shrink-0 overflow-hidden rounded-md bg-raised transition-opacity ${

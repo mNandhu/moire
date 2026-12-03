@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchStripQuery, stripOf } from "./batchStrip";
+import { batchFromOf, batchStripQuery, enterBatchState, inBatch, leaveBatch, foldBatches, batchCount, stripOf } from "./batchStrip";
 
 describe("stripOf", () => {
   it("is the Generation batch for a Moiré output, not the wider group", () => {
@@ -25,5 +25,102 @@ describe("batchStripQuery", () => {
     // A group strip under a viewer opened from a batch strip: the group only.
     expect(batchStripQuery({ groupId: "g" }, "tags=cat&gen_batch=3")).toBe("tags=cat&group_id=g");
     expect(batchStripQuery({ genBatch: 7 }, "group_id=g")).toBe("gen_batch=7");
+  });
+});
+
+describe("inBatch", () => {
+  it("matches the filter naming this batch", () => {
+    expect(inBatch({ genBatch: 7 }, { genBatch: 7 })).toBe(true);
+    expect(inBatch({ genBatch: 3 }, { genBatch: 7 })).toBe(false);
+    expect(inBatch({ groupId: "g" }, { groupId: "g" })).toBe(true);
+    expect(inBatch({ groupId: "g" }, { genBatch: 7 })).toBe(false);
+    expect(inBatch({}, { groupId: "g" })).toBe(false);
+  });
+});
+
+describe("entering and leaving a batch", () => {
+  const from = { id: "lib:a.png", search: "tags=cat", context: "Top rated" };
+
+  it("drops the context and remembers where it came from", () => {
+    const state = enterBatchState({ backgroundLocation: "bg", context: "Top rated" }, from, false);
+    expect(state).toEqual({ backgroundLocation: "bg", batchFrom: from });
+    expect(batchFromOf(state)).toEqual(from);
+  });
+
+  it("keeps the first place it was entered from on a step within", () => {
+    const first = enterBatchState({}, from, false);
+    const again = enterBatchState(first, { id: "lib:b.png", search: "gen_batch=7" }, true);
+    expect(batchFromOf(again)).toEqual(from);
+  });
+
+  it("leaves to the old query on the image on screen, context back", () => {
+    const state = enterBatchState({ backgroundLocation: "bg", context: "Top rated" }, from, false);
+    expect(leaveBatch(state, "lib:b.png")).toEqual({
+      id: "lib:b.png",
+      search: "tags=cat",
+      state: { backgroundLocation: "bg", context: "Top rated" },
+    });
+  });
+
+  it("goes back to the tile it was entered from in a grouped view", () => {
+    const state = enterBatchState({}, { id: "lib:a.png", search: "group=1" }, false);
+    expect(leaveBatch(state, "lib:b.png")?.id).toBe("lib:a.png");
+    // Drilled into a group: members are listed, so it stays.
+    const drilled = enterBatchState({}, { id: "lib:a.png", search: "group=1&group_id=g" }, false);
+    expect(leaveBatch(drilled, "lib:b.png")?.id).toBe("lib:b.png");
+  });
+
+  it("has nowhere to leave to when opened on the batch", () => {
+    expect(leaveBatch({ backgroundLocation: "bg" }, "lib:b.png")).toBeNull();
+    expect(leaveBatch(null, "lib:b.png")).toBeNull();
+  });
+});
+
+describe("foldBatches", () => {
+  const of = (...xs: string[]) => xs.map((_id) => ({ _id }));
+  const ids = (xs: readonly { _id: string }[]) => xs.map((x) => x._id).join(",");
+  const b = (rep: string, ...xs: string[]) => ({ ids: xs, rep });
+
+  it("folds each batch to its rep", () => {
+    expect(ids(foldBatches(of("a", "x", "x2", "y", "y2", "z"), [b("x", "x", "x2"), b("y2", "y", "y2")]))).toBe("a,x,y2,z");
+  });
+
+  it("keeps the open image in place of its batch's rep", () => {
+    expect(ids(foldBatches(of("a", "x", "x2"), [b("x", "x", "x2")], "x2"))).toBe("a,x2");
+    expect(ids(foldBatches(of("a", "x", "x2"), [b("x", "x", "x2")], "a"))).toBe("a,x");
+  });
+
+  it("leaves a walk that is the batch alone", () => {
+    expect(ids(foldBatches(of("x", "x2", "x3"), [b("x", "x", "x2", "x3")], "x2"))).toBe("x,x2,x3");
+  });
+
+  it("stands a batch not yet opened by its first image here", () => {
+    expect(ids(foldBatches(of("a", "x2", "x", "b"), [b("", "x", "x2")]))).toBe("a,x2,b");
+  });
+
+  it("stands a batch whose rep is filtered out by its first image here", () => {
+    expect(ids(foldBatches(of("a", "x2", "x3"), [b("x", "x", "x2", "x3")]))).toBe("a,x2");
+  });
+});
+
+describe("batchCount", () => {
+  it("counts the open image in, and caps the label at a read", () => {
+    expect(batchCount(of2("a", "b"), "a")).toEqual({ n: 2, label: "2" });
+    expect(batchCount(of2("b"), "a")).toEqual({ n: 2, label: "2" });
+    expect(batchCount(of2(...Array.from({ length: 40 }, (_, i) => `m${i}`)), "m0").label).toBe("40+");
+    expect(batchCount(undefined, "a").n).toBe(0);
+  });
+  function of2(...xs: string[]) {
+    return xs.map((_id) => ({ _id }));
+  }
+});
+
+describe("a page's own list across a batch", () => {
+  it("is set aside going in and back coming out", () => {
+    const steps = { name: "character", items: [] };
+    const state = enterBatchState({ steps, backgroundLocation: "bg" }, { id: "a", search: "" }, false);
+    expect(state.steps).toBeUndefined();
+    expect(batchFromOf(state)?.steps).toBe(steps);
+    expect(leaveBatch(state, "a")?.state).toEqual({ steps, backgroundLocation: "bg" });
   });
 });
