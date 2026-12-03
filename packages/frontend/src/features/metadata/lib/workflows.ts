@@ -134,6 +134,8 @@ export type WorkflowVersion = {
   file: string | null;
 };
 
+const UNNAMED = "Unnamed workflow";
+
 export type WorkflowFamily = {
   /** Null groups images with no editor-graph id (non-ComfyUI, old exports). */
   id: string | null;
@@ -197,7 +199,7 @@ export function groupWorkflows(
       .sort();
     const named = members.find((m) => m.workflow_name)?.workflow_name;
     const name =
-      named ?? files[files.length - 1] ?? (id ? "Unnamed workflow" : "Other images");
+      named ?? files[files.length - 1] ?? (id ? UNNAMED : "Other images");
     // A version's file only earns a line when it differs from the name in
     // the group header; repeating the header under every row is noise.
     for (const v of versions) {
@@ -221,6 +223,23 @@ export function groupWorkflows(
  * "Family · version title" for a single version. Undefined while the
  * families haven't loaded or when nothing matches.
  */
+/**
+ * The workflow families the gallery search offers: those with an id (the
+ * filter keys on it) and a name of their own or a file's, each counted as
+ * the gallery would show it (`shown`: images per version signature, the
+ * view's own count). A family with nothing in view is left out. Pure.
+ */
+export function searchWorkflows(
+  families: readonly WorkflowFamily[],
+  shown: ReadonlyMap<string, number>,
+): { id: string; name: string; count: number }[] {
+  return families.flatMap((f) => {
+    if (!f.id || f.name === UNNAMED) return [];
+    const count = f.versions.reduce((n, v) => n + (shown.get(v.row.workflow_sig) ?? 0), 0);
+    return count > 0 ? [{ id: f.id, name: f.name, count }] : [];
+  });
+}
+
 export function workflowFilterName(
   families: readonly WorkflowFamily[],
   key: { workflow?: string; workflowSig?: string },

@@ -36,10 +36,54 @@ WEIGHTED = (
 )
 
 
+# A ComfyUI image whose editor workflow carries an id: a workflow family
+# (unnamed until a spec names it). Neutral words only.
+FLOW_ID = "e2e-flow-0001"
+FLOW_PROMPT = {
+    "1": {
+        "class_type": "CheckpointLoaderSimple",
+        "inputs": {"ckpt_name": "e2e_model.safetensors"},
+    },
+    "2": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {"text": "scenery, lake", "clip": ["1", 1]},
+    },
+    "3": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {"text": "lowres", "clip": ["1", 1]},
+    },
+    "4": {
+        "class_type": "EmptyLatentImage",
+        "inputs": {"width": 96, "height": 128, "batch_size": 1},
+    },
+    "5": {
+        "class_type": "KSampler",
+        "inputs": {
+            "seed": 7,
+            "steps": 20,
+            "cfg": 6.0,
+            "sampler_name": "euler",
+            "scheduler": "normal",
+            "denoise": 1.0,
+            "model": ["1", 0],
+            "positive": ["2", 0],
+            "negative": ["3", 0],
+            "latent_image": ["4", 0],
+        },
+    },
+    "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
+    "7": {
+        "class_type": "SaveImage",
+        "inputs": {"filename_prefix": "flow", "images": ["6", 0]},
+    },
+}
+
+
 def lay_out_library() -> int:
     """The six generated SFW images (prompt metadata, one folder per
-    character; furina_63 keeps a prompt escaped twice, as an edge case) plus
-    plain filler. Fixed mtimes: the feed is newest first, so
+    character; furina_63 keeps a prompt escaped twice, as an edge case), a
+    weighted A1111 one and a ComfyUI one with an editor workflow, plus plain
+    filler. Fixed mtimes: the feed is newest first, so
     the real images lead and the filler pages after them."""
     base = time.time() - 86400
     real = sorted((REPO / "test_images").rglob("*.png"))
@@ -66,7 +110,16 @@ def lay_out_library() -> int:
         Image.new("RGB", (96, 128), (shade, 90, 255 - shade)).save(dest)
         t = base - 3600 - i * 60
         os.utime(dest, (t, t))
-    return len(real) + 1 + FILLER
+    # Oldest of all, so the feed's order above is unchanged.
+    flow = IMAGES / "flow" / "flow.png"
+    flow.parent.mkdir(parents=True)
+    info = PngInfo()
+    info.add_text("prompt", json.dumps(FLOW_PROMPT))
+    info.add_text("workflow", json.dumps({"id": FLOW_ID, "nodes": []}))
+    Image.new("RGB", (96, 128), (60, 160, 90)).save(flow, pnginfo=info)
+    t = base - 3600 - (FILLER + 1) * 60
+    os.utime(flow, (t, t))
+    return len(real) + 2 + FILLER
 
 
 def model_cache() -> Path:

@@ -1,6 +1,6 @@
 // The gallery search box's suggestions: tags, and everything else the box
 // can find (characters, a library, files by name, loras, embeddings,
-// outfits, checkpoints, every tag holding the text), each row saying where
+// outfits, checkpoints, workflows, every tag holding the text), each row saying where
 // it comes from. Pure.
 
 import { fuzzyRank } from "@/lib/fuzzy";
@@ -75,7 +75,7 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
     const prefix = TERM_KINDS[kind].prefix;
     const ofKind = src.resources.filter((r) => r._id.startsWith(prefix));
     const rows = rest
-      ? fuzzyRank(rest, ofKind, (r) => r._id.slice(prefix.length), MAX_ROWS)
+      ? fuzzyRank(rest, ofKind, (r) => r.label ?? r._id.slice(prefix.length), MAX_ROWS)
       : [...ofKind].sort((a, b) => b.count - a.count).slice(0, MAX_ROWS);
     return fresh(rows.map((r) => withSource(r)));
   }
@@ -88,7 +88,7 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
   const partial = fresh([partialRow(q, src.tags, 2, charNames)].filter((r) => r !== null));
   const libs = fresh(libraryRows(q, src.libraries)).slice(0, MAX_ROWS);
   const res = fresh(
-    fuzzyRank(q, src.resources, (r) => r._id.slice(r._id.indexOf(":") + 1), MAX_ROWS).map((r) => withSource(r)),
+    fuzzyRank(q, src.resources, (r) => r.label ?? r._id.slice(r._id.indexOf(":") + 1), MAX_ROWS).map((r) => withSource(r)),
   );
   const file = fresh(fileRow(q, src.files));
   const [shownChars, rest, shownLibs, shownRes] = shareRows(

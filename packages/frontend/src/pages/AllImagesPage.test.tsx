@@ -41,7 +41,9 @@ function stubFetch(images: unknown[], libraries: unknown[] = []) {
     vi.fn(async (url: string) => {
       const body = url.includes("/api/v1/libraries")
         ? libraries
-        : url.includes("/api/v1/tags") || url.includes("/api/v1/images/models")
+        : ["/api/v1/tags", "/api/v1/images/models", "/api/v1/images/workflows", "/api/v1/rules/"].some((p) =>
+              url.includes(p),
+            )
           ? []
           : images;
       return new Response(JSON.stringify(body), { status: 200 });

@@ -97,6 +97,25 @@ test("mid-word, Enter takes the tag and Shift+Enter every tag holding the text",
   await expect(page).toHaveURL(/[?&]tag_match=(\*|%2A)whit(\*|%2A)(&|$)/);
 });
 
+test("a workflow, named on the Rules page, is found by its name and filters the gallery", async ({ page, request }) => {
+  // flow/flow.png's editor workflow (servers/start_backend.py FLOW_ID).
+  const id = "e2e-flow-0001";
+  const name = (n: string) => request.put(`${API}/rules/workflows/${id}/name`, { data: { name: n } });
+  expect((await name("E2E Flow")).ok()).toBeTruthy();
+  try {
+    await page.goto("/");
+    await expect(page.locator(tiles).first()).toBeVisible();
+    await page.getByPlaceholder(SEARCH).fill("e2e flo");
+    await expect(page.getByRole("button", { name: "Workflows, hide" })).toBeVisible();
+    await page.getByRole("option").filter({ hasText: "E2E Flow" }).click();
+    await expect(page).toHaveURL(new RegExp(`[?&]workflow=${id}(&|$)`));
+    // The filter's own chip, not a search-box chip.
+    await expect(page.getByRole("button", { name: /Workflow: E2E Flow/ })).toBeVisible();
+  } finally {
+    await name("");
+  }
+});
+
 test("an empty gallery offers each way out: clear filters, all libraries, clear search", async ({ page, request }) => {
   const [lib] = await libraries(request);
   await page.goto(`/?library_id=${encodeURIComponent(lib._id)}&tags=any%3Ano_such_tag&min_score=5`);

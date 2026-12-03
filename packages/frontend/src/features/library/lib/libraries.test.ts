@@ -107,6 +107,7 @@ describe("useLibraryWrites", () => {
     ["image-loras"],
     ["image-embeddings"],
     ["image-sizes"],
+    ["image-workflows"],
   ].map((k) => JSON.stringify(k));
 
   it("refreshes the list and both gallery caches after any write", async () => {

@@ -46,6 +46,13 @@ export const imageModelsQueryIn = facetQuery<{ model: string; count: number }[]>
 );
 export const imageEmbeddingsQueryIn = facetQuery<Used>("image-embeddings", "/api/v1/images/embeddings");
 export const imageLorasQueryIn = facetQuery<Used>("image-loras", "/api/v1/images/loras");
+/** Each workflow version's images in the view, by signature: the search's
+ * workflow rows count what the gallery would show. */
+export const imageWorkflowsQueryIn = facetQuery<{ workflow_sig: string; count: number }[]>(
+  "image-workflows",
+  "/api/v1/images/workflows",
+);
+export const imageWorkflowsQuery = imageWorkflowsQueryIn();
 export const imageModelsQuery = imageModelsQueryIn();
 export const imageEmbeddingsQuery = imageEmbeddingsQueryIn();
 export const imageLorasQuery = imageLorasQueryIn();

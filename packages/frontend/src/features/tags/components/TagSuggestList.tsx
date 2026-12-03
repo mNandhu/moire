@@ -12,6 +12,7 @@ import {
   Shirt,
   Tag,
   UserRound,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -208,6 +209,7 @@ const SOURCE_META: Record<string, { icon: LucideIcon; text: string; plural: stri
   Embedding: { icon: Puzzle, text: "text-amber-300", plural: "Embeddings" },
   Checkpoint: { icon: Box, text: "text-amber-300", plural: "Checkpoints" },
   Outfit: { icon: Shirt, text: "text-emerald-300", plural: "Outfits" },
+  Workflow: { icon: Workflow, text: "text-amber-300", plural: "Workflows" },
 };
 
 // Each source its own colour, so a mixed list reads at a glance. Loras,

@@ -1,6 +1,6 @@
 // The gallery search box's terms: tags, plus the other things it can find
 // (characters, loras, embeddings, outfits, file names, a library, a
-// checkpoint) typed as `kind:name`, and tag patterns (`sakura*`), mapped to
+// checkpoint, a workflow) typed as `kind:name`, and tag patterns (`sakura*`), mapped to
 // and from the Image filter. Pure.
 
 import type { Filters } from "@/features/images/lib/imageFilter";
@@ -9,9 +9,10 @@ import { canonicalName } from "./tags";
 /**
  * Every kind a search term can name, the one table the prefixes are read
  * from: its prefix, the short spellings also accepted (`emb:` for
- * `embedding:`), and its label on chips and suggestions. Library and
- * checkpoint set the gallery's single library / checkpoint; their chip is
- * the filter's own (the library tabs, the Model chip), not the search box's.
+ * `embedding:`), and its label on chips and suggestions. Library,
+ * checkpoint and workflow set the gallery's single one of each; their chip
+ * is the filter's own (the library tabs, the Model and Workflow chips), not
+ * the search box's.
  */
 export const TERM_KINDS = {
   character: { prefix: "character:", short: ["char"], label: "Character" },
@@ -21,6 +22,8 @@ export const TERM_KINDS = {
   file: { prefix: "file:", short: [], label: "File" },
   library: { prefix: "library:", short: ["lib"], label: "Library" },
   model: { prefix: "model:", short: ["checkpoint", "ckpt"], label: "Checkpoint" },
+  // A workflow family by its id; its row shows the name.
+  workflow: { prefix: "workflow:", short: ["wf"], label: "Workflow" },
 } as const;
 export type TermKind = keyof typeof TERM_KINDS;
 
@@ -107,6 +110,8 @@ export type SearchContext = {
   /** Characters by tag, with every name they go by (aliases, a display name). */
   characters?: readonly { tag: string; names: readonly string[] }[];
   outfits?: readonly KnownOutfit[];
+  /** Workflow families by id, with their shown name. */
+  workflows?: readonly { id: string; name: string }[];
   /** The library's tag names, so a plain name that is a tag stays one. */
   tags?: ReadonlySet<string>;
 };
@@ -114,8 +119,8 @@ export type SearchContext = {
 /**
  * `f` with the search box's chips put back where they belong: typed kinds
  * into their lists (never into tags, whose names the backend respells),
- * patterns into `tagMatch`, the rest as tags. A `library:` or `model:` term
- * sets that single field instead and leaves no chip. Pure.
+ * patterns into `tagMatch`, the rest as tags. A `library:`, `model:` or
+ * `workflow:` term sets that single field instead and leaves no chip. Pure.
  */
 export function withSearchTerms(f: Filters, terms: readonly string[], ctx: SearchContext = {}): Filters {
   const next = {
@@ -127,7 +132,7 @@ export function withSearchTerms(f: Filters, terms: readonly string[], ctx: Searc
     outfit: [] as string[],
     name: [] as string[],
   };
-  let { libraryId, model } = f;
+  let { libraryId, model, workflow, workflowSig } = f;
   const add = (list: string[], v: string) => {
     if (!list.includes(v)) list.push(v);
   };
@@ -190,7 +195,17 @@ export function withSearchTerms(f: Filters, terms: readonly string[], ctx: Searc
       case "model":
         model = spelled(ctx.model, name);
         break;
+      case "workflow": {
+        // By id (a picked row), else by a typed name.
+        const lower = name.toLowerCase();
+        const wf = ctx.workflows?.find((w) => w.id === name) ?? ctx.workflows?.find((w) => w.name.toLowerCase() === lower);
+        if (wf) {
+          workflow = wf.id;
+          workflowSig = undefined;
+        }
+        break;
+      }
     }
   }
-  return { ...f, ...next, libraryId, model };
+  return { ...f, ...next, libraryId, model, workflow, workflowSig };
 }

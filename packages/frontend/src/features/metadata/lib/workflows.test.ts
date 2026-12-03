@@ -10,6 +10,7 @@ import {
   readWorkflowFiles,
   type WorkflowFile,
   versionLabel,
+  searchWorkflows,
   workflowFilterName,
 } from "./workflows";
 
@@ -255,5 +256,21 @@ describe("importSummary", () => {
     expect(importSummary({ imported: 2, known: 0, skipped: 0 })).toBe(
       "Imported 2 files. None belong to workflows in your library",
     );
+  });
+});
+
+describe("searchWorkflows", () => {
+  it("offers named families by id, counted as the gallery shows them", () => {
+    const fams = groupWorkflows([
+      row({ workflow_sig: "a1", workflow_id: "A", workflow_name: "RemoteQ", count: 9 }),
+      row({ workflow_sig: "a2", workflow_id: "A", workflow_name: "RemoteQ", count: 4 }),
+      row({ workflow_sig: "b1", workflow_id: "B", file_name: "Upscale", count: 3 }),
+      // No name or file: every such family would read the same.
+      row({ workflow_sig: "c1", workflow_id: "C", count: 5 }),
+      // No editor-graph id: nothing for the filter to key on.
+      row({ workflow_sig: "d1", workflow_id: null, workflow_name: "Old", count: 5 }),
+    ]);
+    const shown = new Map([["a1", 2], ["a2", 1], ["b1", 0], ["c1", 5], ["d1", 5]]);
+    expect(searchWorkflows(fams, shown)).toEqual([{ id: "A", name: "RemoteQ", count: 3 }]);
   });
 });

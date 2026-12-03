@@ -42,6 +42,30 @@ async def list_models(
     return [{"model": r.gen_model, "count": r.count} for r in rows]
 
 
+@router.get("/workflows")
+async def list_workflows(
+    library_id: str | None = Query(default=None),
+    quarantined: int | None = Query(default=None),
+):
+    """Each workflow version's image count in the view (its signature), for
+    the gallery search's workflow rows: the Rules page's own counts see past
+    quarantine and the sensitivity filter. Sorted by frequency."""
+    stmt = (
+        sa.select(t.images.c.gen_workflow_sig, sa.func.count().label("count"))
+        .where(
+            t.images.c.gen_workflow_sig.isnot(None),
+            image_visibility.in_view(quarantined),
+        )
+        .group_by(t.images.c.gen_workflow_sig)
+        .order_by(sa.func.count().desc())
+    )
+    if library_id:
+        stmt = stmt.where(t.images.c.library_id == library_id)
+    async with async_conn() as conn:
+        rows = (await conn.execute(stmt)).fetchall()
+    return [{"workflow_sig": r.gen_workflow_sig, "count": r.count} for r in rows]
+
+
 @router.get("/loras")
 async def list_loras(
     library_id: str | None = Query(default=None),

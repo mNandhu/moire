@@ -38,7 +38,9 @@ function stubFetch(images: unknown[]) {
       const body =
         url.includes("/api/v1/libraries") ||
         url.includes("/api/v1/tags") ||
-        url.includes("/api/v1/images/models")
+        url.includes("/api/v1/images/models") ||
+        url.includes("/api/v1/images/workflows") ||
+        url.includes("/api/v1/rules/")
           ? []
           : images;
       return new Response(JSON.stringify(body), { status: 200 });

@@ -13,7 +13,14 @@
  */
 
 import type { InfiniteData, Query, QueryClient } from "@tanstack/react-query";
-import { IMAGE_SIZES_KEY, IMAGE_STATS_KEY, imageEmbeddingsQuery, imageLorasQuery, imageModelsQuery } from "./queries";
+import {
+  IMAGE_SIZES_KEY,
+  IMAGE_STATS_KEY,
+  imageEmbeddingsQuery,
+  imageLorasQuery,
+  imageModelsQuery,
+  imageWorkflowsQuery,
+} from "./queries";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
 import type { FeedItem, ImageDetail, ImageFields } from "./imageFilter";
 import { IMAGE_FEED_PREFIX, IMAGE_GROUPS_PREFIX, IMAGE_PICKS_PREFIX, imageDocKey, type FeedPage } from "./imageApi";
@@ -308,7 +315,13 @@ export function invalidateFeeds(qc: QueryClient): void {
   qc.invalidateQueries({ queryKey: LIBRARY_SHOWN_KEY });
   // Facet counts follow the view (quarantined or not), so quarantine moves
   // them too; each prefix covers both views.
-  for (const key of [imageModelsQuery.queryKey, imageLorasQuery.queryKey, imageEmbeddingsQuery.queryKey, IMAGE_SIZES_KEY]) {
+  for (const key of [
+    imageModelsQuery.queryKey,
+    imageLorasQuery.queryKey,
+    imageEmbeddingsQuery.queryKey,
+    IMAGE_SIZES_KEY,
+    imageWorkflowsQuery.queryKey,
+  ]) {
     qc.invalidateQueries({ queryKey: key });
   }
 }

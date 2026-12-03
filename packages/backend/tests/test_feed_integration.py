@@ -224,6 +224,23 @@ async def test_facet_counts_follow_the_quarantined_view(client, seed):
     assert models == [{"model": "sdxl", "count": 1}]
 
 
+async def test_workflow_counts_follow_the_view(client, seed):
+    """Each workflow version's images as the gallery shows them: a
+    quarantined image counts only in the Quarantined view."""
+    seed("L1:a", gen={"workflow_sig": "s1"})
+    seed("L1:b", gen={"workflow_sig": "s1"})
+    seed("L1:c", gen={"workflow_sig": "s2"})
+    seed("L1:q", gen={"workflow_sig": "s2"}, quarantined=True)
+    seed("L1:n")
+    rows = (await client.get("/images/workflows")).json()
+    assert rows == [
+        {"workflow_sig": "s1", "count": 2},
+        {"workflow_sig": "s2", "count": 1},
+    ]
+    rows = (await client.get("/images/workflows", params={"quarantined": 1})).json()
+    assert rows == [{"workflow_sig": "s2", "count": 1}]
+
+
 async def test_model_filter(client, seed):
     seed("L1:a", gen={"model": "sdxl", "workflow_sig": "s"})
     seed("L1:b", gen={"model": "pony", "workflow_sig": "s"})

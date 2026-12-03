@@ -48,6 +48,17 @@ describe("more kinds in the search box", () => {
     expect(f.tags).toEqual(["1girl"]);
   });
 
+  it("sets the workflow from a picked row's id or a typed name, replacing a version", () => {
+    const workflows = [{ id: "w-1", name: "RemoteQ" }, { id: "w-2", name: "Upscale" }];
+    const from = { ...DEFAULT_FILTERS, workflowSig: "sig-9" };
+    const picked = withSearchTerms(from, ["workflow:w-2"], { ...ctx, workflows });
+    expect([picked.workflow, picked.workflowSig]).toEqual(["w-2", undefined]);
+    expect(withSearchTerms(DEFAULT_FILTERS, ["wf:remoteq"], { ...ctx, workflows }).workflow).toBe("w-1");
+    // An unknown one leaves the filter as it was, and no chip.
+    const unknown = withSearchTerms(from, ["workflow:nope"], { ...ctx, workflows });
+    expect([unknown.workflow, unknown.workflowSig, searchTerms(unknown)]).toEqual([undefined, "sig-9", []]);
+  });
+
   it("shows only multi-valued kinds as chips: a library or checkpoint is the filter's own", () => {
     const f = withSearchTerms(DEFAULT_FILTERS, ["library:outputs", "char:hu_tao", "file:x", "*sky*"], ctx);
     expect(searchTerms(f)).toEqual(["*sky*", "character:hu_tao_(genshin_impact)", "file:x"]);

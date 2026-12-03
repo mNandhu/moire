@@ -78,7 +78,7 @@ describe("invalidateFeeds", () => {
 
     invalidateFeeds(qc);
 
-    expect(seen).toEqual([["images"], ["batch-strip"], ["image-groups"], ["tags"], ["image-stats"], ["libraries", "shown-counts"], ["image-models"], ["image-loras"], ["image-embeddings"], ["image-sizes"]]);
+    expect(seen).toEqual([["images"], ["batch-strip"], ["image-groups"], ["tags"], ["image-stats"], ["libraries", "shown-counts"], ["image-models"], ["image-loras"], ["image-embeddings"], ["image-sizes"], ["image-workflows"]]);
   });
 });
 
