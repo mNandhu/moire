@@ -456,6 +456,12 @@ export function hasActiveFilter(f: Filters): boolean {
   return sp.toString() !== "";
 }
 
+/** How many terms the search box holds: tags, patterns, characters,
+ * loras, embeddings, outfits and file names (what Match any ORs). Pure. */
+export function searchTermCount(f: Filters): number {
+  return [f.tags, f.tagMatch, f.character, f.lora, f.embedding, f.outfit, f.name].reduce((n, l) => n + l.length, 0);
+}
+
 /**
  * `f` with its filters cleared: what "Clear filters" means everywhere. The
  * search box's terms (tags, patterns, characters, loras, embeddings, outfits,
@@ -544,8 +550,9 @@ export function activeFilterChips(
   if (f.libraryId) {
     add("library", `Library: ${libraryName(f.libraryId) ?? f.libraryId}`, { libraryId: undefined });
   }
-  if (f.logic === "or" && f.tags.length > 1) {
-    add("logic", `Match any of ${f.tags.length} tags`, { logic: "and" });
+  const terms = searchTermCount(f);
+  if (f.logic === "or" && terms > 1) {
+    add("logic", `Match any of ${terms} search terms`, { logic: "and" });
   }
   if (f.noTags) add("noTags", "Untagged", { noTags: false });
   if (f.noAiTags) add("noAiTags", "No AI tags", { noAiTags: false });

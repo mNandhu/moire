@@ -310,14 +310,54 @@ def _term_exists(cond):
     )
 
 
+def _search_conds(f: FeedFilter) -> list:
+    """The search box's terms, one condition each: tags (one group for all
+    of them under OR), characters and tag patterns, loras, embeddings,
+    outfits and file names. Every one must hold, or with ``logic="or"`` (the
+    search's Match any) any one: the rest of the filter scopes them either
+    way."""
+    conds: list = [_tag_group_exists(group) for group in _tag_groups(f)]
+    conds += [_base_group_exists(bases) for bases in _base_groups(f)]
+    for name in dict.fromkeys(n for n in f.lora or [] if n):
+        conds.append(
+            sa.exists(
+                sa.select(1).where(
+                    t.image_loras.c.image_id == t.images.c._id,
+                    t.image_loras.c.name == name,
+                )
+            )
+        )
+    # Either prompt side.
+    for name in dict.fromkeys(n for n in f.embedding or [] if n):
+        conds.append(
+            sa.exists(
+                sa.select(1).where(
+                    t.image_embeddings.c.image_id == t.images.c._id,
+                    t.image_embeddings.c.name == name,
+                )
+            )
+        )
+    conds += _outfit_conds(f)
+    conds += [image_search.name_matches(needle) for needle in f.name or []]
+    if f.logic == "or" and len(conds) > 1:
+        return [sa.or_(*conds)]
+    return conds
+
+
+def _any_of_search(f: FeedFilter) -> bool:
+    """Whether the search's terms are OR'd across more than one group (the
+    search's Match any): then no one tag group bounds the result."""
+    if f.logic != "or":
+        return False
+    groups = len(_tag_groups(f)) + len(_base_groups(f))
+    groups += len(f.lora or []) + len(f.embedding or [])
+    groups += len(f.outfit or []) + len(f.name or [])
+    return groups > 1
+
+
 def _tag_conds(f: FeedFilter) -> list:
-    """Tags, the tag-state flags and quarantine."""
+    """The tag-state flags, the library and quarantine."""
     conds: list = []
-    # One EXISTS per tag group.
-    for group in _tag_groups(f):
-        conds.append(_tag_group_exists(group))
-    for bases in _base_groups(f):
-        conds.append(_base_group_exists(bases))
     if not f.tags and f.no_tags == 1:
         conds.append(t.images.c.has_tags.is_(False))
     if f.no_ai_tags == 1:
@@ -333,7 +373,8 @@ def _tag_conds(f: FeedFilter) -> list:
 
 
 def _gen_conds(f: FeedFilter) -> list:
-    """What made the image: prompt terms, model, loras, embeddings."""
+    """What made the image: prompt terms and the model (loras and
+    embeddings are search terms, :func:`_search_conds`)."""
     conds: list = []
     if f.needs_mapping == 1:
         conds.append(t.images.c.gen_workflow_sig.isnot(None))
@@ -350,30 +391,6 @@ def _gen_conds(f: FeedFilter) -> list:
         models = [m for m in f.model if m]
         if models:
             conds.append(t.images.c.gen_model.in_(models))
-    for needle in f.name or []:
-        conds.append(image_search.name_matches(needle))
-    if f.lora:
-        # Every chosen lora must have been used (AND), like the tag filter.
-        for name in {n for n in f.lora if n}:
-            conds.append(
-                sa.exists(
-                    sa.select(1).where(
-                        t.image_loras.c.image_id == t.images.c._id,
-                        t.image_loras.c.name == name,
-                    )
-                )
-            )
-    if f.embedding:
-        # Every chosen embedding must have been used, on either prompt side.
-        for name in {n for n in f.embedding if n}:
-            conds.append(
-                sa.exists(
-                    sa.select(1).where(
-                        t.image_embeddings.c.image_id == t.images.c._id,
-                        t.image_embeddings.c.name == name,
-                    )
-                )
-            )
     return conds
 
 
@@ -465,9 +482,9 @@ def feed_where(f: FeedFilter):
     conds: list = []
     if f.driver_ids is not None:
         conds.append(t.images.c._id.in_(f.driver_ids))
+    conds += _search_conds(f)
     conds += _tag_conds(f)
     conds += _gen_conds(f)
-    conds += _outfit_conds(f)
     conds += _size_conds(f)
     conds += _score_conds(f)
     conds += _made_conds(f)
@@ -620,25 +637,27 @@ async def _drive_by_rarest(
     if f.driver_ids is not None:
         return f
     # The same groups feed_where ANDs in, so the driver never prunes a match.
-    groups = [(t.image_tags, t.image_tags.c.tag, grp) for grp in _tag_groups(f)]
-    groups += [(t.image_tags, t.image_tags.c.base, list(b)) for b in _base_groups(f)]
+    # Under Match any across groups (a tag OR a lora...), no one group
+    # bounds the result, so none drives.
+    groups: list = []
+    if not _any_of_search(f):
+        it = t.image_tags.c
+        groups += [(t.image_tags, it.tag.in_(grp)) for grp in _tag_groups(f)]
+        groups += [(t.image_tags, it.base.in_(b)) for b in _base_groups(f)]
     if f.plogic == "and":
         for term in _pterms(f):
-            groups.append((t.image_gen_terms, t.image_gen_terms.c.term, [term]))
+            groups.append((t.image_gen_terms, t.image_gen_terms.c.term == term))
     if not groups:
         return f
     cap = _rare_cap(await _image_count_estimate(conn), all_rows=all_rows)
     best: list[str] | None = None
-    for tbl, col, vals in groups:
+    for tbl, cond in groups:
         # Distinct ids, capped: one query both sizes the group and, when it
         # is rare, is the id list itself.
         ids = list(
             (
                 await conn.execute(
-                    sa.select(tbl.c.image_id)
-                    .where(col.in_(vals))
-                    .distinct()
-                    .limit(cap + 1)
+                    sa.select(tbl.c.image_id).where(cond).distinct().limit(cap + 1)
                 )
             ).scalars()
         )

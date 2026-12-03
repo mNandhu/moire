@@ -11,8 +11,8 @@ import { TagSearchInput } from "@/features/tags/components/TagSearchInput";
 
 const LOGIC_OPTIONS = {
   tags: [
-    { value: "and", label: "Match all tags (AND)" },
-    { value: "or", label: "Match any tag (OR)" },
+    { value: "and", label: "Match all search terms (AND)" },
+    { value: "or", label: "Match any search term (OR)" },
   ],
   prompt: [
     { value: "and", label: "Match all terms (AND)" },
@@ -86,10 +86,10 @@ export function GalleryFilterPanel({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div>
           <label className="block text-xs font-medium text-muted mb-1.5">
-            Tag logic
+            Search logic
           </label>
           <Picker
-            aria-label="Tag logic"
+            aria-label="Search logic"
             value={filters.logic}
             onChange={(logic) => setFilters({ ...filters, logic: logic as Filters["logic"] })}
             options={LOGIC_OPTIONS.tags}

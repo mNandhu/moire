@@ -278,11 +278,14 @@ belongs in this file.
   of prefixes): tags, tag patterns (`sakura*`; "every tag holding" a text is
   `*text*`, the backend's `tag_match`), and `character:`, `lora:`,
   `embedding:`, `outfit:`, `file:` (the path inside the library, matched as
-  the Ctrl/Cmd+K image search matches it, `name`) terms. `library:` and
-  `model:` set the filter's one library or checkpoint and leave no chip. A
-  character term matches any of the character's names (the backend resolves
-  its aliases). Each is its own AND group: Tag logic (`or`) joins plain
-  tags only. Suggestions say which kind each row is
+  the Ctrl/Cmd+K image search matches it, `name`) and `in-prompt:` (text the
+  positive prompt holds, `ptext`; not `prompt:`, a prompt tag's prefix)
+  terms. `library:`, `model:` and `workflow:` set the filter's one library,
+  checkpoint or workflow family and leave no chip. A character term matches
+  any of the character's names (the backend resolves its aliases). Every
+  term must hold, or under Search logic `or` (Match any) any one of them,
+  of any kind; the library and the panel's filters scope them either way.
+  Suggestions say which kind each row is
   (`features/images/lib/gallerySearch.ts`).
 - **Tag kinds (frontend)**: the `manual:` / `prompt:` / `any:` prefixes and the
   predicates over them live once in `features/tags/lib/tags.ts` (`isManual`, `isPrompt`,

@@ -609,3 +609,50 @@ async def test_bad_search_terms_are_422_on_every_feed_route(client, seed, path):
     for params in ({"name": "__"}, {"tag_match": "a*"}):
         resp = await client.get(path, params=params)
         assert resp.status_code == 422, (path, params, resp.text)
+
+
+def _lora(image_id: str, name: str) -> None:
+    with db.sync_tx() as conn:
+        conn.execute(
+            sa.insert(t.image_loras).values(image_id=image_id, name=name, strength=1)
+        )
+
+
+async def test_match_any_spans_every_kind_of_search_term(client, seed):
+    """With Match any, an image matching any one search term shows: a tag,
+    a pattern or a lora alike. The tag is rare, so it would drive the query
+    by its ids if it were ANDed in; it isn't, so the lora's image stays."""
+    seed("L1:tag", tags=("lake",))
+    seed("L1:pattern", tags=("cherry_blossom",))
+    seed("L1:lora")
+    seed("L1:none", tags=("forest",))
+    _lora("L1:lora", "style")
+    q = {"tags": ["any:lake"], "tag_match": "blossom", "lora": "style"}
+    assert set(await _ids(client, **q, logic="or")) == {
+        "L1:tag",
+        "L1:pattern",
+        "L1:lora",
+    }
+    # Match all needs every one: no image has them all.
+    assert await _ids(client, **q) == []
+
+
+async def test_match_any_keeps_the_rest_of_the_filter(client, seed):
+    """The library and the other filters still narrow a Match any search."""
+    seed("L1:tag", tags=("lake",))
+    seed("L2:tag", library_id="L2", tags=("lake",))
+    seed("L2:lora", library_id="L2")
+    _lora("L2:lora", "style")
+    q = {"tags": ["any:lake"], "lora": "style", "logic": "or"}
+    assert set(await _ids(client, **q)) == {"L1:tag", "L2:tag", "L2:lora"}
+    assert set(await _ids(client, **q, library_id="L2")) == {"L2:tag", "L2:lora"}
+
+
+async def test_match_all_still_drives_by_a_rare_tag(client, seed):
+    """Match all across kinds: the tag and the lora both hold."""
+    seed("L1:both", tags=("lake",))
+    seed("L1:tag", tags=("lake",))
+    seed("L1:lora")
+    _lora("L1:both", "style")
+    _lora("L1:lora", "style")
+    assert await _ids(client, tags=["any:lake"], lora="style") == ["L1:both"]

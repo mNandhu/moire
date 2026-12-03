@@ -116,6 +116,15 @@ test("a workflow, named on the Rules page, is found by its name and filters the 
   }
 });
 
+test("Match any takes an image matching any search term, a tag or a file name alike", async ({ page }) => {
+  // blue_hair is on two images, `filler 04` names ten others.
+  await page.goto("/?tags=any%3Ablue_hair&name=filler%2004");
+  await expect(page.getByText(/^Nothing matches your search$/)).toBeVisible();
+  await page.goto("/?tags=any%3Ablue_hair&name=filler%2004&logic=or");
+  await expect(page.locator(tiles)).toHaveCount(12);
+  await expect(page.getByText("Match any of 2 search terms")).toBeVisible();
+});
+
 test("an empty gallery offers each way out: clear filters, all libraries, clear search", async ({ page, request }) => {
   const [lib] = await libraries(request);
   await page.goto(`/?library_id=${encodeURIComponent(lib._id)}&tags=any%3Ano_such_tag&min_score=5`);
@@ -274,7 +283,7 @@ test("the filter panel stays open while filters are picked, a Made range among t
   const panel = page.getByRole("dialog", { name: "Filters" });
 
   // Picking an option leaves the panel open for the next filter.
-  await panel.getByRole("button", { name: "Tag logic" }).click();
+  await panel.getByRole("button", { name: "Search logic" }).click();
   await page.getByRole("option", { name: /Match any/ }).click();
   await expect(panel).toBeVisible();
 

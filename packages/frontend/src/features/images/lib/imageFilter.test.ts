@@ -208,10 +208,16 @@ describe("activeFilterChips", () => {
     expect(activeFilterChips(f({ libraryId: "L1" }))[0].label).toBe("Library: L1");
   });
 
+  it("counts every kind of search term toward OR mode", () => {
+    expect(activeFilterChips(f({ logic: "or", lora: ["x"] }))).toEqual([]);
+    const [chip] = activeFilterChips(f({ logic: "or", tags: ["a"], lora: ["x"], name: ["y"] }));
+    expect(chip.label).toBe("Match any of 3 search terms");
+  });
+
   it("only shows OR mode when it changes the result", () => {
     expect(activeFilterChips(f({ logic: "or", tags: ["a"] }))).toEqual([]);
     const [chip] = activeFilterChips(f({ logic: "or", tags: ["a", "b"] }));
-    expect(chip.label).toBe("Match any of 2 tags");
+    expect(chip.label).toBe("Match any of 2 search terms");
     expect(chip.without.logic).toBe("and");
     expect(chip.without.tags).toEqual(["a", "b"]);
   });
