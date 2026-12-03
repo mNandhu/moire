@@ -47,13 +47,17 @@ const PARTIAL_EXAMPLES = 3;
 const norm = (s: string) => s.toLowerCase().replace(/[_\s]+/g, " ").trim();
 const bare = (id: string) => tagName(id.startsWith(ANY_PREFIX) ? id.slice(ANY_PREFIX.length) : id);
 
+// Letters typed before the server is asked: the prompt search reads every
+// prompt, so it waits for a third.
+const SERVER_MIN = { file: 2, promptText: 3 } as const;
+
 /** What the box should ask the server's `kind` search (file names, or
  * prompt text) about for `text`, or null. */
 export function serverQuery(text: string, kind: "file" | "promptText"): string | null {
   const q = text.trim();
   const typed = typedKind(q);
   const asked = typed ? (typed.kind === kind ? typed.rest : "") : isTagPattern(q) ? "" : q;
-  return asked.length >= 2 ? asked : null;
+  return asked.length >= SERVER_MIN[kind] ? asked : null;
 }
 
 /**

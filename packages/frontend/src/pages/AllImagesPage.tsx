@@ -92,7 +92,9 @@ export default function AllImagesPage() {
   // started elsewhere while the gallery stays open.
   const libsQuery = useLibraries({ idleMs: 8000 });
   const libs = useMemo(() => libsQuery.data ?? [], [libsQuery.data]);
-  const filterOptions = useFilterOptions(filters, filtersOpen, !activeFeed.isPending);
+  // What only the search box needs (the workflows) waits for it to be used.
+  const [searchUsed, setSearchUsed] = useState(false);
+  const filterOptions = useFilterOptions(filters, filtersOpen, !activeFeed.isPending, searchUsed);
   const { workflowFamilies, knownOutfits } = filterOptions;
 
   // The library is shown by the scope tabs, so it isn't repeated as a chip
@@ -413,6 +415,7 @@ export default function AllImagesPage() {
           filterCount={filterChips.length}
           filterButtonRef={filterButtonRef}
           searchInputRef={searchInputRef}
+          onSearchFocus={() => setSearchUsed(true)}
           options={filterOptions}
           grouped={groupMode}
           groupOn={filters.group}

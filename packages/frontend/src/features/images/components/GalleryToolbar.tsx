@@ -34,6 +34,7 @@ export function GalleryToolbar({
   filterCount,
   filterButtonRef,
   searchInputRef,
+  onSearchFocus,
   options,
   grouped,
   groupOn,
@@ -60,6 +61,8 @@ export function GalleryToolbar({
   filterCount: number;
   filterButtonRef: Ref<HTMLButtonElement>;
   searchInputRef: Ref<HTMLInputElement>;
+  /** The search box got focus. */
+  onSearchFocus: () => void;
   options: Pick<
     FilterOptions,
     "tagOptions" | "resourceSuggestions" | "knownOutfits" | "searchCharacters" | "searchLibraries" | "searchContext"
@@ -168,6 +171,7 @@ export function GalleryToolbar({
           resources={resourceSuggestions}
           gallery={gallery}
           placeholder="Search tags, characters, files, libraries…"
+          onFocus={onSearchFocus}
         />
       </div>
       {/* Phones: sort, grouping and selection fold into one menu so the

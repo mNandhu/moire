@@ -47,17 +47,19 @@ const countHint = (n: number, inGenerate: boolean) =>
  * gallery's first page is in) none is fetched: at boot they took the
  * browser's connections ahead of the feed. Cached answers still show.
  */
-export function useFilterOptions(filters: Filters, filtersOpen: boolean, ready: boolean) {
+export function useFilterOptions(filters: Filters, filtersOpen: boolean, ready: boolean, searchUsed = false) {
   // Workflows for the filter picker and the chip's name, grouped as the Rules
   // page groups them. Fetched once the panel opens or a workflow is filtered.
-  // The search box offers them too, once the gallery is in.
-  const { data: signatures } = useSignatures({ enabled: ready || filtersOpen || !!filters.workflow || !!filters.workflowSig });
+  // The search box offers them too, once it is first focused.
+  const { data: signatures } = useSignatures({
+    enabled: (ready && searchUsed) || filtersOpen || !!filters.workflow || !!filters.workflowSig,
+  });
   const workflowFamilies = useMemo(() => groupWorkflows(signatures ?? []), [signatures]);
   // The search's workflow rows count what the gallery shows (the Rules
   // counts see past quarantine and the sensitivity filter).
   const { data: workflowCounts = NO_WORKFLOW_COUNTS } = useQuery({
     ...imageWorkflowsQueryIn(filters.quarantined),
-    enabled: ready,
+    enabled: ready && searchUsed,
   });
   const searchWorkflowList = useMemo(
     () => searchWorkflows(workflowFamilies, new Map(workflowCounts.map((w) => [w.workflow_sig, w.count]))),

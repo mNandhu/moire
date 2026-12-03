@@ -93,6 +93,9 @@ describe("gallery search suggestions", () => {
     expect(serverQuery("in-prompt:quiet lake", "promptText")).toBe("quiet lake");
     expect(serverQuery("file:00123", "promptText")).toBeNull();
     expect(serverQuery("quiet lake", "promptText")).toBe("quiet lake");
+    // The prompt search waits for a third letter.
+    expect(serverQuery("ab", "promptText")).toBeNull();
+    expect(serverQuery("ab", "file")).toBe("ab");
   });
 });
 

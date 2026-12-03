@@ -48,6 +48,8 @@ type Props = {
     quarantined?: boolean;
   };
   placeholder?: string;
+  /** The box got focus (the gallery loads what only the search needs). */
+  onFocus?: () => void;
 };
 
 const NO_RESOURCES: TagSuggestion[] = [];
@@ -60,7 +62,7 @@ const NO_RESOURCES: TagSuggestion[] = [];
  * an empty input removes the last chip.
  */
 export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
-  function TagSearchInput({ value, onChange, suggestions, resources, gallery, placeholder }, ref) {
+  function TagSearchInput({ value, onChange, suggestions, resources, gallery, placeholder, onFocus }, ref) {
     const [text, setText] = useState("");
     const [open, setOpen] = useState(false);
 
@@ -215,7 +217,10 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
               setText(e.target.value);
               setOpen(true);
             }}
-            onFocus={() => setOpen(true)}
+            onFocus={() => {
+              setOpen(true);
+              onFocus?.();
+            }}
             onKeyDown={onKeyDown}
             placeholder={value.length ? "" : (placeholder ?? "Search tags…")}
             className="flex-1 min-w-[4rem] bg-transparent px-1 py-0.5 text-neutral-100 placeholder:text-faint outline-none focus-visible:shadow-none"
