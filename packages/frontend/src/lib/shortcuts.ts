@@ -51,6 +51,8 @@ export const GALLERY = {
   search: { keys: ["/", "f", "F"], label: "/ or F", desc: "Focus the tag search" },
   zoom: { keys: [...ZOOM_IN_KEYS, ...ZOOM_OUT_KEYS], label: "+ / -", desc: "Larger / smaller thumbnails" },
   lucky: { keys: ["r", "R"], label: "R", desc: "Open a random image" },
+  // With Shift, in TagSearchInput.
+  searchTyped: { keys: ["Enter"], label: "Shift+Enter", desc: "Search every tag holding what you typed" },
 } satisfies Record<string, ShortcutSpec>;
 
 /** Whether a zoom key zooms in (the rest zoom out). */

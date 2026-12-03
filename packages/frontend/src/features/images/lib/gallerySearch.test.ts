@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bySource, fileQuery, gallerySuggestions, MAX_ROWS, type GallerySources } from "./gallerySearch";
+import { bySource, enterRow, fileQuery, gallerySuggestions, MAX_ROWS, typedPattern, type GallerySources } from "./gallerySearch";
 import { rankSuggestions, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 
 const tags: TagSuggestion[] = [
@@ -125,5 +125,43 @@ describe("sections", () => {
       { source: "Partial", count: 1 },
       { source: "LoRA", count: 1 },
     ]);
+  });
+});
+
+describe("enterRow", () => {
+  const partial = { _id: "*long hai*", count: 0, source: "Partial", label: "long hai" };
+  const tag = (id: string) => ({ _id: id, count: 5, source: "Tag" });
+
+  it("starts on the tag that spells out a half-typed word", () => {
+    expect(enterRow("long hai", [partial, tag("any:long_hair"), tag("any:hair_bow")])).toBe(1);
+  });
+
+  it("stays on the partial match when no tag starts with the text", () => {
+    expect(enterRow("hai", [{ ...partial, _id: "*hai*" }, tag("any:long_hair")])).toBe(0);
+  });
+
+  it("starts on the first row when it isn't the partial match", () => {
+    expect(enterRow("long", [tag("any:long_hair"), partial])).toBe(0);
+  });
+
+  it("reads a character by its name", () => {
+    const char = { _id: "character:hu_tao", count: 3, source: "Character", label: "Hu Tao" };
+    expect(enterRow("hu ta", [partial, char])).toBe(1);
+  });
+});
+
+describe("typedPattern", () => {
+  it("takes the partial match row when there is one", () => {
+    expect(typedPattern("hai", [{ _id: "*hai*", count: 0, source: "Partial" }])).toBe("*hai*");
+  });
+
+  it("makes a contains pattern from the text otherwise", () => {
+    expect(typedPattern("long hai", [])).toBe("*long hai*");
+    expect(typedPattern("sakura*", [])).toBe("sakura*");
+  });
+
+  it("gives nothing for a typed kind or too little text", () => {
+    expect(typedPattern("lora:foo", [])).toBeNull();
+    expect(typedPattern("a", [])).toBeNull();
   });
 });

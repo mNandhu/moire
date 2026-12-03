@@ -197,6 +197,34 @@ function fileRow(q: string, files: readonly FileHit[] | undefined): TagSuggestio
   ];
 }
 
+/**
+ * The row Enter starts on in `rows` (as shown, folded sections left out).
+ * The first, unless it is the partial match and a tag or character row
+ * spells out what was typed so far (`long hai` → long hair): mid-word, the
+ * tag is what's meant. Shift+Enter still takes the partial match
+ * (`typedPattern`). Pure.
+ */
+export function enterRow(text: string, rows: readonly TagSuggestion[]): number {
+  const q = norm(text);
+  if (!q || rows[0]?.source !== "Partial") return 0;
+  const i = rows.findIndex(
+    (r) => (r.source === "Tag" || r.source === TERM_KINDS.character.label) && norm(r.label ?? bare(r._id)).startsWith(q),
+  );
+  return i < 0 ? 0 : i;
+}
+
+/** What Shift+Enter searches for: the partial match among `rows`, else
+ * "tags containing" the text when that is a pattern the search takes;
+ * nothing for a typed kind (`lora:…`). Pure. */
+export function typedPattern(text: string, rows: readonly TagSuggestion[]): string | null {
+  const partial = rows.find((r) => r.source === "Partial");
+  if (partial) return partial._id;
+  const q = text.trim();
+  if (typedKind(q)) return null;
+  const pattern = q.includes("*") ? q : containsPattern(q);
+  return isTagPattern(pattern) ? pattern : null;
+}
+
 /** The rows grouped by source, each group where its first row was (so the
  * row Enter takes leads), and every group with its row count. Pure. */
 export function bySource(rows: readonly TagSuggestion[]): {

@@ -77,6 +77,26 @@ test("the search offers every tag holding the text, and files by name", async ({
   await expect(page.locator(tiles)).toHaveCount(10);
 });
 
+test("mid-word, Enter takes the tag and Shift+Enter every tag holding the text", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(tiles).first()).toBeVisible();
+  const search = page.getByPlaceholder(SEARCH);
+
+  // `whit` is half of a tag: Enter takes it, the partial match leads the list.
+  await search.fill("whit");
+  await expect(page.getByRole("button", { name: "Partial match, hide" })).toBeVisible();
+  const partial = page.getByRole("option").filter({ hasText: "Shift+Enter" });
+  await expect(partial).toBeVisible();
+  await search.press("Enter");
+  await expect(page).toHaveURL(/[?&]tags=any%3Awhite_/);
+  await expect(page).not.toHaveURL(/tag_match=/);
+  await page.getByRole("button", { name: /^Remove white / }).click();
+
+  await search.fill("whit");
+  await search.press("Shift+Enter");
+  await expect(page).toHaveURL(/[?&]tag_match=(\*|%2A)whit(\*|%2A)(&|$)/);
+});
+
 test("an empty gallery offers each way out: clear filters, all libraries, clear search", async ({ page, request }) => {
   const [lib] = await libraries(request);
   await page.goto(`/?library_id=${encodeURIComponent(lib._id)}&tags=any%3Ano_such_tag&min_score=5`);

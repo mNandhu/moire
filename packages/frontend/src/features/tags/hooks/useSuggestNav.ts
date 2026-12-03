@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useBoilerplate } from "@/features/tags/lib/settingsQueries";
 import { useDanbooruAliases } from "@/features/tags/lib/queries";
 import { rankSuggestions, suggestKeyAction, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
@@ -38,6 +38,7 @@ export function useTagMatches(
  * always takes the highlighted row, "moved" when it does only after an arrow
  * key (so typed text can still be committed). The highlight resets when
  * `resetKey` changes (the typed text); callers without one call `reset`.
+ * `start` is the row the highlight resets to (the first by default).
  * `ariaProps` is the combobox markup for the input: with the list open it
  * is a popup, so a Dialog leaves Escape to it.
  */
@@ -49,6 +50,7 @@ export function useSuggestNav({
   enter = "highlight",
   tab = false,
   resetKey,
+  start = 0,
 }: {
   matches: readonly TagSuggestion[];
   open: boolean;
@@ -57,14 +59,22 @@ export function useSuggestNav({
   enter?: "highlight" | "moved";
   tab?: boolean;
   resetKey?: unknown;
+  start?: number;
 }) {
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState(start);
   const [moved, setMoved] = useState(false);
+  const startRef = useRef(start);
+  startRef.current = start;
   const reset = useCallback(() => {
-    setActive(0);
+    setActive(startRef.current);
     setMoved(false);
   }, []);
   useEffect(reset, [resetKey, reset]);
+  // Rows arriving late (the server's) can move the start; the highlight
+  // follows it only until the user arrows away.
+  useEffect(() => {
+    if (!moved) setActive(start);
+  }, [start, moved]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): boolean => {
     const action = suggestKeyAction(e, { open, moved, enter, tab });

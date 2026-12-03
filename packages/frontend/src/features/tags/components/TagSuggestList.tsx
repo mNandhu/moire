@@ -138,6 +138,13 @@ export function TagSuggestList({
             </span>
           </span>
           {s.count > 0 && <span className="tabular-nums text-xs text-faint shrink-0">{s.count.toLocaleString()}</span>}
+          {/* Enter takes another row: the partial match is Shift+Enter's. */}
+          {sections && source === "Partial" && i !== active && (
+            <kbd className="hidden sm:inline shrink-0 px-1.5 py-0.5 rounded bg-raised border border-line-strong text-2xs font-mono text-neutral-300">
+              <span aria-hidden>⇧↵</span>
+              <span className="sr-only">Shift+Enter</span>
+            </kbd>
+          )}
         </button>
       </li>
     );

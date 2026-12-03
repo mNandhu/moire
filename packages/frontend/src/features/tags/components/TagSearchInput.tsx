@@ -15,10 +15,13 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useSuggestNav, useTagMatches } from "@/features/tags/hooks/useSuggestNav";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { imageNameSearchQuery } from "@/features/images/lib/queries";
+import { GALLERY } from "@/lib/shortcuts";
 import {
   bySource,
+  enterRow,
   fileQuery,
   gallerySuggestions,
+  typedPattern,
   type SearchCharacter,
   type SearchLibrary,
 } from "@/features/images/lib/gallerySearch";
@@ -124,9 +127,20 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
       onPick: (s) => addTag(s._id),
       onClose: () => setOpen(false),
       resetKey: `${text}\n${folded.join("\n")}`,
+      start: gallery ? enterRow(text, shown) : 0,
     });
 
     const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      // Shift+Enter: every tag holding the text, whatever is highlighted.
+      if (gallery && e.shiftKey && GALLERY.searchTyped.keys.includes(e.key) && !e.nativeEvent.isComposing) {
+        const pattern = typedPattern(text, matches);
+        if (pattern) {
+          e.preventDefault();
+          addTag(pattern);
+          nav.reset();
+          return;
+        }
+      }
       if (nav.onKeyDown(e)) return;
       if (e.key === "Enter" || e.key === ",") {
         // Comma commits too, so old comma-separated muscle memory works.
