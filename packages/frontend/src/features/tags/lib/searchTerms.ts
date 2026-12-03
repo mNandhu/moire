@@ -103,6 +103,16 @@ export function searchTerms(f: Filters, outfits: readonly KnownOutfit[] = []): s
   ];
 }
 
+/** `terms` in the order `shown` had them, the new ones after: the chips
+ * stay in the order they were added, though the filter keeps each kind in
+ * its own list. Pure. */
+export function keepOrder(shown: readonly string[], terms: readonly string[]): string[] {
+  const now = new Set(terms);
+  const kept = shown.filter((t) => now.has(t));
+  const had = new Set(kept);
+  return [...kept, ...terms.filter((t) => !had.has(t))];
+}
+
 /** An outfit's name for its chip; one the list doesn't name reads as its
  * id, a character's Default as "Default, <character>". Pure. */
 function outfitName(id: string, outfits: readonly KnownOutfit[]): string {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { DEFAULT_FILTERS, serializeFilters, type Filters } from "@/features/images/lib/imageFilter";
-import { isTagPattern, patternMatcher, resourceOf, searchTerms, typedKind, withSearchTerms } from "./searchTerms";
+import { isTagPattern, keepOrder, patternMatcher, resourceOf, searchTerms, typedKind, withSearchTerms } from "./searchTerms";
 
 describe("search terms", () => {
   it("shows loras and embeddings as prefixed chips after the tags", () => {
@@ -91,5 +91,14 @@ describe("more kinds in the search box", () => {
     expect(patternMatcher("sakura*")("cherry_sakura")).toBe(false);
     expect(patternMatcher("*y blossom")("cherry_blossom")).toBe(true);
     expect(patternMatcher("a.b")("axb")).toBe(false);
+  });
+});
+
+describe("keepOrder", () => {
+  it("keeps the chips in the order they were added, new ones last", () => {
+    // The filter lists tags before characters; the chips don't move.
+    expect(keepOrder(["character:furina"], ["bike", "character:furina"])).toEqual(["character:furina", "bike"]);
+    expect(keepOrder(["character:furina", "bike"], ["bike"])).toEqual(["bike"]);
+    expect(keepOrder([], ["b", "a"])).toEqual(["b", "a"]);
   });
 });

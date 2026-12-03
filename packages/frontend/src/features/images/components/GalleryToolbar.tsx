@@ -1,4 +1,4 @@
-import { useMemo, type Dispatch, type Ref, type SetStateAction } from "react";
+import { useMemo, useRef, type Dispatch, type Ref, type SetStateAction } from "react";
 import {
   Check,
   CheckSquare,
@@ -14,7 +14,7 @@ import {
   Tags,
 } from "lucide-react";
 import type { Filters } from "@/features/images/lib/imageFilter";
-import { searchTerms, withSearchTerms } from "@/features/tags/lib/searchTerms";
+import { keepOrder, searchTerms, withSearchTerms } from "@/features/tags/lib/searchTerms";
 import type { FilterOptions } from "@/features/images/hooks/useFilterOptions";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
@@ -90,6 +90,10 @@ export function GalleryToolbar({
     () => ({ characters: searchCharacters, libraries: searchLibraries, quarantined: filters.quarantined }),
     [searchCharacters, searchLibraries, filters.quarantined],
   );
+  // The chips in the order they were added (the filter groups them by kind).
+  const chipOrder = useRef<string[]>([]);
+  const terms = keepOrder(chipOrder.current, searchTerms(filters, knownOutfits));
+  chipOrder.current = terms;
   // Grouping and selection, one definition for the phone menu and the
   // desktop buttons: the same name, icon and on/off state in both.
   const toggles = [
@@ -158,7 +162,7 @@ export function GalleryToolbar({
       <div className="flex-1 min-w-0">
         <TagSearchInput
           ref={searchInputRef}
-          value={searchTerms(filters, knownOutfits)}
+          value={terms}
           onChange={(terms) => setFilters(withSearchTerms(filters, terms, searchContext))}
           suggestions={tagOptions}
           resources={resourceSuggestions}

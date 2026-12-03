@@ -139,6 +139,23 @@ test("Prompt contains finds images by any words of their prompt", async ({ page 
   await expect(page.getByRole("button", { name: "Remove on ruins" })).toBeVisible();
 });
 
+test("search chips stay in the order they were added, whatever their kind", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(tiles).first()).toBeVisible();
+  // The placeholder goes with the first chip: find the box by its list.
+  const search = page.locator('input[aria-autocomplete="list"]').first();
+  await search.fill("filler 04");
+  await page.getByRole("option").filter({ hasText: "filler_04" }).click();
+  await expect(page).toHaveURL(/[?&]name=/);
+  await search.fill("blue_hair");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/[?&]tags=any%3Ablue_hair/);
+  // The file chip was first, so it stays first, though tags list first in the filter.
+  const chips = page.getByRole("button", { name: /^Remove (filler 04|blue[_ ]hair)$/ });
+  await expect(chips.first()).toHaveAccessibleName("Remove filler 04");
+  await expect(chips.nth(1)).toHaveAccessibleName(/^Remove blue[_ ]hair$/);
+});
+
 test("an empty gallery offers each way out: clear filters, all libraries, clear search", async ({ page, request }) => {
   const [lib] = await libraries(request);
   await page.goto(`/?library_id=${encodeURIComponent(lib._id)}&tags=any%3Ano_such_tag&min_score=5`);
