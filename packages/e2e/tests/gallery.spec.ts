@@ -156,6 +156,10 @@ test("search chips stay in the order they were added, whatever their kind", asyn
   const chips = page.getByRole("button", { name: /^Remove (filler 04|blue[_ ]hair)$/ });
   await expect(chips.first()).toHaveAccessibleName("Remove filler 04");
   await expect(chips.nth(1)).toHaveAccessibleName(/^Remove blue[_ ]hair$/);
+  // And through a reload, in the same tab.
+  await page.reload();
+  await expect(chips.first()).toHaveAccessibleName("Remove filler 04");
+  await expect(chips.nth(1)).toHaveAccessibleName(/^Remove blue[_ ]hair$/);
 });
 
 test("an empty gallery offers each way out: clear filters, all libraries, clear search", async ({ page, request }) => {
