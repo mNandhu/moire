@@ -16,7 +16,7 @@ function Ring({ pct, spinning }: { pct: number; spinning?: boolean }) {
   const c = 2 * Math.PI * r;
   return (
     <div className="relative h-16 w-16 shrink-0">
-      <svg viewBox="0 0 64 64" className="h-full w-full -rotate-90" aria-hidden>
+      <svg viewBox="0 0 64 64" className="h-full w-full -rotate-90 overflow-visible" aria-hidden>
         <circle cx="32" cy="32" r={r} fill="none" strokeWidth="6" className="stroke-white/10" />
         <circle
           cx="32"
