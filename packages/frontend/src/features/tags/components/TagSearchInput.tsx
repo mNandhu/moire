@@ -7,7 +7,9 @@ import {
 } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { X, Search } from "lucide-react";
-import { formatSearchTag } from "@/features/tags/lib/tags";
+import { ANY_PREFIX, formatSearchTag, tagName } from "@/features/tags/lib/tags";
+import { groupLabel, groupOf } from "@/features/tags/lib/tagGroups";
+import { useTagGroups } from "@/features/tags/lib/queries";
 import { TagSuggestList } from "./TagSuggestList";
 import { resourceLabel, sourceOf, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import { useDismiss } from "@/hooks/useDismiss";
@@ -67,6 +69,7 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
     useImperativeHandle(ref, () => inputRef.current as HTMLInputElement);
 
     const selected = useMemo(() => new Set(value), [value]);
+    const { data: tagGroups } = useTagGroups({ enabled: !!gallery && value.length > 0 });
     // Fuzzy matches for the current text, excluding already-selected tags.
     const pool = useMemo(
       () => suggestions.filter((s) => !selected.has(s._id)),
@@ -176,28 +179,35 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
           onClick={() => inputRef.current?.focus()}
         >
           <Search size={16} className="text-faint ml-1 shrink-0" />
-          {value.map((tag) => (
-            <span
-              key={tag}
-              className="inline-flex items-center gap-1 rounded-md bg-brand-900/30 border border-brand-700/60 pl-2 pr-1 py-0.5 text-brand-100"
-            >
-              {resourceLabel(tag, { patterns: !!gallery }) && (
-                <span className="text-2xs uppercase tracking-wide text-brand-300">{resourceLabel(tag, { patterns: !!gallery })!.kind}</span>
-              )}
-              <span className="truncate max-w-[12rem]">{resourceLabel(tag, { patterns: !!gallery })?.name ?? formatSearchTag(tag)}</span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removeTag(tag);
-                }}
-                className="rounded hover:bg-brand-700/40 p-0.5 text-brand-300 hover:text-brand-100"
-                aria-label={`Remove ${resourceLabel(tag, { patterns: !!gallery })?.name ?? formatSearchTag(tag)}`}
+          {value.map((tag) => {
+            const resource = resourceLabel(tag, { patterns: !!gallery });
+            const name = resource?.name ?? formatSearchTag(tag);
+            // A plain tag says its tag group (Attire, Hair color...) instead.
+            const group = !resource && gallery ? groupOf(tagGroups, tagName(tag.startsWith(ANY_PREFIX) ? tag.slice(ANY_PREFIX.length) : tag)) : null;
+            return (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1 rounded-md bg-brand-900/30 border border-brand-700/60 pl-2 pr-1 py-0.5 text-brand-100"
               >
-                <X size={13} />
-              </button>
-            </span>
-          ))}
+                {resource && <span className="text-2xs uppercase tracking-wide text-brand-300">{resource.kind}</span>}
+                {group && (
+                  <span className="text-2xs uppercase tracking-wide text-faint truncate max-w-[8rem]">{groupLabel(group)}</span>
+                )}
+                <span className="truncate max-w-[12rem]">{name}</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeTag(tag);
+                  }}
+                  className="rounded hover:bg-brand-700/40 p-0.5 text-brand-300 hover:text-brand-100"
+                  aria-label={`Remove ${name}`}
+                >
+                  <X size={13} />
+                </button>
+              </span>
+            );
+          })}
           <input
             ref={inputRef}
             value={text}

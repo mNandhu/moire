@@ -129,8 +129,9 @@ export function useTagFacets() {
 const TAG_GROUPS_KEY = [...TAGS_KEY, "groups"] as const;
 
 /** The library's tags by tag group (features/tags/lib/tagGroups.ts), for the group pages. */
-export function useTagGroups() {
+export function useTagGroups({ enabled = true } = {}) {
   return useQuery({
+    enabled,
     queryKey: TAG_GROUPS_KEY,
     queryFn: ({ signal }) => api<TagGroups>("/api/v1/tags/groups", { signal }),
     staleTime: TAG_MAP_STALE_MS,

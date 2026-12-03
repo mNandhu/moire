@@ -43,6 +43,8 @@ test("searching a tag filters the gallery and the URL", async ({ page }) => {
   await page.reload();
   await expect(page.locator(tiles)).toHaveCount(2);
   await expect(page.getByRole("button", { name: /^Remove blue[_ ]hair$/ })).toBeVisible();
+  // The chip says the tag's group.
+  await expect(page.getByText("Hair color", { exact: true })).toBeVisible();
 });
 
 test("the search offers every tag holding the text, and files by name", async ({ page }) => {
