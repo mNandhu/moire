@@ -14,13 +14,13 @@ import { useDismiss } from "@/hooks/useDismiss";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useSuggestNav, useTagMatches } from "@/features/tags/hooks/useSuggestNav";
 import { useLocalPref } from "@/hooks/useLocalPref";
-import { imageNameSearchQuery } from "@/features/images/lib/queries";
+import { imageNameSearchQuery, promptSearchQuery } from "@/features/images/lib/queries";
 import { GALLERY } from "@/lib/shortcuts";
 import {
   bySource,
   enterRow,
-  fileQuery,
   gallerySuggestions,
+  serverQuery,
   typedPattern,
   type SearchCharacter,
   type SearchLibrary,
@@ -39,7 +39,12 @@ type Props = {
   /** The gallery's search: characters and libraries offered too, files
    * found by name, tags by partial match, each row saying what it is
    * (`gallerySuggestions`). */
-  gallery?: { characters: readonly SearchCharacter[]; libraries: readonly SearchLibrary[] };
+  gallery?: {
+    characters: readonly SearchCharacter[];
+    libraries: readonly SearchLibrary[];
+    /** The Quarantined view: the prompt row looks in it instead. */
+    quarantined?: boolean;
+  };
   placeholder?: string;
 };
 
@@ -73,7 +78,7 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
     );
     const plain = useTagMatches(text, pool, gallery ? NO_RESOURCES : resourcePool);
     // The gallery's file names are the server's to search, once typing pauses.
-    const fileText = gallery ? fileQuery(text) : null;
+    const fileText = gallery ? serverQuery(text, "file") : null;
     const asked = useDebouncedValue(fileText, 200);
     const { data: fileHits } = useQuery({
       ...imageNameSearchQuery(asked ?? ""),
@@ -81,6 +86,15 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
       placeholderData: keepPreviousData,
     });
     const files = asked && asked === fileText ? fileHits : undefined;
+    // And prompts holding the text.
+    const promptText = gallery ? serverQuery(text, "promptText") : null;
+    const askedPrompt = useDebouncedValue(promptText, 200);
+    const { data: promptHits } = useQuery({
+      ...promptSearchQuery(askedPrompt ?? "", gallery?.quarantined),
+      enabled: !!askedPrompt,
+      placeholderData: keepPreviousData,
+    });
+    const prompts = askedPrompt && askedPrompt === promptText ? promptHits : undefined;
     const matches = useMemo(
       () =>
         gallery
@@ -91,10 +105,11 @@ export const TagSearchInput = forwardRef<HTMLInputElement, Props>(
               characters: gallery.characters,
               libraries: gallery.libraries,
               files,
+              prompts,
               selected,
             })
           : plain,
-      [gallery, text, plain, suggestions, resources, files, selected],
+      [gallery, text, plain, suggestions, resources, files, prompts, selected],
     );
 
     // The gallery's rows sit under a header per source, each foldable; a

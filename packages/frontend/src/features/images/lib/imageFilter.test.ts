@@ -49,6 +49,7 @@ describe("Image filter URL round-trip", () => {
       character: ["hu_tao_(genshin_impact)"],
       tagMatch: ["sakura*"],
       name: ["ComfyUI_001"],
+      promptText: ["quiet lake"],
       shape: ["2:3", "3:4"],
       minW: 512,
       maxW: 2048,
@@ -361,6 +362,7 @@ const SAMPLES: Record<keyof Filters, Partial<Filters>> = {
   character: { character: ["c"] },
   tagMatch: { tagMatch: ["*ab*"] },
   name: { name: ["n"] },
+  promptText: { promptText: ["p"] },
   shape: { shape: ["2:3"] },
   minW: { minW: 1 },
   maxW: { maxW: 2 },
@@ -502,5 +504,11 @@ describe("made range", () => {
   });
   it("drops an end before the start", () => {
     expect(parseFilters(new URLSearchParams(`made_from=${next}&made_to=${from}`)).madeTo).toBeUndefined();
+  });
+});
+
+describe("prompt text in the URL", () => {
+  it("drops one that is only underscores or spaces", () => {
+    expect(parseFilters(new URLSearchParams("ptext=__&ptext=%20&ptext=lake")).promptText).toEqual(["lake"]);
   });
 });

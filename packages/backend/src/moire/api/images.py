@@ -78,6 +78,7 @@ def feed_filter(
     name: list[str] | None = Query(default=None),
     character: list[str] | None = Query(default=None),
     tag_match: list[str] | None = Query(default=None),
+    ptext: list[str] | None = Query(default=None),
     sort: str = Query(default="newest"),
 ) -> FeedFilter:
     """The gallery filter from the query string: one parameter set for every
@@ -115,6 +116,7 @@ def feed_filter(
             name=name,
             character=character,
             tag_match=tag_match,
+            ptext=ptext,
             sort=sort,
         )
     except FeedFilterError as exc:
@@ -200,6 +202,19 @@ async def search_images(
     rows = await image_search.search(q, limit)
     await _attach_thumb_urls(rows)
     return rows
+
+
+@router.get("/prompt-search")
+async def search_prompts(
+    q: str = Query(min_length=1, max_length=200),
+    limit: int = Query(default=2, ge=1, le=20),
+    quarantined: int | None = Query(default=None),
+):
+    """The newest images of the view (``quarantined=1`` the Quarantined
+    view, as the feed takes it) whose positive prompt holds ``q``, each with
+    the part of the prompt around it: the gallery search's "Prompt contains"
+    row. What the sensitivity filter hides is left out."""
+    return await image_search.search_prompts(q, limit, quarantined)
 
 
 # Route order is load-bearing: fixed paths (/models, /stats, /groups...) must

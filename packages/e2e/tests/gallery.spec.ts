@@ -54,6 +54,8 @@ test("the search offers every tag holding the text, and files by name", async ({
   await search.fill("hair");
   const partialHeader = page.getByRole("button", { name: "Partial match, hide" });
   await expect(partialHeader).toBeVisible();
+  // The server's rows come last; count once they are in.
+  await expect(page.getByRole("button", { name: "Prompt contains, hide" })).toBeVisible();
   // A section folds from its header, its rows out of the list the keys walk.
   const rows = page.getByRole("option");
   const before = await rows.count();
@@ -123,6 +125,18 @@ test("Match any takes an image matching any search term, a tag or a file name al
   await page.goto("/?tags=any%3Ablue_hair&name=filler%2004&logic=or");
   await expect(page.locator(tiles)).toHaveCount(12);
   await expect(page.getByText("Match any of 2 search terms")).toBeVisible();
+});
+
+test("Prompt contains finds images by any words of their prompt", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(tiles).first()).toBeVisible();
+  await page.getByPlaceholder(SEARCH).fill("on ruins");
+  await expect(page.getByRole("button", { name: "Prompt contains, hide" })).toBeVisible();
+  // The row shows the newest prompt's words around the text.
+  await page.getByRole("option").filter({ hasText: "broken pillar" }).click();
+  await expect(page).toHaveURL(/[?&]ptext=on(\+|%20)ruins(&|$)/);
+  await expect(page.locator(tiles)).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Remove on ruins" })).toBeVisible();
 });
 
 test("an empty gallery offers each way out: clear filters, all libraries, clear search", async ({ page, request }) => {

@@ -175,6 +175,8 @@ class FeedFilter:
     # Tag patterns, each: any tag whose name matches (`*` any run of
     # characters; no `*` at all means "contains"), from any source.
     tag_match: list[str] | None = None
+    # Text the positive prompt holds, each (`search.prompt_matches`).
+    ptext: list[str] | None = None
     sort: str = "newest"
     # `unviewed_days`' cutoff (epoch seconds), fixed when the filter is made
     # so every query of one request agrees on it (not a user input).
@@ -227,6 +229,7 @@ class FeedFilter:
             ("name", self.name),
             ("character", self.character),
             ("tag_match", self.tag_match),
+            ("ptext", self.ptext),
         ):
             if not values:
                 continue
@@ -234,7 +237,12 @@ class FeedFilter:
                 raise FeedFilterError(f"too many {field} terms (max 10)")
             for v in values:
                 # A name normalizes as the image search does: `__` is empty.
-                empty = image_search.normalize(v) if field == "name" else v.strip()
+                if field == "name":
+                    empty = image_search.normalize(v)
+                elif field == "ptext":
+                    empty = image_search.prompt_needle(v)
+                else:
+                    empty = v.strip()
                 if not isinstance(v, str) or not empty:
                     raise FeedFilterError(f"{field} terms must be non-empty")
                 if len(v) > 200:
@@ -313,7 +321,7 @@ def _term_exists(cond):
 def _search_conds(f: FeedFilter) -> list:
     """The search box's terms, one condition each: tags (one group for all
     of them under OR), characters and tag patterns, loras, embeddings,
-    outfits and file names. Every one must hold, or with ``logic="or"`` (the
+    outfits, file names and prompt text. Every one must hold, or with ``logic="or"`` (the
     search's Match any) any one: the rest of the filter scopes them either
     way."""
     conds: list = [_tag_group_exists(group) for group in _tag_groups(f)]
@@ -339,6 +347,7 @@ def _search_conds(f: FeedFilter) -> list:
         )
     conds += _outfit_conds(f)
     conds += [image_search.name_matches(needle) for needle in f.name or []]
+    conds += [image_search.prompt_matches(text) for text in f.ptext or []]
     if f.logic == "or" and len(conds) > 1:
         return [sa.or_(*conds)]
     return conds
@@ -351,7 +360,7 @@ def _any_of_search(f: FeedFilter) -> bool:
         return False
     groups = len(_tag_groups(f)) + len(_base_groups(f))
     groups += len(f.lora or []) + len(f.embedding or [])
-    groups += len(f.outfit or []) + len(f.name or [])
+    groups += len(f.outfit or []) + len(f.name or []) + len(f.ptext or [])
     return groups > 1
 
 

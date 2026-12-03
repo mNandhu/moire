@@ -20,6 +20,8 @@ export const TERM_KINDS = {
   embedding: { prefix: "embedding:", short: ["emb"], label: "Embedding" },
   outfit: { prefix: "outfit:", short: [], label: "Outfit" },
   file: { prefix: "file:", short: [], label: "File" },
+  // Not `prompt:`, a prompt tag's own prefix.
+  promptText: { prefix: "in-prompt:", short: ["in-prompt", "inprompt"], label: "Prompt" },
   library: { prefix: "library:", short: ["lib"], label: "Library" },
   model: { prefix: "model:", short: ["checkpoint", "ckpt"], label: "Checkpoint" },
   // A workflow family by its id; its row shows the name.
@@ -34,7 +36,10 @@ export const RESOURCE_PREFIXES = Object.fromEntries(
 ) as { [K in TermKind]: (typeof TERM_KINDS)[K]["prefix"] };
 
 const KIND_BY_WORD = new Map<string, TermKind>(
-  (Object.keys(TERM_KINDS) as TermKind[]).flatMap((k) => [k, ...TERM_KINDS[k].short].map((w) => [w, k] as const)),
+  // Lower case: the typed word is looked up lower-cased (`promptText:`).
+  (Object.keys(TERM_KINDS) as TermKind[]).flatMap((k) =>
+    [k, ...TERM_KINDS[k].short].map((w) => [w.toLowerCase(), k] as const),
+  ),
 );
 const TYPED = new RegExp(`^(${[...KIND_BY_WORD.keys()].join("|")}):\\s*(.*)$`, "i");
 
@@ -73,12 +78,18 @@ export function patternMatcher(pattern: string): (name: string) => boolean {
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** Whether prompt text is something to search for: not only spaces and
+ * underscores (each a space), which the server refuses. Pure. */
+export function hasPromptText(text: string): boolean {
+  return text.replace(/_/g, " ").trim().length > 0;
+}
+
 /** A saved outfit as the search box knows it. */
 export type KnownOutfit = { id: string; name: string };
 
 /** Everything the search box shows as chips: tags, tag patterns, then
  * characters, loras, embeddings, outfits (by name; `outfits` gives the names
- * for the ids) and file names, each as its search term. Pure. */
+ * for the ids), file names and prompt text, each as its search term. Pure. */
 export function searchTerms(f: Filters, outfits: readonly KnownOutfit[] = []): string[] {
   return [
     ...f.tags,
@@ -88,6 +99,7 @@ export function searchTerms(f: Filters, outfits: readonly KnownOutfit[] = []): s
     ...f.embedding.map((n) => RESOURCE_PREFIXES.embedding + n),
     ...f.outfit.map((id) => RESOURCE_PREFIXES.outfit + outfitName(id, outfits)),
     ...f.name.map((n) => RESOURCE_PREFIXES.file + n),
+    ...f.promptText.map((p) => RESOURCE_PREFIXES.promptText + p),
   ];
 }
 
@@ -131,6 +143,7 @@ export function withSearchTerms(f: Filters, terms: readonly string[], ctx: Searc
     embedding: [] as string[],
     outfit: [] as string[],
     name: [] as string[],
+    promptText: [] as string[],
   };
   let { libraryId, model, workflow, workflowSig } = f;
   const add = (list: string[], v: string) => {
@@ -185,6 +198,9 @@ export function withSearchTerms(f: Filters, terms: readonly string[], ctx: Searc
       }
       case "file":
         add(next.name, name);
+        break;
+      case "promptText":
+        if (hasPromptText(name)) add(next.promptText, name);
         break;
       case "library": {
         const lower = name.toLowerCase();

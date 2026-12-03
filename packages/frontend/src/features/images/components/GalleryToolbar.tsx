@@ -87,8 +87,8 @@ export function GalleryToolbar({
 }) {
   const { tagOptions, resourceSuggestions, knownOutfits, searchCharacters, searchLibraries, searchContext } = options;
   const gallery = useMemo(
-    () => ({ characters: searchCharacters, libraries: searchLibraries }),
-    [searchCharacters, searchLibraries],
+    () => ({ characters: searchCharacters, libraries: searchLibraries, quarantined: filters.quarantined }),
+    [searchCharacters, searchLibraries, filters.quarantined],
   );
   // Grouping and selection, one definition for the phone menu and the
   // desktop buttons: the same name, icon and on/off state in both.

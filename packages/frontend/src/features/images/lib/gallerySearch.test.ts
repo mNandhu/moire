@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bySource, enterRow, fileQuery, gallerySuggestions, MAX_ROWS, typedPattern, type GallerySources } from "./gallerySearch";
+import { bySource, enterRow, serverQuery, gallerySuggestions, MAX_ROWS, typedPattern, type GallerySources } from "./gallerySearch";
 import { rankSuggestions, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 
 const tags: TagSuggestion[] = [
@@ -73,11 +73,14 @@ describe("gallery search suggestions", () => {
   });
 
   it("asks the image search about plain text and file: terms only", () => {
-    expect(fileQuery("comfy")).toBe("comfy");
-    expect(fileQuery("file:00123")).toBe("00123");
-    expect(fileQuery("lora:x")).toBeNull();
-    expect(fileQuery("sakura*")).toBeNull();
-    expect(fileQuery("a")).toBeNull();
+    expect(serverQuery("comfy", "file")).toBe("comfy");
+    expect(serverQuery("file:00123", "file")).toBe("00123");
+    expect(serverQuery("lora:x", "file")).toBeNull();
+    expect(serverQuery("sakura*", "file")).toBeNull();
+    expect(serverQuery("a", "file")).toBeNull();
+    expect(serverQuery("in-prompt:quiet lake", "promptText")).toBe("quiet lake");
+    expect(serverQuery("file:00123", "promptText")).toBeNull();
+    expect(serverQuery("quiet lake", "promptText")).toBe("quiet lake");
   });
 });
 

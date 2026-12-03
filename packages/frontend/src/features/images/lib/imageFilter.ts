@@ -157,6 +157,9 @@ export type Filters = {
   /** File names (the path inside the library) holding each of these;
    * `file:text` chips in the search box. */
   name: string[];
+  /** Text the positive prompt holds, each (either spelling: `_` is a
+   * space); `in-prompt:text` chips in the search box. */
+  promptText: string[];
   /** Size presets ("2:3"): the image's shape is any of them. Matched by
    * ratio, so upscales count (services/images/shapes.py). */
   shape: string[];
@@ -211,6 +214,7 @@ export const DEFAULT_FILTERS: Filters = {
   character: [],
   tagMatch: [],
   name: [],
+  promptText: [],
   shape: [],
   minW: undefined,
   maxW: undefined,
@@ -290,6 +294,8 @@ export function parseFilters(sp: URLSearchParams): Filters {
     // Two letters at least, as the server asks (`a*` would be refused).
     tagMatch: sp.getAll("tag_match").filter((p) => p.replace(/\*/g, "").trim().length >= 2),
     name: sp.getAll("name").filter(Boolean),
+    // Underscores are spaces: only those is nothing, which the server refuses.
+    promptText: sp.getAll("ptext").filter((p) => p.replace(/_/g, " ").trim()),
     shape: sp.getAll("shape").filter(Boolean),
     minW: numOrUndef(sp.get("min_w")),
     maxW: numOrUndef(sp.get("max_w")),
@@ -345,6 +351,7 @@ export function serializeFilters(f: Filters): URLSearchParams {
   filters.character.forEach((n) => sp.append("character", n));
   filters.tagMatch.forEach((p) => sp.append("tag_match", p));
   filters.name.forEach((n) => sp.append("name", n));
+  filters.promptText.forEach((p) => sp.append("ptext", p));
   filters.shape.forEach((s) => sp.append("shape", s));
   if (filters.minW != null) sp.set("min_w", String(filters.minW));
   if (filters.maxW != null) sp.set("max_w", String(filters.maxW));
@@ -457,9 +464,13 @@ export function hasActiveFilter(f: Filters): boolean {
 }
 
 /** How many terms the search box holds: tags, patterns, characters,
- * loras, embeddings, outfits and file names (what Match any ORs). Pure. */
+ * loras, embeddings, outfits, file names and prompt text (what Match any
+ * ORs). Pure. */
 export function searchTermCount(f: Filters): number {
-  return [f.tags, f.tagMatch, f.character, f.lora, f.embedding, f.outfit, f.name].reduce((n, l) => n + l.length, 0);
+  return [f.tags, f.tagMatch, f.character, f.lora, f.embedding, f.outfit, f.name, f.promptText].reduce(
+    (n, l) => n + l.length,
+    0,
+  );
 }
 
 /**
@@ -478,6 +489,7 @@ export function withoutFilters(f: Filters): Filters {
     character: f.character,
     tagMatch: f.tagMatch,
     name: f.name,
+    promptText: f.promptText,
     logic: f.logic,
     libraryId: f.libraryId,
     sort: f.sort,

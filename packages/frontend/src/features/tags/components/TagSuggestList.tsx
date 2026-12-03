@@ -9,6 +9,7 @@ import {
   FolderOpen,
   Layers,
   Puzzle,
+  Quote,
   Shirt,
   Tag,
   UserRound,
@@ -205,6 +206,7 @@ const SOURCE_META: Record<string, { icon: LucideIcon; text: string; plural: stri
   Character: { icon: UserRound, text: "text-brand-300", plural: "Characters" },
   Library: { icon: FolderOpen, text: "text-sky-300", plural: "Libraries" },
   File: { icon: FileImage, text: "text-sky-300", plural: "Files" },
+  Prompt: { icon: Quote, text: "text-sky-300", plural: "Prompt contains" },
   LoRA: { icon: Layers, text: "text-amber-300", plural: "LoRAs" },
   Embedding: { icon: Puzzle, text: "text-amber-300", plural: "Embeddings" },
   Checkpoint: { icon: Box, text: "text-amber-300", plural: "Checkpoints" },
@@ -220,6 +222,7 @@ const SOURCE_TONE: Record<string, BadgeTone> = {
   Character: "brand",
   Library: "info",
   File: "info",
+  Prompt: "info",
   Outfit: "success",
 };
 

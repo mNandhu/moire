@@ -48,6 +48,12 @@ describe("more kinds in the search box", () => {
     expect(f.tags).toEqual(["1girl"]);
   });
 
+  it("takes prompt text by any spelling of its kind, but not one that is only underscores", () => {
+    const f = withSearchTerms(DEFAULT_FILTERS, ["in-prompt:quiet lake", "promptText:dawn", "inprompt:__"], ctx);
+    expect(f.promptText).toEqual(["quiet lake", "dawn"]);
+    expect(searchTerms(f)).toEqual(["in-prompt:quiet lake", "in-prompt:dawn"]);
+  });
+
   it("sets the workflow from a picked row's id or a typed name, replacing a version", () => {
     const workflows = [{ id: "w-1", name: "RemoteQ" }, { id: "w-2", name: "Upscale" }];
     const from = { ...DEFAULT_FILTERS, workflowSig: "sig-9" };

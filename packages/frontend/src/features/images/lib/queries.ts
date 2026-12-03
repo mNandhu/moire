@@ -100,6 +100,22 @@ export function useImageStats() {
   });
 }
 
+/** An image whose prompt holds the text, and the part of it around it. */
+export type PromptHit = { _id: string; snippet: string };
+
+/** The newest images of the view (`quarantined`: the Quarantined view's)
+ * whose positive prompt holds `q`: the gallery search box's "Prompt
+ * contains" row. */
+export const promptSearchQuery = (q: string, quarantined = false, limit = 2) => ({
+  queryKey: ["prompt-search", q, quarantined, limit],
+  queryFn: ({ signal }: { signal: AbortSignal }) => {
+    const params = new URLSearchParams({ q, limit: String(limit) });
+    if (quarantined) params.set("quarantined", "1");
+    return api<PromptHit[]>(`/api/v1/images/prompt-search?${params}`, { signal });
+  },
+  staleTime: 30_000,
+});
+
 /** An image the file-name search found. */
 export type ImageNameHit = { _id: string; name: string; folder: string; thumb_url: string };
 

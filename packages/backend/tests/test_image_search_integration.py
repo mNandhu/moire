@@ -123,3 +123,97 @@ async def test_the_id_prefilter_changes_no_result(client, seed, monkeypatch):
 
 def test_normalize():
     assert image_search.normalize("  A__B\\c  ") == "a b/c"
+
+
+# --- Prompt text -------------------------------------------------------------
+
+
+async def _prompts(client, q, **params):
+    resp = await client.get("/images/prompt-search", params={"q": q, **params})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+async def test_prompt_search_finds_text_with_the_part_around_it(client, seed):
+    seed("L1:a", mtime=1, gen={"prompt": "a quiet lake at dawn, soft light"})
+    seed("L1:b", mtime=2, gen={"prompt": "Mountain_lake, morning"})
+    seed("L1:c", mtime=3, gen={"prompt": "forest path"})
+    seed("L1:d", mtime=4)
+    rows = await _prompts(client, "lake")
+    # Newest first, each with its prompt around the match.
+    assert [r["_id"] for r in rows] == ["L1:b", "L1:a"]
+    assert rows[1]["snippet"] == "a quiet lake at dawn, soft light"
+    # An underscore is a space, either side; case doesn't matter.
+    assert [r["_id"] for r in await _prompts(client, "MOUNTAIN LAKE")] == ["L1:b"]
+    assert [r["_id"] for r in await _prompts(client, "quiet_lake")] == ["L1:a"]
+    assert await _prompts(client, "%") == []
+    assert [r["_id"] for r in await _prompts(client, "lake", limit=1)] == ["L1:b"]
+
+
+async def test_prompt_search_leaves_hidden_images_out(client, seed):
+    seed("L1:general", tags=("1girl",), rating="general", gen={"prompt": "lake"})
+    seed("L1:three", tags=("level_three_tag",), gen={"prompt": "lake"})
+    seed(
+        "L1:quarantined",
+        tags=("1girl",),
+        rating="general",
+        quarantined=True,
+        gen={"prompt": "lake"},
+    )
+    resp = await client.post("/sensitivity", json={"max_level": "sensitive"})
+    assert resp.status_code == 200, resp.text
+    assert [r["_id"] for r in await _prompts(client, "lake")] == ["L1:general"]
+
+
+async def test_the_ptext_filter_matches_what_the_prompt_search_finds(client, seed):
+    seed("L1:a", gen={"prompt": "a quiet lake at dawn"})
+    seed("L1:b", gen={"prompt": "quiet forest"})
+    seed("L1:c", tags=("lake",))
+
+    async def ids(**params):
+        resp = await client.get("/images", params=params)
+        assert resp.status_code == 200, resp.text
+        return {r["_id"] for r in resp.json()}
+
+    assert await ids(ptext="quiet lake") == {"L1:a"}
+    # Each must hold, or any one under Match any (beside a tag, too).
+    assert await ids(ptext=["quiet", "forest"]) == {"L1:b"}
+    assert await ids(ptext="forest", tags="any:lake", logic="or") == {"L1:b", "L1:c"}
+    assert (await client.get("/images", params={"ptext": "  "})).status_code == 422
+
+
+def test_snippet_cuts_at_word_gaps():
+    prompt = (
+        "masterpiece, best quality, " * 3
+        + "a quiet lake at dawn, "
+        + "soft light, " * 6
+    )
+    out = image_search.snippet(prompt, "quiet lake")
+    assert out.startswith("…") and out.endswith("…")
+    assert "a quiet lake at dawn" in out
+    assert len(out) <= 30 + len("quiet lake") + 50 + 2
+
+
+async def test_prompt_search_folds_case_as_sqlite_does_and_spacing(client, seed):
+    """ASCII case either way; any other letter as typed (SQLite's lower and
+    LIKE fold ASCII only, so both sides agree). A line break or a run of
+    spaces in the prompt reads as one space."""
+    seed("L1:a", gen={"prompt": "Ève au lac"})
+    seed("L1:b", gen={"prompt": "quiet\n  lake,\tsoft"})
+    assert [r["_id"] for r in await _prompts(client, "ève AU")] == []
+    assert [r["_id"] for r in await _prompts(client, "Ève AU")] == ["L1:a"]
+    rows = await _prompts(client, "quiet lake, soft")
+    assert [r["_id"] for r in rows] == ["L1:b"]
+    assert rows[0]["snippet"] == "quiet lake, soft"
+
+
+async def test_prompt_search_follows_the_quarantined_view(client, seed):
+    seed("L1:shown", gen={"prompt": "lake"})
+    seed("L1:quarantined", quarantined=True, gen={"prompt": "lake"})
+    assert [r["_id"] for r in await _prompts(client, "lake")] == ["L1:shown"]
+    rows = await _prompts(client, "lake", quarantined=1)
+    assert [r["_id"] for r in rows] == ["L1:quarantined"]
+
+
+async def test_an_underscore_only_ptext_is_422(client, seed):
+    assert (await client.get("/images", params={"ptext": "__"})).status_code == 422

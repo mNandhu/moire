@@ -30,6 +30,8 @@ export type GallerySources = {
   libraries: readonly SearchLibrary[];
   /** Images whose file name holds the text (the image search), once in. */
   files?: readonly FileHit[];
+  /** Images whose prompt holds the text (the prompt search), once in. */
+  prompts?: readonly { snippet: string }[];
   /** Terms already chosen, not offered again. */
   selected: ReadonlySet<string>;
 };
@@ -45,11 +47,12 @@ const PARTIAL_EXAMPLES = 3;
 const norm = (s: string) => s.toLowerCase().replace(/[_\s]+/g, " ").trim();
 const bare = (id: string) => tagName(id.startsWith(ANY_PREFIX) ? id.slice(ANY_PREFIX.length) : id);
 
-/** Whether `text` is what the box should ask the image search about. */
-export function fileQuery(text: string): string | null {
+/** What the box should ask the server's `kind` search (file names, or
+ * prompt text) about for `text`, or null. */
+export function serverQuery(text: string, kind: "file" | "promptText"): string | null {
   const q = text.trim();
   const typed = typedKind(q);
-  const asked = typed ? (typed.kind === "file" ? typed.rest : "") : isTagPattern(q) ? "" : q;
+  const asked = typed ? (typed.kind === kind ? typed.rest : "") : isTagPattern(q) ? "" : q;
   return asked.length >= 2 ? asked : null;
 }
 
@@ -57,8 +60,9 @@ export function fileQuery(text: string): string | null {
  * The rows for typed text. A tag spelled exactly as typed leads; then
  * "every tag holding it" (a partial match, when more than one tag does),
  * characters whose name holds it, the other tags, then libraries, loras,
- * embeddings, outfits and checkpoints, and last the file-name row (the
- * image search answers after the rest, so it lands where it moves no row).
+ * embeddings, outfits and checkpoints, and last the file-name and prompt
+ * rows (the server answers after the rest, so they land where they move no
+ * row).
  * A character's own names aren't repeated as tag rows. Typing a kind
  * (`char:`, `library:`, `file:`…) lists only that kind. Pure.
  */
@@ -72,6 +76,7 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
     if (kind === "character") return fresh(characterRows(rest, src.characters)).slice(0, MAX_ROWS);
     if (kind === "library") return fresh(libraryRows(rest, src.libraries)).slice(0, MAX_ROWS);
     if (kind === "file") return fresh(fileRow(rest, src.files));
+    if (kind === "promptText") return fresh(promptRow(rest, src.prompts));
     const prefix = TERM_KINDS[kind].prefix;
     const ofKind = src.resources.filter((r) => r._id.startsWith(prefix));
     const rows = rest
@@ -90,14 +95,14 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
   const res = fresh(
     fuzzyRank(q, src.resources, (r) => r.label ?? r._id.slice(r._id.indexOf(":") + 1), MAX_ROWS).map((r) => withSource(r)),
   );
-  const file = fresh(fileRow(q, src.files));
+  const server = fresh([...fileRow(q, src.files), ...promptRow(q, src.prompts)]);
   const [shownChars, rest, shownLibs, shownRes] = shareRows(
     // Tags first, so a common word still lists its tags before more libraries.
     [chars, tags.slice(exact.length), libs, res],
     [1, 0, 2, 3],
-    MAX_ROWS - exact.length - partial.length - file.length,
+    MAX_ROWS - exact.length - partial.length - server.length,
   );
-  return [...exact, ...partial, ...shownChars, ...rest, ...shownLibs, ...shownRes, ...file];
+  return [...exact, ...partial, ...shownChars, ...rest, ...shownLibs, ...shownRes, ...server];
 }
 
 /** `lists` cut to share `budget` rows: each gets up to KIND_ROWS, then the
@@ -180,6 +185,21 @@ function libraryRows(q: string, libraries: readonly SearchLibrary[]): TagSuggest
     // Names starting with it first, then as people count: 2 before 10.
     .sort((a, b) => starts(a) - starts(b) || a.name.localeCompare(b.name, undefined, { numeric: true }))
     .map((l) => ({ _id: RESOURCE_PREFIXES.library + l.name, count: l.count, source: TERM_KINDS.library.label, label: l.name }));
+}
+
+/** "Prompts holding `q`", once the prompt search has found any: the
+ * newest one's words around it. */
+function promptRow(q: string, prompts: readonly { snippet: string }[] | undefined): TagSuggestion[] {
+  if (!q || !prompts?.length) return [];
+  return [
+    {
+      _id: RESOURCE_PREFIXES.promptText + q,
+      count: 0,
+      source: TERM_KINDS.promptText.label,
+      label: q,
+      detail: prompts[0].snippet,
+    },
+  ];
 }
 
 /** "File names holding `q`", once the image search has found any. */
