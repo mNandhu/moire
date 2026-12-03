@@ -52,8 +52,8 @@ export function FilmStrip({
   onPick: (id: string) => void;
   /** Fetches the next feed page if there is one and none is on its way. */
   loadMore: () => void;
-  /** A line under its tiles: the strip is one batch. */
-  underline?: boolean;
+  /** A line under these tiles (first, last): a batch. */
+  underline?: readonly [number, number] | null;
   /** The smaller row. */
   compact?: boolean;
   /** Not the row the arrows walk: held back. */
@@ -159,12 +159,13 @@ export function FilmStrip({
   const [lo, hi] = stripWindow(pos, items.length, REACH);
   const tiles = [];
   if (underline) {
+    const left = tileLeft(underline[0], METRICS);
     tiles.push(
       <span
         key="underline"
         aria-hidden="true"
         className="absolute bottom-0 h-[3px] rounded-full bg-brand-400/80"
-        style={{ left: 0, width: tileLeft(items.length - 1, METRICS) + METRICS.tile, transition: SIZE_MOTION }}
+        style={{ left, width: tileLeft(underline[1], METRICS) + METRICS.tile - left, transition: SIZE_MOTION }}
       />,
     );
   }

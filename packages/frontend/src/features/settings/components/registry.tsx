@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Tags, FileText, EyeOff, Wand2, UserRound, Plug, Palette, ShieldCheck, Info } from "lucide-react";
+import { Tags, FileText, EyeOff, Wand2, UserRound, Plug, Palette, ShieldCheck, Info, GalleryHorizontal } from "lucide-react";
 import type { ComponentType } from "react";
 import { lazyPage } from "@/lib/lazyPage";
 
@@ -64,6 +64,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     icon: Palette,
     description: "How tag lists mark hair and eye colours and kinds of tags.",
     Component: panel("TagColoursSection"),
+  },
+  {
+    id: "image-view",
+    label: "Image View",
+    icon: GalleryHorizontal,
+    description: "How the image view shows an image's batch.",
+    Component: panel("ImageViewSection"),
   },
   {
     id: "characters",

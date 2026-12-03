@@ -143,6 +143,18 @@ test("a second Queue press of the same prompt is its own batch", async ({ page, 
   await expect.poll(() => new URL(page.url()).searchParams.get("gen_batch")).toBeNull();
   expect(decodeURIComponent(new URL(page.url()).pathname)).toBe(`/image/${a}`);
 
+  // Settings, Image View can put the batch in the feed row instead: no row
+  // under it, the batch's images side by side in the feed, underlined.
+  await page.goto("/settings?section=image-view");
+  await page.getByText("In the feed", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: /^In the feed/ })).toBeChecked();
+  await page.goto(viewerUrl(a));
+  await expect(feedRow.getByRole("button", { name: fileName(b), exact: true })).toBeVisible();
+  await expect(feedRow.getByRole("button", { name: fileName(a), exact: true })).toBeVisible();
+  await expect(batchRow).toHaveCount(0);
+  await page.goto("/settings?section=image-view");
+  await page.getByText("Own row", { exact: true }).click();
+
   // The second is alone in its batch: no strip, though the prompt is the same.
   const read = page.waitForResponse((r) => new URL(r.url()).searchParams.get("gen_batch") === String(second));
   await page.goto(viewerUrl(c));

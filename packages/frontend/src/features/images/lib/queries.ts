@@ -4,9 +4,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { imageUrl } from "@/lib/media";
+import { imageUrl, smallThumb } from "@/lib/media";
 import { viewerTimeZone } from "@/features/overview/lib/activity";
 import { fetchAiCoverage } from "@/features/ai/lib/ai";
+import { IMAGE_PICKS_PREFIX } from "./imageApi";
+import type { FeedItem } from "./imageFilter";
 
 const THUMB_URL_KEY = ["thumb-url"] as const;
 
@@ -22,6 +24,17 @@ export function useThumbUrl(imageId: string | null | undefined): string | null {
     staleTime: 60_000,
   });
   return imageId ? (data?.thumb_url ?? null) : null;
+}
+
+/** The library's newest images' small thumbnails, to draw a setting's
+ * preview from. Under the picks prefix, so deletes and quarantine reach it. */
+export function useNewestThumbs(limit = 24): string[] {
+  const { data } = useQuery({
+    queryKey: [...IMAGE_PICKS_PREFIX, "newest", limit],
+    queryFn: ({ signal }) => api<FeedItem[]>(`/api/v1/images?limit=${limit}`, { signal }),
+    staleTime: 5 * 60_000,
+  });
+  return (data ?? []).flatMap((d) => (d.thumb_url && !d.quarantined ? [smallThumb(d.thumb_url)] : []));
 }
 
 type Used = { name: string; count: number }[];

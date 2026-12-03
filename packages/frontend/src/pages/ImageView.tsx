@@ -19,6 +19,7 @@ import { useToast } from "@/components/ui/Toasts";
 import { ImageCharacters } from "@/features/images/components/viewer/ImageCharacters";
 import { parseFilters } from "@/features/images/lib/imageFilter";
 import { useBatchRows, useFoldedBatches } from "@/features/images/hooks/useBatchRows";
+import { useBatchPlacement } from "@/features/images/hooks/useBatchPlacement";
 import { fetchImage, markImageViewed } from "@/features/images/lib/imageApi";
 import { IMAGE_DOC_STALE_MS, useImageStepper } from "@/features/images/hooks/useImageStepper";
 import { useLucky } from "@/features/images/hooks/useLucky";
@@ -88,7 +89,8 @@ export default function ImageView() {
   // pages the gallery already fetched are reused here (no separate paging code).
   const filters = useMemo(() => parseFilters(searchParams), [searchParams]);
   // Batches the view has read show as one tile in the feed (see useBatchRows).
-  const folded = useFoldedBatches(routeId);
+  const [batchPlacement] = useBatchPlacement();
+  const folded = useFoldedBatches(routeId, batchPlacement);
   const { id, shown, pending, index, list, fileUrl, goPrev, goNext, goBack, hasMore, jumpTo, loadMore } =
     useImageStepper(filters, routeId, folded.batchFrom ? undefined : folded.fold);
   const [stripOn, setStripOn] = useLocalPref("imageView:filmstrip", true);
@@ -231,12 +233,13 @@ export default function ImageView() {
   }, [thumbUrl]);
 
   // The filmstrip's rows: the feed, and the open image's batch under it.
+  const stepper = useMemo(() => ({ items: list, index, onPick: jumpTo, loadMore }), [list, index, jumpTo, loadMore]);
   const { feedRow, batchRow, inTheBatch, batchKey, batchScope, move } = useBatchRows({
     id,
     routeId,
     doc: data,
     filters,
-    stepper: { items: list, index, onPick: jumpTo, loadMore },
+    stepper,
     pending,
     thumbUrl,
     folded,
@@ -586,7 +589,13 @@ export default function ImageView() {
           >
             {stripShown && (
               <div className="min-w-0 flex-1">
-                <FilmStripRows feedRow={feedRow} batchRow={batchRow} inTheBatch={inTheBatch} batchKey={batchKey} />
+                <FilmStripRows
+                  feedRow={feedRow}
+                  batchRow={batchRow}
+                  inTheBatch={inTheBatch}
+                  batchKey={batchKey}
+                  oneRow={batchPlacement === "feed"}
+                />
               </div>
             )}
             {/* Strip toggle: quiet, beside the strip, never over a tile; F does the same. */}

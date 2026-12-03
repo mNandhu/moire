@@ -89,9 +89,14 @@ export function batchCount(members: readonly { _id: string }[] | undefined, curr
   return { n, label: members.length >= BATCH_MEMBERS_MAX ? `${BATCH_MEMBERS_MAX}+` : String(n) };
 }
 
-/** A batch the viewer has read: its images, and the one that stands for it
- * in the feed row once it has been open ("" until then). */
-export type KnownBatch = { ids: readonly string[]; rep: string };
+/** A batch the viewer has read: its images, the one that stands for it in
+ * the feed row once it has been open ("" until then), and, for the open
+ * image's own batch, its members to show. */
+export type KnownBatch<T extends { _id: string } = { _id: string }> = {
+  ids: readonly string[];
+  rep: string;
+  members?: readonly T[];
+};
 
 /**
  * `items` with each known batch folded to one tile: `keep` (the open image)
@@ -118,4 +123,45 @@ export function foldBatches<T extends { _id: string }>(
     for (const x of b.ids) if (x !== stays) hidden.add(x);
   }
   return hidden.size ? items.filter((x) => !hidden.has(x._id)) : items;
+}
+
+/** The feed with a batch nested in it: the images of `ids` gathered where
+ * the first of them sits, its `members` first (in their own order), then any
+ * others the feed holds (a batch past one read's cap). With `add` off (a
+ * page's own list) only the images the list already holds are gathered.
+ * The feed's own item stands for an image it holds. The feed as it is when
+ * the batch is a lone image there or none of it is in the feed. */
+export function nestBatch<T extends { _id: string }>(
+  list: readonly T[],
+  batch: { ids: readonly string[]; members?: readonly T[] },
+  add = true,
+): readonly T[] {
+  const ids = new Set(batch.ids);
+  const at = list.findIndex((x) => ids.has(x._id));
+  if (at < 0) return list;
+  const held = new Map(list.filter((x) => ids.has(x._id)).map((x) => [x._id, x] as const));
+  const block: T[] = [];
+  const placed = new Set<string>();
+  for (const m of batch.members ?? []) {
+    if (!ids.has(m._id) || placed.has(m._id) || (!add && !held.has(m._id))) continue;
+    placed.add(m._id);
+    block.push(held.get(m._id) ?? m);
+  }
+  for (const x of held.values()) if (!placed.has(x._id)) block.push(x);
+  if (block.length < 2) return list;
+  const rest = list.filter((x) => !ids.has(x._id));
+  return [...rest.slice(0, at), ...block, ...rest.slice(at)];
+}
+
+/** Where the open image's batch sits in a list it was nested into: the run
+ * of its members around `id`, or null when it has no batch there. */
+export function batchBlock(items: readonly { _id: string }[], ids: readonly string[], id: string): [number, number] | null {
+  const at = items.findIndex((x) => x._id === id);
+  if (at < 0 || ids.length < 2) return null;
+  const mates = new Set(ids);
+  let lo = at;
+  let hi = at;
+  while (lo > 0 && mates.has(items[lo - 1]._id)) lo--;
+  while (hi < items.length - 1 && mates.has(items[hi + 1]._id)) hi++;
+  return hi > lo ? [lo, hi] : null;
 }

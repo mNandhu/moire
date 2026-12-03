@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchFromOf, batchStripQuery, enterBatchState, inBatch, leaveBatch, foldBatches, batchCount, stripOf } from "./batchStrip";
+import { batchFromOf, batchStripQuery, enterBatchState, inBatch, leaveBatch, foldBatches, batchCount, nestBatch, batchBlock, stripOf } from "./batchStrip";
 
 describe("stripOf", () => {
   it("is the Generation batch for a Moiré output, not the wider group", () => {
@@ -122,5 +122,60 @@ describe("a page's own list across a batch", () => {
     expect(state.steps).toBeUndefined();
     expect(batchFromOf(state)?.steps).toBe(steps);
     expect(leaveBatch(state, "a")?.state).toEqual({ steps, backgroundLocation: "bg" });
+  });
+});
+
+describe("nestBatch", () => {
+  const ids = (xs: readonly { _id: string }[]) => xs.map((x) => x._id).join(",");
+  const of = (...xs: string[]) => xs.map((_id) => ({ _id }));
+  const batch = (...xs: string[]) => ({ ids: xs, members: of(...xs) });
+
+  it("unfolds a grouped feed's tile into its batch", () => {
+    expect(ids(nestBatch(of("a", "x", "b"), batch("x", "x2", "x3")))).toBe("a,x,x2,x3,b");
+  });
+
+  it("gathers members the feed already holds, in the batch's order", () => {
+    expect(ids(nestBatch(of("a", "x2", "b", "x"), batch("x", "x2")))).toBe("a,x,x2,b");
+  });
+
+  it("gathers a batch's images past its members after them", () => {
+    const big = { ids: ["x", "x2", "x3"], members: of("x", "x2") };
+    expect(ids(nestBatch(of("a", "x3", "b", "x"), big))).toBe("a,x,x2,x3,b");
+  });
+
+  it("keeps the feed's own item for an image it holds", () => {
+    const own = { _id: "x", width: 3 };
+    const r = nestBatch([own, { _id: "a", width: 1 }], { ids: ["x", "y"], members: [{ _id: "x", width: null }, { _id: "y", width: 2 }] });
+    expect(r[0]).toBe(own);
+  });
+
+  it("adds nothing to a page's own list", () => {
+    expect(ids(nestBatch(of("a", "x", "b", "x3"), batch("x", "x2", "x3"), false))).toBe("a,x,x3,b");
+    expect(ids(nestBatch(of("a", "x", "b"), batch("x", "x2"), false))).toBe("a,x,b");
+  });
+
+  it("leaves the feed alone for a lone image or a batch outside it", () => {
+    expect(ids(nestBatch(of("a", "b"), batch("a")))).toBe("a,b");
+    expect(ids(nestBatch(of("a", "b"), { ids: ["a"] }))).toBe("a,b");
+    expect(ids(nestBatch(of("a", "b"), batch("x", "y")))).toBe("a,b");
+  });
+
+  it("holds still as the walk leaves the batch: nesting the result again changes nothing", () => {
+    const once = nestBatch(of("a", "x", "b", "x2", "c"), batch("x", "x2"));
+    expect(ids(once)).toBe("a,x,x2,b,c");
+    expect(ids(nestBatch(once, batch("x", "x2")))).toBe("a,x,x2,b,c");
+  });
+});
+
+describe("batchBlock", () => {
+  const of = (...xs: string[]) => xs.map((_id) => ({ _id }));
+
+  it("is the run of the batch around the open image", () => {
+    expect(batchBlock(of("a", "x", "x2", "x3", "b"), ["x", "x2", "x3"], "x2")).toEqual([1, 3]);
+  });
+
+  it("is nothing for an image alone or not in the list", () => {
+    expect(batchBlock(of("a", "x", "b"), ["x", "x2"], "x")).toBeNull();
+    expect(batchBlock(of("a", "b"), ["x", "x2"], "x")).toBeNull();
   });
 });

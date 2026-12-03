@@ -8,5 +8,6 @@ export { PromptGuessSection } from "./sections/PromptGuessSection";
 export { CharactersSection } from "./sections/CharactersSection";
 export { ComfySection } from "./sections/ComfySection";
 export { TagColoursSection } from "./sections/TagColoursSection";
+export { ImageViewSection } from "./sections/ImageViewSection";
 export { SensitivitySection } from "./sections/SensitivitySection";
 export { AboutSection } from "@/features/update/components/AboutSection";
