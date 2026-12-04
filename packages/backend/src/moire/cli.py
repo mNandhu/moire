@@ -152,7 +152,6 @@ def _run(args: argparse.Namespace) -> None:
 
 def _paths(_: argparse.Namespace) -> None:
     from .core.config import MOIRE_HOME, settings
-    from .web_ui import WEB_DIR
 
     rows = [
         ("home (MOIRE_HOME)", MOIRE_HOME),
@@ -161,7 +160,6 @@ def _paths(_: argparse.Namespace) -> None:
         ("thumbnails", settings.thumb_root_path),
         ("tagger models", settings.model_cache_dir_path),
         ("logs", settings.log_dir_path),
-        ("ui", WEB_DIR),
     ]
     width = max(len(name) for name, _ in rows)
     for name, path in rows:

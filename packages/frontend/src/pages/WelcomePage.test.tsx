@@ -42,6 +42,11 @@ beforeEach(() => {
       if (url.endsWith("/libraries") && method === "POST") return json({ _id: "lib1", ...(body as object) });
       if (url.includes("/libraries/") && method === "DELETE") return json({ ok: true });
       if (url.endsWith("/generate/comfyui")) return json({ address: "" });
+      // The face model is there already: no face switch on the AI step.
+      if (url.endsWith("/ai/faces")) {
+        const download = { status: "done", error: null, cancel_requested: false, done: null, total: null };
+        return json({ model: "m", enabled: true, downloaded: true, download, pending: 0 });
+      }
       return json([]);
     }),
   );

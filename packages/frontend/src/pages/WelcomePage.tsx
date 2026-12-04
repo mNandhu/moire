@@ -13,7 +13,8 @@ import { Dot } from "@/features/onboarding/components/parts";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { getSettings } from "@/features/generate/lib/generate";
-import { AI_STATUS_KEY, fetchAiStatus, postAiSettingsPatch } from "@/features/ai/lib/ai";
+import { AI_STATUS_KEY, fetchAiStatus, postAiSettingsPatch, postFaces } from "@/features/ai/lib/ai";
+import { useFaceStatus } from "@/features/ai/hooks/useFaceStatus";
 import { discoverLibraries } from "@/features/library/lib/libraryPlan";
 import {
   ONBOARDING_KEY,
@@ -142,7 +143,14 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
 
   // Step 3: saved on Open Moiré, so Back and Skip leave it as it was.
   const [autoTag, setAutoTag] = useState(false);
+  const [faces, setFaces] = useState(false);
+  const { data: faceStatus } = useFaceStatus();
+  // No switch once the model is there (or downloading).
+  const facesOffered = !!faceStatus && !faceStatus.downloaded && faceStatus.download?.status !== "downloading";
   const [finishing, setFinishing] = useState(false);
+  // What Open Moiré couldn't save; a retry only redoes those.
+  const [finishError, setFinishError] = useState<string | null>(null);
+  const saved = useRef({ autoTag: false, faces: false });
   const { data: aiStatus } = useQuery({ queryKey: AI_STATUS_KEY, queryFn: ({ signal }) => fetchAiStatus(signal) });
   useEffect(() => {
     let live = true;
@@ -223,14 +231,32 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
       if (await createLibraries()) go(1);
     } else if (at === 1) go(2);
     else {
-      if (autoTag) {
-        setFinishing(true);
+      setFinishing(true);
+      setFinishError(null);
+      const failed: string[] = [];
+      if (autoTag && !saved.current.autoTag) {
         try {
           // Tags what is indexed once the scans end, then each new image.
           await postAiSettingsPatch({ auto_tag: true });
-        } catch {
-          /* the AI Tagging page has the same switch */
+          saved.current.autoTag = true;
+        } catch (e) {
+          failed.push(`Auto-tagging couldn't be turned on: ${errorText(e)}`);
         }
+      }
+      if (faces && facesOffered && !saved.current.faces) {
+        try {
+          // Downloads in the background; crops avatars once it lands.
+          await postAiSettingsPatch({ face_detect: true });
+          await postFaces("download");
+          saved.current.faces = true;
+        } catch (e) {
+          failed.push(`The face model couldn't start downloading: ${errorText(e)}`);
+        }
+      }
+      if (failed.length) {
+        setFinishError(failed.join("\n"));
+        setFinishing(false);
+        return;
       }
       onLeave("done");
     }
@@ -253,7 +279,9 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
         ? comfy.phase === "connected" || workflows?.items.length
           ? "Continue"
           : "Skip"
-        : "Open Moiré";
+        : finishError
+          ? "Try again"
+          : "Open Moiré";
 
   return (
     <div className="absolute inset-0 grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[280px_minmax(0,1fr)] md:grid-rows-1">
@@ -276,7 +304,7 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
               <li key={s.id}>
                 <button
                   type="button"
-                  disabled={i > reached || creating}
+                  disabled={i > reached || creating || finishing}
                   aria-current={current ? "step" : undefined}
                   onClick={() => void goTo(i)}
                   className={cn(
@@ -312,6 +340,7 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
           </span>
           <button
             type="button"
+            disabled={finishing}
             onClick={() => onLeave("skipped")}
             className="justify-self-start py-0.5 text-[12.5px] text-muted underline decoration-line-strong underline-offset-[3px] hover:text-neutral-100"
           >
@@ -343,7 +372,14 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
               on={autoTag}
               onChange={setAutoTag}
               estimate={aiStatus?.estimate}
+              faces={facesOffered ? faces : null}
+              onFacesChange={setFaces}
             />
+          )}
+          {at === 2 && finishError && (
+            <p role="alert" className="mt-4 max-w-[620px] whitespace-pre-wrap text-[13px] text-red-300">
+              {finishError}
+            </p>
           )}
           {at === 0 && createError && (
             <p role="alert" className="mt-4 max-w-[620px] whitespace-pre-wrap text-[13px] text-red-300">
@@ -357,8 +393,13 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
           <ScanProgress ids={Object.values(created)} />
           <div className="ml-auto flex gap-2">
             {at > 0 && (
-              <Button variant="ghost" onClick={() => setAt(at - 1)}>
+              <Button variant="ghost" disabled={finishing} onClick={() => setAt(at - 1)}>
                 Back
+              </Button>
+            )}
+            {at === 2 && finishError && (
+              <Button variant="ghost" disabled={finishing} onClick={() => onLeave("done")}>
+                Open anyway
               </Button>
             )}
             <Button
@@ -371,6 +412,7 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
           </div>
           <button
             type="button"
+            disabled={finishing}
             onClick={() => onLeave("skipped")}
             className="w-full text-center text-[12.5px] text-muted underline decoration-line-strong underline-offset-[3px] md:hidden"
           >
