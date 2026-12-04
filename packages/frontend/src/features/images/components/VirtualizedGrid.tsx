@@ -40,6 +40,8 @@ interface VirtualizedGridProps {
   /** A drag across the grid picked this selection (see useMarqueeSelect).
    * Without it, dragging does nothing. */
   onMarqueeSelect?: (next: Set<string>) => void;
+  /** Identifies the feed; a drag under way when it changes is dropped. */
+  feedKey?: string;
 }
 
 /** Longest entrance stagger, so a 200-item page doesn't trickle in for 4s. */
@@ -74,6 +76,7 @@ export function VirtualizedGrid({
   peekQuery = "",
   onColumns,
   onMarqueeSelect,
+  feedKey,
 }: VirtualizedGridProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const virtualContainerRef = useRef<HTMLDivElement>(null);
@@ -216,6 +219,7 @@ export function VirtualizedGrid({
     getSelection: () =>
       selectionRef.current.selectionMode ? selectionRef.current.selection : new Set(),
     onChange: onMarqueeSelect,
+    resetKey: feedKey,
   });
 
   // Restore a saved scroll offset, once, in the first commit that has a real

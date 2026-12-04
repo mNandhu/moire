@@ -17,8 +17,27 @@ async function drag(page: Page, from: number, to: number) {
   await page.mouse.up();
 }
 
-const selectedCount = (page: Page) =>
-  page.getByRole("button", { name: /^\d+ selected$/ }).textContent().then((t) => Number.parseInt(t ?? "", 10));
+/** Ids of the selected tiles on screen, sorted. */
+const selectedIds = (page: Page) =>
+  page
+    .locator("[data-tile-id]")
+    .evaluateAll((els) =>
+      els
+        .filter((el) => el.querySelector('button[aria-label="Deselect"]'))
+        .map((el) => el.getAttribute("data-tile-id") ?? "")
+        .sort(),
+    );
+
+/** Indexes of the unselected tiles on screen, in order. */
+const unselectedIndexes = (page: Page) =>
+  page
+    .locator("[data-tile-index]")
+    .evaluateAll((els) =>
+      els
+        .filter((el) => el.querySelector('button[aria-label="Select"]'))
+        .map((el) => Number(el.getAttribute("data-tile-index")))
+        .sort((a, b) => a - b),
+    );
 
 test("dragging across the gallery selects the tiles under it, and a drag from a selected tile takes them back out", async ({ page }) => {
   await page.goto("/");
@@ -32,18 +51,35 @@ test("dragging across the gallery selects the tiles under it, and a drag from a 
   for (const i of [0, 1]) {
     await expect(page.locator(tile(i)).getByRole("button", { name: "Deselect" })).toBeVisible();
   }
-  const picked = await selectedCount(page);
-  expect(picked).toBeGreaterThanOrEqual(2);
-  await expect(page.getByRole("button", { name: "Deselect" })).toHaveCount(picked);
+  const picked = await selectedIds(page);
+  expect(picked.length).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole("button", { name: `${picked.length} selected` })).toBeVisible();
 
-  // Escape mid-drag puts the selection back.
-  const a = await center(page, 0);
-  await page.mouse.move(a.x + 300, a.y + 300);
+  // Escape mid-drag puts the selection back, checked while the button is
+  // still down, and the release after it changes nothing.
+  const [u] = await unselectedIndexes(page);
+  expect(u).toBeDefined();
+  const from = await center(page, u);
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(a.x, a.y, { steps: 8 });
+  await page.mouse.move(from.x + 20, from.y + 20, { steps: 4 });
+  await expect.poll(() => selectedIds(page)).not.toEqual(picked);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => selectedIds(page)).toEqual(picked);
+  await page.mouse.up();
+  await expect.poll(() => selectedIds(page)).toEqual(picked);
+  await expect(page.getByRole("button", { name: "Done selecting" })).toBeVisible();
+
+  // The same on a selected tile, released on that tile: its click must not
+  // take the tile back out after Escape restored it.
+  const c = await center(page, 0);
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 20, c.y + 20, { steps: 4 });
+  await expect(page.locator(tile(0)).getByRole("button", { name: "Select", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.mouse.up();
-  await expect(page.getByRole("button", { name: "Deselect" })).toHaveCount(picked);
+  await expect.poll(() => selectedIds(page)).toEqual(picked);
 
   // Starting on a selected tile removes.
   await drag(page, 0, 1);

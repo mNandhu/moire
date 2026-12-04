@@ -560,6 +560,7 @@ export default function AllImagesPage() {
           peekQuery={peekQuery}
           onColumns={onGridColumns}
           onMarqueeSelect={marqueeSelect}
+          feedKey={filterKey}
           className="min-h-screen"
         />
       )}

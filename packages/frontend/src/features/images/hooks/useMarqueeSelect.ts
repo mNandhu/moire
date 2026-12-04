@@ -25,6 +25,9 @@ interface Options {
   getSelection: () => ReadonlySet<string>;
   /** The selection a drag makes, pushed only when the tiles under it change. */
   onChange?: (next: Set<string>) => void;
+  /** Changes when the feed under the grid does: a drag under way is dropped,
+   * so it can't put ids from the old feed back into the selection. */
+  resetKey?: string;
 }
 
 interface Drag {
@@ -37,6 +40,9 @@ interface Drag {
   mode: "add" | "remove";
   hits: string[];
   active: boolean;
+  /** Escape or a feed change dropped the drag; it only waits for the release
+   * now, so that release's click can be swallowed too. */
+  cancelled: boolean;
   raf: number;
 }
 
@@ -58,6 +64,7 @@ export function useMarqueeSelect({
   getTiles,
   getSelection,
   onChange,
+  resetKey,
 }: Options) {
   const dragRef = useRef<Drag | null>(null);
   const suppressClickRef = useRef(false);
@@ -84,23 +91,56 @@ export function useMarqueeSelect({
     if (!d || !cur) return;
     const rect = rectFrom(d.start, cur);
     const box = boxRef.current;
-    if (box) {
+    const content = contentRef.current;
+    if (box && content) {
+      // Drawn clipped to the grid: a box reaching past the content would
+      // grow the scroll range, and autoscroll would chase it into blank space.
+      const x0 = Math.max(0, rect.x);
+      const y0 = Math.max(0, rect.y);
+      const x1 = Math.min(content.clientWidth, rect.x + rect.w);
+      const y1 = Math.min(content.clientHeight, rect.y + rect.h);
       box.style.display = "block";
-      box.style.transform = `translate(${rect.x}px, ${rect.y}px)`;
-      box.style.width = `${rect.w}px`;
-      box.style.height = `${rect.h}px`;
+      box.style.transform = `translate(${x0}px, ${y0}px)`;
+      box.style.width = `${Math.max(0, x1 - x0)}px`;
+      box.style.height = `${Math.max(0, y1 - y0)}px`;
     }
     const hits = tilesInRect(live.current.getTiles(), rect);
     if (sameIds(hits, d.hits)) return;
     d.hits = hits;
     live.current.onChange?.(marqueeSelection(d.base, hits, d.mode));
-  }, [boxRef, toContent]);
+  }, [boxRef, contentRef, toContent]);
 
   const end = useCallback(() => {
     cleanupRef.current?.();
     cleanupRef.current = null;
   }, []);
   useEffect(() => end, [end]);
+
+  // Stop drawing and hit-testing but keep the gesture (and the pointer
+  // capture) until the release, whose click must not land on a tile.
+  const cancel = useCallback(
+    (restore: boolean) => {
+      const d = dragRef.current;
+      if (!d) return;
+      if (!d.active) {
+        end();
+        return;
+      }
+      d.cancelled = true;
+      if (d.raf) cancelAnimationFrame(d.raf);
+      d.raf = 0;
+      if (boxRef.current) boxRef.current.style.display = "none";
+      if (restore) live.current.onChange?.(new Set(d.base));
+    },
+    [boxRef, end],
+  );
+
+  const lastResetKey = useRef(resetKey);
+  useEffect(() => {
+    if (lastResetKey.current === resetKey) return;
+    lastResetKey.current = resetKey;
+    cancel(false);
+  }, [resetKey, cancel]);
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
@@ -121,27 +161,30 @@ export function useMarqueeSelect({
         mode: tileId && base.has(tileId) ? "remove" : "add",
         hits: [],
         active: false,
+        cancelled: false,
         raf: 0,
       };
       dragRef.current = d;
       let prevUserSelect = "";
+      let scroller: HTMLElement | null = null;
 
+      // Autoscroll; the scroll listener below re-runs the hit test.
       const tick = () => {
         d.raf = 0;
-        const scroller = live.current.getScroller();
-        if (!scroller) return;
+        if (!scroller || d.cancelled) return;
         const r = scroller.getBoundingClientRect();
         const step = autoscrollStep(
           d.lastClient.y,
           Math.max(r.top, 0),
           Math.min(r.bottom, window.innerHeight),
         );
-        if (step !== 0) {
-          const before = scroller.scrollTop;
-          scroller.scrollTop = before + step;
-          if (scroller.scrollTop !== before) update();
-        }
+        if (step !== 0) scroller.scrollTop += step;
         d.raf = requestAnimationFrame(tick);
+      };
+      // Any scroll (autoscroll or the wheel) moves the content under a still
+      // pointer, so the rectangle changes without a move.
+      const onScroll = () => {
+        if (d.active && !d.cancelled) update();
       };
 
       const activate = () => {
@@ -156,11 +199,14 @@ export function useMarqueeSelect({
         prevUserSelect = document.body.style.userSelect;
         document.body.style.userSelect = "none";
         window.getSelection()?.removeAllRanges();
+        scroller = live.current.getScroller();
+        scroller?.addEventListener("scroll", onScroll, { passive: true });
+        d.target.addEventListener("lostpointercapture", onLost);
         d.raf = requestAnimationFrame(tick);
       };
 
       const onMove = (ev: PointerEvent) => {
-        if (ev.pointerId !== d.pointerId) return;
+        if (ev.pointerId !== d.pointerId || d.cancelled) return;
         d.lastClient = { x: ev.clientX, y: ev.clientY };
         if (!d.active) {
           if (!passedThreshold(d.startClient, d.lastClient)) return;
@@ -170,28 +216,49 @@ export function useMarqueeSelect({
       };
       const onUp = (ev: PointerEvent) => {
         if (ev.pointerId !== d.pointerId) return;
+        if (d.active && !d.cancelled) {
+          d.lastClient = { x: ev.clientX, y: ev.clientY };
+          update();
+        }
         // The release that ends a drag still clicks (on the grid, where the
-        // capture sends it); swallow that one click.
-        if (d.active) suppressClickRef.current = true;
+        // capture sends it); swallow that one click. Only that one: the flag
+        // goes once this input event is done, so it can't eat a later click.
+        if (d.active) {
+          suppressClickRef.current = true;
+          setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 0);
+        }
         end();
       };
+      // No release is coming (pointercancel, focus lost, capture taken away):
+      // keep what the drag selected, and swallow nothing.
+      const onAbort = (ev?: PointerEvent) => {
+        if (ev && "pointerId" in ev && ev.pointerId !== d.pointerId) return;
+        end();
+      };
+      const onBlur = () => onAbort();
+      const onLost = (ev: PointerEvent) => onAbort(ev);
       const onKey = (ev: KeyboardEvent) => {
-        if (ev.key !== "Escape" || !d.active) return;
+        if (ev.key !== "Escape" || !d.active || d.cancelled) return;
         ev.preventDefault();
         ev.stopPropagation();
-        live.current.onChange?.(new Set(d.base));
-        end();
+        cancel(true);
       };
 
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
-      window.addEventListener("pointercancel", onUp);
+      window.addEventListener("pointercancel", onAbort);
+      window.addEventListener("blur", onBlur);
       window.addEventListener("keydown", onKey, true);
       cleanupRef.current = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
-        window.removeEventListener("pointercancel", onUp);
+        window.removeEventListener("pointercancel", onAbort);
+        window.removeEventListener("blur", onBlur);
         window.removeEventListener("keydown", onKey, true);
+        scroller?.removeEventListener("scroll", onScroll);
+        d.target.removeEventListener("lostpointercapture", onLost);
         if (d.raf) cancelAnimationFrame(d.raf);
         if (d.active) {
           document.body.style.userSelect = prevUserSelect;
@@ -205,7 +272,7 @@ export function useMarqueeSelect({
         dragRef.current = null;
       };
     },
-    [boxRef, end, toContent, update],
+    [boxRef, cancel, end, toContent, update],
   );
 
   const onClickCapture = useCallback((e: React.MouseEvent) => {
