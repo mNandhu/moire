@@ -80,7 +80,7 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Whether prompt text is something to search for: not only spaces and
  * underscores (each a space), which the server refuses. Pure. */
-export function hasPromptText(text: string): boolean {
+function hasPromptText(text: string): boolean {
   return text.replace(/_/g, " ").trim().length > 0;
 }
 

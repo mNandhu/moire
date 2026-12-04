@@ -38,7 +38,9 @@ def test_trim_calls_malloc_trim_zero(monkeypatch):
 
 
 class _Session:
-    pass
+    # unload() records the device the session ran on before dropping it.
+    def get_providers(self):
+        return ["CPUExecutionProvider"]
 
 
 def test_tagger_unload_drops_the_session_and_trims(monkeypatch):
