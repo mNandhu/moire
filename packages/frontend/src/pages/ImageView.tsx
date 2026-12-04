@@ -740,6 +740,7 @@ export default function ImageView() {
                       generation={
                         <GenPanel
                           imageId={data._id}
+                          docId={id!}
                           gen={data.gen}
                           width={data.width ?? undefined}
                           height={data.height ?? undefined}
@@ -749,6 +750,7 @@ export default function ImageView() {
                           genBatch={data.gen_batch}
                           hiddenSpans={data.hidden_spans}
                           hiddenLevel={data.hidden_level}
+                          hiddenBlur={data.hidden_blur}
                         />
                       }
                       tags={

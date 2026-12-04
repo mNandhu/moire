@@ -306,7 +306,9 @@ async def get_image(image_id: str):
         field: sensitivity_filter.hidden_prompt_spans(gen.get(field), gen.get("source"))
         for field in ("prompt", "negative")
     }
-    img["hidden_level"] = sensitivity_filter.state()["max_level"]
+    shown = sensitivity_filter.state()
+    img["hidden_level"] = shown["max_level"]
+    img["hidden_blur"] = shown["blur_prompts"]
     await thumb_version.urls_for_rows([img])
     return img
 

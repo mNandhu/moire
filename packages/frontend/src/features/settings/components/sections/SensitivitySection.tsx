@@ -12,7 +12,8 @@ import { UnknownHiddenNotice } from "@/features/tags/components/SensitivityNotic
 import { errorText } from "@/lib/api";
 import { formatTag } from "@/features/tags/lib/tags";
 import { RATINGS, type Rating } from "@/lib/rating";
-import { setTagLevel, useSensitivity, useTagLevels } from "@/features/tags/lib/sensitivityQueries";
+import { setPromptBlur, setTagLevel, useSensitivity, useTagLevels } from "@/features/tags/lib/sensitivityQueries";
+import { Switch } from "@/components/ui/Switch";
 import { fromOption, TAG_LEVEL_OPTIONS, toOption, type TagLevel } from "@/features/tags/lib/sensitivity";
 
 const LEVEL_NAMES: Record<Rating, string> = {
@@ -28,6 +29,7 @@ export function SensitivitySection() {
   return (
     <div className="space-y-6">
       <FilterCard />
+      <PromptBlurRow />
       <TagLevelsCard />
     </div>
   );
@@ -63,6 +65,34 @@ function FilterCard() {
           </dl>
         )}
         <UnknownHiddenNotice />
+      </div>
+    </Section>
+  );
+}
+
+/** Whether the image viewer blurs prompt words above the level, until one
+ * is clicked. Read only while the filter is on. */
+function PromptBlurRow() {
+  const { data } = useSensitivity();
+  const qc = useQueryClient();
+  const { push } = useToast();
+  const toggle = async (on: boolean) => {
+    try {
+      await setPromptBlur(qc, on);
+    } catch (e) {
+      push(`Couldn't save the setting: ${errorText(e)}`, "error");
+    }
+  };
+  return (
+    <Section title="Blur hidden words in prompts">
+      <div className="flex h-full items-center justify-end">
+        <Switch
+          on={data?.blur_prompts ?? true}
+          onChange={(on) => void toggle(on)}
+          // Not before the saved value is known: a click would send the default.
+          disabled={!data}
+          aria-label="Blur hidden words in prompts"
+        />
       </div>
     </Section>
   );

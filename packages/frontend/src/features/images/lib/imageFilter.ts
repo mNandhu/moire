@@ -65,6 +65,8 @@ export type ImageDetail = ImageFields & {
   hidden_spans?: { prompt?: number[][]; negative?: number[][] };
   /** The filter level those ranges were read under (null: off). */
   hidden_level?: string | null;
+  /** Whether blurring was on when they were read (off: no ranges). */
+  hidden_blur?: boolean;
   ai:
     | (import("@/features/tags/lib/tags").AiTagMeta & {
         rating?: Record<string, number>;
@@ -122,6 +124,7 @@ export const IMAGE_DETAIL_KEYS = keysOf<ImageDetail>()([
   "tag_level",
   "hidden_spans",
   "hidden_level",
+  "hidden_blur",
 ]);
 
 type TagLogic = "and" | "or";

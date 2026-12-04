@@ -19,7 +19,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { maskWord, promptRuns } from "@/features/images/lib/promptRuns";
 import { identityFill, useHoveredIdentity, type HoveredIdentity } from "./CharacterHover";
 import { useLocalPref } from "@/hooks/useLocalPref";
-import { useSensitivity } from "@/features/tags/lib/sensitivityQueries";
+import { SENSITIVITY_KEY, useSensitivity } from "@/features/tags/lib/sensitivityQueries";
 import type { ImageDetail } from "@/features/images/lib/imageFilter";
 
 // A small key/value pill for the "Other metadata" row.
@@ -220,7 +220,13 @@ function PromptBlock({
                   key={r.start}
                   type="button"
                   onClick={() => reveal(r.word!)}
-                  tabIndex={clamped ? -1 : undefined}
+                  // Tabbing to one the clamp hides opens the rest.
+                  onFocus={(e) => {
+                    if (!clamped || !para.current) return;
+                    if (e.currentTarget.getBoundingClientRect().bottom > para.current.getBoundingClientRect().bottom + 1) {
+                      setExpanded(true);
+                    }
+                  }}
                   aria-label="Show a word the sensitivity filter hides"
                   className="cursor-pointer select-none rounded-sm opacity-[0.22] blur-[3px] transition-opacity hover:opacity-40"
                 >
@@ -307,8 +313,13 @@ export function GenPanel({
   genBatch,
   hiddenSpans,
   hiddenLevel,
+  hiddenBlur,
+  docId = imageId,
 }: {
   imageId: string;
+  /** The id the viewer's image document query is keyed by (the URL's
+   * spelling, which may differ from `imageId` in its slashes). */
+  docId?: string;
   gen: import("@/features/metadata/lib/gen").GenMeta | null;
   width?: number;
   height?: number;
@@ -322,6 +333,7 @@ export function GenPanel({
    * document's ranges), and the filter level they were read under. */
   hiddenSpans?: ImageDetail["hidden_spans"];
   hiddenLevel?: ImageDetail["hidden_level"];
+  hiddenBlur?: ImageDetail["hidden_blur"];
 }) {
   const { data: remix } = useRemix(imageId, !!gen?.source);
   const identity = useHoveredIdentity();
@@ -329,7 +341,8 @@ export function GenPanel({
   // here, or one made on another device) may leave words unmarked: its
   // prompts wait for the fresh one rather than show them.
   const filter = useSensitivity().data;
-  const spansStale = !!filter && (hiddenLevel ?? null) !== filter.max_level;
+  const spansStale =
+    !!filter && ((hiddenLevel ?? null) !== filter.max_level || (hiddenBlur ?? true) !== (filter.blur_prompts ?? true));
   // The prompt is what most people open an image for; the negative is
   // rarely read, so it starts folded. Each remembers its last state.
   const [promptOpen, setPromptOpen] = useLocalPref("imageView:promptOpen", true);
@@ -337,11 +350,15 @@ export function GenPanel({
   const [resolving, setResolving] = useState<"prompt" | "negative" | null>(null);
   const qc = useQueryClient();
   useEffect(() => {
-    if (spansStale) void qc.invalidateQueries({ queryKey: imageDocKey(imageId) });
-  }, [spansStale, qc, imageId]);
+    if (!spansStale) return;
+    // Either side may be the stale one: a fresh document under a setting
+    // changed elsewhere disagrees with a cached filter.
+    void qc.invalidateQueries({ queryKey: imageDocKey(docId) });
+    void qc.invalidateQueries({ queryKey: SENSITIVITY_KEY, exact: true });
+  }, [spansStale, qc, docId]);
   // The pin re-reads the workflow's images in the background: look again as it lands.
   const reread = () => {
-    for (const ms of [800, 3000]) window.setTimeout(() => void qc.invalidateQueries({ queryKey: imageDocKey(imageId) }), ms);
+    for (const ms of [800, 3000]) window.setTimeout(() => void qc.invalidateQueries({ queryKey: imageDocKey(docId) }), ms);
   };
   if (!gen || !gen.source) return null;
   // Until the read lands (or if it fails), what the image's own data says,

@@ -23,6 +23,10 @@ class SensitivityPatch(BaseModel):
     max_level: str | None
 
 
+class PromptBlurPatch(BaseModel):
+    on: bool
+
+
 async def _counts() -> dict:
     """Images out of quarantine by level, the filter aside: ``unknown`` has
     no level yet (no rating, and no tags that vouch for one), which the
@@ -57,6 +61,7 @@ async def _count() -> dict:
 @router.get("")
 async def get_sensitivity():
     """``max_level``: the highest level shown, null while the filter is off.
+    ``blur_prompts``: whether the viewer blurs prompt words above it.
     ``counts``: images by level and how many have none yet."""
     return {**sensitivity_filter.state(), "counts": await _counts()}
 
@@ -68,6 +73,15 @@ async def set_sensitivity(body: SensitivityPatch):
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     return {**state, "counts": await _counts()}
+
+
+@router.post("/prompt-blur")
+async def set_prompt_blur(body: PromptBlurPatch):
+    """Whether the image viewer blurs prompt words above the maximum."""
+    return {
+        **await sensitivity_filter.set_blur_prompts(body.on),
+        "counts": await _counts(),
+    }
 
 
 class TagLevelPatch(BaseModel):

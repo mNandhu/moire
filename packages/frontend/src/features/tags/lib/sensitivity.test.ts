@@ -11,6 +11,7 @@ import {
 
 const state = (max: SensitivityState["max_level"]): SensitivityState => ({
   max_level: max,
+  blur_prompts: true,
   counts: { unknown: 5, by_level: { general: 10, sensitive: 4, questionable: 3, explicit: 2 } },
 });
 

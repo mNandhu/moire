@@ -38,11 +38,13 @@ export function Switch({
   on,
   onChange,
   size = "sm",
+  disabled,
   "aria-label": ariaLabel,
 }: {
   on: boolean;
   onChange: (on: boolean) => void;
   size?: keyof typeof SIZES;
+  disabled?: boolean;
   "aria-label": string;
 }) {
   return (
@@ -51,10 +53,11 @@ export function Switch({
       role="switch"
       aria-checked={on}
       aria-label={ariaLabel}
+      disabled={disabled}
       onClick={() => onChange(!on)}
       className="group/switch shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
     >
-      <SwitchTrack on={on} size={size} className="block group-hover/switch:brightness-110" />
+      <SwitchTrack on={on} size={size} disabled={disabled} className="block group-hover/switch:brightness-110" />
     </button>
   );
 }

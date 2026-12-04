@@ -8,6 +8,8 @@ export type FilterLevel = (typeof FILTER_LEVELS)[number];
 /** GET /sensitivity: the setting, and images by level (out of quarantine). */
 export type SensitivityState = {
   max_level: FilterLevel | null;
+  /** The image viewer blurs prompt words above the level. */
+  blur_prompts: boolean;
   counts: { unknown: number; by_level: Record<Rating, number> };
 };
 

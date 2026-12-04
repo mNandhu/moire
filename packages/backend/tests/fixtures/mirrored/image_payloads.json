@@ -38,6 +38,7 @@
     "has_prompt_tags",
     "has_tags",
     "height",
+    "hidden_blur",
     "hidden_level",
     "hidden_spans",
     "library_id",

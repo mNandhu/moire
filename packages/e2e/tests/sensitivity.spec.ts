@@ -8,6 +8,11 @@ async function filterOff(request: APIRequestContext) {
   expect(res.ok()).toBeTruthy();
 }
 
+async function blurOn(request: APIRequestContext) {
+  const res = await request.post(`${API}/sensitivity/prompt-blur`, { data: { on: true } });
+  expect(res.ok()).toBeTruthy();
+}
+
 async function rate(request: APIRequestContext, id: string, rating: string) {
   const res = await request.post(`${API}/images/${encodeURIComponent(id)}/rating`, { data: { rating } });
   expect(res.ok()).toBeTruthy();
@@ -15,6 +20,7 @@ async function rate(request: APIRequestContext, id: string, rating: string) {
 
 test.afterEach(async ({ request }) => {
   await filterOff(request);
+  await blurOn(request);
 });
 
 test("the header shield hides images above the level, and says so on a direct link", async ({ page, request }) => {
@@ -139,6 +145,45 @@ test("the negative prompt starts folded, and a word above the level shows blurre
     await prompt.click();
     await expect(panel.getByText("red_scarf", { exact: false })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Copy prompt", exact: true })).toBeVisible();
+  } finally {
+    await level(null);
+    await rate(request, _id, "-");
+  }
+});
+
+test("Settings turns the blur on prompt words off, and the viewer shows them plainly", async ({ page, request }) => {
+  const { _id } = await imageByPath(request, "weighted/weighted.png");
+  const level = (l: string | null) => request.post(`${API}/sensitivity/tags`, { data: { tag: "lowres", level: l } });
+  try {
+    await rate(request, _id, "general");
+    expect((await level("sensitive")).ok()).toBeTruthy();
+    expect((await request.post(`${API}/sensitivity`, { data: { max_level: "general" } })).ok()).toBeTruthy();
+
+    // The viewer first, so its blurred document is cached when the setting
+    // changes: the switch must refetch it.
+    await page.goto(viewerUrl(_id));
+    await page.getByRole("tab", { name: /^Generation/ }).click();
+    const panel = page.getByRole("tabpanel");
+    const negative = panel.getByRole("button", { name: "Negative prompt", exact: true });
+    if ((await negative.getAttribute("aria-expanded")) !== "true") await negative.click();
+    const blurred = panel.getByRole("button", { name: "Show a word the sensitivity filter hides" });
+    await expect(blurred).toHaveCount(1);
+
+    // Settings in the same session (no reload, so the query cache stays).
+    await page.evaluate(() => {
+      history.pushState({}, "", "/settings?section=sensitivity");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    const blur = page.getByRole("switch", { name: "Blur hidden words in prompts" });
+    await expect(blur).toHaveAttribute("aria-checked", "true");
+    await blur.click();
+    await expect(blur).toHaveAttribute("aria-checked", "false");
+
+    await page.goBack();
+    await page.getByRole("tab", { name: /^Generation/ }).click();
+    if ((await negative.getAttribute("aria-expanded")) !== "true") await negative.click();
+    await expect(panel.getByText("lowres")).toBeVisible();
+    await expect(blurred).toHaveCount(0);
   } finally {
     await level(null);
     await rate(request, _id, "-");

@@ -83,6 +83,8 @@ class ImageDetail(FeedRow):
     hidden_spans: dict[str, list[list[int]]] = {}
     #: The filter's maximum these spans were read under (None: off).
     hidden_level: str | None = None
+    #: Whether blurring was on when they were read (off: no spans).
+    hidden_blur: bool = True
 
 
 class TagCount(_Payload):

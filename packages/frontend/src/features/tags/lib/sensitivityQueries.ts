@@ -37,6 +37,14 @@ export async function setFilterLevel(qc: QueryClient, max: FilterLevel | null): 
   await qc.invalidateQueries({ queryKey: TAG_LEVELS_KEY });
 }
 
+/** Turn the viewer's blur on prompt words above the level on or off. Image
+ * documents carry the blurred ranges, so those refetch. */
+export async function setPromptBlur(qc: QueryClient, on: boolean): Promise<void> {
+  const state = await apiJson<SensitivityState>("/api/v1/sensitivity/prompt-blur", "POST", { on });
+  qc.setQueryData(SENSITIVITY_KEY, state);
+  await qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== SENSITIVITY_KEY[0] });
+}
+
 /** Set (or with null, drop) this library's level for a tag. Images change
  * level with it, so everything refetches. */
 export async function setTagLevel(qc: QueryClient, tag: string, level: Rating | null): Promise<void> {

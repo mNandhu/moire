@@ -416,3 +416,33 @@ async def test_hidden_words_follow_the_sources_escapes(client, seed):
     c = (await client.get("/images/L1:c")).json()["hidden_spans"]["prompt"]
     assert a == [[0, len(tag)]]
     assert c == [[0, len(ONE)]]
+
+
+async def test_prompt_blur_can_be_turned_off_and_is_kept(client, seed):
+    seed(
+        "L1:general",
+        tags=("1girl",),
+        rating="general",
+        gen={"source": "a1111", "prompt": f"x, {TWO}"},
+    )
+    await _set(client, "general")
+    assert (await client.get("/images/L1:general")).json()["hidden_spans"]["prompt"]
+
+    resp = await client.post("/sensitivity/prompt-blur", json={"on": False})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["blur_prompts"] is False
+    doc = (await client.get("/images/L1:general")).json()
+    assert doc["hidden_spans"] == {"prompt": [], "negative": []}
+    assert doc["hidden_blur"] is False
+    # Changing the level keeps the choice, and so does a restart.
+    assert (await _set(client, "sensitive"))["blur_prompts"] is False
+    sensitivity_filter.reset_for_tests()
+    sensitivity_filter.load_sync()
+    assert sensitivity_filter.state() == {
+        "max_level": "sensitive",
+        "blur_prompts": False,
+    }
+
+    await client.post("/sensitivity/prompt-blur", json={"on": True})
+    await _set(client, "general")
+    assert (await client.get("/images/L1:general")).json()["hidden_spans"]["prompt"]

@@ -13,6 +13,7 @@ visibility clause reads it; :func:`load_sync` at startup.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from .. import app_settings
@@ -25,6 +26,11 @@ _ROW = "sensitivity_filter"
 CHOICES = tag_sensitivity.LEVELS[:3]
 
 _max: int | None = None
+# Whether the viewer blurs prompt words above the maximum (on by default).
+_blur = True
+# Both settings share one row: a write reads the other's current value, so
+# writes take turns, and the memory copy changes only once the row is saved.
+_write_lock = asyncio.Lock()
 
 
 def _parse(doc: dict[str, Any] | None) -> int | None:
@@ -42,13 +48,29 @@ def max_level() -> int | None:
 tag_index.refresh_allowed_when(lambda: _max is None)
 
 
+def _parse_blur(doc: dict[str, Any] | None) -> bool:
+    return (doc or {}).get("blur_prompts") is not False
+
+
 def load_sync() -> None:
-    global _max
-    _max = _parse(app_settings.read_sync(_ROW))
+    global _max, _blur
+    doc = app_settings.read_sync(_ROW)
+    _max = _parse(doc)
+    _blur = _parse_blur(doc)
 
 
 def state() -> dict[str, Any]:
-    return {"max_level": tag_sensitivity.level_name(_max)}
+    return {"max_level": tag_sensitivity.level_name(_max), "blur_prompts": _blur}
+
+
+async def set_blur_prompts(on: bool) -> dict[str, Any]:
+    """Whether the viewer blurs prompt words above the maximum."""
+    global _blur
+    async with _write_lock:
+        doc = {"max_level": tag_sensitivity.level_name(_max), "blur_prompts": bool(on)}
+        await app_settings.write(_ROW, doc)
+        _blur = doc["blur_prompts"]
+    return state()
 
 
 async def set_max_level(name: str | None) -> dict[str, Any]:
@@ -57,9 +79,10 @@ async def set_max_level(name: str | None) -> dict[str, Any]:
     global _max
     if name is not None and name not in tag_sensitivity.LEVEL_OF:
         raise ValueError(f"unknown level {name!r}")
-    doc = {"max_level": name if name in CHOICES else None}
-    await app_settings.write(_ROW, doc)
-    _max = _parse(doc)
+    async with _write_lock:
+        doc = {"max_level": name if name in CHOICES else None, "blur_prompts": _blur}
+        await app_settings.write(_ROW, doc)
+        _max = _parse(doc)
     # Every cached tag list and count was built for the old maximum.
     tag_index.invalidate()
     return state()
@@ -83,8 +106,9 @@ def hidden_prompt_spans(text: str | None, source: str | None) -> list[list[int]]
     in UTF-16 code units (a JavaScript string's indices), in order; none
     while the filter is off. Read the way prompt tags are, as ``source``
     (``gen.source``) escapes them, by base name, so the viewer blurs exactly
-    what this parse found rather than re-reading the text itself."""
-    if _max is None or not text:
+    what this parse found rather than re-reading the text itself. None
+    either while blurring is turned off."""
+    if _max is None or not _blur or not text:
         return []
     from ..metadata.prompt_parse import parse_prompt
 
@@ -106,5 +130,6 @@ def _utf16_len(s: str) -> int:
 
 
 def reset_for_tests() -> None:
-    global _max
+    global _max, _blur
     _max = None
+    _blur = True

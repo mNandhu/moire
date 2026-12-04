@@ -75,7 +75,8 @@ so do tag names above it (tag lists, autocomplete, Tags page).
   prompt parse, plus `hidden_level`, the maximum they were read under). The
   viewer draws a same-shaped stand-in, blurred, until clicked, so the word is
   not in the page; a document read under another level waits for a fresh one.
-  Copy and Remix keep the full text.
+  Copy and Remix keep the full text. Settings > Sensitivity can turn the
+  blur off (`blur_prompts` in the filter's setting, on by default).
 - Tag names above the maximum are left out of the tag lists, browse,
   descriptions, attire/facet/group maps, board offers, aliases and merge
   suggestions; a hidden tag's pages answer 404. Changing the setting
