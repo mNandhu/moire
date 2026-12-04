@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { hasModifier, isFormField } from "@/lib/dom";
 import { useOverlayOpen } from "@/lib/backgroundLocation";
 
@@ -19,7 +19,9 @@ import { useOverlayOpen } from "@/lib/backgroundLocation";
  *  - `skipHandled`: someone already preventDefault-ed it (a dialog's Escape).
  *
  * Bindings are read through a ref, so they may close over fresh state without
- * re-subscribing the listener.
+ * re-subscribing the listener. The listener goes on in a layout effect, so a
+ * page's keys work from the frame it first paints (a passive effect left a
+ * gap where a key pressed on a just-opened image view went nowhere).
  */
 export type Hotkey = {
   keys?: readonly string[];
@@ -51,7 +53,7 @@ export function useHotkeys(bindings: Hotkey[], options: HotkeyOptions = {}) {
   ref.current = bindings;
 
   const blocked = overlay === "bail" && overlayOpen;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled || blocked) return;
     const target: Document | Window = capture ? document : window;
     const onKey = (ev: Event) => {

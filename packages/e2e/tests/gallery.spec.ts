@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, imageById, imageByPath, libraries, sandbox } from "./helpers";
+import { API, imageById, imageByPath, libraries, sandbox, viewOpened } from "./helpers";
 
 const tiles = "[data-tile-index]";
 const SEARCH = "Search tags, characters, files, libraries…";
@@ -311,7 +311,7 @@ test("Random image opens a random image and steps through more of them", async (
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/\/image\//);
   await page.keyboard.press("r");
-  await expect(page).toHaveURL(/\/image\//);
+  await viewOpened(page);
 
   // R in the view picks again in place, opened from a tile too, and one
   // Escape still lands back on the gallery.

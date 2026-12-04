@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { API, viewOpened } from "./helpers";
 
 test("Overview leads with the latest session, which steps through its images", async ({ page }) => {
   await page.goto("/overview");
@@ -7,14 +8,14 @@ test("Overview leads with the latest session, which steps through its images", a
 
   // View session opens its best image, stepping through the session.
   await latest.getByRole("link", { name: "View session" }).click();
-  await expect(page).toHaveURL(/\/image\//);
+  await viewOpened(page);
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/overview$/);
 
   // A shelf image opens too.
   const shelf = latest.getByRole("link", { name: /\.png$/ });
   await shelf.first().click();
-  await expect(page).toHaveURL(/\/image\//);
+  await viewOpened(page);
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/overview$/);
 });
@@ -31,7 +32,7 @@ test("Overview's activity and library panels lead on", async ({ page }) => {
   await expect(page).toHaveURL(/\/libraries$/);
 });
 
-test("A day on the activity calendar opens the gallery of that day", async ({ page }) => {
+test("A day on the activity calendar opens the gallery of that day", async ({ page, request }) => {
   await page.goto("/overview");
   const calendar = page.getByRole("group", { name: "Images generated per day" });
   const day = calendar.getByRole("link").last();
@@ -43,7 +44,12 @@ test("A day on the activity calendar opens the gallery of that day", async ({ pa
   await expect(page).toHaveURL(/[?&]made_from=\d+/);
   await expect(page).toHaveURL(/[?&]made_to=\d+/);
   await expect(page.getByRole("button", { name: /^Remove filter: Made / })).toBeVisible();
-  await expect(page.locator("[data-tile-index]")).toHaveCount(Math.min(shown, 100));
+  await expect(page.locator("[data-tile-index]").first()).toBeVisible();
+  // The day's count, from the filter the gallery holds: the grid only puts
+  // the tiles on screen in the page, so counting tiles undercounts a big day.
+  const res = await request.get(`${API}/images/ids?${new URL(page.url()).searchParams}`);
+  expect(res.ok()).toBeTruthy();
+  expect(((await res.json()) as { ids: string[] }).ids).toHaveLength(shown);
 });
 
 test("Who you've been making leads to a character's page", async ({ page }) => {

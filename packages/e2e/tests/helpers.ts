@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 // Ports away from `pnpm dev` (8000/5173) and the dev-tools sandbox (8010/8190/5180).
-export const BACKEND_PORT = 8020;
-export const COMFY_PORT = 8191;
+// E2E_BACKEND_PORT / E2E_COMFY_PORT move them, so a second checkout's run
+// (a worktree) can go at the same time as this one.
+export const BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT) || 8020;
+export const COMFY_PORT = Number(process.env.E2E_COMFY_PORT) || 8191;
 /** Seconds the fake ComfyUI takes per prompt; a spec that slows it puts this back. */
 export const FAKE_COMFY_RUN = 0.3;
 
@@ -71,4 +73,11 @@ export async function imageById(request: APIRequestContext, id: string): Promise
   const res = await request.get(`${API}/images/${encodeURIComponent(id)}`);
   expect(res.ok()).toBeTruthy();
   return res.json();
+}
+
+/** An image view opened and on screen, its keys bound: the URL moves a frame
+ * before the view renders, and a key pressed in that gap goes nowhere. */
+export async function viewOpened(page: Page) {
+  await expect(page).toHaveURL(/\/image\//);
+  await expect(page.getByRole("button", { name: "Back", exact: true })).toBeVisible();
 }

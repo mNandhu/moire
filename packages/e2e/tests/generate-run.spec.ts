@@ -7,18 +7,29 @@ test("a Generate run lands its images in the output library", async ({ page, req
   test.setTimeout(120_000);
   const comfy_out = COMFY_OUT;
 
+  const stored = (await (await request.get(`${API}/generate/comfyui`)).json()) as Record<string, string | null>;
   await page.goto("/settings?section=comfyui");
+  // The boxes render empty and take the stored values once they load: typed
+  // before that, the load overwrites it. The address (set at onboarding)
+  // shows when they have.
+  await expect(page.getByLabel("Address", { exact: true })).toHaveValue(stored.address ?? "");
+  expect(stored.address).toBeTruthy();
   // The fake runs on this machine and saves into comfy_out: that folder is
   // both the output library and ComfyUI's own output root, so finished
   // images are linked where they are.
-  for (const name of ["Output folder", "ComfyUI saves to"]) {
+  for (const [name, key] of [
+    ["Output folder", "output_path"],
+    ["ComfyUI saves to", "output_root"],
+  ] as const) {
     const box = page.getByRole("textbox", { name });
     const save = box.locator("xpath=following-sibling::button[1]");
+    await expect(box).toHaveValue(stored[key] ?? "");
     await box.fill(comfy_out);
-    // Enabled only when the value changed. Wait on the save itself: Save is
-    // also disabled while any save is in flight, so the next box's Save
-    // reads disabled before this one lands.
-    if (await save.isEnabled()) {
+    // Save is enabled only when the value changed. Wait on the save itself:
+    // Save is also disabled while any save is in flight, so the next box's
+    // Save reads disabled before this one lands.
+    if ((stored[key] ?? "") !== comfy_out) {
+      await expect(save).toBeEnabled();
       const saved = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === `${API}/generate/comfyui`);
       await save.click();
       expect((await saved).ok()).toBeTruthy();

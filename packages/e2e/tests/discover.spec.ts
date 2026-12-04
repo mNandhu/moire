@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, imageByPath } from "./helpers";
+import { API, imageByPath, viewOpened } from "./helpers";
 
 test("Discover shows random picks that open, step and deal again", async ({ page, request }) => {
   // Four top rated images: a shelf needs that many to show.
@@ -75,7 +75,7 @@ test("Discover's not seen in a while puts favorites first and drops an image onc
 
   // Opened and looked at: seen now.
   await tile.click();
-  await expect(page).toHaveURL(/\/image\//);
+  await viewOpened(page);
   await expect.poll(unseenFavoriteIds, { timeout: 10_000 }).not.toContain(fav._id);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Shuffle", exact: true }).click();
