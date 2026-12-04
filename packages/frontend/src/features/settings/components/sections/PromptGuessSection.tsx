@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Section } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { useToast } from "@/components/ui/Toasts";
 import { ChipListEditor } from "@/features/settings/components/ChipListEditor";
 import { ResetButton } from "@/features/settings/components/SaveBar";
@@ -97,8 +98,14 @@ export function PromptGuessPart({
   return (
     <SettingsPart id="prompt-guess" ready={ready}>
       <Section
-        title="Guessing prompts"
-        description="Some workflows don't wire their prompt into a sampler Moiré can follow, like remote queues or prompts built by custom nodes. For those, every text in the workflow is scored by these keywords: the best match becomes the prompt, and it's marked Guessed. Shown text beats stored text, then more matches, then the longer text."
+        title={
+          <Tooltip content="On a tie, text shown in the workflow beats stored text, then more matches win, then the longer text.">
+            <span className="cursor-help underline decoration-line-strong decoration-dotted underline-offset-[3px]">
+              Guessing prompts
+            </span>
+          </Tooltip>
+        }
+        description="When a workflow hides its prompt from Moiré (a remote queue, a prompt built by custom nodes), every text in it is scored by these keywords. The best match becomes the prompt, marked Guessed."
         actions={<ResetButton disabled={!settings || draft.atDefaults} onClick={draft.reset} />}
       >
         {settings && (

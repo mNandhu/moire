@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Tags, FileText, Plug, Palette, ShieldCheck, Info } from "lucide-react";
+import { Tags, FileText, Plug, Palette, ShieldCheck, Info, ScanFace, Tag, Wand2, EyeOff, Highlighter, GalleryHorizontal } from "lucide-react";
 import type { ComponentType } from "react";
 import { lazyPage } from "@/lib/lazyPage";
 
@@ -14,7 +14,7 @@ const panel = (name: keyof Panels): ComponentType =>
 /** A part of a section that used to be a tab of its own: its old id still
  * lands on it (`?section=boilerplate` opens Prompts at `#boilerplate`), and the
  * search palette lists it by name. */
-type SettingsPartEntry = { id: string; label: string };
+type SettingsPartEntry = { id: string; label: string; icon: LucideIcon };
 
 /**
  * One settings page section: a tab + the panel it renders.
@@ -45,7 +45,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     icon: Tags,
     description: "How the AI tagger and the face detector run, and what they keep.",
     Component: panel("TaggingSection"),
-    parts: [{ id: "face-detection", label: "Face detection" }],
+    parts: [{ id: "face-detection", label: "Face detection", icon: ScanFace }],
   },
   {
     id: "prompts",
@@ -54,9 +54,9 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     description: "What Moiré reads out of the prompt embedded in each image (A1111 / ComfyUI).",
     Component: panel("PromptsSection"),
     parts: [
-      { id: "prompt-tags", label: "Prompt tags" },
-      { id: "prompt-guess", label: "Prompt guessing" },
-      { id: "boilerplate", label: "Boilerplate" },
+      { id: "prompt-tags", label: "Prompt tags", icon: Tag },
+      { id: "prompt-guess", label: "Prompt guessing", icon: Wand2 },
+      { id: "boilerplate", label: "Boilerplate", icon: EyeOff },
     ],
   },
   {
@@ -66,26 +66,29 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     description: "How things look and move. Kept on this device, and applied the moment you change them.",
     Component: panel("AppearanceSection"),
     parts: [
-      { id: "tag-colours", label: "Tag colours" },
-      { id: "image-view", label: "Image view" },
+      { id: "tag-colours", label: "Tag colours", icon: Highlighter },
+      { id: "image-view", label: "Image view", icon: GalleryHorizontal },
     ],
   },
   {
     id: "sensitivity",
     label: "Sensitivity",
     icon: ShieldCheck,
+    description: "Which images show, by how explicit their tags are.",
     Component: panel("SensitivitySection"),
   },
   {
     id: "comfyui",
     label: "ComfyUI",
     icon: Plug,
+    description: "The ComfyUI that Generate queues on, and what it offers.",
     Component: panel("ComfySection"),
   },
   {
     id: "about",
     label: "About",
     icon: Info,
+    description: "This copy of Moiré, and keeping it up to date.",
     Component: panel("AboutSection"),
   },
 ];
@@ -108,3 +111,7 @@ export function resolveSettingsSection(id: string | null): { section: SettingsSe
 /** The link to a section, or to one of its parts. */
 export const settingsHref = (section: string, part?: string) =>
   `/settings?${new URLSearchParams({ section })}${part ? `#${part}` : ""}`;
+
+/** A part's entry, by id. */
+export const settingsPart = (id: string): SettingsPartEntry | undefined =>
+  SETTINGS_SECTIONS.flatMap((s) => s.parts ?? []).find((p) => p.id === id);

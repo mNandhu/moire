@@ -48,7 +48,7 @@ function TaggingForm() {
             <div className="space-y-4">
             {/* Four short numbers: one row of compact fields, not four
                 half-page-wide inputs holding "0.35". */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
               <Field label="General threshold" htmlFor="ai_general_thresh">
                 <Input
                   id="ai_general_thresh"
