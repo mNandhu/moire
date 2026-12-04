@@ -161,6 +161,9 @@ class Piece:
     # The emphasis groups around it, outermost first. Not part of equality:
     # two pieces reading the same text are the same piece.
     groups: tuple[_Group, ...] = field(default=(), compare=False, repr=False)
+    # Where it sits in the text: ``text[start:end]`` from its first to its
+    # last character as written (a weight inside its group included).
+    span: tuple[int, int] = field(default=(0, 0), compare=False, repr=False)
 
     def weight(self, source: str | None) -> float:
         """The piece's prompt weight as ``source`` (``gen.source``) reads it;
@@ -266,6 +269,8 @@ class RawPiece:
     text: str
     # The enclosing groups, outermost first (empty outside any group).
     groups: tuple[_Group, ...]
+    # ``text[start:end]`` of the source: first to last character written.
+    span: tuple[int, int] = (0, 0)
 
     @property
     def stack(self) -> tuple[str, ...]:
@@ -304,17 +309,29 @@ def _scan(text: str, comfy: bool = False) -> list[RawPiece]:
     has_text = False
     # Open groups, innermost last.
     stack: list[_Group] = []
+    # Source span of `buf`'s text: its first and past its last non-space
+    # character (-1 while it holds none).
+    buf_from = buf_to = -1
 
     def flush() -> None:
-        nonlocal has_text
+        nonlocal has_text, buf_from, buf_to
         if buf:
-            pieces.append(RawPiece("".join(buf), tuple(stack)))
+            span = (buf_from, buf_to) if buf_from >= 0 else (0, 0)
+            pieces.append(RawPiece("".join(buf), tuple(stack), span))
             buf.clear()
         has_text = False
+        buf_from = buf_to = -1
 
-    def emit(raw: str) -> None:
+    def emit(raw: str, at: int, to: int) -> None:
         flush()
-        pieces.append(RawPiece(raw, tuple(stack)))
+        pieces.append(RawPiece(raw, tuple(stack), (at, to)))
+
+    def took(at: int, to: int) -> None:
+        """Note that source ``text[at:to]`` (holding text) went into `buf`."""
+        nonlocal buf_from, buf_to
+        if buf_from < 0:
+            buf_from = at
+        buf_to = to
 
     i = 0
     n = len(text)
@@ -327,7 +344,7 @@ def _scan(text: str, comfy: bool = False) -> list[RawPiece]:
         if atom:
             if stack and not has_text:
                 stack[-1].emoticon = i
-            emit(atom[0])
+            emit(atom[0], i, atom[1])
             i = atom[1]
             continue
         skip = _skip_at(text, i)
@@ -348,6 +365,7 @@ def _scan(text: str, comfy: bool = False) -> list[RawPiece]:
             # character, so ``\\(`` is a backslash and then a group.
             buf.append(text[i + 1])
             has_text = True
+            took(i, i + 2)
             i += 2
             continue
         if ch in _SEPARATORS:
@@ -364,6 +382,7 @@ def _scan(text: str, comfy: bool = False) -> list[RawPiece]:
             end = _qualifier_end(text, i)
             if end is not None:
                 buf.append(text[i:end])
+                took(i, end)
                 i = end
                 continue
         if ch in _OPEN:
@@ -388,6 +407,7 @@ def _scan(text: str, comfy: bool = False) -> list[RawPiece]:
         buf.append(ch)
         if not ch.isspace():
             has_text = True
+            took(i, i + 1)
         i += 1
     flush()
     return pieces
@@ -464,7 +484,7 @@ def _parse_cached(text: str, comfy: bool) -> tuple[Piece, ...]:
     for raw in _scan(text, comfy):
         s = _clean(raw.text, raw.in_group)
         if s or raw.text.strip():
-            out.append(Piece(s, classify(s, raw.text), raw.groups))
+            out.append(Piece(s, classify(s, raw.text), raw.groups, raw.span))
     return tuple(out)
 
 

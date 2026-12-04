@@ -358,24 +358,61 @@ async def test_library_counts_show_what_the_gallery_would(client, seed):
     assert await counts() == {"L1": 2, "L2": 1}
 
 
-async def test_image_document_lists_the_prompt_words_the_filter_hides(client, seed):
+async def test_image_document_marks_where_the_prompts_hold_hidden_words(client, seed):
+    prompt = f"1girl, ({ONE.replace('_', ' ')}:1.2)"
+    # An emoji before a word: ranges count UTF-16 units, as the viewer does.
+    negative = f"lowres, \U0001f642 x, {TWO}, {THREE.upper()}"
     seed(
         "L1:general",
         tags=("1girl",),
         rating="general",
-        gen={
-            "source": "a1111",
-            "prompt": f"1girl, ({ONE.replace('_', ' ')}:1.2)",
-            "negative": f"lowres, {TWO}, {THREE.upper()}",
-        },
+        gen={"source": "a1111", "prompt": prompt, "negative": negative},
     )
+
+    def utf16(text: str, word: str) -> list[int]:
+        i = text.index(word)
+        return [
+            len(text[:i].encode("utf-16-le")) // 2,
+            len(text[: i + len(word)].encode("utf-16-le")) // 2,
+        ]
+
     doc = (await client.get("/images/L1:general")).json()
-    assert doc["hidden_terms"] == []
+    assert doc["hidden_spans"] == {"prompt": [], "negative": []}
+    assert doc["hidden_level"] is None
 
     await _set(client, "general")
     doc = (await client.get("/images/L1:general")).json()
-    assert doc["hidden_terms"] == sorted([ONE, TWO, THREE])
+    assert doc["hidden_level"] == "general"
+    assert doc["hidden_spans"] == {
+        "prompt": [utf16(prompt, f"{ONE.replace('_', ' ')}:1.2")],
+        "negative": [utf16(negative, TWO), utf16(negative, THREE.upper())],
+    }
 
     await _set(client, "sensitive")
     doc = (await client.get("/images/L1:general")).json()
-    assert doc["hidden_terms"] == sorted([TWO, THREE])
+    assert doc["hidden_spans"]["prompt"] == []
+    assert len(doc["hidden_spans"]["negative"]) == 2
+
+
+async def test_hidden_words_follow_the_sources_escapes(client, seed):
+    # A1111 reads an escaped bracket as part of one tag; ComfyUI escapes only
+    # parens, so the same text is two pieces there.
+    tag = f"{ONE}\\[x\\]"
+    tag_sensitivity.ship_for_tests({ONE: 1, TWO: 2, THREE: 3, f"{ONE}[x]": 1})
+    seed(
+        "L1:a",
+        tags=("1girl",),
+        rating="general",
+        gen={"source": "a1111", "prompt": tag},
+    )
+    seed(
+        "L1:c",
+        tags=("1girl",),
+        rating="general",
+        gen={"source": "comfyui", "prompt": tag},
+    )
+    await _set(client, "general")
+    a = (await client.get("/images/L1:a")).json()["hidden_spans"]["prompt"]
+    c = (await client.get("/images/L1:c")).json()["hidden_spans"]["prompt"]
+    assert a == [[0, len(tag)]]
+    assert c == [[0, len(ONE)]]

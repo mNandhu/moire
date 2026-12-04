@@ -78,9 +78,11 @@ class ImageDetail(FeedRow):
     gen: dict[str, Any] | None
     #: The Generation batch a Moiré output came from (one press of Queue).
     gen_batch: int | None
-    #: Tag terms of the prompt and negative prompt the sensitivity filter
-    #: hides, canonical lowercase; the viewer blurs them. Empty while off.
-    hidden_terms: list[str] = []
+    #: Where gen.prompt / gen.negative hold tags the sensitivity filter
+    #: hides: [start, end] ranges in UTF-16 units; the viewer blurs them.
+    hidden_spans: dict[str, list[list[int]]] = {}
+    #: The filter's maximum these spans were read under (None: off).
+    hidden_level: str | None = None
 
 
 class TagCount(_Payload):

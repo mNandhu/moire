@@ -60,9 +60,11 @@ export type ImageDetail = ImageFields & {
   gen: import("@/features/metadata/lib/gen").GenMeta | null;
   /** The Generation batch a Moiré output came from (one press of Queue). */
   gen_batch: number | null;
-  /** Prompt words the sensitivity filter hides, canonical lowercase; the
-   * viewer blurs them. Empty while the filter is off. */
-  hidden_terms?: string[];
+  /** Where gen.prompt / gen.negative hold words the sensitivity filter
+   * hides: [start, end] string ranges; the viewer blurs them. */
+  hidden_spans?: { prompt?: number[][]; negative?: number[][] };
+  /** The filter level those ranges were read under (null: off). */
+  hidden_level?: string | null;
   ai:
     | (import("@/features/tags/lib/tags").AiTagMeta & {
         rating?: Record<string, number>;
@@ -118,7 +120,8 @@ export const IMAGE_DETAIL_KEYS = keysOf<ImageDetail>()([
   "has_prompt_tags",
   "rating_manual",
   "tag_level",
-  "hidden_terms",
+  "hidden_spans",
+  "hidden_level",
 ]);
 
 type TagLogic = "and" | "or";

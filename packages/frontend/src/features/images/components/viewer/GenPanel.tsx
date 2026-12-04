@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,9 +16,11 @@ import { BatchStrip } from "./BatchStrip";
 import { stripOf } from "@/features/images/lib/batchStrip";
 import { TAB_ACTION, TabActions } from "./TabActions";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { promptSegments } from "@/features/images/lib/identityHighlight";
+import { maskWord, promptRuns } from "@/features/images/lib/promptRuns";
 import { identityFill, useHoveredIdentity, type HoveredIdentity } from "./CharacterHover";
 import { useLocalPref } from "@/hooks/useLocalPref";
+import { useSensitivity } from "@/features/tags/lib/sensitivityQueries";
+import type { ImageDetail } from "@/features/images/lib/imageFilter";
 
 // A small key/value pill for the "Other metadata" row.
 function MetaChip({ label, value }: { label: string; value: React.ReactNode }) {
@@ -107,26 +109,31 @@ function PromptBlock({
   fit = false,
   highlight,
   hidden,
+  revealKey,
 }: {
   text: string;
   fit?: boolean;
   /** A pointed-at character's identity tags, to light up in their colour. */
   highlight?: HoveredIdentity | null;
-  /** Words the sensitivity filter hides (canonical lowercase), blurred. */
-  hidden?: ReadonlySet<string> | null;
+  /** Where the text holds words the sensitivity filter hides (the server's
+   * ranges); drawn blurred until clicked. */
+  hidden?: readonly (readonly number[])[];
+  /** What a reveal belongs to (the image): another image, even with the same
+   * prompt, starts blurred again. */
+  revealKey: string;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const segments = useMemo(
-    () => (highlight || hidden?.size ? promptSegments(text, highlight?.names ?? null, hidden) : null),
+  const runs = useMemo(
+    () => (highlight || hidden?.length ? promptRuns(text, highlight?.names ?? null, hidden) : null),
     [text, highlight, hidden],
   );
-  const lit = !!segments?.some((s) => s.hit);
-  // Revealed hidden words, by segment index, for this text only: the next
-  // image (or an edited prompt) starts blurred again.
-  const [revealed, setRevealed] = useState<{ text: string; at: ReadonlySet<number> }>({ text, at: new Set() });
-  const shown = revealed.text === text ? revealed.at : null;
-  const reveal = (i: number) =>
-    setRevealed((r) => ({ text, at: new Set([...(r.text === text ? r.at : []), i]) }));
+  const lit = !!runs?.some((r) => r.kind === "lit");
+  // Revealed hidden words, by where each starts in this image's text.
+  const at = `${revealKey}\u0000${text}`;
+  const [revealed, setRevealed] = useState<{ at: string; words: ReadonlySet<number> }>({ at, words: new Set() });
+  const shown = revealed.at === at ? revealed.words : null;
+  const reveal = (word: number) =>
+    setRevealed((r) => ({ at, words: new Set([...(r.at === at ? r.words : []), word]) }));
   const [lines, setLines] = useState<number | null>(fit ? null : 3);
   const panel = React.useContext(PanelFit);
   const block = useRef<HTMLDivElement>(null);
@@ -186,7 +193,8 @@ function PromptBlock({
       ro.disconnect();
       mo?.disconnect();
     };
-  }, [text, expanded, fit, panel]);
+    // A reveal swaps a word's stand-in for the word, which can rewrap.
+  }, [text, expanded, fit, panel, shown?.size]);
   const clamped = !expanded && lines != null;
   return (
     <div ref={block}>
@@ -202,28 +210,32 @@ function PromptBlock({
             : undefined
         }
       >
-        {segments
-          ? segments.map((s, i) =>
-              s.hidden && !shown?.has(i) ? (
+        {runs
+          ? runs.map((r) =>
+              r.kind === "hidden" && !shown?.has(r.word!) ? (
+                // The word itself is not in the page until revealed (Find,
+                // a selection and a screen reader would read it): a
+                // same-shaped stand-in is drawn blurred in its place.
                 <button
-                  key={i}
+                  key={r.start}
                   type="button"
-                  onClick={() => reveal(i)}
+                  onClick={() => reveal(r.word!)}
+                  tabIndex={clamped ? -1 : undefined}
                   aria-label="Show a word the sensitivity filter hides"
                   className="cursor-pointer select-none rounded-sm opacity-[0.22] blur-[3px] transition-opacity hover:opacity-40"
                 >
-                  <span aria-hidden="true">{s.text}</span>
+                  <span aria-hidden="true">{maskWord(r.text)}</span>
                 </button>
-              ) : s.hit && highlight ? (
+              ) : r.kind === "lit" && highlight ? (
                 <mark
-                  key={i}
+                  key={r.start}
                   className="rounded-sm text-white"
-                  style={{ backgroundColor: identityFill(highlight!.color), boxShadow: `0 0 0 1px ${highlight!.color}` }}
+                  style={{ backgroundColor: identityFill(highlight.color), boxShadow: `0 0 0 1px ${highlight.color}` }}
                 >
-                  {s.text}
+                  {r.text}
                 </mark>
               ) : (
-                s.text
+                <React.Fragment key={r.start}>{r.text}</React.Fragment>
               ),
             )
           : text}
@@ -240,6 +252,12 @@ function PromptBlock({
       )}
     </div>
   );
+}
+
+/** Stands in for prompt text while the image's document catches up with the
+ * sensitivity filter. */
+function PromptPending() {
+  return <div aria-hidden="true" className="h-5 w-2/3 rounded bg-white/5 motion-safe:animate-pulse" />;
 }
 
 /** A prompt section's heading, folding its text. Copy stays beside it, so a
@@ -287,7 +305,8 @@ export function GenPanel({
   batchScope,
   thumbUrl,
   genBatch,
-  hiddenTerms,
+  hiddenSpans,
+  hiddenLevel,
 }: {
   imageId: string;
   gen: import("@/features/metadata/lib/gen").GenMeta | null;
@@ -299,18 +318,27 @@ export function GenPanel({
   thumbUrl?: string | null;
   /** The Generation batch the image came from, if Moiré queued it. */
   genBatch?: number | null;
-  /** Prompt words the sensitivity filter hides (the image document's). */
-  hiddenTerms?: string[];
+  /** Where the prompts hold words the sensitivity filter hides (the image
+   * document's ranges), and the filter level they were read under. */
+  hiddenSpans?: ImageDetail["hidden_spans"];
+  hiddenLevel?: ImageDetail["hidden_level"];
 }) {
   const { data: remix } = useRemix(imageId, !!gen?.source);
   const identity = useHoveredIdentity();
-  const hidden = useMemo(() => (hiddenTerms?.length ? new Set(hiddenTerms) : null), [hiddenTerms]);
+  // A document read under another filter level (cached from before a change
+  // here, or one made on another device) may leave words unmarked: its
+  // prompts wait for the fresh one rather than show them.
+  const filter = useSensitivity().data;
+  const spansStale = !!filter && (hiddenLevel ?? null) !== filter.max_level;
   // The prompt is what most people open an image for; the negative is
   // rarely read, so it starts folded. Each remembers its last state.
   const [promptOpen, setPromptOpen] = useLocalPref("imageView:promptOpen", true);
   const [negativeOpen, setNegativeOpen] = useLocalPref("imageView:negativeOpen", false);
   const [resolving, setResolving] = useState<"prompt" | "negative" | null>(null);
   const qc = useQueryClient();
+  useEffect(() => {
+    if (spansStale) void qc.invalidateQueries({ queryKey: imageDocKey(imageId) });
+  }, [spansStale, qc, imageId]);
   // The pin re-reads the workflow's images in the background: look again as it lands.
   const reread = () => {
     for (const ms of [800, 3000]) window.setTimeout(() => void qc.invalidateQueries({ queryKey: imageDocKey(imageId) }), ms);
@@ -406,7 +434,18 @@ export function GenPanel({
             </div>
             <CopyButton text={gen.prompt} label="Prompt" />
           </div>
-          {promptOpen && <PromptBlock text={gen.prompt} fit highlight={identity} hidden={hidden} />}
+          {promptOpen &&
+            (spansStale ? (
+              <PromptPending />
+            ) : (
+              <PromptBlock
+                text={gen.prompt}
+                fit
+                highlight={identity}
+                hidden={hiddenSpans?.prompt}
+                revealKey={imageId}
+              />
+            ))}
         </div>
       )}
 
@@ -423,7 +462,12 @@ export function GenPanel({
             </div>
             <CopyButton text={gen.negative} label="Negative prompt" />
           </div>
-          {negativeOpen && <PromptBlock text={gen.negative} hidden={hidden} />}
+          {negativeOpen &&
+            (spansStale ? (
+              <PromptPending />
+            ) : (
+              <PromptBlock text={gen.negative} hidden={hiddenSpans?.negative} revealKey={imageId} />
+            ))}
         </div>
       )}
 

@@ -298,11 +298,15 @@ async def get_image(image_id: str):
     # the image view shows.
     img.pop("shuffle_key", None)
     img.pop("last_viewed_at", None)
-    # Prompt words above the filter's level: the viewer blurs them.
+    # Prompt words above the filter's level: the viewer blurs them. With
+    # the level they were read under, so a document cached from before a
+    # filter change is told apart from a fresh one.
     gen = img.get("gen") or {}
-    img["hidden_terms"] = sensitivity_filter.hidden_prompt_terms(
-        (gen.get("prompt"), gen.get("negative")), gen.get("source")
-    )
+    img["hidden_spans"] = {
+        field: sensitivity_filter.hidden_prompt_spans(gen.get(field), gen.get("source"))
+        for field in ("prompt", "negative")
+    }
+    img["hidden_level"] = sensitivity_filter.state()["max_level"]
     await thumb_version.urls_for_rows([img])
     return img
 

@@ -747,7 +747,8 @@ export default function ImageView() {
                           batchScope={batchScope}
                           thumbUrl={data.thumb_url}
                           genBatch={data.gen_batch}
-                          hiddenTerms={data.hidden_terms}
+                          hiddenSpans={data.hidden_spans}
+                          hiddenLevel={data.hidden_level}
                         />
                       }
                       tags={

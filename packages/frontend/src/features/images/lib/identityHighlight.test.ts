@@ -46,13 +46,4 @@ describe("promptSegments", () => {
     expect(promptSegments("1girl, smile", names)).toEqual([{ text: "1girl, smile", hit: false }]);
     expect(promptSegments("", names)).toEqual([]);
   });
-
-  it("marks the words the filter hides, over an identity match, keeping the rest as is", () => {
-    const text = "(Blue Eyes:1.2), brown_hair, smile";
-    const s = promptSegments(text, names, new Set(["blue_eyes", "brown_hair"]));
-    expect(join(s)).toBe(text);
-    expect(s.filter((x) => x.hidden).map((x) => x.text)).toEqual(["Blue Eyes", "brown_hair"]);
-    expect(s.some((x) => x.hit)).toBe(false);
-    expect(promptSegments("smile", null, new Set(["blue_eyes"]))).toEqual([{ text: "smile", hit: false }]);
-  });
 });

@@ -88,11 +88,14 @@ test("the negative prompt starts folded, and a word above the level shows blurre
   // a neutral stand-in for a word the filter hides.
   const { _id } = await imageByPath(request, "weighted/weighted.png");
   const level = (l: string | null) => request.post(`${API}/sensitivity/tags`, { data: { tag: "lowres", level: l } });
-  // Prompt words alone can't vouch for an image: rated by hand it shows.
-  await rate(request, _id, "general");
-  expect((await level("sensitive")).ok()).toBeTruthy();
   try {
-    await page.goto(viewerUrl(_id));
+    // Prompt words alone can't vouch for an image: rated by hand it shows.
+    await rate(request, _id, "general");
+    expect((await level("sensitive")).ok()).toBeTruthy();
+    // Opened from the gallery, so its document stays cached on the way back.
+    const tile = page.locator(`[data-tile-id="${_id}"]`);
+    await page.goto("/");
+    await tile.click();
     await page.getByRole("tab", { name: /^Generation/ }).click();
     const panel = page.getByRole("tabpanel");
     const prompt = panel.getByRole("button", { name: "Prompt", exact: true });
@@ -100,18 +103,34 @@ test("the negative prompt starts folded, and a word above the level shows blurre
     await expect(prompt).toHaveAttribute("aria-expanded", "true");
     await expect(negative).toHaveAttribute("aria-expanded", "false");
     await expect(panel.getByText("red_scarf", { exact: false })).toBeVisible();
-    await expect(panel.getByText("lowres")).toHaveCount(0);
+    await expect(panel).not.toContainText("lowres");
 
     // Filter off: unfolded, the word reads plainly.
     await negative.click();
     await expect(panel.getByText("lowres")).toBeVisible();
 
-    // Filter on: blurred, a click shows it.
-    expect((await request.post(`${API}/sensitivity`, { data: { max_level: "general" } })).ok()).toBeTruthy();
-    await page.reload();
+    // Filter on from the gallery's header, in the same session: the cached
+    // document from before must not show the word while the fresh one loads.
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Sensitivity filter" }).click();
+    await page.getByRole("option", { name: /^General only/ }).click();
+    // Hold the fresh document back so the cached one is what's on screen.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const isDoc = (url: URL) => decodeURIComponent(url.pathname) === `${API}/images/${_id}`;
+    await page.route(isDoc, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await tile.click();
     await page.getByRole("tab", { name: /^Generation/ }).click();
+    await expect(negative).toHaveAttribute("aria-expanded", "true");
+    await expect(panel).not.toContainText("lowres");
+    release();
     const blurred = panel.getByRole("button", { name: "Show a word the sensitivity filter hides" });
     await expect(blurred).toHaveCount(1);
+    // Not in the page at all until revealed: Find or a selection can't read it.
+    await expect(panel).not.toContainText("lowres");
     await blurred.click();
     await expect(blurred).toHaveCount(0);
     await expect(panel.getByText("lowres")).toBeVisible();

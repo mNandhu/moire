@@ -70,9 +70,12 @@ so do tag names above it (tag lists, autocomplete, Tags page).
 - By-id routes (image document, thumbnail, file, workflow) answer 404 for an
   image the filter hides; quarantine is no bar there.
 - Generation outputs the filter hides are listed with `hidden` and no picture.
-- Prompt and negative prompt words above the maximum come with the image
-  document (`hidden_terms`, read by base name like prompt tags); the viewer
-  blurs them until clicked. Copy and Remix keep the full text.
+- Where the prompt and negative prompt hold words above the maximum comes
+  with the image document (`hidden_spans`, ranges from the source-aware
+  prompt parse, plus `hidden_level`, the maximum they were read under). The
+  viewer draws a same-shaped stand-in, blurred, until clicked, so the word is
+  not in the page; a document read under another level waits for a fresh one.
+  Copy and Remix keep the full text.
 - Tag names above the maximum are left out of the tag lists, browse,
   descriptions, attire/facet/group maps, board offers, aliases and merge
   suggestions; a hidden tag's pages answer 404. Changing the setting
