@@ -18,6 +18,7 @@ import {
   IMAGE_STATS_KEY,
   imageEmbeddingsQuery,
   imageLorasQuery,
+  BATCH_PREVIEW_KEY,
   imageModelsQuery,
   imageWorkflowsQuery,
 } from "./queries";
@@ -309,6 +310,9 @@ export function invalidateFeeds(qc: QueryClient): void {
   qc.invalidateQueries({ queryKey: IMAGE_FEED_PREFIX });
   qc.invalidateQueries({ queryKey: BATCH_STRIP_KEY });
   qc.invalidateQueries({ queryKey: IMAGE_GROUPS_PREFIX });
+  // The batch setting's preview: a quarantined cover hides its whole batch
+  // until the server names the next one.
+  qc.invalidateQueries({ queryKey: BATCH_PREVIEW_KEY });
   qc.invalidateQueries({ queryKey: TAGS_KEY });
   qc.invalidateQueries({ queryKey: IMAGE_STATS_KEY });
   // The library tabs count what the gallery shows: quarantine moves them.

@@ -4,11 +4,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { imageUrl, smallThumb } from "@/lib/media";
+import { imageUrl } from "@/lib/media";
 import { viewerTimeZone } from "@/features/overview/lib/activity";
 import { fetchAiCoverage } from "@/features/ai/lib/ai";
 import { IMAGE_PICKS_PREFIX } from "./imageApi";
 import type { FeedItem } from "./imageFilter";
+import { PREVIEW_BATCH, pickPreviewGroup, previewTiles, type BatchPreview } from "./batchPreview";
 
 const THUMB_URL_KEY = ["thumb-url"] as const;
 
@@ -26,15 +27,33 @@ export function useThumbUrl(imageId: string | null | undefined): string | null {
   return imageId ? (data?.thumb_url ?? null) : null;
 }
 
-/** The library's newest images' small thumbnails, to draw a setting's
- * preview from. Under the picks prefix, so deletes and quarantine reach it. */
-export function useNewestThumbs(limit = 24): string[] {
-  const { data } = useQuery({
-    queryKey: [...IMAGE_PICKS_PREFIX, "newest", limit],
-    queryFn: ({ signal }) => api<FeedItem[]>(`/api/v1/images?limit=${limit}`, { signal }),
+/** A batch of the library's and the feed around it, for the batch setting's
+ * preview: one grouped read of the newest rows (a dozen ms), then the picked
+ * batch's first images. Under the picks prefix, so deletes and quarantine
+ * drop rows at once, and refetched with the feeds (`invalidateFeeds`), so a
+ * batch whose cover went comes back under its next image. Null until both
+ * are in; a failed read draws stand-ins. */
+export const BATCH_PREVIEW_KEY = [...IMAGE_PICKS_PREFIX, "batch-preview"] as const;
+
+export function useBatchPreview(feedCount: number): BatchPreview | null {
+  const groups = useQuery({
+    queryKey: [...BATCH_PREVIEW_KEY, "groups"],
+    queryFn: ({ signal }) => api<FeedItem[]>("/api/v1/images/groups?limit=24", { signal }),
     staleTime: 5 * 60_000,
   });
-  return (data ?? []).flatMap((d) => (d.thumb_url && !d.quarantined ? [smallThumb(d.thumb_url)] : []));
+  const rows = groups.data ?? [];
+  const group = pickPreviewGroup(rows);
+  const members = useQuery({
+    queryKey: [...BATCH_PREVIEW_KEY, "members", group],
+    queryFn: ({ signal }) =>
+      api<FeedItem[]>(`/api/v1/images?${new URLSearchParams({ group_id: group!, limit: String(PREVIEW_BATCH) })}`, {
+        signal,
+      }),
+    enabled: !!group,
+    staleTime: 5 * 60_000,
+  });
+  if (groups.isPending || (group && members.isPending)) return null;
+  return previewTiles(rows, group, members.data ?? [], feedCount);
 }
 
 type Used = { name: string; count: number }[];

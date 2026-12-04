@@ -68,7 +68,7 @@ describe("patching keeps server cursors", () => {
 });
 
 describe("invalidateFeeds", () => {
-  it("invalidates the feed, the batch strip, the grouped view, the tag aggregates, the stats and the facet counts, sizes included", () => {
+  it("invalidates the feed, the batch strip, the grouped view, the batch preview, the tag aggregates, the stats and the facet counts, sizes included", () => {
     const qc = new QueryClient();
     const seen: unknown[] = [];
     qc.invalidateQueries = ((args: { queryKey: unknown }) => {
@@ -78,7 +78,7 @@ describe("invalidateFeeds", () => {
 
     invalidateFeeds(qc);
 
-    expect(seen).toEqual([["images"], ["batch-strip"], ["image-groups"], ["tags"], ["image-stats"], ["libraries", "shown-counts"], ["image-models"], ["image-loras"], ["image-embeddings"], ["image-sizes"], ["image-workflows"]]);
+    expect(seen).toEqual([["images"], ["batch-strip"], ["image-groups"], ["image-picks", "batch-preview"], ["tags"], ["image-stats"], ["libraries", "shown-counts"], ["image-models"], ["image-loras"], ["image-embeddings"], ["image-sizes"], ["image-workflows"]]);
   });
 });
 

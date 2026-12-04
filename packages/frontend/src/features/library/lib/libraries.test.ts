@@ -100,6 +100,7 @@ describe("useLibraryWrites", () => {
     ["images"],
     ["batch-strip"],
     ["image-groups"],
+    ["image-picks", "batch-preview"],
     ["tags"],
     ["image-stats"],
     ["libraries", "shown-counts"],
