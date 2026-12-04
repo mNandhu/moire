@@ -166,9 +166,16 @@ async def _look(
     )
 
 
-def groups(characters: list[str], vocab: tag_categories.Vocab) -> dict[str, list[str]]:
+def groups(
+    characters: list[str],
+    vocab: tag_categories.Vocab,
+    folds: dict[str, str] | None = None,
+) -> dict[str, list[str]]:
     """Each character's names, keyed by the one the page uses: a bare name
-    joins its full name when both are in the library. Pure."""
+    joins its full name when both are in the library. ``folds`` (page key ->
+    page key, :func:`folds`) then put a merged page's names after its
+    target's, following merges of merges; one whose either end is no page
+    any more is passed over. Pure."""
     present = {c.lower(): c for c in characters}
     out: dict[str, list[str]] = {}
     for c in characters:
@@ -177,7 +184,31 @@ def groups(characters: list[str], vocab: tag_categories.Vocab) -> dict[str, list
             out.setdefault(present[cand.full], [present[cand.full]]).append(c)
         else:
             out.setdefault(c, [c])
+    if not folds:
+        return out
+
+    def last(key: str) -> str:
+        seen = {key}
+        while (nxt := folds.get(key)) is not None and nxt in out and nxt not in seen:
+            seen.add(nxt)
+            key = nxt
+        return key
+
+    moves = {k: last(k) for k in folds if k in out}
+    # A loop (refused when written) folds nowhere.
+    moves = {k: to for k, to in moves.items() if to != k and moves.get(to, to) == to}
+    names = {k: out[k] for k in moves}
+    for k, to in moves.items():
+        out[to] = list(dict.fromkeys([*out[to], *names[k]]))
+    for k in moves:
+        del out[k]
     return out
+
+
+async def folds(conn) -> dict[str, str]:
+    """Every merged page's target (``character_folds``)."""
+    f = t.character_folds
+    return dict((await conn.execute(sa.select(f.c.from_tag, f.c.into_tag))).all())
 
 
 async def grouped() -> tuple[dict[str, list[str]], dict[str, str], list[dict]]:
@@ -186,7 +217,9 @@ async def grouped() -> tuple[dict[str, list[str]], dict[str, str], list[dict]]:
     rows = await tag_browse.browse("all")
     vocab = await tag_categories.load()
     chars = [r["tag"] for r in rows if r["category"] == "character"]
-    found = groups(chars, vocab)
+    async with async_conn() as conn:
+        merged = await folds(conn)
+    found = groups(chars, vocab, merged)
     key_of = {name: key for key, names in found.items() for name in names}
     return found, key_of, rows
 
@@ -327,6 +360,7 @@ def made_page(row: dict) -> dict:
         "scored": {"count": 0, "average": None},
         "ratings": {},
         "made": True,
+        "merged": [],
     }
 
 
@@ -403,7 +437,11 @@ async def _listing() -> list[dict]:
     vocab = await tag_categories.load()
     rows = await tag_browse.character_rows(vocab)
     by = {r["tag"]: r for r in rows}
-    found = groups([r["tag"] for r in rows if r["category"] == "character"], vocab)
+    async with async_conn() as conn:
+        merged = await folds(conn)
+    found = groups(
+        [r["tag"] for r in rows if r["category"] == "character"], vocab, merged
+    )
     key_of = {name: key for key, names in found.items() for name in names}
     images: dict[str, set[str]] = {}
     hair_eyes: list[tuple[str, str]] = []
@@ -561,7 +599,15 @@ async def page(base: str) -> dict | None:
         look = await _page_look(gen, key, names, key_of, rows, detail["count"], crowded)
     else:
         look = {"palette": [], "signature": [], "signature_images": 0}
-    return {**core, **look}
+    f = t.character_folds
+    async with async_conn() as conn:
+        merged = (
+            await conn.execute(sa.select(f.c.from_tag).order_by(f.c.from_tag))
+        ).scalars()
+        # Every page that lands here, also through a merge of a merge (each
+        # can be split off on its own); not a merged page gone since.
+        merged = [m for m in merged if key_of.get(m) == key]
+    return {**core, **look, "merged": merged}
 
 
 async def _page_core(

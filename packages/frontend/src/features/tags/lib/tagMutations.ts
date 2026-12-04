@@ -43,3 +43,23 @@ export function createCharacter(body: { tag: string; name?: string; series?: str
 export function deleteCharacter(tag: string): Promise<unknown> {
   return send("DELETE", characterUrl(tag));
 }
+
+export type CharacterMerge = { from: string; into: string; images: number };
+
+/** Merge a character's page into another's: its names become the other's
+ * aliases, so every image goes along and no tag is rewritten. A dry run only
+ * counts. */
+export function mergeCharacter(tag: string, into: string, dryRun = false): Promise<CharacterMerge> {
+  return send<CharacterMerge>("POST", `/api/v1/tags/characters/merge${dryRun ? "?dry_run=true" : ""}`, { tag, into });
+}
+
+/** Turn a merge round: `tag`'s page, merged into another, becomes the main
+ * one and the other is merged into it. */
+export function makeMainCharacter(tag: string): Promise<CharacterMerge> {
+  return send<CharacterMerge>("POST", "/api/v1/tags/characters/make-main", { tag });
+}
+
+/** Undo merging `tag`'s page: it is its own page again. */
+export function unmergeCharacter(tag: string): Promise<{ tag: string; into: string }> {
+  return send("POST", "/api/v1/tags/characters/unmerge", { tag });
+}

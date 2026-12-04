@@ -36,6 +36,8 @@ export type CharacterPage = Omit<TagDetail, "loras"> & {
   ratings: Record<string, number>;
   /** Made by hand and no image has them yet. */
   made?: boolean;
+  /** Pages merged into this one, which an unmerge splits off again. */
+  merged: string[];
   /** As the Tags panel's, plus the average score once enough are scored. */
   loras: Array<{ name: string; count: number; strength: number | null; score: number | null }>;
 };

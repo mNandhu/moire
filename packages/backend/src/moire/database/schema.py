@@ -213,6 +213,19 @@ characters = sa.Table(
     sa.Column("updated_at", sa.Float),
 )
 
+# A character page merged into another (services/characters/merge.py): read
+# where pages are grouped (pages.groups), so ``from_tag``'s names count as
+# ``into_tag``'s aliases. Both are page keys. ``outfit_ids`` are the outfits
+# the merge moved over, which an unmerge moves back.
+character_folds = sa.Table(
+    "character_folds",
+    metadata,
+    sa.Column("from_tag", sa.Text, primary_key=True),
+    sa.Column("into_tag", sa.Text, nullable=False),
+    sa.Column("outfit_ids", sa.JSON, nullable=False, server_default="[]"),
+    sa.Column("created_at", sa.Float),
+)
+
 # The face found in an image's thumbnail by the face detector, as fractions
 # of the image (centre x / y, width / height), for centring character
 # avatars. A row with a NULL conf means the model ran and found no face; no

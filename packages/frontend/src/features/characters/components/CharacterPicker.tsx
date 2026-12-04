@@ -6,7 +6,7 @@ import { NewCharacterDialog } from "./NewCharacterDialog";
 import { useCharacters } from "@/features/characters/lib/queries";
 import { displayName, type CharacterEntry } from "@/features/characters/lib/character";
 
-function characterOptions(list: readonly CharacterEntry[]): PickerOption[] {
+export function characterOptions(list: readonly CharacterEntry[]): PickerOption[] {
   return list.map((c) => {
     const { name, series } = displayName(c);
     return {

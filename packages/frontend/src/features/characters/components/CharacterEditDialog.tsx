@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { useToast } from "@/components/ui/Toasts";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { FocusPicker } from "./FocusPicker";
+import { MergeCharacterButton, MergedCharacters } from "./MergeCharacterButton";
 import { cn } from "@/lib/cn";
 import {
   deleteCharacter,
@@ -34,7 +35,8 @@ import { errorText } from "@/lib/api";
  * tag is a character at all (the tagger's list can be wrong), and what
  * Generate writes for them (identity tags and character LoRA, saved as they
  * change). A character made by hand can be deleted here while no image has
- * them.
+ * them; any other can be merged into another character, and the ones merged
+ * into this one split off again.
  */
 export function CharacterEditDialog({
   open,
@@ -133,7 +135,7 @@ export function CharacterEditDialog({
           pending={save.isPending}
           disabled={removal.isPending}
           start={
-            c.made && (
+            c.made ? (
               <Button
                 variant="ghost"
                 className="text-red-300"
@@ -143,6 +145,13 @@ export function CharacterEditDialog({
               >
                 Delete character
               </Button>
+            ) : (
+              <MergeCharacterButton
+                c={c}
+                fromName={name || fromTag.name}
+                onMerged={onClose}
+                disabled={save.isPending}
+              />
             )
           }
         />
@@ -229,6 +238,12 @@ export function CharacterEditDialog({
               ))}
             </div>
           </Field>
+
+          {c.merged.length > 0 && (
+            <Field label={`Merged into ${name || fromTag.name}`}>
+              <MergedCharacters c={c} onMain={onClose} />
+            </Field>
+          )}
 
           {!c.made && (
             <Checkbox

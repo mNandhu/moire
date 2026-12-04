@@ -9,6 +9,7 @@ from ._utils import validate_tags
 from ..services.tags.names import unescape_parens
 from ..models.responses import TagCount, documents
 from ..services.characters import pages as characters
+from ..services.characters import merge as character_merge
 from ..services.ai import face_detect
 from ..services.images import feed as image_feed
 from ..services.tags import (
@@ -265,6 +266,46 @@ async def create_character(body: dict):
     except characters.Taken as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except characters.CharacterError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+class CharacterMerge(BaseModel):
+    tag: str
+    into: str
+
+
+class CharacterUnmerge(BaseModel):
+    tag: str
+
+
+@router.post("/characters/merge")
+async def merge_character(body: CharacterMerge, dry_run: bool = False):
+    """Merge a character's page into another's: its names become the other's
+    aliases, every image along. With ``dry_run``, only the counts."""
+    tag, into = _name(body.tag), _name(body.into)
+    try:
+        if dry_run:
+            return await character_merge.preview(tag, into)
+        return await character_merge.merge(tag, into)
+    except character_merge.MergeError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.post("/characters/unmerge")
+async def unmerge_character(body: CharacterUnmerge):
+    """Undo a merge: the page is its own again."""
+    try:
+        return await character_merge.unmerge(_name(body.tag))
+    except character_merge.MergeError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.post("/characters/make-main")
+async def make_main_character(body: CharacterUnmerge):
+    """Turn a merge round: the merged page becomes the main one."""
+    try:
+        return await character_merge.make_main(_name(body.tag))
+    except character_merge.MergeError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 

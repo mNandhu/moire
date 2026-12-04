@@ -16,6 +16,7 @@ def test_expected_tables_exist():
         "gen_raw_revision",
         "tag_meta",
         "characters",
+        "character_folds",
         "image_faces",
         "tag_rules",
         "tag_levels",
