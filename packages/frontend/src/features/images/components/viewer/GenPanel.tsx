@@ -210,7 +210,7 @@ function PromptBlock({
                   type="button"
                   onClick={() => reveal(i)}
                   aria-label="Show a word the sensitivity filter hides"
-                  className="cursor-pointer select-none rounded-sm bg-white/5 blur-[5px] transition-[filter] hover:blur-[4px]"
+                  className="cursor-pointer select-none rounded-sm opacity-[0.22] blur-[3px] transition-opacity hover:opacity-40"
                 >
                   <span aria-hidden="true">{s.text}</span>
                 </button>
