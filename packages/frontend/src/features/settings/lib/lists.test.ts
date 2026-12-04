@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPieces, sameList } from "./lists";
+import { addPieces, followsServer, sameList } from "./lists";
 
 describe("sameList", () => {
   it("compares items in order", () => {
@@ -29,5 +29,16 @@ describe("addPieces", () => {
   it("lets toEntry reject a piece", () => {
     const noStars = (p: string) => (p.trim().replace(/\*/g, "") ? p.trim() : null);
     expect(addPieces([], "*, a*", noStars)).toEqual(["a*"]);
+  });
+});
+
+describe("followsServer", () => {
+  it("takes the server's value while the draft is untouched or what was sent", () => {
+    expect(followsServer(["a"], null, null)).toBe(true);
+    expect(followsServer(["a"], ["a"], null)).toBe(true);
+    expect(followsServer(["a", "b"], ["a"], ["a", "b"])).toBe(true);
+  });
+  it("keeps an edit made after the send", () => {
+    expect(followsServer(["a", "b", "c"], ["a"], ["a", "b"])).toBe(false);
   });
 });

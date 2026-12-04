@@ -7,7 +7,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
 import { useCharacters } from "@/features/characters/lib/queries";
 import { NAV_PAGES } from "@/app/lib/nav";
-import { SETTINGS_SECTIONS } from "@/features/settings/components/registry";
+import { SETTINGS_SECTIONS, settingsHref } from "@/features/settings/components/registry";
 import { cn } from "@/lib/cn";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { smallThumb } from "@/lib/media";
@@ -36,15 +36,22 @@ const PAGES: { item: SearchItem; icon: LucideIcon }[] = [
     item: { key: `page:${path}`, group: "pages" as const, label, detail, href: path },
     icon,
   })),
-  ...SETTINGS_SECTIONS.map((s) => ({
-    item: {
-      key: `settings:${s.id}`,
-      group: "settings" as const,
-      label: s.label,
-      href: `/settings?${new URLSearchParams({ section: s.id })}`,
+  ...SETTINGS_SECTIONS.flatMap((s) => [
+    {
+      item: { key: `settings:${s.id}`, group: "settings" as const, label: s.label, href: settingsHref(s.id) },
+      icon: s.icon,
     },
-    icon: s.icon,
-  })),
+    ...(s.parts ?? []).map((p) => ({
+      item: {
+        key: `settings:${s.id}:${p.id}`,
+        group: "settings" as const,
+        label: p.label,
+        detail: s.label,
+        href: settingsHref(s.id, p.id),
+      },
+      icon: s.icon,
+    })),
+  ]),
 ];
 const PAGE_ICON = new Map(PAGES.map((p) => [p.item.key, p.icon]));
 

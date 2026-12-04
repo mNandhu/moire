@@ -94,7 +94,7 @@ belongs in this file.
   `characters` table holds only overrides. (`services/characters/pages.py`; the
   look statistics in `services/characters/look.py`)
 - **Face detection**: an optional anime face model (YOLOv8 nano, ONNX,
-  downloaded from Settings > Characters) that finds the face in each
+  downloaded from Settings > Tagging) that finds the face in each
   character's avatar, in a background worker, kept in `image_faces`. Avatars
   crop to it; a centre the user sets wins. Several faces: the largest
   confident one, so a hand-set centre fixes shared images.

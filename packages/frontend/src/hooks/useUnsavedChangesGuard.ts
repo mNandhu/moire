@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { useBlocker } from "react-router-dom";
+import { useCallback, useEffect, useRef } from "react";
+import { useBlocker, type Location } from "react-router-dom";
 
 /**
  * Guards the two exits a page cannot intercept itself: closing the tab and
@@ -19,6 +19,10 @@ export function useUnsavedChangesGuard(
     confirmLabel?: string;
     tone?: "default" | "warning" | "danger";
   }) => Promise<boolean>,
+  /** Whether going `to` leaves the edit (default: any navigation does). A
+   * page whose parts share one URL lets a jump between them through. Keep it
+   * stable (a module-level function). */
+  leaves?: (from: Location, to: Location) => boolean,
 ) {
   useEffect(() => {
     if (!dirty) return;
@@ -30,7 +34,13 @@ export function useUnsavedChangesGuard(
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
 
-  const blocker = useBlocker(dirty);
+  const blocker = useBlocker(
+    useCallback(
+      ({ currentLocation, nextLocation }: { currentLocation: Location; nextLocation: Location }) =>
+        dirty && (!leaves || leaves(currentLocation, nextLocation)),
+      [dirty, leaves],
+    ),
+  );
   // The blocker object changes identity on every render while blocked; without
   // this latch each re-render would stack another dialog for the same attempt.
   const asking = useRef(false);

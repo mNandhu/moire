@@ -1,17 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Section } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toasts";
-import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { ChipListEditor } from "@/features/settings/components/ChipListEditor";
-import { SaveBar } from "@/features/settings/components/SaveBar";
-import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
+import { ResetButton } from "@/features/settings/components/SaveBar";
+import { SettingsPart } from "@/features/settings/components/SettingsPart";
 import { TAG_SETTINGS_KEY, saveTagSettings, useTagSettings } from "@/features/tags/lib/settingsQueries";
 import { useTagAggregate } from "@/features/tags/lib/queries";
 import { compileBoilerplate, normalizeTagName } from "@/features/tags/lib/boilerplate";
 import { formatTag } from "@/features/tags/lib/tags";
-import { sameList } from "@/features/settings/lib/lists";
+import { followsServer, sameList } from "@/features/settings/lib/lists";
 import { errorText } from "@/lib/api";
 
 const PREVIEW = 30;
@@ -24,27 +23,60 @@ function boilerplateEntry(piece: string): string | null {
   return !key || key.replace(/[*\s]/g, "") === "" ? null : entry;
 }
 
+/** The boilerplate list as a draft: edited here, saved with the Prompts page. */
+export function useBoilerplateDraft() {
+  const qc = useQueryClient();
+  const { push } = useToast();
+  const { data: settings } = useTagSettings();
+
+  const [draft, setDraft] = useState<string[] | null>(null);
+  // What the draft started from, and what was last sent: a new server value
+  // replaces the draft only while it holds one of them, so an edit made
+  // while a save was on its way stays.
+  const base = useRef<string[] | null>(null);
+  const sent = useRef<string[] | null>(null);
+  useEffect(() => {
+    if (!settings) return;
+    setDraft((cur) => (cur === null || followsServer(cur, base.current, sent.current) ? settings.boilerplate : cur));
+    base.current = settings.boilerplate;
+  }, [settings]);
+
+  const mutation = useMutation({
+    mutationFn: (list: string[]) => {
+      sent.current = list;
+      return saveTagSettings(list);
+    },
+    onSuccess: (saved) => qc.setQueryData(TAG_SETTINGS_KEY, saved),
+    onError: (e) => push(`Failed to save the boilerplate list: ${errorText(e)}`, "error"),
+  });
+
+  return {
+    draft,
+    setDraft,
+    dirty: !!settings && !!draft && !sameList(draft, settings.boilerplate),
+    atDefaults: !!draft && !!settings && sameList(draft, settings.default_boilerplate),
+    resetDisabled: !settings,
+    reset: () => settings && setDraft(settings.default_boilerplate),
+    save: () => (draft ? mutation.mutateAsync(draft) : Promise.resolve()),
+  };
+}
+
 /**
  * The boilerplate list: tags that ride along on nearly every prompt. Edited
  * as chips, with a live preview of which of the library's tags it catches,
  * because a pattern like `score_*` is only trustworthy once you see its
  * matches.
  */
-export function BoilerplateSection() {
-  const qc = useQueryClient();
-  const { push } = useToast();
-  const confirm = useConfirm();
-  const { data: settings } = useTagSettings();
+export function BoilerplatePart({
+  form,
+  ready,
+}: {
+  form: ReturnType<typeof useBoilerplateDraft>;
+  /** Everything above has drawn, so a link to this part can scroll to it. */
+  ready: boolean;
+}) {
+  const { draft, setDraft } = form;
   const { data: tags } = useTagAggregate({ includePrompt: true });
-
-  const [draft, setDraft] = useState<string[] | null>(null);
-  // Start (and restart after a save) from what the server holds.
-  useEffect(() => {
-    if (settings) setDraft(settings.boilerplate);
-  }, [settings]);
-
-  const dirty = !!settings && !!draft && !sameList(draft, settings.boilerplate);
-  useUnsavedChangesGuard(dirty, confirm);
 
   // Distinct names the list catches, merged across sources, most used first.
   const matches = useMemo(() => {
@@ -59,23 +91,12 @@ export function BoilerplateSection() {
     return [...byName.entries()].sort((a, b) => b[1] - a[1]);
   }, [draft, tags]);
 
-  const save = useMutation({
-    mutationFn: (list: string[]) => saveTagSettings(list),
-    onSuccess: (saved) => {
-      qc.setQueryData(TAG_SETTINGS_KEY, saved);
-      push("Boilerplate list saved", "success");
-    },
-    onError: (e) => push(`Failed to save: ${errorText(e)}`, "error"),
-  });
-
-  const atDefaults =
-    !!draft && !!settings && sameList(draft, settings.default_boilerplate);
-
   return (
-    <div className="space-y-5">
+    <SettingsPart id="boilerplate" ready={ready}>
       <Section
         title="Boilerplate tags"
         description="Tags that ride along on almost every prompt. They're folded away in the image view, hidden on the Tags page and suggested last in search. Searching and filtering by them still works."
+        actions={<ResetButton disabled={form.resetDisabled || form.atDefaults} onClick={form.reset} />}
       >
         {!draft ? (
           <Skeleton className="h-24 w-full" />
@@ -131,14 +152,6 @@ export function BoilerplateSection() {
           </div>
         )}
       </Section>
-
-      <SaveBar
-        dirty={dirty}
-        saving={save.isPending}
-        resetDisabled={!settings || atDefaults}
-        onReset={() => settings && setDraft(settings.default_boilerplate)}
-        onSave={() => draft && save.mutate(draft)}
-      />
-    </div>
+    </SettingsPart>
   );
 }

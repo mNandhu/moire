@@ -1,4 +1,5 @@
 import { Section } from "@/components/ui/Card";
+import { SettingsPart } from "@/features/settings/components/SettingsPart";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { setTagMarks, useTagMarks } from "@/features/tags/hooks/useTagMarks";
 
@@ -6,10 +7,11 @@ import { setTagMarks, useTagMarks } from "@/features/tags/hooks/useTagMarks";
  * How tag lists mark tags: hair and eye colours as outlines, and a tint per
  * kind of tag. Kept on this device and applied at once.
  */
-export function TagColoursSection() {
+export function TagColoursPart() {
   const marks = useTagMarks();
   return (
-    <Section title="Tag colours" description="Applies right away, on this device.">
+    <SettingsPart id="tag-colours">
+    <Section title="Tag colours">
       <div className="space-y-3">
         <Checkbox
           id="tag_outlines"
@@ -27,5 +29,6 @@ export function TagColoursSection() {
         />
       </div>
     </Section>
+    </SettingsPart>
   );
 }

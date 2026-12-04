@@ -1,7 +1,7 @@
-import { Suspense } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Suspense, useEffect } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { SETTINGS_SECTIONS } from "@/features/settings/components/registry";
+import { SETTINGS_SECTIONS, resolveSettingsSection } from "@/features/settings/components/registry";
 import { SettingsTabs } from "@/features/settings/components/SettingsTabs";
 import { AiSettingsFormProvider } from "@/features/ai/hooks/useAiSettingsForm";
 import { PageHeader, PageBody } from "@/app/components/PageHeader";
@@ -9,9 +9,19 @@ import { PageHeader, PageBody } from "@/app/components/PageHeader";
 export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
 
+  const navigate = useNavigate();
+
   const requested = params.get("section");
-  const active =
-    SETTINGS_SECTIONS.find((s) => s.id === requested) ?? SETTINGS_SECTIONS[0];
+  const { section: active, part } = resolveSettingsSection(requested);
+
+  // An id naming a part (an old tab's link) becomes its section's, at the
+  // part: `?section=boilerplate` -> `?section=prompts#boilerplate`.
+  useEffect(() => {
+    if (!part) return;
+    const next = new URLSearchParams(params);
+    next.set("section", active.id);
+    navigate({ search: `?${next}`, hash: part }, { replace: true });
+  }, [part, active.id, params, navigate]);
 
   const selectSection = (id: string) => {
     const next = new URLSearchParams(params);

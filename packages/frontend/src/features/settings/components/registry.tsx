@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Tags, FileText, EyeOff, Wand2, UserRound, Plug, Palette, ShieldCheck, Info, GalleryHorizontal } from "lucide-react";
+import { Tags, FileText, Plug, Palette, ShieldCheck, Info } from "lucide-react";
 import type { ComponentType } from "react";
 import { lazyPage } from "@/lib/lazyPage";
 
@@ -11,13 +11,19 @@ type Panels = typeof import("./panels");
 const panel = (name: keyof Panels): ComponentType =>
   lazyPage(() => import("./panels").then((m) => ({ default: m[name] })));
 
+/** A part of a section that used to be a tab of its own: its old id still
+ * lands on it (`?section=boilerplate` opens Prompts at `#boilerplate`), and the
+ * search palette lists it by name. */
+type SettingsPartEntry = { id: string; label: string };
+
 /**
  * One settings page section: a tab + the panel it renders.
  *
  * To add a new settings section: write a `*Section` component, export it from
  * `panels.ts`, then append one entry to `SETTINGS_SECTIONS` below. The tab
  * strip, routing (`?section=<id>`) and active highlight all derive from this
- * registry.
+ * registry. A setting that fits an existing section goes there as a part
+ * (`SettingsPart`), not a new tab.
  */
 export type SettingsSection = {
   /** URL slug (`?section=<id>`) and stable key. */
@@ -28,56 +34,41 @@ export type SettingsSection = {
   description?: string;
   /** Rendered under the tab strip when active (lazy: wrap it in Suspense). */
   Component: ComponentType;
+  parts?: SettingsPartEntry[];
 };
 
 /** Every section, in tab order. */
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: "tagging",
-    label: "AI Tagging",
+    label: "Tagging",
     icon: Tags,
-    description: "How confident the tagger must be, how many tags it keeps, and which model it uses.",
+    description: "How the AI tagger and the face detector run, and what they keep.",
     Component: panel("TaggingSection"),
+    parts: [{ id: "face-detection", label: "Face detection" }],
   },
   {
-    id: "prompt-tags",
-    label: "Prompt Tags",
+    id: "prompts",
+    label: "Prompts",
     icon: FileText,
-    description: "Tags taken from the generation prompt embedded in each image (A1111 / ComfyUI).",
-    Component: panel("PromptTagsSection"),
+    description: "What Moiré reads out of the prompt embedded in each image (A1111 / ComfyUI).",
+    Component: panel("PromptsSection"),
+    parts: [
+      { id: "prompt-tags", label: "Prompt tags" },
+      { id: "prompt-guess", label: "Prompt guessing" },
+      { id: "boilerplate", label: "Boilerplate" },
+    ],
   },
   {
-    id: "prompt-guess",
-    label: "Prompt Guessing",
-    icon: Wand2,
-    Component: panel("PromptGuessSection"),
-  },
-  {
-    id: "boilerplate",
-    label: "Boilerplate",
-    icon: EyeOff,
-    Component: panel("BoilerplateSection"),
-  },
-  {
-    id: "tag-colours",
-    label: "Tag Colours",
+    id: "appearance",
+    label: "Appearance",
     icon: Palette,
-    description: "How tag lists mark hair and eye colours and kinds of tags.",
-    Component: panel("TagColoursSection"),
-  },
-  {
-    id: "image-view",
-    label: "Image View",
-    icon: GalleryHorizontal,
-    description: "How the image view shows an image's batch.",
-    Component: panel("ImageViewSection"),
-  },
-  {
-    id: "characters",
-    label: "Characters",
-    icon: UserRound,
-    description: "How character avatars are framed.",
-    Component: panel("CharactersSection"),
+    description: "How things look and move. Kept on this device, and applied the moment you change them.",
+    Component: panel("AppearanceSection"),
+    parts: [
+      { id: "tag-colours", label: "Tag colours" },
+      { id: "image-view", label: "Image view" },
+    ],
   },
   {
     id: "sensitivity",
@@ -98,3 +89,22 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     Component: panel("AboutSection"),
   },
 ];
+
+/** Ids of sections that became parts, where their part's id differs. */
+const OLD_IDS: Record<string, string> = { characters: "face-detection" };
+
+/** Where a `?section=` id leads: its section, and the part to scroll to when
+ * the id names one (or an old tab now inside a section). Unknown ids open the
+ * first section. */
+export function resolveSettingsSection(id: string | null): { section: SettingsSection; part?: string } {
+  const part = (id && OLD_IDS[id]) ?? id;
+  for (const section of SETTINGS_SECTIONS) {
+    if (section.id === id) return { section };
+    if (section.parts?.some((p) => p.id === part)) return { section, part: part! };
+  }
+  return { section: SETTINGS_SECTIONS[0] };
+}
+
+/** The link to a section, or to one of its parts. */
+export const settingsHref = (section: string, part?: string) =>
+  `/settings?${new URLSearchParams({ section })}${part ? `#${part}` : ""}`;

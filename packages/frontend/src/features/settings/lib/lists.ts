@@ -3,6 +3,13 @@ export function sameList<T>(a: readonly T[], b: readonly T[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
+/** Whether a draft list should take a new server value: it still holds what
+ * it started from (`base`) or what was last sent (`sent`), so no edit of the
+ * user's is lost. With no base yet, it always does. Pure. */
+export function followsServer<T>(draft: readonly T[], base: readonly T[] | null, sent: readonly T[] | null): boolean {
+  return base === null || sameList(draft, base) || (sent !== null && sameList(draft, sent));
+}
+
 /**
  * `entries` with each comma-separated piece of `text` appended: a piece goes
  * through `toEntry` (null drops it) and is skipped when its `keyOf` already

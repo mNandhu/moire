@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Section } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { SettingsPart } from "@/features/settings/components/SettingsPart";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { FACES_KEY, postFaces } from "@/features/ai/lib/ai";
@@ -14,11 +15,12 @@ import { useFaceStatus } from "@/features/ai/hooks/useFaceStatus";
 /**
  * Character avatars: the optional face detector that crops them to the
  * face. Nothing downloads until the user asks; once it's there, avatars are
- * looked at in the background and the character pages pick that up.
+ * looked at in the background and the character pages pick that up. Its
+ * switch is part of the AI settings draft, saved with the Tagging page.
  */
-export function CharactersSection() {
+export function FaceDetectionPart() {
   const qc = useQueryClient();
-  const { settings, setSettings, saving, save } = useAiSettingsForm();
+  const { settings, setSettings } = useAiSettingsForm();
   const { data: faces } = useFaceStatus();
 
   const run = async (command: "download" | "download-cancel") => {
@@ -32,7 +34,7 @@ export function CharactersSection() {
   const pct = dl ? (taskPct(dl) ?? 0) : 0;
 
   return (
-    <div className="space-y-5">
+    <SettingsPart id="face-detection" ready={!!faces}>
       <Section
         title="Face detection"
         description="Crops each character's avatar to their face. Uses a small model made for anime art (about 12 MB) that runs on this computer."
@@ -93,14 +95,6 @@ export function CharactersSection() {
           </div>
         )}
       </Section>
-
-      {faces?.downloaded && (
-        <div className="flex justify-end">
-          <Button variant="primary" onClick={save} disabled={!settings} pending={saving}>
-            Save changes
-          </Button>
-        </div>
-      )}
-    </div>
+    </SettingsPart>
   );
 }

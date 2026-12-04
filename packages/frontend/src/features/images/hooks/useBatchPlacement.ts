@@ -6,7 +6,7 @@ export type BatchPlacement = "row" | "feed";
 
 const parse = (text: string): BatchPlacement => (text === "feed" ? "feed" : "row");
 
-/** The batch placement, kept on this device (Settings, Image view). */
+/** The batch placement, kept on this device (Settings, Appearance). */
 export function useBatchPlacement() {
   return useLocalPref<BatchPlacement>("moire.imageView.batches", "row", { parse, serialize: (v) => v });
 }

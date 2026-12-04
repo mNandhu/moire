@@ -1,7 +1,8 @@
 import { Section } from "@/components/ui/Card";
 import { ModelSection } from "./ModelSection";
+import { FaceDetectionPart } from "./FaceDetectionSection";
 import { AiControllerProvider } from "@/features/ai/hooks/useAiController";
-import { Button } from "@/components/ui/Button";
+import { SaveBar } from "@/features/settings/components/SaveBar";
 import { Input, Field } from "@/components/ui/Input";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { useAiController } from "@/features/ai/hooks/useAiController";
@@ -10,13 +11,10 @@ import { useAiSettingsForm } from "@/features/ai/hooks/useAiSettingsForm";
 /** Save changes: off while the model card is busy (a load would read the
  * settings being replaced). */
 function SaveButton() {
-  const { settings, saving, save } = useAiSettingsForm();
+  const { settings, saved, saving, save } = useAiSettingsForm();
   const { running, isModelLoading } = useAiController();
-  return (
-    <Button variant="primary" onClick={save} disabled={!settings || running || isModelLoading} pending={saving}>
-      Save changes
-    </Button>
-  );
+  const dirty = !!settings && !!saved && JSON.stringify(settings) !== JSON.stringify(saved);
+  return <SaveBar dirty={dirty && !running && !isModelLoading} saving={saving} onSave={save} />;
 }
 
 export function TaggingSection() {
@@ -191,14 +189,14 @@ function TaggingForm() {
             </div>
             </div>
           </Section>
+
+          <FaceDetectionPart />
         </>
       ) : (
         <div className="text-sm text-faint">Loading settings…</div>
       )}
 
-      <div className="flex justify-end">
-        <SaveButton />
-      </div>
+      <SaveButton />
     </div>
   );
 }
