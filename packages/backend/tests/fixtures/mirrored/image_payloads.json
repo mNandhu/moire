@@ -38,6 +38,7 @@
     "has_prompt_tags",
     "has_tags",
     "height",
+    "hidden_terms",
     "library_id",
     "mtime",
     "path",

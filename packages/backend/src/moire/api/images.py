@@ -10,7 +10,7 @@ from ..database import schema as t
 from ..services.metadata import gen_metadata, gen_raw
 from ..services.tags import image_tags
 from ..services.images import feed as image_feed
-from ..services.tags import index as tag_index
+from ..services.tags import index as tag_index, sensitivity_filter
 from ..services.generate import batches as generation_batches
 from ..services.images import delete as image_delete, search as image_search
 from ..services.images import shuffle as image_shuffle
@@ -298,6 +298,11 @@ async def get_image(image_id: str):
     # the image view shows.
     img.pop("shuffle_key", None)
     img.pop("last_viewed_at", None)
+    # Prompt words above the filter's level: the viewer blurs them.
+    gen = img.get("gen") or {}
+    img["hidden_terms"] = sensitivity_filter.hidden_prompt_terms(
+        (gen.get("prompt"), gen.get("negative")), gen.get("source")
+    )
     await thumb_version.urls_for_rows([img])
     return img
 

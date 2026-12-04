@@ -356,3 +356,26 @@ async def test_library_counts_show_what_the_gallery_would(client, seed):
     assert await counts() == {"L1": 1, "L2": 1}
     await _set(client, "sensitive")
     assert await counts() == {"L1": 2, "L2": 1}
+
+
+async def test_image_document_lists_the_prompt_words_the_filter_hides(client, seed):
+    seed(
+        "L1:general",
+        tags=("1girl",),
+        rating="general",
+        gen={
+            "source": "a1111",
+            "prompt": f"1girl, ({ONE.replace('_', ' ')}:1.2)",
+            "negative": f"lowres, {TWO}, {THREE.upper()}",
+        },
+    )
+    doc = (await client.get("/images/L1:general")).json()
+    assert doc["hidden_terms"] == []
+
+    await _set(client, "general")
+    doc = (await client.get("/images/L1:general")).json()
+    assert doc["hidden_terms"] == sorted([ONE, TWO, THREE])
+
+    await _set(client, "sensitive")
+    doc = (await client.get("/images/L1:general")).json()
+    assert doc["hidden_terms"] == sorted([TWO, THREE])

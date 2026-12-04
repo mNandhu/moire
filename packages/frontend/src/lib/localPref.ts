@@ -14,6 +14,8 @@
  *   moire.tags.view              TagsPage: "grid" | "list"
  *   imageView:tab                ImageView: "generation" | "tags"
  *   imageView:filmstrip          ImageView: filmstrip shown ("1"/"0")
+ *   imageView:promptOpen         GenPanel: Prompt section open ("1"/"0")
+ *   imageView:negativeOpen       GenPanel: Negative prompt section open ("1"/"0")
  *   moire.imageView.batches      useBatchPlacement: the batch's own row or in the feed ("row"/"feed")
  *   viewer:outfits-open          WornOutfits: panel open ("1"/"0")
  *   moire.generate.boardFolded   PromptBoard: board folded ("1"/"0")

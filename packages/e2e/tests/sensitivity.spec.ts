@@ -82,3 +82,46 @@ test("Settings sets this library's level for a tag, and drops it", async ({ page
   await page.getByRole("button", { name: "Remove e2e level word" }).click();
   await expect(level).toHaveCount(0);
 });
+
+test("the negative prompt starts folded, and a word above the level shows blurred until clicked", async ({ page, request }) => {
+  // The weighted fixture's negative prompt is "lowres": given a level here,
+  // a neutral stand-in for a word the filter hides.
+  const { _id } = await imageByPath(request, "weighted/weighted.png");
+  const level = (l: string | null) => request.post(`${API}/sensitivity/tags`, { data: { tag: "lowres", level: l } });
+  // Prompt words alone can't vouch for an image: rated by hand it shows.
+  await rate(request, _id, "general");
+  expect((await level("sensitive")).ok()).toBeTruthy();
+  try {
+    await page.goto(viewerUrl(_id));
+    await page.getByRole("tab", { name: /^Generation/ }).click();
+    const panel = page.getByRole("tabpanel");
+    const prompt = panel.getByRole("button", { name: "Prompt", exact: true });
+    const negative = panel.getByRole("button", { name: "Negative prompt", exact: true });
+    await expect(prompt).toHaveAttribute("aria-expanded", "true");
+    await expect(negative).toHaveAttribute("aria-expanded", "false");
+    await expect(panel.getByText("red_scarf", { exact: false })).toBeVisible();
+    await expect(panel.getByText("lowres")).toHaveCount(0);
+
+    // Filter off: unfolded, the word reads plainly.
+    await negative.click();
+    await expect(panel.getByText("lowres")).toBeVisible();
+
+    // Filter on: blurred, a click shows it.
+    expect((await request.post(`${API}/sensitivity`, { data: { max_level: "general" } })).ok()).toBeTruthy();
+    await page.reload();
+    await page.getByRole("tab", { name: /^Generation/ }).click();
+    const blurred = panel.getByRole("button", { name: "Show a word the sensitivity filter hides" });
+    await expect(blurred).toHaveCount(1);
+    await blurred.click();
+    await expect(blurred).toHaveCount(0);
+    await expect(panel.getByText("lowres")).toBeVisible();
+
+    // Folding the prompt keeps its Copy.
+    await prompt.click();
+    await expect(panel.getByText("red_scarf", { exact: false })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Copy prompt", exact: true })).toBeVisible();
+  } finally {
+    await level(null);
+    await rate(request, _id, "-");
+  }
+});

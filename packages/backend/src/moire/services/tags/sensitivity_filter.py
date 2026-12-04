@@ -13,10 +13,11 @@ visibility clause reads it; :func:`load_sync` at startup.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Iterable
 
 from .. import app_settings
 from . import index as tag_index, sensitivity as tag_sensitivity
+from .names import canonical_name
 
 _ROW = "sensitivity_filter"
 
@@ -75,6 +76,26 @@ def allowed_keys(by_tag: dict[str, Any]) -> dict[str, Any]:
     if _max is None:
         return by_tag
     return {tag: v for tag, v in by_tag.items() if allowed(tag)}
+
+
+def hidden_prompt_terms(texts: Iterable[str | None], source: str | None) -> list[str]:
+    """The tag terms of these prompt texts the filter hides, in canonical
+    lowercase spelling (the viewer blurs them where they show), sorted; none
+    while the filter is off. Read as ``source`` (``gen.source``) escapes them,
+    by base name with weights and brackets dropped, the way prompt tags are."""
+    if _max is None:
+        return []
+    from ..metadata.prompt_parse import parse_prompt
+
+    out: set[str] = set()
+    for text in texts:
+        for piece in parse_prompt(text, source):
+            if piece.kind != "tag":
+                continue
+            name = canonical_name(piece.text).lower()
+            if name and not allowed(name):
+                out.add(name)
+    return sorted(out)
 
 
 def reset_for_tests() -> None:

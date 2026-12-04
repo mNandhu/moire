@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Copy, Workflow } from "lucide-react";
+import { ChevronDown, Copy, Workflow } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { imageDocKey } from "@/features/images/lib/feedCache";
@@ -18,6 +18,7 @@ import { TAB_ACTION, TabActions } from "./TabActions";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { promptSegments } from "@/features/images/lib/identityHighlight";
 import { identityFill, useHoveredIdentity, type HoveredIdentity } from "./CharacterHover";
+import { useLocalPref } from "@/hooks/useLocalPref";
 
 // A small key/value pill for the "Other metadata" row.
 function MetaChip({ label, value }: { label: string; value: React.ReactNode }) {
@@ -99,20 +100,33 @@ const TOGGLE_HEIGHT = 20;
  * open an image for), it shows as many lines as fill the panel without making
  * it scroll, so a short panel isn't left empty below a clipped prompt nor a
  * full one pushed into scrolling; past that, "Show more". Otherwise 3 lines.
+ * Words the sensitivity filter hides show blurred until clicked.
  */
 function PromptBlock({
   text,
   fit = false,
   highlight,
+  hidden,
 }: {
   text: string;
   fit?: boolean;
   /** A pointed-at character's identity tags, to light up in their colour. */
   highlight?: HoveredIdentity | null;
+  /** Words the sensitivity filter hides (canonical lowercase), blurred. */
+  hidden?: ReadonlySet<string> | null;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const segments = useMemo(() => (highlight ? promptSegments(text, highlight.names) : null), [text, highlight]);
+  const segments = useMemo(
+    () => (highlight || hidden?.size ? promptSegments(text, highlight?.names ?? null, hidden) : null),
+    [text, highlight, hidden],
+  );
   const lit = !!segments?.some((s) => s.hit);
+  // Revealed hidden words, by segment index, for this text only: the next
+  // image (or an edited prompt) starts blurred again.
+  const [revealed, setRevealed] = useState<{ text: string; at: ReadonlySet<number> }>({ text, at: new Set() });
+  const shown = revealed.text === text ? revealed.at : null;
+  const reveal = (i: number) =>
+    setRevealed((r) => ({ text, at: new Set([...(r.text === text ? r.at : []), i]) }));
   const [lines, setLines] = useState<number | null>(fit ? null : 3);
   const panel = React.useContext(PanelFit);
   const block = useRef<HTMLDivElement>(null);
@@ -188,9 +202,19 @@ function PromptBlock({
             : undefined
         }
       >
-        {lit
-          ? segments!.map((s, i) =>
-              s.hit ? (
+        {segments
+          ? segments.map((s, i) =>
+              s.hidden && !shown?.has(i) ? (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => reveal(i)}
+                  aria-label="Show a word the sensitivity filter hides"
+                  className="cursor-pointer select-none rounded-sm bg-white/5 blur-[5px] transition-[filter] hover:blur-[4px]"
+                >
+                  <span aria-hidden="true">{s.text}</span>
+                </button>
+              ) : s.hit && highlight ? (
                 <mark
                   key={i}
                   className="rounded-sm text-white"
@@ -215,6 +239,25 @@ function PromptBlock({
         </button>
       )}
     </div>
+  );
+}
+
+/** A prompt section's heading, folding its text. Copy stays beside it, so a
+ * folded prompt can still be copied. */
+function SectionToggle({ label, open, onToggle }: { label: string; open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="flex items-center gap-1 text-sm font-semibold hover:text-white"
+    >
+      {label}
+      <ChevronDown
+        size={14}
+        className={cn("text-muted transition-transform", !open && "-rotate-90")}
+      />
+    </button>
   );
 }
 
@@ -244,6 +287,7 @@ export function GenPanel({
   batchScope,
   thumbUrl,
   genBatch,
+  hiddenTerms,
 }: {
   imageId: string;
   gen: import("@/features/metadata/lib/gen").GenMeta | null;
@@ -255,9 +299,16 @@ export function GenPanel({
   thumbUrl?: string | null;
   /** The Generation batch the image came from, if Moiré queued it. */
   genBatch?: number | null;
+  /** Prompt words the sensitivity filter hides (the image document's). */
+  hiddenTerms?: string[];
 }) {
   const { data: remix } = useRemix(imageId, !!gen?.source);
   const identity = useHoveredIdentity();
+  const hidden = useMemo(() => (hiddenTerms?.length ? new Set(hiddenTerms) : null), [hiddenTerms]);
+  // The prompt is what most people open an image for; the negative is
+  // rarely read, so it starts folded. Each remembers its last state.
+  const [promptOpen, setPromptOpen] = useLocalPref("imageView:promptOpen", true);
+  const [negativeOpen, setNegativeOpen] = useLocalPref("imageView:negativeOpen", false);
   const [resolving, setResolving] = useState<"prompt" | "negative" | null>(null);
   const qc = useQueryClient();
   // The pin re-reads the workflow's images in the background: look again as it lands.
@@ -347,7 +398,7 @@ export function GenPanel({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="text-sm font-semibold">Prompt</div>
+              <SectionToggle label="Prompt" open={promptOpen} onToggle={() => setPromptOpen((v) => !v)} />
               <span className="text-2xs uppercase px-1.5 py-0.5 rounded-md bg-raised border border-line text-muted">
                 {gen.source}
               </span>
@@ -355,7 +406,7 @@ export function GenPanel({
             </div>
             <CopyButton text={gen.prompt} label="Prompt" />
           </div>
-          <PromptBlock text={gen.prompt} fit highlight={identity} />
+          {promptOpen && <PromptBlock text={gen.prompt} fit highlight={identity} hidden={hidden} />}
         </div>
       )}
 
@@ -363,12 +414,16 @@ export function GenPanel({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="text-sm font-semibold">Negative prompt</div>
+              <SectionToggle
+                label="Negative prompt"
+                open={negativeOpen}
+                onToggle={() => setNegativeOpen((v) => !v)}
+              />
               {gen.guessed?.includes("negative") && <GuessedBadge onResolve={gen.workflow_sig ? () => setResolving("negative") : undefined} />}
             </div>
             <CopyButton text={gen.negative} label="Negative prompt" />
           </div>
-          <PromptBlock text={gen.negative} />
+          {negativeOpen && <PromptBlock text={gen.negative} hidden={hidden} />}
         </div>
       )}
 
