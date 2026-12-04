@@ -193,6 +193,15 @@ export default function AllImagesPage() {
       setSelectingAll(false);
     }
   };
+  // A drag across the grid: selection mode comes on with the selection it
+  // made, in one commit (useSelectionMode drops a selection made outside it).
+  const marqueeSelect = useCallback(
+    (next: Set<string>) => {
+      setSelectionMode(true);
+      selectOnly(next);
+    },
+    [setSelectionMode, selectOnly],
+  );
   const density = useDensity();
 
   // Keyboard triage: index of the focused tile (-1 = none). Disabled in
@@ -550,6 +559,7 @@ export default function AllImagesPage() {
           restoreScrollTop={restoreScroll}
           peekQuery={peekQuery}
           onColumns={onGridColumns}
+          onMarqueeSelect={marqueeSelect}
           className="min-h-screen"
         />
       )}

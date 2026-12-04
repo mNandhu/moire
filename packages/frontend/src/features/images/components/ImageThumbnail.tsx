@@ -171,6 +171,9 @@ export function ImageThumbnail({
         height={height}
         onLoad={onLoad}
         onError={onError}
+        // Dragging across the grid selects (useMarqueeSelect); a native image
+        // drag would take the pointer over.
+        draggable={false}
         className={cn(
           "h-auto w-full object-cover ease-out",
           // Two animations, two properties. The load-in fade is a short 150ms

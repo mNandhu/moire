@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } fr
 import { ThumbnailTile } from "./ThumbnailTile";
 import { scrollParent } from "@/lib/dom";
 import { imageLoadQueue } from "@/features/images/hooks/useImageLoadSlot";
+import { useMarqueeSelect } from "@/features/images/hooks/useMarqueeSelect";
 import {
   columnWidth,
   gapForDensity,
@@ -36,6 +37,9 @@ interface VirtualizedGridProps {
   peekQuery?: string;
   /** Told the column count whenever it changes (arrow-key row jumps). */
   onColumns?: (cols: number) => void;
+  /** A drag across the grid picked this selection (see useMarqueeSelect).
+   * Without it, dragging does nothing. */
+  onMarqueeSelect?: (next: Set<string>) => void;
 }
 
 /** Longest entrance stagger, so a 200-item page doesn't trickle in for 4s. */
@@ -69,6 +73,7 @@ export function VirtualizedGrid({
   restoreScrollTop = null,
   peekQuery = "",
   onColumns,
+  onMarqueeSelect,
 }: VirtualizedGridProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const virtualContainerRef = useRef<HTMLDivElement>(null);
@@ -198,6 +203,21 @@ export function VirtualizedGrid({
     return { top, bottom: top + tile.h };
   }, []);
 
+  // Drag to select. Hit-tests the full layout (layoutRef), so tiles scrolled
+  // out and unmounted mid-drag, or appended by a page fetch, still count.
+  const marqueeBoxRef = useRef<HTMLDivElement>(null);
+  const selectionRef = useRef({ selection, selectionMode });
+  selectionRef.current = { selection, selectionMode };
+  const marquee = useMarqueeSelect({
+    contentRef: virtualContainerRef,
+    boxRef: marqueeBoxRef,
+    getScroller: resolveScroller,
+    getTiles: () => layoutRef.current.tiles,
+    getSelection: () =>
+      selectionRef.current.selectionMode ? selectionRef.current.selection : new Set(),
+    onChange: onMarqueeSelect,
+  });
+
   // Restore a saved scroll offset, once, in the first commit that has a real
   // height to scroll within.
   //
@@ -269,7 +289,13 @@ export function VirtualizedGrid({
   }, [focusedIndex, tiles, wrapperTop, resolveScroller]);
 
   return (
-    <div ref={wrapperRef} className={`relative ${className || ""}`}>
+    <div
+      ref={wrapperRef}
+      className={`relative ${className || ""}`}
+      onPointerDown={marquee.onPointerDown}
+      onClickCapture={marquee.onClickCapture}
+      onDragStart={marquee.onDragStart}
+    >
       {/* Virtual container with total height */}
       <div
         ref={virtualContainerRef}
@@ -339,6 +365,11 @@ export function VirtualizedGrid({
             </div>
           );
         })}
+        <div
+          ref={marqueeBoxRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 z-10 hidden rounded-md border border-brand-400 bg-brand-500/15"
+        />
       </div>
     </div>
   );
