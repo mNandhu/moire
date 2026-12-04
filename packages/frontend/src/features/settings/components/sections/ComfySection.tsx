@@ -187,7 +187,9 @@ export function ComfySection() {
   const needChoice = models?.matching.filter((m) => m.files.length > 1 && !m.name).length ?? 0;
 
   return (
-    <div className="space-y-5">
+    // Until the stored settings arrive, nothing takes input: the first load
+    // sets every field and would overwrite what was typed before it.
+    <fieldset disabled={!settings} className="min-w-0 space-y-5">
       <Section
         title="Connection"
         actions={dirty ? <Badge tone="warning">Unsaved changes</Badge> : <ComfyStatusLine withActions={false} />}
@@ -396,7 +398,7 @@ export function ComfySection() {
       )}
 
       <NewCharacterOutfit />
-    </div>
+    </fieldset>
   );
 }
 

@@ -41,3 +41,24 @@ test("saving one ComfyUI folder keeps the other's typing and shows what was stor
   await expect(rootSave).toBeDisabled();
   await expect(folder).toHaveValue("/typed/not/saved");
 });
+
+// Typed before the stored settings arrive, a value would be overwritten by
+// them: the section takes no input until they have.
+test("the ComfyUI section takes no typing until its settings load", async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(`**${API}/generate/comfyui`, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await held;
+    await route.fallback();
+  });
+
+  await page.goto("/settings?section=comfyui");
+  const folder = page.getByRole("textbox", { name: "Output folder" });
+  await expect(folder).toBeDisabled();
+  await expect(page.getByLabel("Address", { exact: true })).toBeDisabled();
+
+  release();
+  await expect(folder).toBeEnabled();
+  await expect(page.getByLabel("Address", { exact: true })).not.toHaveValue("");
+});
