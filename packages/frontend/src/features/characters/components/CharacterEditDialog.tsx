@@ -7,13 +7,13 @@ import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Input";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { useToast } from "@/components/ui/Toasts";
-import { CharacterAvatar } from "./CharacterAvatar";
-import { FocusPicker } from "./FocusPicker";
+import { AvatarCropper } from "./AvatarCropper";
 import { MergeCharacterButton, MergedCharacters } from "./MergeCharacterButton";
 import { EditableText } from "./EditableText";
 import { cn } from "@/lib/cn";
 import {
   deleteCharacter,
+  setTagThumbnail,
   updateCharacter,
 } from "@/features/tags/lib/tagMutations";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
@@ -25,8 +25,11 @@ import {
   SWATCHES,
   characterColours,
   characterName,
+  cropFocus,
+  startCrop,
   type CharacterPage,
   type CharacterPatch,
+  type Crop,
 } from "@/features/characters/lib/character";
 import { errorText } from "@/lib/api";
 
@@ -57,7 +60,9 @@ export function CharacterEditDialog({
   const [name, setName] = useState(c.name ?? "");
   const [series, setSeries] = useState(c.series ?? "");
   const [color, setColor] = useState<string | null>(c.color);
-  const [focus, setFocus] = useState<[number, number] | null>(c.focus);
+  // The avatar's crop: untouched (undefined), back to Moiré's (null), or
+  // the one the user framed.
+  const [crop, setCrop] = useState<Crop | null | undefined>(undefined);
   const [notCharacter, setNotCharacter] = useState(c.kind === "general");
 
   const auto = characterColours({ ...c, color: null })[0];
@@ -104,13 +109,17 @@ export function CharacterEditDialog({
       if (changed(name, c.name, fromTag.name)) patch.name = name;
       if (changed(series, c.series, fromTag.series)) patch.series = series;
       if (color !== c.color) patch.color = color ?? "";
-      if (focus?.[0] !== c.focus?.[0] || focus?.[1] !== c.focus?.[1]) {
-        patch.focus_x = focus ? focus[0] : "";
-        patch.focus_y = focus ? focus[1] : "";
+      if (crop === null && c.focus) {
+        patch.focus_x = "";
+        patch.focus_y = "";
+        patch.focus_size = "";
       }
       if (notCharacter !== (c.kind === "general"))
         patch.kind = notCharacter ? "general" : "";
       if (Object.keys(patch).length) await updateCharacter(c.tag, patch);
+      // A framing belongs to its image: kept with it, pinning the avatar
+      // Moiré picked so a new pick doesn't take the framing along.
+      if (crop && c.thumb_image_id) await setTagThumbnail(c.tag, c.thumb_image_id, cropFocus(crop));
       await qc.invalidateQueries({ queryKey: TAGS_KEY });
       return patch;
     },
@@ -188,42 +197,24 @@ export function CharacterEditDialog({
             />
           </div>
 
-          {c.thumb_url && (
-            <Field
-              label="Avatar"
-              hint={
-                c.face
-                  ? "Cropped to the face Moiré found. Click elsewhere to centre it there instead."
-                  : "Click the face to centre the avatar on it."
-              }
-            >
-              <div className="flex items-center gap-4">
-                <FocusPicker
-                  src={c.thumb_url}
-                  aspect={c.aspect}
-                  face={c.face}
-                  focus={focus}
-                  onChange={setFocus}
-                />
-                <div className="flex flex-col items-center gap-2">
-                  <CharacterAvatar
-                    src={c.thumb_url}
-                    face={c.face}
-                    focus={focus}
-                    aspect={c.aspect}
-                    className="h-20 w-20 ring-1 ring-line"
-                  />
-                  {focus && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setFocus(null)}
-                    >
+          {c.thumb_url && c.aspect && (
+            <Field label="Avatar">
+              <AvatarCropper
+                src={c.thumb_url}
+                aspect={c.aspect}
+                crop={
+                  crop ??
+                  startCrop({ face: c.face, focus: crop === null ? null : c.focus, aspect: c.aspect })
+                }
+                onChange={setCrop}
+                aside={
+                  (crop || (c.focus && crop !== null)) && (
+                    <Button size="sm" variant="ghost" onClick={() => setCrop(null)}>
                       {c.face ? "Back to face" : "Reset"}
                     </Button>
-                  )}
-                </div>
-              </div>
+                  )
+                }
+              />
             </Field>
           )}
 

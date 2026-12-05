@@ -1,4 +1,4 @@
-import type { Face } from "@/features/characters/lib/character";
+import type { Face, Focus } from "@/features/characters/lib/character";
 
 /**
  * An image to click: the point clicked is where an avatar or cover is
@@ -16,7 +16,7 @@ export function FocusPicker({
   src: string;
   aspect: number | null;
   face?: Face | null;
-  focus: readonly [number, number] | null;
+  focus: Focus | null;
   onChange: (focus: [number, number]) => void;
   height?: string;
 }) {

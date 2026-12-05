@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Loader2, Pin } from "lucide-react";
+import { Pin } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useCharacters } from "@/features/characters/lib/queries";
-import { useToast } from "@/components/ui/Toasts";
 import { formatTag, tagName } from "@/features/tags/lib/tags";
 import { characterHref, displayName, type CharacterEntry } from "@/features/characters/lib/character";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { usePinCover } from "@/features/characters/hooks/usePinCover";
+import { AvatarDialog } from "@/features/characters/components/AvatarDialog";
 import { SaveOutfitDialog } from "@/features/characters/components/outfits/SaveOutfitDialog";
 import { OutfitMenu } from "@/features/characters/components/outfits/OutfitMenu";
 import { WornOutfits } from "@/features/characters/components/outfits/WornOutfits";
@@ -31,10 +30,8 @@ export function ImageCharacters({
   quarantined?: boolean;
 }) {
   const { data: characters, isPending } = useCharacters();
-  const { pin } = usePinCover("avatar");
-  // Which character's avatar is changing: one image, several characters.
-  const [pinning, setPinning] = useState<string | null>(null);
-  const { push } = useToast();
+  // Whose avatar the crop dialog is making from this image.
+  const [cropping, setCropping] = useState<CharacterEntry | null>(null);
   // Whose outfit the save dialog is making.
   const [saving, setSaving] = useState<CharacterEntry | null>(null);
   // Pointing at a character lights up their identity tags in the prompt and
@@ -53,18 +50,16 @@ export function ImageCharacters({
   if (isPending && tags?.length) return <CharactersSkeleton />;
   if (!here.length) return null;
 
-  const pinAvatar = async (c: CharacterEntry) => {
-    if (pinning) return;
-    setPinning(c.tag);
-    try {
-      if (await pin(c.tag, imageId)) push(`Avatar set for ${displayName(c).name}`, "success");
-    } finally {
-      setPinning(null);
-    }
-  };
-
   return (
     <section className="relative px-4 py-3 lg:py-4 space-y-3">
+      {cropping && (
+        <AvatarDialog
+          tag={cropping.tag}
+          name={displayName(cropping).name}
+          imageId={imageId}
+          onClose={() => setCropping(null)}
+        />
+      )}
       {saving && (
         <SaveOutfitDialog
           open
@@ -86,7 +81,7 @@ export function ImageCharacters({
           {here.map((c) => {
             const { name, series } = displayName(c);
             const isAvatar = c.thumb_image_id === imageId;
-            const busy = pinning === c.tag;
+            const busy = cropping?.tag === c.tag;
             return (
               <div
                 key={c.tag}
@@ -112,11 +107,6 @@ export function ImageCharacters({
                         busy && "ring-2 ring-brand-400",
                       )}
                     />
-                    {busy && (
-                      <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50">
-                        <Loader2 size={18} className="animate-spin text-white" />
-                      </span>
-                    )}
                   </span>
                   <span className="flex w-full min-w-0 flex-col gap-0.5">
                     <span className="text-xs leading-tight text-neutral-200 line-clamp-2 max-lg:line-clamp-1 break-words group-hover:text-white">
@@ -129,10 +119,9 @@ export function ImageCharacters({
                 </Link>
                 <button
                   type="button"
-                  onClick={() => void pinAvatar(c)}
-                  disabled={isAvatar || quarantined || pinning !== null}
-                  aria-label={isAvatar ? `This image is ${name}'s avatar` : `Use as ${name}'s avatar`}
-                  aria-busy={busy}
+                  onClick={() => setCropping(c)}
+                  disabled={quarantined || cropping !== null}
+                  aria-label={isAvatar ? `Crop ${name}'s avatar` : `Use as ${name}'s avatar`}
                   className={cn(
                     "absolute right-1.5 top-0 max-lg:right-auto max-lg:left-6 max-lg:-top-1.5 h-6 w-6 max-lg:h-5 max-lg:w-5 rounded-full inline-flex items-center justify-center transition-opacity",
                     isAvatar || busy

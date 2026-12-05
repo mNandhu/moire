@@ -36,6 +36,7 @@ export function PinnableImageGrid({
   count,
   pageSize,
   variant,
+  onPick,
 }: {
   filters: Filters;
   /** What the images are, named in the view's corner (the tag, the character). */
@@ -47,6 +48,9 @@ export function PinnableImageGrid({
   count: number;
   pageSize: number;
   variant: keyof typeof LOOKS;
+  /** Pinning goes through this instead (a character's avatar opens the crop
+   * dialog); unpinning stays here. */
+  onPick?: (imageId: string) => void;
 }) {
   const look = LOOKS[variant];
   const { pin, pending } = usePinCover(noun);
@@ -80,7 +84,7 @@ export function PinnableImageGrid({
                 pending={pending === img._id}
                 disabled={pending !== null}
                 noun={noun}
-                onClick={() => void pin(pinTag, img._id, { unpin: on })}
+                onClick={() => (onPick && !on ? onPick(img._id) : void pin(pinTag, img._id, { unpin: on }))}
               />
             </div>
           );

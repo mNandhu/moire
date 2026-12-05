@@ -12,6 +12,12 @@ import {
   characterParts,
   displayName,
   focusPosition,
+  clampCrop,
+  cropFocus,
+  cropRange,
+  panCrop,
+  startCrop,
+  zoomCrop,
 } from "./character";
 
 describe("characterName", () => {
@@ -155,5 +161,55 @@ describe("fewImagesNote", () => {
     expect(fewImagesNote(3)).toBe("Based on just 3 images, so this may be off.");
     expect(fewImagesNote(5)).toBeNull();
     expect(fewImagesNote(0)).toBeNull();
+  });
+});
+
+describe("avatar crop editor", () => {
+  const face: [number, number, number, number] = [0.5, 0.2, 0.1, 0.1];
+
+  it("starts on the found face, as the avatar shows it", () => {
+    const c = startCrop({ face, focus: null, aspect: 1 });
+    expect(c.x).toBeCloseTo(0.5);
+    expect(c.y).toBeCloseTo(0.2);
+    expect(c.size).toBeCloseTo(0.25);
+  });
+
+  it("starts on the user's crop when there is one", () => {
+    expect(startCrop({ face, focus: [0.3, 0.6, 0.4], aspect: 1 })).toEqual({ x: 0.3, y: 0.6, size: 0.4 });
+  });
+
+  it("keeps the crop on the image", () => {
+    // A portrait image (half as wide as tall): the crop is at most its width.
+    const c = clampCrop({ x: 0, y: 2, size: 5 }, 0.5);
+    expect(c).toEqual({ x: 0.5, y: 0.75, size: 0.5 });
+    expect(cropRange(0.5)).toEqual({ min: 0.05, max: 0.5 });
+  });
+
+  it("drags the image with the pointer", () => {
+    const c = { x: 0.5, y: 0.5, size: 0.2 };
+    // 100 px right in a 200 px editor: the image moves right by half the
+    // crop, so the centre moves left by that much.
+    const moved = panCrop(c, 100, 0, 200, 2);
+    expect(moved.x).toBeCloseTo(0.5 - 0.1 / 2);
+    expect(moved.y).toBe(0.5);
+  });
+
+  it("zooms about the centre within the allowed range", () => {
+    const c = { x: 0.5, y: 0.5, size: 0.4 };
+    expect(zoomCrop(c, 2, 1).size).toBeCloseTo(0.2);
+    expect(zoomCrop(c, 100, 1).size).toBeCloseTo(0.1);
+    expect(zoomCrop(c, 0.01, 1).size).toBe(1);
+  });
+
+  it("stores the crop as a focus with its size, and avatars use it", () => {
+    const focus = cropFocus({ x: 0.123456, y: 0.5, size: 0.25 });
+    expect(focus).toEqual([0.1235, 0.5, 0.25]);
+    // The round avatar shows exactly that square: four crops across.
+    expect(avatarCrop({ face, focus: [0.5, 0.5, 0.25], aspect: 1 })).toEqual({
+      width: "400%",
+      height: "400%",
+      left: "-150%",
+      top: "-150%",
+    });
   });
 });

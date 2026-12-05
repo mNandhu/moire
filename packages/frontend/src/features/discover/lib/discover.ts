@@ -1,4 +1,4 @@
-import type { Face } from "@/features/characters/lib/character";
+import type { Face, Focus } from "@/features/characters/lib/character";
 // Discover's picks: which tags, character and model a deal shows. Pure, with
 // the random source passed in so tests can pin it.
 
@@ -83,7 +83,7 @@ export const MIN_SHELF = 4;
  */
 export function faceLanding(
   crop: { width: string; left: string } | null,
-  a: { face: readonly number[] | null; focus: readonly [number, number] | null },
+  a: { face: readonly number[] | null; focus: Focus | null },
 ): number | null {
   if (!crop) return null;
   const fx = a.focus?.[0] ?? a.face?.[0] ?? 0.5;
@@ -118,7 +118,7 @@ export type BannerPicture = {
   id: string | null;
   src: string | null;
   face: Face | null;
-  focus: readonly [number, number] | null;
+  focus: Focus | null;
   /** Width / height. */
   aspect: number | null;
 };
@@ -138,7 +138,7 @@ export function bannerPicture(
     thumb_image_id: string | null;
     thumb_url: string | null;
     face: Face | null;
-    focus: readonly [number, number] | null;
+    focus: Focus | null;
     aspect: number | null;
   },
   images: readonly { _id: string; thumb_url: string | null; width: number | null; height: number | null }[] | undefined,

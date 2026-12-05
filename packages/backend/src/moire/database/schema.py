@@ -207,9 +207,12 @@ characters = sa.Table(
     # "character" or "general": overrides the tagger's word list.
     sa.Column("kind", sa.Text),
     sa.Column("color", sa.Text),  # "#rrggbb"
-    # The avatar's focus point, 0..1 from the left / top.
+    # The avatar's focus point, 0..1 from the left / top, and its side in
+    # image heights (the crop editor's zoom; NULL lets a found face set it).
+    # Framing for the pinned avatar image: a new pin sets or clears them.
     sa.Column("focus_x", sa.Float),
     sa.Column("focus_y", sa.Float),
+    sa.Column("focus_size", sa.Float),
     sa.Column("updated_at", sa.Float),
 )
 

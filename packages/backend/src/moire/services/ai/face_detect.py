@@ -261,6 +261,27 @@ async def faces_for(
     return {r.image_id: (r.cx, r.cy, r.w, r.h) for r in rows}
 
 
+async def face_of(image_id: str) -> dict[str, Any] | None:
+    """``{face, aspect}`` of one image (:func:`detect_now` first), or None
+    when there's no such image."""
+    async with async_conn() as conn:
+        shape = (
+            await conn.execute(
+                sa.select(t.images.c.width, t.images.c.height).where(
+                    t.images.c._id == image_id
+                )
+            )
+        ).first()
+    if shape is None:
+        return None
+    await detect_now(image_id)
+    face = (await faces_for([image_id])).get(image_id) if await ready() else None
+    return {
+        "face": list(face) if face else None,
+        "aspect": shape.width / shape.height if shape.width and shape.height else None,
+    }
+
+
 async def unchecked(image_ids: list[str]) -> list[str]:
     f = t.image_faces
     async with async_conn() as conn:

@@ -11,9 +11,14 @@ const send = <T>(method: string, url: string, body?: unknown) => apiJson<T>(url,
 
 const characterUrl = (tag: string) => `/api/v1/tags/character?${new URLSearchParams({ tag })}`;
 
-/** Pin a tag's cover. Keyed by the tag's name, so it shows for every source. */
-export function setTagThumbnail(tag: string, imageId: string): Promise<unknown> {
-  return send("POST", `/api/v1/tags/thumbnail/${encodeURIComponent(tag)}`, { image_id: imageId });
+/** Pin a tag's cover. Keyed by the tag's name, so it shows for every source.
+ * A character's avatar takes its framing on the new image with it (`focus`,
+ * as the page's); without one the old framing goes. */
+export function setTagThumbnail(tag: string, imageId: string, focus?: readonly number[] | null): Promise<unknown> {
+  return send("POST", `/api/v1/tags/thumbnail/${encodeURIComponent(tag)}`, {
+    image_id: imageId,
+    ...(focus ? { focus } : {}),
+  });
 }
 
 /** Unpin a tag's cover; its mosaic goes back to picking images itself. */
@@ -22,7 +27,7 @@ export function clearTagThumbnail(tag: string): Promise<unknown> {
 }
 
 /** Centre a plain tag's cover on a point (0..1); null puts it back. */
-export function setTagFocus(tag: string, focus: readonly [number, number] | null): Promise<unknown> {
+export function setTagFocus(tag: string, focus: readonly number[] | null): Promise<unknown> {
   return send("PUT", `/api/v1/tags/focus?${new URLSearchParams({ tag })}`, {
     focus_x: focus ? focus[0] : "",
     focus_y: focus ? focus[1] : "",

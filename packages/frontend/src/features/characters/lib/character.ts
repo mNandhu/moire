@@ -8,7 +8,7 @@ import { ANY_PREFIX, formatTag, tagName } from "@/features/tags/lib/tags";
 import type { TagDetail } from "@/features/tags/lib/tagBrowse";
 
 /** `/tags/character`: a character page, under the name the page uses. */
-export type CharacterPage = Omit<TagDetail, "loras"> & {
+export type CharacterPage = Omit<TagDetail, "loras" | "focus"> & {
   /** Other names of the character (a bare `furina`), counted as one. */
   aliases: string[];
   name: string | null;
@@ -17,8 +17,8 @@ export type CharacterPage = Omit<TagDetail, "loras"> & {
   kind: "character" | "general" | null;
   /** The user's colour, `#rrggbb`. */
   color: string | null;
-  /** The avatar's focus point, 0..1 from the left and top. */
-  focus: [number, number] | null;
+  /** The avatar's focus point, 0..1 from the left and top, and its size. */
+  focus: Focus | null;
   /** The face found in the avatar: centre x / y, width / height (0..1). */
   face: Face | null;
   /** The avatar image's width / height. */
@@ -55,7 +55,7 @@ export type CharacterEntry = {
   series: string | null;
   /** Their colour: the user's, else the strongest hair or eye colour. */
   color: string | null;
-  focus: [number, number] | null;
+  focus: Focus | null;
   face: Face | null;
   aspect: number | null;
 };
@@ -70,6 +70,7 @@ export type CharacterPatch = Partial<{
   color: string;
   focus_x: number | "";
   focus_y: number | "";
+  focus_size: number | "";
 }>;
 
 /** `/tags/x`: a plain tag's page. */
@@ -122,40 +123,109 @@ export const FACE_ZOOM = 2.5;
 export const CARD_ZOOM = 4.5;
 
 /**
+ * Where an avatar is centred, 0..1 from the left and top of its image, and
+ * optionally how big its crop is: the round avatar's side in image heights
+ * (the crop editor's zoom). Without a size, a found face sets it.
+ */
+export type Focus = readonly [number, number] | readonly [number, number, number];
+
+type Framed = { face: Face | null; focus: Focus | null; aspect: number | null };
+
+/** The crop of `a`'s image for a frame of `frame` shape: its centre (`cx`
+ * in image heights from the left, `cy` from the top) and height `h`, in
+ * image heights. Before clamping to the image. */
+function cropBox(a: Framed, ratio: number, frame: number, zoom: number) {
+  const fit = Math.min(1, ratio / frame);
+  // The user's size is the round avatar's; other frames grow it as their
+  // zoom grows the face (a card shows more around the same centre).
+  const size = a.focus?.[2];
+  const faceSize = size
+    ? size * (zoom / FACE_ZOOM)
+    : a.face
+      ? Math.max(a.face[2] * ratio, a.face[3]) * zoom
+      : Infinity;
+  const h = Math.min(fit, faceSize / Math.min(1, frame));
+  const cx = (a.focus?.[0] ?? a.face?.[0] ?? 0.5) * ratio;
+  const cy = a.focus?.[1] ?? a.face?.[1] ?? 1 / 3;
+  return { cx, cy, h };
+}
+
+/**
  * How to show a character's image in a frame of `frame` shape (width /
  * height; 1 for a round avatar): as a crop of the image, given as the
  * image's size and offset in percent of the frame. A found face is zoomed
  * to (its box grown `zoom` times, the frame's short side); the user's focus
- * point moves the centre and keeps that zoom; with neither, as much as fits,
- * centred a third of the way down (portraits put the face high). `at` is
- * where in the frame that centre lands (0..1 across and down; the middle by
- * default), as far as the image reaches. Null without the image's shape:
- * plain `object-cover` then.
+ * point moves the centre and keeps that zoom, and its size, when set, sets
+ * it instead; with none, as much as fits, centred a third of the way down
+ * (portraits put the face high). `at` is where in the frame that centre
+ * lands (0..1 across and down; the middle by default), as far as the image
+ * reaches. Null without the image's shape: plain `object-cover` then.
  */
 export function avatarCrop(
-  a: {
-    face: Face | null;
-    focus: readonly [number, number] | null;
-    aspect: number | null;
-  },
+  a: Framed,
   frame = 1,
   zoom = FACE_ZOOM,
   at: readonly [number, number] = [0.5, 0.5],
 ): { width: string; height: string; left: string; top: string } | null {
   const ratio = a.aspect;
   if (!ratio || !Number.isFinite(ratio) || ratio <= 0) return null;
-  // Image coordinates with the height as 1 and the width as `ratio`; the
-  // crop is `w` x `h` in them, shaped like the frame.
-  const fit = Math.min(1, ratio / frame);
-  const faceSize = a.face ? Math.max(a.face[2] * ratio, a.face[3]) * zoom : Infinity;
-  const h = Math.min(fit, faceSize / Math.min(1, frame));
+  const { cx, cy, h } = cropBox(a, ratio, frame, zoom);
   const w = h * frame;
-  const cx = (a.focus?.[0] ?? a.face?.[0] ?? 0.5) * ratio;
-  const cy = a.focus?.[1] ?? a.face?.[1] ?? 1 / 3;
   const left = Math.min(ratio - w, Math.max(0, cx - w * at[0]));
   const top = Math.min(1 - h, Math.max(0, cy - h * at[1]));
   const pct = (v: number) => `${+(v * 100).toFixed(2)}%`;
   return { width: pct(ratio / w), height: pct(1 / h), left: pct(-left / w), top: pct(-top / h) };
+}
+
+/** The crop editor's state: the round avatar's centre (0..1 of the image's
+ * width and height) and side (in image heights). */
+export type Crop = { x: number; y: number; size: number };
+
+/** The most the crop editor zooms in: the avatar shows this share of the
+ * image's short side. */
+const MIN_SHARE = 1 / 10;
+
+/** The crop sizes an image of shape `aspect` allows, in image heights. */
+export function cropRange(aspect: number): { min: number; max: number } {
+  const max = Math.min(1, aspect);
+  return { min: max * MIN_SHARE, max };
+}
+
+/** `c` kept inside its image: the size within `cropRange`, the centre where
+ * the whole round crop is on the image. Pure. */
+export function clampCrop(c: Crop, aspect: number): Crop {
+  const { min, max } = cropRange(aspect);
+  const size = Math.min(max, Math.max(min, c.size));
+  const half = size / 2;
+  const x = Math.min(aspect - half, Math.max(half, c.x * aspect)) / aspect;
+  const y = Math.min(1 - half, Math.max(half, c.y));
+  return { x, y, size };
+}
+
+/** Where the crop editor starts: the avatar as it shows now (the user's
+ * focus, else the found face, else the default framing). Pure. */
+export function startCrop(a: Framed & { aspect: number }): Crop {
+  const { cx, cy, h } = cropBox(a, a.aspect, 1, FACE_ZOOM);
+  return clampCrop({ x: cx / a.aspect, y: cy, size: h }, a.aspect);
+}
+
+/** `c` dragged by `dx`, `dy` screen pixels in an editor `view` pixels
+ * wide: the image follows the pointer, so the centre moves against it. */
+export function panCrop(c: Crop, dx: number, dy: number, view: number, aspect: number): Crop {
+  const perPx = c.size / view;
+  return clampCrop({ x: c.x - (dx * perPx) / aspect, y: c.y - dy * perPx, size: c.size }, aspect);
+}
+
+/** `c` zoomed in by `factor` (above 1 closer, below 1 further), about its
+ * centre. */
+export function zoomCrop(c: Crop, factor: number, aspect: number): Crop {
+  return clampCrop({ ...c, size: c.size / factor }, aspect);
+}
+
+/** The stored focus for an editor crop, rounded like the server keeps it. */
+export function cropFocus(c: Crop): Focus {
+  const r = (v: number) => Math.round(v * 10000) / 10000;
+  return [r(c.x), r(c.y), r(c.size)];
 }
 
 /** A `#rrggbb` or `hsl(h s% l%)` colour as red, green, blue (0..1). */
@@ -186,7 +256,7 @@ export function inkOn(colour: string): "light" | "dark" {
 }
 
 /** CSS `object-position` for an avatar's focus point. */
-export function focusPosition(focus: readonly [number, number] | null): string {
+export function focusPosition(focus: Focus | null): string {
   if (!focus) return "50% 50%";
   const pct = (v: number) => `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
   return `${pct(focus[0])} ${pct(focus[1])}`;

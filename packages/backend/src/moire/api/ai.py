@@ -141,6 +141,17 @@ async def faces_status():
     return await face_detect.status()
 
 
+@router.get("/faces/image/{image_id:path}")
+async def image_face(image_id: str):
+    """The face in one image, found now if it hasn't been looked at, and the
+    image's shape: where the avatar crop editor starts. ``face`` is null
+    without one, or while face detection is off."""
+    found = await face_detect.face_of(image_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    return found
+
+
 @router.post("/faces/download")
 async def faces_download():
     await face_detect.start_download()

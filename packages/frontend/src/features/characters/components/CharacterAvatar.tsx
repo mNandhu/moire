@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { cn } from "@/lib/cn";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { avatarCrop, focusPosition, FACE_ZOOM, type Face } from "@/features/characters/lib/character";
+import { avatarCrop, focusPosition, FACE_ZOOM, type Face, type Focus } from "@/features/characters/lib/character";
 
 type FaceCropProps = {
   src: string | null | undefined;
   face: Face | null;
-  focus: readonly [number, number] | null;
+  focus: Focus | null;
   aspect: number | null;
   className?: string;
   style?: React.CSSProperties;

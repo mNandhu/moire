@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toasts";
 import { MadeWithChips } from "@/features/tags/components/stats/MadeWithChips";
 import { MonthChart } from "@/features/tags/components/stats/MonthChart";
+import { AvatarDialog } from "@/features/characters/components/AvatarDialog";
 import { PinnableImageGrid } from "@/features/tags/components/stats/PinnableImageGrid";
 import { useOpenImage } from "@/features/images/hooks/useOpenImage";
 import { useCharacters } from "@/features/characters/lib/queries";
@@ -293,17 +294,23 @@ function BestOf({ c, name }: { c: Character; name: string }) {
  * tag's cover). */
 function Images({ c, person, name }: { c: Character; person: boolean; name: string }) {
   const filters = useMemo(() => characterFilters(c.tag, c.aliases), [c.tag, c.aliases]);
+  // A person's new avatar is framed first.
+  const [cropping, setCropping] = useState<string | null>(null);
   return (
-    <PinnableImageGrid
-      filters={filters}
-      context={name}
-      pinTag={c.tag}
-      pinned={c.thumb_image_id}
-      noun={person ? "avatar" : "cover"}
-      count={c.count}
-      pageSize={PAGE}
-      variant="page"
-    />
+    <>
+      {cropping && <AvatarDialog tag={c.tag} name={name} imageId={cropping} onClose={() => setCropping(null)} />}
+      <PinnableImageGrid
+        filters={filters}
+        context={name}
+        pinTag={c.tag}
+        pinned={c.thumb_image_id}
+        noun={person ? "avatar" : "cover"}
+        count={c.count}
+        pageSize={PAGE}
+        variant="page"
+        onPick={person ? setCropping : undefined}
+      />
+    </>
   );
 }
 

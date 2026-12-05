@@ -319,6 +319,14 @@ export function fetchFaces(signal?: AbortSignal): Promise<FaceStatus> {
   return api<FaceStatus>("/api/v1/ai/faces", { signal });
 }
 
+/** One image's face (null without one, or with face detection off) and
+ * shape (width / height): where the avatar crop editor starts. */
+export type ImageFace = { face: [number, number, number, number] | null; aspect: number | null };
+
+export function fetchImageFace(imageId: string, signal?: AbortSignal): Promise<ImageFace> {
+  return api<ImageFace>(`/api/v1/ai/faces/image/${encodeURIComponent(imageId)}`, { signal });
+}
+
 export function fetchAiSettings(): Promise<AISettings> {
   return api<AISettings>("/api/v1/ai/settings");
 }

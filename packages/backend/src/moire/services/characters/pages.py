@@ -563,7 +563,8 @@ async def _avatars(image_ids: list[str | None]) -> dict[str, dict]:
 def _focus(meta: dict | None) -> list[float] | None:
     if not meta or meta.get("focus_x") is None or meta.get("focus_y") is None:
         return None
-    return [meta["focus_x"], meta["focus_y"]]
+    point = [meta["focus_x"], meta["focus_y"]]
+    return point + [meta["focus_size"]] if meta.get("focus_size") else point
 
 
 async def _meta(conn, keys: list[str]) -> dict[str, dict]:
@@ -743,7 +744,7 @@ async def _page_look(
     }
 
 
-FIELDS = ("name", "series", "kind", "color", "focus_x", "focus_y")
+FIELDS = ("name", "series", "kind", "color", "focus_x", "focus_y", "focus_size")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -780,6 +781,8 @@ def clean(patch: dict) -> dict:
         else:
             if not isinstance(value, (int, float)) or not 0 <= value <= 1:
                 raise CharacterError(f"{field} must be between 0 and 1")
+            if field == "focus_size" and value == 0:
+                raise CharacterError("focus_size must be above 0")
             out[field] = float(value)
     return out
 

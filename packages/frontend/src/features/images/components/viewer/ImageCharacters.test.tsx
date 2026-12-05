@@ -22,17 +22,19 @@ const alice = {
 describe("ImageCharacters › setting an avatar", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("shows the avatar as updating until the change is in", async () => {
-    let answer!: () => void;
+  it("frames the image in the crop dialog, then pins it with its framing", async () => {
+    const posted: unknown[] = [];
+    const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200 });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) => {
+      vi.fn(async (url: string, init?: RequestInit) => {
         if (init?.method === "POST") {
-          // The server crops the new avatar before it answers.
-          await new Promise<void>((r) => (answer = r));
-          return new Response("{}", { status: 200 });
+          posted.push(JSON.parse(String(init.body)));
+          return json({});
         }
-        return new Response(JSON.stringify([alice]), { status: 200 });
+        if (url.includes("/ai/faces/image/")) return json({ face: [0.5, 0.3, 0.2, 0.2], aspect: 1 });
+        if (url.includes("thumb-url")) return json({ thumb_url: "/this.webp" });
+        return json([alice]);
       }),
     );
     render(
@@ -45,11 +47,16 @@ describe("ImageCharacters › setting an avatar", () => {
       </QueryClientProvider>,
     );
 
-    const pin = await screen.findByRole("button", { name: "Use as alice's avatar" });
-    fireEvent.click(pin);
-    await waitFor(() => expect(pin).toHaveAttribute("aria-busy", "true"));
+    fireEvent.click(await screen.findByRole("button", { name: "Use as alice's avatar" }));
+    const dialog = await screen.findByRole("dialog", { name: "Avatar for alice" });
+    // Opens on the face found in this image.
+    await screen.findByRole("group", { name: "Avatar crop" });
+    const use = await screen.findByRole("button", { name: "Use as avatar" });
+    await waitFor(() => expect(use).toBeEnabled());
+    fireEvent.click(use);
 
-    answer();
-    await waitFor(() => expect(pin).toHaveAttribute("aria-busy", "false"));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(posted).toEqual([{ image_id: "lib:this.png", focus: [0.5, 0.3, 0.5] }]);
+    expect(await screen.findByText("Avatar set for alice")).toBeInTheDocument();
   });
 });

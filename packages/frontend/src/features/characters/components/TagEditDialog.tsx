@@ -10,7 +10,7 @@ import { CharacterAvatar } from "./CharacterAvatar";
 import { FocusPicker } from "./FocusPicker";
 import { setTagFocus, updateCharacter } from "@/features/tags/lib/tagMutations";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
-import { characterHref, type CharacterPage } from "@/features/characters/lib/character";
+import { characterHref, type CharacterPage, type Focus } from "@/features/characters/lib/character";
 import { errorText } from "@/lib/api";
 
 /**
@@ -24,7 +24,7 @@ export function TagEditDialog({ open, onClose, c }: { open: boolean; onClose: ()
   const { push } = useToast();
   // Mounted only while open (see CharacterPage), so these start from the
   // stored values each time.
-  const [focus, setFocus] = useState<[number, number] | null>(c.focus);
+  const [focus, setFocus] = useState<Focus | null>(c.focus);
   const [character, setCharacter] = useState(false);
   const save = useMutation({
     mutationFn: async () => {

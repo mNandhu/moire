@@ -18,12 +18,16 @@ export function usePinCover(noun: "avatar" | "cover") {
   const [pending, setPending] = useState<string | null>(null);
 
   const pin = useCallback(
-    async (tag: string, imageId: string, { unpin = false } = {}) => {
+    async (
+      tag: string,
+      imageId: string,
+      { unpin = false, focus = null }: { unpin?: boolean; focus?: readonly number[] | null } = {},
+    ) => {
       if (pending) return false;
       setPending(imageId);
       try {
         if (unpin) await clearTagThumbnail(tag);
-        else await setTagThumbnail(tag, imageId);
+        else await setTagThumbnail(tag, imageId, focus);
         await Promise.all([
           qc.invalidateQueries({ queryKey: TAGS_KEY }),
           qc.invalidateQueries({ queryKey: TAG_SAMPLES_KEY }),

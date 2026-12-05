@@ -28,6 +28,9 @@ router = APIRouter()
 
 class TagThumbnailSet(BaseModel):
     image_id: str
+    # A character's avatar framing on this image ([x, y] or [x, y, size],
+    # as the character page's ``focus``); a pin without one clears it.
+    focus: list[float] | None = None
 
 
 @router.get("", **documents(list[TagCount]))
@@ -359,10 +362,22 @@ async def set_tag_thumbnail(body: TagThumbnailSet, base: str = Depends(_name)):
     # and is kept under the name its page uses.
     key, names, is_character = await characters.names_of(base)
     tag = key
+    focus = body.focus or []
+    if focus and len(focus) not in (2, 3):
+        raise HTTPException(status_code=422, detail="focus is [x, y] or [x, y, size]")
+    framing = dict(zip(("focus_x", "focus_y", "focus_size"), focus))
+    framing = {k: framing.get(k) for k in ("focus_x", "focus_y", "focus_size")}
+    if is_character:
+        try:
+            characters.clean(framing)  # checked before the pin moves
+        except characters.CharacterError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
     image_id = await tag_covers.set_pin(tag, names, body.image_id)
     if image_id is None:
         raise HTTPException(status_code=404, detail="Image not found for tag thumbnail")
     if is_character:
+        # The framing belonged to the old avatar image.
+        await characters.update(tag, framing)
         await face_detect.detect_now(image_id)  # the new avatar crops at once
     return {"tag": tag, "thumb_image_id": image_id}
 
