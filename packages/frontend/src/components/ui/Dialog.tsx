@@ -136,7 +136,10 @@ export function Dialog({
         aria-label={title ? undefined : ariaLabel}
         tabIndex={-1}
         className={cn(
-          "max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-900 p-5 shadow-xl outline-none",
+          "max-h-full w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-5 shadow-xl outline-none",
+          // With a footer only the body scrolls, so the footer's buttons stay
+          // in view however tall the body grows.
+          footer ? "flex flex-col" : "overflow-y-auto",
           className,
         )}
       >
@@ -156,8 +159,19 @@ export function Dialog({
         {description && (
           <div className="mt-1.5 text-sm text-neutral-400">{description}</div>
         )}
-        {children && <div className={title || description ? "mt-4" : ""}>{children}</div>}
-        {footer && <div className="mt-5 flex justify-end gap-2">{footer}</div>}
+        {children && (
+          <div
+            className={cn(
+              // Its own scroll box, with room inside for focus rings at the
+              // edges (the margins keep the spacing the same).
+              footer && "-mx-5 min-h-0 overflow-y-auto px-5 py-1",
+              (title || description) && (footer ? "mt-3" : "mt-4"),
+            )}
+          >
+            {children}
+          </div>
+        )}
+        {footer && <div className="mt-4 flex shrink-0 justify-end gap-2">{footer}</div>}
       </div>
     </div>,
     document.body,

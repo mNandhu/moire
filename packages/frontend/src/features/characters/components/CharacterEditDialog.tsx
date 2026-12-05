@@ -117,6 +117,13 @@ export function CharacterEditDialog({
     onError: (e) => push(`Couldn't save: ${errorText(e)}`, "error"),
   });
 
+  // In the second column when there is one: the first is the taller.
+  const merged = c.merged.length > 0 && (
+    <Field label={`Merged into ${name || fromTag.name}`}>
+      <MergedCharacters c={c} onMain={onClose} />
+    </Field>
+  );
+
   // Not closed mid-save: its onSuccess still closes and may navigate.
   const close = () => {
     if (!save.isPending && !removal.isPending) onClose();
@@ -239,11 +246,7 @@ export function CharacterEditDialog({
             </div>
           </Field>
 
-          {c.merged.length > 0 && (
-            <Field label={`Merged into ${name || fromTag.name}`}>
-              <MergedCharacters c={c} onMain={onClose} />
-            </Field>
-          )}
+          {!recipe && merged}
 
           {!c.made && (
             <Checkbox
@@ -256,14 +259,17 @@ export function CharacterEditDialog({
           )}
         </div>
         {recipe && (
-          <section className="space-y-4 self-start rounded-lg border border-line p-4">
-            <h3 className="text-xs font-medium text-muted">For Generate</h3>
-            <RecipeEditor
-              recipe={recipe}
-              label={name || fromTag.name}
-              installedLoras={models?.loras ?? []}
-            />
-          </section>
+          <div className="space-y-5 self-start">
+            <section className="space-y-4 rounded-lg border border-line p-4">
+              <h3 className="text-xs font-medium text-muted">For Generate</h3>
+              <RecipeEditor
+                recipe={recipe}
+                label={name || fromTag.name}
+                installedLoras={models?.loras ?? []}
+              />
+            </section>
+            {merged}
+          </div>
         )}
       </div>
     </Dialog>
