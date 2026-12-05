@@ -32,6 +32,7 @@ from ...database.db import async_conn, async_tx
 from ...database import schema as t
 from . import settings as ai_settings
 from ..library import storage_fs
+from ..tags.image_tags import find_image
 from .tagger import resolved_model_target
 from .tagger_download import RemoteFile, get_download_manager, hf_url
 
@@ -264,22 +265,14 @@ async def faces_for(
 async def face_of(image_id: str) -> dict[str, Any] | None:
     """``{face, aspect}`` of one image (:func:`detect_now` first), or None
     when there's no such image."""
-    async with async_conn() as conn:
-        shape = (
-            await conn.execute(
-                sa.select(t.images.c.width, t.images.c.height).where(
-                    t.images.c._id == image_id
-                )
-            )
-        ).first()
+    shape = await find_image(image_id, ["width", "height"])
     if shape is None:
         return None
+    image_id = shape["_id"]
     await detect_now(image_id)
     face = (await faces_for([image_id])).get(image_id) if await ready() else None
-    return {
-        "face": list(face) if face else None,
-        "aspect": shape.width / shape.height if shape.width and shape.height else None,
-    }
+    w, h = shape["width"], shape["height"]
+    return {"face": list(face) if face else None, "aspect": w / h if w and h else None}
 
 
 async def unchecked(image_ids: list[str]) -> list[str]:

@@ -57,6 +57,7 @@ export function ImageCharacters({
           tag={cropping.tag}
           name={displayName(cropping).name}
           imageId={imageId}
+          current={cropping.thumb_image_id === imageId ? cropping.focus : null}
           onClose={() => setCropping(null)}
         />
       )}

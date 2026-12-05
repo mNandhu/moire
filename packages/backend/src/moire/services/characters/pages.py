@@ -174,8 +174,10 @@ def groups(
     """Each character's names, keyed by the one the page uses: a bare name
     joins its full name when both are in the library. ``folds`` (page key ->
     page key, :func:`folds`) then put a merged page's names after its
-    target's, following merges of merges; one whose either end is no page
-    any more is passed over. Pure."""
+    target's, following merges of merges. A fold's ends are read as the
+    pages those names are on now (a bare name joins its full name once that
+    turns up); one whose either end has no images any more is passed over.
+    Pure."""
     present = {c.lower(): c for c in characters}
     out: dict[str, list[str]] = {}
     for c in characters:
@@ -186,6 +188,12 @@ def groups(
             out.setdefault(c, [c])
     if not folds:
         return out
+    page_of = {n: k for k, ns in out.items() for n in ns}
+    folds = {
+        page_of[k]: page_of[to]
+        for k, to in folds.items()
+        if k in page_of and to in page_of and page_of[k] != page_of[to]
+    }
 
     def last(key: str) -> str:
         seen = {key}

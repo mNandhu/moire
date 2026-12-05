@@ -74,3 +74,19 @@ async def test_one_images_face_and_shape(client, seed, character):
     assert res.status_code == 200, res.text
     assert res.json() == {"face": None, "aspect": 1.5}
     assert (await client.get("/ai/faces/image/L1:nope")).status_code == 404
+
+
+async def test_an_unpin_drops_the_framing_with_the_pin(client, seed, character):
+    seed("L1:a", tags=(NAME,), width=100, height=100)
+    seed("L1:b", tags=(NAME,), width=100, height=100)
+    assert (await _pin(client, "L1:a", focus=[0.8, 0.2, 0.15])).status_code == 200
+    assert (await client.delete(f"/tags/thumbnail/{NAME}")).status_code == 200
+    # Not carried over to whichever image is picked next.
+    assert (await _page(client))["focus"] is None
+
+
+async def test_an_images_face_by_either_slash(client, seed, character):
+    seed("L1:sub/a.png", tags=(NAME,), width=100, height=200)
+    res = await client.get("/ai/faces/image/L1:sub%5Ca.png")
+    assert res.status_code == 200, res.text
+    assert res.json()["aspect"] == 0.5

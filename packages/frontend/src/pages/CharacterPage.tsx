@@ -298,7 +298,10 @@ function Images({ c, person, name }: { c: Character; person: boolean; name: stri
   const [cropping, setCropping] = useState<string | null>(null);
   return (
     <>
-      {cropping && <AvatarDialog tag={c.tag} name={name} imageId={cropping} onClose={() => setCropping(null)} />}
+      {cropping && <AvatarDialog tag={c.tag} name={name} imageId={cropping}
+          current={cropping === c.thumb_image_id ? c.focus : null}
+          onClose={() => setCropping(null)}
+        />}
       <PinnableImageGrid
         filters={filters}
         context={name}

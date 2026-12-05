@@ -384,8 +384,13 @@ async def set_tag_thumbnail(body: TagThumbnailSet, base: str = Depends(_name)):
 
 @router.delete("/thumbnail/{tag:path}")
 async def clear_tag_thumbnail(base: str = Depends(_name)):
-    tag, *_ = await characters.names_of(base)
+    tag, _, is_character = await characters.names_of(base)
     await tag_covers.clear_pin(tag)
+    if is_character:
+        # The framing belonged to the pinned image, not the next pick.
+        await characters.update(
+            tag, {"focus_x": None, "focus_y": None, "focus_size": None}
+        )
     return {"tag": tag, "cleared": True}
 
 

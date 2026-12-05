@@ -35,11 +35,13 @@ async def _plan(tag: str, into: str) -> dict:
     if into_key == key:
         raise MergeError("A character can't be merged into itself")
     it = t.image_tags
+    # Images under both pages show on the target's already.
+    there = sa.select(it.c.image_id).where(it.c.base.in_(found[into_key]))
     async with async_conn() as conn:
         images = (
             await conn.execute(
                 sa.select(sa.func.count(sa.distinct(it.c.image_id))).where(
-                    it.c.base.in_(found[key])
+                    it.c.base.in_(found[key]), it.c.image_id.not_in(there)
                 )
             )
         ).scalar_one()
@@ -81,7 +83,14 @@ async def unmerge(tag: str) -> dict:
             raise MergeError(f"{tag} isn't merged into another character")
         ids = list(row.outfit_ids or [])
         if ids:
-            back = sa.and_(o.c._id.in_(ids), o.c.character == row.into_tag)
+            # A merge of the target since took them a step further along.
+            ahead = dict(
+                (await conn.execute(sa.select(f.c.from_tag, f.c.into_tag))).all()
+            )
+            chain, at = [row.into_tag], row.into_tag
+            while (at := ahead.get(at)) is not None and at not in chain:
+                chain.append(at)
+            back = sa.and_(o.c._id.in_(ids), o.c.character.in_(chain))
             await conn.execute(sa.update(o).where(back).values(character=tag))
         await conn.execute(sa.delete(f).where(f.c.from_tag == tag))
     tag_index.invalidate()
@@ -100,4 +109,8 @@ async def make_main(tag: str) -> dict:
     if into is None:
         raise MergeError(f"{tag} isn't merged into another character")
     await unmerge(tag)
-    return await merge(into, tag)
+    try:
+        return await merge(into, tag)
+    except Exception:
+        await merge(tag, into)  # as it was, not left half swapped
+        raise

@@ -9,6 +9,7 @@ import sqlalchemy as sa
 from moire.database import db
 from moire.database import schema as t
 from moire.services.metadata import reproject
+from moire.services.tags import index as tag_index
 
 OLD = "ana_(series_a)"
 NEW = "bea_(series_b)"
@@ -265,3 +266,76 @@ async def test_make_main_turns_a_merge_round(client, seed, two_characters):
     assert (
         await client.post("/tags/characters/make-main", json={"tag": OLD})
     ).status_code == 422
+
+
+async def test_the_preview_counts_only_images_new_to_the_target(
+    client, seed, two_characters
+):
+    seed("L1:a", tags=(OLD,))
+    seed("L1:both", tags=(OLD, NEW))
+    seed("L1:b", tags=(NEW,))
+    dry = await _merge(client, OLD, NEW, dry_run=True)
+    assert dry.json()["images"] == 1, dry.text
+
+
+async def test_an_unmerge_after_a_merge_of_its_target_takes_its_outfits_back(
+    client, seed, two_characters
+):
+    seed("L1:a", tags=(OLD,))
+    seed("L1:b", tags=(NEW,))
+    seed("L1:c", tags=(THIRD,))
+    async with db.async_tx() as conn:
+        await conn.execute(
+            sa.insert(t.outfits).values(
+                _id="oa", name="Coat", character=OLD, tags=["coat"], shared=False
+            )
+        )
+    assert (await _merge(client, OLD, NEW)).status_code == 200
+    assert (await _merge(client, NEW, THIRD)).status_code == 200
+    assert (await _unmerge(client, OLD)).status_code == 200
+    async with db.async_conn() as conn:
+        owner = (
+            await conn.execute(
+                sa.select(t.outfits.c.character).where(t.outfits.c._id == "oa")
+            )
+        ).scalar()
+    assert owner == OLD
+    assert await _pages(client) == {OLD: 1, THIRD: 2}
+
+
+async def test_a_merged_bare_name_stays_merged_once_its_full_name_turns_up(
+    client, seed, two_characters
+):
+    seed("L1:a", tags=("manual:ana", "series_a"))
+    seed("L1:new", tags=(NEW,))
+    assert (await _merge(client, "ana", NEW)).status_code == 200
+    assert await _pages(client) == {NEW: 2}
+    # ana's page is OLD's from now on, and still merged.
+    seed("L1:k", tags=(OLD,))
+    tag_index.invalidate()  # seeded behind the cached views
+    assert await _pages(client) == {NEW: 3}
+    page = (await client.get("/tags/character", params={"tag": NEW})).json()
+    assert page["merged"] == ["ana"]
+    assert (await _unmerge(client, "ana")).status_code == 200
+    assert await _pages(client) == {OLD: 2, NEW: 1}
+
+
+async def test_a_make_main_that_fails_leaves_the_merge_as_it_was(
+    client, seed, two_characters, monkeypatch
+):
+    from moire.services.characters import merge
+
+    seed("L1:a", tags=(OLD,))
+    seed("L1:b", tags=(NEW,))
+    assert (await _merge(client, OLD, NEW)).status_code == 200
+    real = merge.merge
+
+    async def swap_fails(tag, into):
+        if tag == NEW:
+            raise merge.MergeError("No image has it as a character")
+        return await real(tag, into)
+
+    monkeypatch.setattr(merge, "merge", swap_fails)
+    res = await client.post("/tags/characters/make-main", json={"tag": OLD})
+    assert res.status_code == 422
+    assert await _pages(client) == {NEW: 2}
