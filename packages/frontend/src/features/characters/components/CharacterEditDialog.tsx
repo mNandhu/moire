@@ -4,12 +4,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { Dialog, DialogFooter } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Input";
+import { Field } from "@/components/ui/Input";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { useToast } from "@/components/ui/Toasts";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { FocusPicker } from "./FocusPicker";
 import { MergeCharacterButton, MergedCharacters } from "./MergeCharacterButton";
+import { EditableText } from "./EditableText";
 import { cn } from "@/lib/cn";
 import {
   deleteCharacter,
@@ -96,8 +97,12 @@ export function CharacterEditDialog({
   const save = useMutation({
     mutationFn: async () => {
       const patch: CharacterPatch = {};
-      if (name !== (c.name ?? "")) patch.name = name;
-      if (series !== (c.series ?? "")) patch.series = series;
+      // Opening a field fills in the name Moiré works out; left as it was,
+      // that stays worked out, not stored.
+      const changed = (v: string, stored: string | null, fallback: string | null) =>
+        v !== (stored ?? "") && !(!stored && v === (fallback ?? ""));
+      if (changed(name, c.name, fromTag.name)) patch.name = name;
+      if (changed(series, c.series, fromTag.series)) patch.series = series;
       if (color !== c.color) patch.color = color ?? "";
       if (focus?.[0] !== c.focus?.[0] || focus?.[1] !== c.focus?.[1]) {
         patch.focus_x = focus ? focus[0] : "";
@@ -167,22 +172,20 @@ export function CharacterEditDialog({
       <div className={recipe ? "grid gap-x-8 gap-y-5 md:grid-cols-2" : ""}>
         <div className="space-y-5">
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Name" htmlFor="character-name">
-              <Input
-                id="character-name"
-                value={name}
-                placeholder={fromTag.name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </Field>
-            <Field label="Series" htmlFor="character-series">
-              <Input
-                id="character-series"
-                value={series}
-                placeholder={fromTag.series ?? "None"}
-                onChange={(e) => setSeries(e.target.value)}
-              />
-            </Field>
+            <EditableText
+              id="character-name"
+              label="Name"
+              value={name}
+              fallback={fromTag.name}
+              onChange={setName}
+            />
+            <EditableText
+              id="character-series"
+              label="Series"
+              value={series}
+              fallback={fromTag.series}
+              onChange={setSeries}
+            />
           </div>
 
           {c.thumb_url && (
