@@ -121,7 +121,7 @@ export function estimateItemHeight(
 }
 
 /** The shortest tile: room for the corner badges and the score row. */
-export const MIN_TILE_PX = 80;
+const MIN_TILE_PX = 80;
 
 
 /**

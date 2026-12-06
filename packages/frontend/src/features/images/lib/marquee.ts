@@ -10,11 +10,11 @@ type Box = { x: number; y: number; w: number; h: number };
 
 /** Pointer travel (px) before a press becomes a drag. Below it the press is a
  * click, so a slightly shaky click still opens or toggles the tile. */
-export const DRAG_THRESHOLD_PX = 8;
+const DRAG_THRESHOLD_PX = 8;
 
 /** Band (px) at the scroller's top and bottom edges that scrolls while a drag
  * holds the pointer in it. */
-export const AUTOSCROLL_EDGE_PX = 56;
+const AUTOSCROLL_EDGE_PX = 56;
 /** Fastest autoscroll, px per frame, reached at (or past) the edge itself. */
 export const AUTOSCROLL_MAX_STEP = 24;
 
