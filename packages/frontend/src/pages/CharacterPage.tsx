@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Copy, ExternalLink, Pencil, Tag as TagIcon, UserRound, Wand2 } from "lucide-react";
 import { PageHeader } from "@/app/components/PageHeader";
@@ -66,6 +66,7 @@ export default function CharacterPage({ route = "character" }: { route?: "charac
   const navigate = useNavigate();
   const { data: c, isError, isLoading } = useCharacterPage(tag);
   const [editing, setEditing] = useState(false);
+  const sidebarRef = useRef<HTMLDivElement>(null);
   const person = c ? isCharacter(c) : route === "character";
 
   // A bare name (`furina`) answers with the full one, and a tag that is (or
@@ -138,24 +139,25 @@ export default function CharacterPage({ route = "character" }: { route?: "charac
         ) : (
           <>
             <Profile c={c} accent={colours[0]} person={person} name={name} subtitle={series ?? groupLine} description={description} />
-            {/* The sidebar sits beside what's above the images, and the images
-                run the full width below both: a column held for the sidebar
-                beside a grid that scrolls on would be empty past its end. With
-                nothing to sit beside (a tag with no scored images), the
-                sidebar's sections lie across the page in a row. */}
-            {c.best.length > 0 || person ? (
-              <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
-                <div className="space-y-8 min-w-0">
+            {/* On a wide screen the sidebar is laid over the right edge, beside
+                what's above the images, and the images run the full width
+                below that, flowing round the sidebar: the columns under it
+                start below its foot. A column held for a tall sidebar beside
+                a grid that scrolls on would sit empty, or push the images
+                out of view. On a narrow screen it's in the flow, above them. */}
+            <div className="relative flex flex-col gap-8">
+              {(c.best.length > 0 || person) && (
+                <div className="space-y-8 min-w-0 lg:pr-[22rem]">
                   {c.best.length > 0 && <BestOf c={c} name={name} />}
                   {person && <CharacterOutfits character={c.tag} name={displayName(c).name} />}
                   {c.made && <NoImagesYet c={c} />}
                 </div>
+              )}
+              <div ref={sidebarRef} className="lg:absolute lg:right-0 lg:top-0 lg:w-80">
                 <Sidebar c={c} accent={colours[0]} onEdit={() => setEditing(true)} person={person} />
               </div>
-            ) : (
-              <Sidebar c={c} accent={colours[0]} onEdit={() => setEditing(true)} person={person} wide />
-            )}
-            {!c.made && <Images c={c} person={person} name={name} />}
+              {!c.made && <Images c={c} person={person} name={name} beside={sidebarRef} />}
+            </div>
             {editing &&
               (person ? (
                 <CharacterEditDialog open onClose={() => setEditing(false)} c={c} />
@@ -301,7 +303,18 @@ function BestOf({ c, name }: { c: Character; name: string }) {
 
 /** Every image of theirs, newest first, in the gallery's grid; the pin makes
  * one their avatar (a tag's cover). */
-function Images({ c, person, name }: { c: Character; person: boolean; name: string }) {
+function Images({
+  c,
+  person,
+  name,
+  beside,
+}: {
+  c: Character;
+  person: boolean;
+  name: string;
+  /** The sidebar the grid flows round. */
+  beside: RefObject<HTMLElement | null>;
+}) {
   const filters = useMemo(() => characterFilters(c.tag, c.aliases), [c.tag, c.aliases]);
   // A person's new avatar is framed first.
   const [cropping, setCropping] = useState<string | null>(null);
@@ -319,6 +332,7 @@ function Images({ c, person, name }: { c: Character; person: boolean; name: stri
         noun={person ? "avatar" : "cover"}
         count={c.count}
         onPick={person ? setCropping : undefined}
+        beside={beside}
       />
     </>
   );
@@ -416,14 +430,11 @@ function Sidebar({
   accent,
   onEdit,
   person,
-  wide = false,
 }: {
   c: Character;
   accent?: string;
   onEdit: () => void;
   person: boolean;
-  /** Laid across the page, its sections side by side, not down a column. */
-  wide?: boolean;
 }) {
   const { data: everyone } = useCharacters();
   const { data: signatures } = useSignatures();
@@ -435,7 +446,7 @@ function Sidebar({
   const ratings = RATINGS.filter((r) => c.ratings[r]);
 
   return (
-    <aside className={wide ? "grid gap-6 sm:grid-cols-2 lg:grid-cols-4 items-start" : "space-y-6"}>
+    <aside className="space-y-6" aria-label="Details">
       {person && <Recipe c={c} onEdit={onEdit} />}
       {c.with.length > 0 && (
         <section>

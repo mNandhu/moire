@@ -13,6 +13,7 @@ import {
   estimateItemHeight,
   lowerBoundByBottom,
   packColumns,
+  reservedStarts,
   visibleSlice,
   LOAD_AHEAD_PX,
   SCROLL_STEP_PX,
@@ -281,5 +282,33 @@ describe("scrollStep", () => {
     expect(scrollStep(SCROLL_STEP_PX * 3 + 5)).toBe(SCROLL_STEP_PX * 3);
     // Tiles must still mount before they start loading their image.
     expect(SCROLL_STEP_PX).toBeLessThan(OVERSCAN_PX - LOAD_AHEAD_PX);
+  });
+});
+
+describe("reservedStarts", () => {
+  // 4 columns of 100 with 10 gaps: x = 0, 110, 220, 330; 430 wide.
+  it("starts the columns reaching into the block below it", () => {
+    expect(reservedStarts(4, 100, 10, 430, { width: 150, height: 500 })).toEqual([0, 0, 500, 500]);
+  });
+
+  it("starts every column at the top with no block", () => {
+    expect(reservedStarts(4, 100, 10, 430, null)).toBeUndefined();
+    expect(reservedStarts(4, 100, 10, 430, { width: 150, height: 0 })).toBeUndefined();
+  });
+
+  it("ignores a block every column would reach into", () => {
+    expect(reservedStarts(1, 100, 10, 100, { width: 50, height: 500 })).toBeUndefined();
+  });
+
+  it("packs tiles into the free columns until they pass the block", () => {
+    const starts = reservedStarts(2, 100, 10, 210, { width: 100, height: 250 });
+    const p = packColumns(tall(3), 2, 100, 10, starts);
+    // Tiles are 200 tall (+10 gap): two fill the free column down to 420,
+    // past the block's 250, so the third goes under the block.
+    expect(p.tiles.map((t) => [t.x, t.y])).toEqual([
+      [0, 0],
+      [0, 210],
+      [110, 250],
+    ]);
   });
 });

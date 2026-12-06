@@ -18,6 +18,19 @@ test("a tag's page shows its images in the gallery grid, zooms, pins a cover and
     const tiles = page.locator("[data-tile-index]");
     await expect(tiles.nth(1)).toBeVisible();
 
+    // The grid flows round the sidebar: it starts beside it, and no tile
+    // runs under it.
+    const side = (await page.getByRole("complementary", { name: "Details" }).boundingBox())!;
+    const sideBottom = side.y + side.height;
+    const boxes = await tiles.evaluateAll((els) =>
+      els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return { top: r.top, right: r.right, bottom: r.bottom };
+      }),
+    );
+    expect(boxes.some((b) => b.top < sideBottom)).toBe(true);
+    for (const b of boxes) expect(b.right <= side.x || b.top >= sideBottom || b.bottom <= side.y).toBe(true);
+
     // The gallery's zoom: larger thumbnails pack fewer, wider tiles.
     const before = (await tiles.first().boundingBox())!.width;
     await page.getByRole("button", { name: "Larger thumbnails" }).click();

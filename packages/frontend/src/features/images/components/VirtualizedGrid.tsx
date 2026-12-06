@@ -9,9 +9,11 @@ import {
   gapForDensity,
   gridColumns,
   packColumns,
+  reservedStarts,
   scrollStep,
   visibleSlice,
   DEFAULT_DENSITY,
+  type Reserve,
 } from "@/features/images/lib/masonryLayout";
 import type { FeedItem } from "@/features/images/lib/imageFilter";
 import type { PendingRestore } from "@/features/images/hooks/useScrollRestoration";
@@ -49,6 +51,9 @@ interface VirtualizedGridProps {
    * (a character page's avatar pin). It sits in a `group/img`, so it can
    * show on hover with `group-hover/img:`. */
   tileAction?: (item: FeedItem) => ReactNode;
+  /** A block laid over the grid's top-right corner (a page's sidebar): the
+   * columns under it start below it, so tiles flow round it. */
+  reserve?: Reserve | null;
 }
 
 const NO_SELECTION = new Set<string>();
@@ -88,6 +93,7 @@ export function VirtualizedGrid({
   onMarqueeSelect,
   feedKey,
   tileAction,
+  reserve,
 }: VirtualizedGridProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const virtualContainerRef = useRef<HTMLDivElement>(null);
@@ -194,8 +200,8 @@ export function VirtualizedGrid({
   }, [resolveScroller]);
 
   const { tiles, columns, totalHeight } = useMemo(
-    () => packColumns(items, cols, colWidth, gap),
-    [items, colWidth, cols, gap]
+    () => packColumns(items, cols, colWidth, gap, reservedStarts(cols, colWidth, gap, wrapperWidth, reserve)),
+    [items, colWidth, cols, gap, wrapperWidth, reserve]
   );
 
   const visibleTiles = useMemo(

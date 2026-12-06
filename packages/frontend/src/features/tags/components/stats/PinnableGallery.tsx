@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { VirtualizedGrid } from "@/features/images/components/VirtualizedGrid";
 import { GallerySkeleton } from "@/features/images/components/GallerySkeleton";
 import { DensityControl } from "@/features/images/components/DensityControl";
@@ -7,7 +7,7 @@ import { useImageFeed } from "@/features/images/hooks/useImageFeed";
 import { useOpenImage } from "@/features/images/hooks/useOpenImage";
 import { usePinCover } from "@/features/characters/hooks/usePinCover";
 import { scrollParent } from "@/lib/dom";
-import { FETCH_AHEAD_PX } from "@/features/images/lib/masonryLayout";
+import { FETCH_AHEAD_PX, type Reserve } from "@/features/images/lib/masonryLayout";
 import { PAGE_LIMIT, type FeedItem, type Filters } from "@/features/images/lib/imageFilter";
 import { PendingVeil, PinButton } from "./PinButton";
 
@@ -17,6 +17,10 @@ import { PendingVeil, PinButton } from "./PinButton";
  * Clicking one opens it in the viewer over the page, stepping through these
  * images; the pin on hover makes it the cover (a person's avatar) of `pinTag`.
  * The Tags page's side panel keeps the small square strip (PinnableImageGrid).
+ *
+ * With `beside`, a sidebar laid over the page's right edge, the grid starts
+ * level with whatever is above it and flows round the sidebar: the columns
+ * under it start below its foot, so a tall sidebar holds no column empty.
  */
 export function PinnableGallery({
   filters,
@@ -26,6 +30,7 @@ export function PinnableGallery({
   noun,
   count,
   onPick,
+  beside,
 }: {
   filters: Filters;
   /** What the images are, named in the view's corner (the tag, the character). */
@@ -38,6 +43,9 @@ export function PinnableGallery({
   /** Pinning goes through this instead (a character's avatar opens the crop
    * dialog); unpinning stays here. */
   onPick?: (imageId: string) => void;
+  /** The page's sidebar, absolutely placed over the grid's right edge on a
+   * wide screen (in the flow, above the grid, on a narrow one). */
+  beside?: RefObject<HTMLElement | null>;
 }) {
   const { pin, pending } = usePinCover(noun);
   // A stable opener, so the grid's memoized tiles hold across renders.
@@ -89,9 +97,13 @@ export function PinnableGallery({
     [pinned, pending, noun, onPick, pin, pinTag],
   );
 
+  const sectionRef = useRef<HTMLElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const { reserve, headerPad } = useBesideReserve(beside, sectionRef, hostRef);
+
   return (
-    <section>
-      <div className="mb-2 flex items-center justify-between gap-3">
+    <section ref={sectionRef}>
+      <div className="mb-2 flex items-center justify-between gap-3" style={{ paddingRight: headerPad || undefined }}>
         <h2 className="text-2xs uppercase tracking-wider text-faint">Images · {count.toLocaleString()}</h2>
         <DensityControl
           onZoomIn={density.zoomIn}
@@ -100,12 +112,81 @@ export function PinnableGallery({
           atMax={density.atMax}
         />
       </div>
-      {isLoading ? (
-        <GallerySkeleton density={density.density} rows={2} />
-      ) : (
-        <VirtualizedGrid items={items} onOpen={onOpen} density={density.density} tileAction={tileAction} />
-      )}
+      <div ref={hostRef}>
+        {isLoading ? (
+          <div style={{ paddingRight: reserve?.width }}>
+            <GallerySkeleton density={density.density} rows={2} />
+          </div>
+        ) : (
+          <VirtualizedGrid
+            items={items}
+            onOpen={onOpen}
+            density={density.density}
+            tileAction={tileAction}
+            reserve={reserve}
+          />
+        )}
+      </div>
       <div ref={sentinelRef} className="h-8" />
     </section>
   );
+}
+
+/** Space kept between the sidebar and the tiles beside or under it (the
+ * page's gap-8). */
+const BESIDE_GAP = 32;
+
+/**
+ * Where the sidebar sits over the grid: the block the grid flows round
+ * (`reserve`, measured from the grid's top-right corner) and how far the
+ * heading row keeps clear of it (`headerPad`, 0 once the sidebar ends above
+ * it). Nothing while the sidebar is in the flow (a narrow screen).
+ */
+function useBesideReserve(
+  beside: RefObject<HTMLElement | null> | undefined,
+  sectionRef: RefObject<HTMLElement | null>,
+  hostRef: RefObject<HTMLDivElement | null>,
+) {
+  const [state, setState] = useState<{ reserve: Reserve | null; headerPad: number }>({
+    reserve: null,
+    headerPad: 0,
+  });
+
+  useLayoutEffect(() => {
+    const aside = beside?.current;
+    const section = sectionRef.current;
+    const host = hostRef.current;
+    if (!aside || !section || !host) return;
+    const measure = () => {
+      let next: typeof state = { reserve: null, headerPad: 0 };
+      if (getComputedStyle(aside).position === "absolute") {
+        const side = aside.getBoundingClientRect();
+        const box = section.getBoundingClientRect();
+        const width = Math.round(box.right - side.left + BESIDE_GAP);
+        const height = Math.round(side.bottom + BESIDE_GAP - host.getBoundingClientRect().top);
+        next = {
+          reserve: height > 0 ? { width, height } : null,
+          headerPad: side.bottom + BESIDE_GAP > box.top ? width : 0,
+        };
+      }
+      // Only a real change: the grid's own growth calls this again.
+      setState((prev) =>
+        prev.headerPad === next.headerPad &&
+        prev.reserve?.width === next.reserve?.width &&
+        prev.reserve?.height === next.reserve?.height
+          ? prev
+          : next,
+      );
+    };
+    measure();
+    // The sidebar growing (a section loading in), the page's width, and what
+    // is above the grid growing (it moves the grid down) all change it.
+    const ro = new ResizeObserver(measure);
+    ro.observe(aside);
+    ro.observe(section);
+    if (section.parentElement) ro.observe(section.parentElement);
+    return () => ro.disconnect();
+  }, [beside, sectionRef, hostRef]);
+
+  return state;
 }

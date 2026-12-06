@@ -193,12 +193,15 @@ export function packColumns<T extends Dims>(
   cols: number,
   colWidth: number,
   gap: number,
+  /** Where each column's first tile goes (default 0): a column that runs
+   * under something laid over the grid starts below it. See reservedStarts. */
+  starts?: number[],
 ): Packing<T> {
   if (cols <= 0 || colWidth <= 0) {
     return { tiles: [], columns: [], totalHeight: 0 };
   }
 
-  const colHeights: number[] = new Array(cols).fill(0);
+  const colHeights: number[] = Array.from({ length: cols }, (_, c) => starts?.[c] ?? 0);
   const columns: PackedTile<T>[][] = Array.from({ length: cols }, () => []);
   const tiles: PackedTile<T>[] = [];
 
@@ -222,6 +225,32 @@ export function packColumns<T extends Dims>(
   }
 
   return { tiles, columns, totalHeight: Math.max(0, ...colHeights) };
+}
+
+/** A block laid over the grid's top-right corner (a page's sidebar beside
+ * it): `width` from the grid's right edge, `height` from its top, both
+ * including the space to keep clear of it. */
+export type Reserve = { width: number; height: number };
+
+/**
+ * Each column's starting y for packColumns: a column reaching into `reserve`
+ * starts below it, the rest at the top, so the grid flows round the block and
+ * fills the space under it. No reserve, or one every column would reach into
+ * (too narrow to flow beside it), starts them all at 0.
+ */
+export function reservedStarts(
+  cols: number,
+  colWidth: number,
+  gap: number,
+  width: number,
+  reserve: Reserve | null | undefined,
+): number[] | undefined {
+  if (!reserve || reserve.height <= 0 || reserve.width <= 0) return undefined;
+  const edge = width - reserve.width;
+  const starts = Array.from({ length: cols }, (_, c) =>
+    c * (colWidth + gap) + colWidth > edge ? reserve.height : 0,
+  );
+  return starts.some((y) => y === 0) ? starts : undefined;
 }
 
 /**
