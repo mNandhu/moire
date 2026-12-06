@@ -105,16 +105,23 @@ export function aspectHeight(item: Dims, colWidth: number): number {
 }
 
 /**
- * Estimated row height for virtualization: the aspect height, floored at a
- * minimum so unmeasured items still reserve space.
+ * A tile's packed height: the aspect height, so the thumbnail fills its slot
+ * exactly, floored so a panorama stays big enough to see and to hold the
+ * tile's badges and score row (the thumbnail crops to fill the floored
+ * slot): a share of the column, and never under MIN_TILE_PX. The floor was
+ * once a fixed 150px: at the densest zoom (140px columns) every 3:2
+ * landscape tile sat in a slot taller than its image, a gap under each one.
  */
 export function estimateItemHeight(
   item: Dims,
   colWidth: number,
-  minHeight = 150,
+  minRatio = 0.4,
 ): number {
-  return Math.max(minHeight, aspectHeight(item, colWidth));
+  return Math.max(MIN_TILE_PX, colWidth * minRatio, aspectHeight(item, colWidth));
 }
+
+/** The shortest tile: room for the corner badges and the score row. */
+export const MIN_TILE_PX = 80;
 
 
 /**

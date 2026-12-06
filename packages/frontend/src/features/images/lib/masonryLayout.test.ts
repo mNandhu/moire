@@ -109,8 +109,12 @@ describe("aspectHeight", () => {
 });
 
 describe("estimateItemHeight", () => {
-  it("floors at the minimum height", () => {
-    expect(estimateItemHeight({ width: 1000, height: 10 }, 100)).toBe(150);
+  it("floors a panorama relative to the column, never under the badges' room", () => {
+    expect(estimateItemHeight({ width: 1000, height: 10 }, 400)).toBe(160);
+    expect(estimateItemHeight({ width: 1000, height: 10 }, 140)).toBe(80);
+  });
+  it("keeps a landscape's aspect height in a narrow column", () => {
+    expect(estimateItemHeight({ width: 1536, height: 1024 }, 140)).toBeCloseTo(93.33);
   });
   it("uses aspect height when above the minimum", () => {
     expect(estimateItemHeight({ width: 100, height: 300 }, 100)).toBe(300);
@@ -124,7 +128,7 @@ describe("estimateItemHeight", () => {
 // a ResizeObserver stub and a fake scroll container.
 
 // 100x200 at colWidth 100 gives a 200px tile, comfortably above
-// estimateItemHeight's 150px floor, so packed geometry is exact.
+// estimateItemHeight's floor, so packed geometry is exact.
 const tall = (n: number) =>
   Array.from({ length: n }, () => ({ width: 100, height: 200 }));
 

@@ -115,7 +115,9 @@ export function ImageThumbnail({
   return (
     <button
       className={cn(
-        "group relative block w-full overflow-hidden rounded-xl bg-neutral-900",
+        // Fills the packed slot, image included: a slot floored taller than
+        // the image would otherwise show a gap under it.
+        "group relative block h-full w-full overflow-hidden rounded-xl bg-neutral-900",
         "transition-shadow duration-150 ease-out",
         "hover:shadow-[0_8px_30px_-12px_rgba(0,0,0,0.9)]",
         selected && "ring-2 ring-brand-500"
@@ -175,7 +177,7 @@ export function ImageThumbnail({
         // drag would take the pointer over.
         draggable={false}
         className={cn(
-          "h-auto w-full object-cover ease-out",
+          "h-full w-full object-cover ease-out",
           // Two animations, two properties. The load-in fade is a short 150ms
           // (matching the BlurHash cross-fade, so they dissolve together): a
           // 500ms fade delayed the largest paint, LCP 888 -> 396ms without
