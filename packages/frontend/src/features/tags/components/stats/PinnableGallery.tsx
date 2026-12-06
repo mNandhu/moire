@@ -6,6 +6,7 @@ import { useDensity } from "@/features/images/hooks/useDensity";
 import { useImageFeed } from "@/features/images/hooks/useImageFeed";
 import { useOpenImage } from "@/features/images/hooks/useOpenImage";
 import { usePinCover } from "@/features/characters/hooks/usePinCover";
+import { scrollParent } from "@/lib/dom";
 import { FETCH_AHEAD_PX } from "@/features/images/lib/masonryLayout";
 import { PAGE_LIMIT, type FeedItem, type Filters } from "@/features/images/lib/imageFilter";
 import { PendingVeil, PinButton } from "./PinButton";
@@ -48,8 +49,9 @@ export function PinnableGallery({
   const { items, hasNextPage, fetchNextPage, isFetchingNextPage, isLoading } = useImageFeed(filters, PAGE_LIMIT);
 
   // Page in the next batch once the sentinel comes within FETCH_AHEAD_PX of
-  // the view, as the gallery does. The root is the app's scroller: a margin
-  // on the document viewport would be clipped by it.
+  // the view, as the gallery does. The root is the scroller the grid itself
+  // finds (scrollParent): a margin on the document viewport would be clipped
+  // by it.
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinelRef.current;
@@ -59,7 +61,7 @@ export function PinnableGallery({
         if (entries[0].isIntersecting) void fetchNextPage();
       },
       {
-        root: el.closest<HTMLElement>(".overflow-auto"),
+        root: scrollParent(el),
         rootMargin: `0px 0px ${FETCH_AHEAD_PX}px 0px`,
       },
     );

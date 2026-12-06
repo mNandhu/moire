@@ -178,8 +178,11 @@ export function VirtualizedGrid({
     roScroll.observe(scrollEl);
     // The grid's offset moves when content above it grows (a section that
     // loads after the grid on a character's page) without either box above
-    // resizing. The scroller's own children grow then, so watch those too.
-    for (const child of Array.from(scrollEl.children)) roScroll.observe(child);
+    // resizing. The page holding the grid grows then, so watch it too: the
+    // grid's ancestor just under the scroller.
+    let page: Element = wrapper;
+    while (page.parentElement && page.parentElement !== scrollEl) page = page.parentElement;
+    if (page !== wrapper && page.parentElement === scrollEl) roScroll.observe(page);
 
     scrollEl.addEventListener("scroll", handleScroll, { passive: true });
     return () => {

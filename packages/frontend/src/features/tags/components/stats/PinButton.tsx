@@ -33,7 +33,9 @@ export function PinButton({
         "absolute right-1 top-1 h-6 w-6 rounded-full inline-flex items-center justify-center transition-opacity",
         on || pending
           ? "bg-brand-500 text-white"
-          : "bg-black/60 text-white/85 hover:text-white opacity-0 group-hover/img:opacity-100 focus-visible:opacity-100",
+          : // Hidden, it takes no taps: on a phone a tap on the tile's
+            // corner would pin instead of opening the image.
+            "bg-black/60 text-white/85 hover:text-white opacity-0 pointer-events-none group-hover/img:opacity-100 group-hover/img:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto",
         disabled && !pending && !on && "group-hover/img:opacity-40",
         className,
       )}
