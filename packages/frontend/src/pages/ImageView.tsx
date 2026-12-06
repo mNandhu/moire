@@ -53,6 +53,7 @@ import { useLocalPref } from "@/hooks/useLocalPref";
 import { OVERLAY_BTN, ViewContext } from "@/features/images/components/viewer/ImageViewLoading";
 import { imageDocKey, invalidateFeeds, syncFeedsFromDoc, writeImageFields } from "@/features/images/lib/feedCache";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { QuarantineBar } from "@/features/images/components/viewer/QuarantineBar";
 
 /** How long an image is on screen before it counts as opened. */
 const VIEW_DWELL_MS = 1500;
@@ -437,6 +438,7 @@ export default function ImageView() {
           <ArrowLeft />
         </button>
         <ViewContext onBack={goBack} />
+        {quarantined && <QuarantineBar bottom={stageInset} onRestore={() => void toggleQuarantine()} />}
         {/* Reopen details panel (overlay when collapsed) */}
         {!infoOpen && (
           <button

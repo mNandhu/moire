@@ -147,19 +147,31 @@ test("arrow keys step through the feed, also past a quarantined image", async ({
     await page.goto(viewerUrl(_id));
     await expect(page.getByText("furina_63.png", { exact: true })).toBeVisible();
     await page.keyboard.press("x");
-    await expect(page.getByRole("button", { name: "Restore" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Restore", exact: true })).toBeVisible();
     // The toast names the image, so a keypress can't quarantine the wrong one unseen.
     await expect(page.getByText("Quarantined furina_63.png")).toBeVisible();
+    // The stage says so too, for this image only.
+    const mark = page.getByRole("note").filter({ hasText: "Quarantined image" });
+    await expect(mark).toBeVisible();
 
     // Newest first: furina_41, furina_63, shinobu_23. It keeps its place
     // while the viewer is open.
     await page.keyboard.press("ArrowRight");
     await expect(page.getByText("shinobu_23.png", { exact: true })).toBeVisible();
+    await expect(mark).toBeHidden();
     await page.keyboard.press("ArrowLeft");
     await expect(page.getByText("furina_63.png", { exact: true })).toBeVisible();
+    await expect(mark).toBeVisible();
     await page.keyboard.press("ArrowLeft");
     await expect(page.getByText("furina_41.png", { exact: true })).toBeVisible();
     await expect.poll(() => page.url()).toContain(viewerUrl(first));
+
+    // The bar's own Restore takes it out of quarantine.
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByText("furina_63.png", { exact: true })).toBeVisible();
+    await mark.getByRole("button", { name: "Restore image" }).click();
+    await expect(mark).toBeHidden();
+    await expect(page.getByRole("button", { name: "Quarantine", exact: true })).toBeVisible();
   } finally {
     await request.post(`${API}/images/${encodeURIComponent(_id)}/quarantine`, { data: { quarantined: false } });
   }
