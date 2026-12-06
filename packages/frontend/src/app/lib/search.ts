@@ -76,6 +76,8 @@ export type SearchItem = {
   also?: string[];
   thumb?: string | null;
   character?: CharacterEntry;
+  /** Closes its group, past the group's row limit: "see them all". */
+  last?: boolean;
 };
 
 export type SearchSection = { group: SearchGroup; items: SearchItem[] };
@@ -153,9 +155,24 @@ export function generationItems(rows: readonly BatchSummary[]): SearchItem[] {
 export type ImageHit = { _id: string; name: string; folder: string; thumb_url: string };
 
 /** Images by file name; the folder they sit in also matches, so a hit found
- * by its folder alone still clears the fuzzy bar. */
-export function imageItems(rows: readonly ImageHit[]): SearchItem[] {
-  return rows.map((r) => ({
+ * by its folder alone still clears the fuzzy bar. When there are more than
+ * the group shows, a last row opens the gallery filtered to the name
+ * (`query`, what the server was asked), where every match can be seen. */
+export function imageItems(rows: readonly ImageHit[], query = ""): SearchItem[] {
+  const all: SearchItem[] =
+    query && rows.length > LIMIT.images
+      ? [
+          {
+            key: "images:all",
+            group: "images",
+            label: `All files matching “${query}”`,
+            also: [query],
+            href: galleryHref({ name: [query] }),
+            last: true,
+          },
+        ]
+      : [];
+  return [...rows.map((r): SearchItem => ({
     key: `image:${r._id}`,
     group: "images",
     label: r.name,
@@ -163,7 +180,7 @@ export function imageItems(rows: readonly ImageHit[]): SearchItem[] {
     href: imageHref(r._id),
     also: r.folder ? [r.folder, `${r.folder}/${r.name}`] : undefined,
     thumb: r.thumb_url,
-  }));
+  })), ...all];
 }
 
 export function libraryItems(rows: readonly Library[]): SearchItem[] {
@@ -233,9 +250,15 @@ export function searchSections(query: string, items: readonly SearchItem[]): Sea
     by.set(item.group, list);
   });
   const sections = [...by.entries()].map(([group, list]) => {
-    list.sort((a, b) => b.s - a.s || a.i - b.i);
-    const limit = q ? LIMIT[group] : group === "generations" ? 3 : list.length;
-    return { group, items: list.slice(0, limit).map((x) => x.item), best: list[0].s };
+    const last = list.filter((x) => x.item.last);
+    const rest = list.filter((x) => !x.item.last).sort((a, b) => b.s - a.s || a.i - b.i);
+    const limit = q ? LIMIT[group] : group === "generations" ? 3 : rest.length;
+    return {
+      group,
+      items: [...rest.slice(0, limit), ...last].map((x) => x.item),
+      // The group's own rows place it, not its "see them all".
+      best: (rest[0] ?? last[0]).s,
+    };
   });
   sections.sort((a, b) => b.best - a.best || ORDER.indexOf(a.group) - ORDER.indexOf(b.group));
   return sections.map(({ group, items }) => ({ group, items }));

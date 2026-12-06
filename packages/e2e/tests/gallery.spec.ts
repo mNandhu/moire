@@ -197,6 +197,20 @@ test("Ctrl+K finds an image by its file name and opens it", async ({ page }) => 
   await expect(page).toHaveURL(/\/image\/[^?]*filler_042\.png/);
 });
 
+test("Ctrl+K lists every file matching a name past the ones it shows", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(tiles).first()).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  const search = page.getByRole("combobox", { name: "Search", exact: true });
+  await search.fill("filler 04");
+  const all = page.getByRole("option", { name: /All files matching “filler 04”/ });
+  await expect(all).toBeVisible();
+  await all.click();
+  await expect(page).toHaveURL(/[?&]name=filler(\+|%20)04/);
+  // filler_040 .. filler_049: more than the five Ctrl+K shows.
+  await expect(page.locator(tiles)).toHaveCount(10);
+});
+
 test("selection mode shows the tile checkboxes, from the toolbar and the phone menu", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(tiles).first()).toBeVisible();

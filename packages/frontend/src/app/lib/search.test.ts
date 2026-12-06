@@ -133,4 +133,18 @@ describe("imageItems", () => {
     expect(labels("00123")).toEqual(["ComfyUI_00123_.png"]);
     expect(labels("sunset")).toEqual(["a.png"]);
   });
+
+  it("ends with a row for every match once there are more than it shows", () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({
+      _id: `L1:v2/gen_${i}.png`,
+      name: "gen_00030_.png",
+      folder: `v${i}`,
+      thumb_url: `/t/${i}`,
+    }));
+    const [section] = searchSections("gen_00030", imageItems(many, "gen_00030"));
+    expect(section.items).toHaveLength(6);
+    expect(section.items[5]).toMatchObject({ label: "All files matching “gen_00030”", href: "/?name=gen_00030" });
+    // A few hits are all shown already: no such row.
+    expect(imageItems(many.slice(0, 3), "gen_00030")).toHaveLength(3);
+  });
 });

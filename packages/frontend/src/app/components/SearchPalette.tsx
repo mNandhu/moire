@@ -110,6 +110,10 @@ function SearchBody({ onClose }: { onClose: () => void }) {
     placeholderData: keepPreviousData,
   });
   const imageHits = query.trim().length >= 2 ? images.data : undefined;
+  // The "All files matching" row names the text the hits answer: none while
+  // they are still the last text's (typing ahead of the debounce, or the
+  // previous answer held while the new one loads).
+  const allFilesFor = imageQuery === query.trim() && !images.isPlaceholderData ? imageQuery : "";
   const loading = [characters, tags, workflows, batches, libraries, loras, embeddings, models].some((q) => q.isLoading);
 
   const items = useMemo(
@@ -120,13 +124,13 @@ function SearchBody({ onClose }: { onClose: () => void }) {
       ...groupItems(groups.data),
       ...workflowItems(workflows.data ?? NONE),
       ...generationItems(batches.data ?? NONE),
-      ...imageItems(imageHits ?? NONE),
+      ...imageItems(imageHits ?? NONE, allFilesFor),
       ...libraryItems(libraries.data ?? NONE),
       ...resourceItems("loras", loras.data ?? NONE),
       ...resourceItems("embeddings", embeddings.data ?? NONE),
       ...resourceItems("checkpoints", (models.data ?? NONE).map((m) => ({ name: m.model, count: m.count }))),
     ],
-    [characters.data, tags.data, groups.data, workflows.data, batches.data, imageHits, libraries.data, loras.data, embeddings.data, models.data],
+    [characters.data, tags.data, groups.data, workflows.data, batches.data, imageHits, allFilesFor, libraries.data, loras.data, embeddings.data, models.data],
   );
   const sections = useMemo(() => searchSections(query, items), [query, items]);
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
