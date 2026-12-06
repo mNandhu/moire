@@ -564,7 +564,13 @@ export default function ImageView() {
             <div className="h-8 w-8 rounded-full border-2 border-white/25 border-t-white/90 animate-spin" />
           </div>
         </div>
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-between px-2">
+        {/* Above the image (z-10), and clear of the panel where it slides
+            over the stage. */}
+        <div
+          className={`pointer-events-none absolute inset-0 z-30 flex items-center justify-between px-2 ${
+            infoOpen && !phone ? "sm:max-lg:right-[380px]" : ""
+          }`}
+        >
           <button
             disabled={index <= 0}
             onClick={goPrev}
@@ -584,7 +590,9 @@ export default function ImageView() {
         </div>
         {stripPossible && (
           <div
-            className="absolute bottom-0 right-0 z-40 flex items-center gap-1 pl-2 pr-1"
+            className={`absolute bottom-0 right-0 z-40 flex items-center gap-1 pl-2 pr-1 ${
+              infoOpen && !phone ? "sm:max-lg:right-[380px]" : ""
+            }`}
             style={stripShown ? { left: 0, height: FILMSTRIP_ROOM } : { height: 32 }}
           >
             {stripShown && (

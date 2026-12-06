@@ -294,6 +294,28 @@ test("shuffle orders the gallery at random and Reshuffle deals a new order", asy
   await expect.poll(firstIds).not.toEqual(before);
 });
 
+test("on a tablet the view's arrows stay clickable beside the image and the details panel", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.goto("/");
+  await page.locator('[data-tile-index="1"]').click();
+  await viewOpened(page);
+  const arrows = [
+    page.getByRole("button", { name: "Previous", exact: true }),
+    page.getByRole("button", { name: "Next", exact: true }),
+  ];
+  const showDetails = page.getByRole("button", { name: "Show details" });
+  const collapse = page.getByRole("button", { name: "Collapse panel" });
+  // The panel opens as last left: wait for either state before choosing.
+  await expect(showDetails.or(collapse).first()).toBeVisible();
+  if (await showDetails.isVisible()) await showDetails.click();
+  await expect(page.getByRole("region", { name: "Image details" })).toBeInViewport();
+  // A trial click fails when something else (the panel, the image) would take it.
+  for (const arrow of arrows) await arrow.click({ trial: true, timeout: 3000 });
+
+  await collapse.click();
+  for (const arrow of arrows) await arrow.click({ trial: true, timeout: 3000 });
+});
+
 test("Random image opens a random image and steps through more of them", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(tiles).first()).toBeVisible();
