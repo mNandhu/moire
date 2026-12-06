@@ -1,6 +1,7 @@
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, type ReactNode } from "react";
 import { ThumbnailTile } from "./ThumbnailTile";
 import { scrollParent } from "@/lib/dom";
+import { cn } from "@/lib/cn";
 import { imageLoadQueue } from "@/features/images/hooks/useImageLoadSlot";
 import { useMarqueeSelect } from "@/features/images/hooks/useMarqueeSelect";
 import {
@@ -17,10 +18,12 @@ import type { PendingRestore } from "@/features/images/hooks/useScrollRestoratio
 
 interface VirtualizedGridProps {
   items: FeedItem[];
-  selection: Set<string>;
-  onToggle: (id: string) => void;
+  /** Picked tiles. A grid without selection (a character's images) leaves
+   * this, `onToggle` and `selectionMode` out. */
+  selection?: Set<string>;
+  onToggle?: (id: string) => void;
   onOpen: (id: string) => void;
-  selectionMode: boolean;
+  selectionMode?: boolean;
   className?: string;
   getScrollContainer?: () => HTMLElement | null;
   focusedIndex?: number;
@@ -42,7 +45,14 @@ interface VirtualizedGridProps {
   onMarqueeSelect?: (next: Set<string>) => void;
   /** Identifies the feed; a drag under way when it changes is dropped. */
   feedKey?: string;
+  /** A control laid over a tile, beside it rather than inside its open button
+   * (a character page's avatar pin). It sits in a `group/img`, so it can
+   * show on hover with `group-hover/img:`. */
+  tileAction?: (item: FeedItem) => ReactNode;
 }
+
+const NO_SELECTION = new Set<string>();
+const noop = () => {};
 
 /** Longest entrance stagger, so a 200-item page doesn't trickle in for 4s. */
 const MAX_STAGGER_MS = 240;
@@ -63,10 +73,10 @@ const ENTRANCE_WINDOW_MS = 900;
  */
 export function VirtualizedGrid({
   items,
-  selection,
-  onToggle,
+  selection = NO_SELECTION,
+  onToggle = noop,
   onOpen,
-  selectionMode,
+  selectionMode = false,
   className,
   getScrollContainer,
   focusedIndex = -1,
@@ -77,6 +87,7 @@ export function VirtualizedGrid({
   onColumns,
   onMarqueeSelect,
   feedKey,
+  tileAction,
 }: VirtualizedGridProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const virtualContainerRef = useRef<HTMLDivElement>(null);
@@ -165,6 +176,10 @@ export function VirtualizedGrid({
     // Also keep viewport height + wrapperTop reasonably fresh
     const roScroll = new ResizeObserver(() => recomputeLayout(scrollEl));
     roScroll.observe(scrollEl);
+    // The grid's offset moves when content above it grows (a section that
+    // loads after the grid on a character's page) without either box above
+    // resizing. The scroller's own children grow then, so watch those too.
+    for (const child of Array.from(scrollEl.children)) roScroll.observe(child);
 
     scrollEl.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
@@ -339,9 +354,11 @@ export function VirtualizedGrid({
                   was every tile on screen, on every reload and every return
                   from the image view. */}
               <div
-                className={
-                  entering ? "h-full w-full motion-safe:animate-fade-in" : "h-full w-full"
-                }
+                className={cn(
+                  "h-full w-full",
+                  entering && "motion-safe:animate-fade-in",
+                  tileAction && "group/img relative",
+                )}
                 style={{
                   animationDelay: entering
                     ? `${Math.min(
@@ -365,6 +382,7 @@ export function VirtualizedGrid({
                   peekQuery={peekQuery}
                   focused={tile.index === focusedIndex}
                 />
+                {tileAction?.(tile.item)}
               </div>
             </div>
           );

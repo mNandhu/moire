@@ -206,7 +206,6 @@ export function TagPanel({
           noun="cover"
           count={detail.count}
           pageSize={PICK_PAGE}
-          variant="panel"
         />
       )}
 

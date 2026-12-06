@@ -6,26 +6,12 @@ import { useOpenImage } from "@/features/images/hooks/useOpenImage";
 import { usePinCover } from "@/features/characters/hooks/usePinCover";
 import type { Filters } from "@/features/images/lib/imageFilter";
 
-// The side panel's strip is a narrow 3-wide grid; the page's is wider.
-const LOOKS = {
-  panel: {
-    Heading: "h3",
-    grid: "grid grid-cols-3 gap-1",
-    skeletons: 9,
-    more: "mt-1",
-  },
-  page: {
-    Heading: "h2",
-    grid: "grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-6 gap-1.5",
-    skeletons: 12,
-    more: "mt-2",
-  },
-} as const;
-
 /**
- * A tag's or character's own images, newest first. Clicking one opens it in
- * the viewer over the current page, paging through these images; the pin on
- * hover makes it the cover (a person's avatar) of `pinTag`.
+ * A tag's images in the Tags page's side panel, newest first, as a narrow
+ * 3-wide strip of squares. Clicking one opens it in the viewer over the
+ * current page, paging through these images; the pin on hover makes it the
+ * cover of `pinTag`. The tag's own page uses the gallery's grid instead
+ * (PinnableGallery).
  */
 export function PinnableImageGrid({
   filters,
@@ -35,7 +21,6 @@ export function PinnableImageGrid({
   noun,
   count,
   pageSize,
-  variant,
   onPick,
 }: {
   filters: Filters;
@@ -47,24 +32,22 @@ export function PinnableImageGrid({
   noun: "avatar" | "cover";
   count: number;
   pageSize: number;
-  variant: keyof typeof LOOKS;
   /** Pinning goes through this instead (a character's avatar opens the crop
    * dialog); unpinning stays here. */
   onPick?: (imageId: string) => void;
 }) {
-  const look = LOOKS[variant];
   const { pin, pending } = usePinCover(noun);
   const open = useOpenImage(filters, context);
   const { items, hasNextPage, fetchNextPage, isFetchingNextPage, isLoading } = useImageFeed(filters, pageSize);
 
   return (
     <section>
-      <look.Heading className="text-2xs uppercase tracking-wider text-faint mb-2">
+      <h3 className="text-2xs uppercase tracking-wider text-faint mb-2">
         Images · {count.toLocaleString()}
-      </look.Heading>
-      <div className={look.grid}>
+      </h3>
+      <div className="grid grid-cols-3 gap-1">
         {isLoading &&
-          Array.from({ length: look.skeletons }).map((_, i) => <Skeleton key={i} className="aspect-square rounded" />)}
+          Array.from({ length: 9 }).map((_, i) => <Skeleton key={i} className="aspect-square rounded" />)}
         {items.map((img) => {
           const on = img._id === pinned;
           return (
@@ -94,7 +77,7 @@ export function PinnableImageGrid({
         <Button
           size="sm"
           variant="ghost"
-          className={look.more}
+          className="mt-1"
           onClick={() => void fetchNextPage()}
           disabled={isFetchingNextPage}
         >

@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/Toasts";
 import { MadeWithChips } from "@/features/tags/components/stats/MadeWithChips";
 import { MonthChart } from "@/features/tags/components/stats/MonthChart";
 import { AvatarDialog } from "@/features/characters/components/AvatarDialog";
-import { PinnableImageGrid } from "@/features/tags/components/stats/PinnableImageGrid";
+import { PinnableGallery } from "@/features/tags/components/stats/PinnableGallery";
 import { useOpenImage } from "@/features/images/hooks/useOpenImage";
 import { useCharacters } from "@/features/characters/lib/queries";
 import { CharacterEditDialog } from "@/features/characters/components/CharacterEditDialog";
@@ -44,7 +44,6 @@ import {
 } from "@/features/characters/lib/character";
 import { Tooltip } from "@/components/ui/Tooltip";
 
-const PAGE = 48;
 const SIGNATURE = 16;
 
 
@@ -139,14 +138,24 @@ export default function CharacterPage({ route = "character" }: { route?: "charac
         ) : (
           <>
             <Profile c={c} accent={colours[0]} person={person} name={name} subtitle={series ?? groupLine} description={description} />
-            <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
-              <div className="space-y-8 min-w-0">
-                {c.best.length > 0 && <BestOf c={c} name={name} />}
-                {person && <CharacterOutfits character={c.tag} name={displayName(c).name} />}
-                {c.made ? <NoImagesYet c={c} /> : <Images c={c} person={person} name={name} />}
+            {/* The sidebar sits beside what's above the images, and the images
+                run the full width below both: a column held for the sidebar
+                beside a grid that scrolls on would be empty past its end. With
+                nothing to sit beside (a tag with no scored images), the
+                sidebar's sections lie across the page in a row. */}
+            {c.best.length > 0 || person ? (
+              <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+                <div className="space-y-8 min-w-0">
+                  {c.best.length > 0 && <BestOf c={c} name={name} />}
+                  {person && <CharacterOutfits character={c.tag} name={displayName(c).name} />}
+                  {c.made && <NoImagesYet c={c} />}
+                </div>
+                <Sidebar c={c} accent={colours[0]} onEdit={() => setEditing(true)} person={person} />
               </div>
-              <Sidebar c={c} accent={colours[0]} onEdit={() => setEditing(true)} person={person} />
-            </div>
+            ) : (
+              <Sidebar c={c} accent={colours[0]} onEdit={() => setEditing(true)} person={person} wide />
+            )}
+            {!c.made && <Images c={c} person={person} name={name} />}
             {editing &&
               (person ? (
                 <CharacterEditDialog open onClose={() => setEditing(false)} c={c} />
@@ -290,8 +299,8 @@ function BestOf({ c, name }: { c: Character; name: string }) {
   );
 }
 
-/** Every image of theirs, newest first; the pin makes one their avatar (a
- * tag's cover). */
+/** Every image of theirs, newest first, in the gallery's grid; the pin makes
+ * one their avatar (a tag's cover). */
 function Images({ c, person, name }: { c: Character; person: boolean; name: string }) {
   const filters = useMemo(() => characterFilters(c.tag, c.aliases), [c.tag, c.aliases]);
   // A person's new avatar is framed first.
@@ -302,15 +311,13 @@ function Images({ c, person, name }: { c: Character; person: boolean; name: stri
           current={cropping === c.thumb_image_id ? c.focus : null}
           onClose={() => setCropping(null)}
         />}
-      <PinnableImageGrid
+      <PinnableGallery
         filters={filters}
         context={name}
         pinTag={c.tag}
         pinned={c.thumb_image_id}
         noun={person ? "avatar" : "cover"}
         count={c.count}
-        pageSize={PAGE}
-        variant="page"
         onPick={person ? setCropping : undefined}
       />
     </>
@@ -404,7 +411,20 @@ function Recipe({ c, onEdit }: { c: Character; onEdit: () => void }) {
 }
 
 /** Who they appear with (for a tag: which characters carry it), what they were made with, when, and how rated. */
-function Sidebar({ c, accent, onEdit, person }: { c: Character; accent?: string; onEdit: () => void; person: boolean }) {
+function Sidebar({
+  c,
+  accent,
+  onEdit,
+  person,
+  wide = false,
+}: {
+  c: Character;
+  accent?: string;
+  onEdit: () => void;
+  person: boolean;
+  /** Laid across the page, its sections side by side, not down a column. */
+  wide?: boolean;
+}) {
   const { data: everyone } = useCharacters();
   const { data: signatures } = useSignatures();
   const workflows = useMemo(
@@ -415,7 +435,7 @@ function Sidebar({ c, accent, onEdit, person }: { c: Character; accent?: string;
   const ratings = RATINGS.filter((r) => c.ratings[r]);
 
   return (
-    <aside className="space-y-6">
+    <aside className={wide ? "grid gap-6 sm:grid-cols-2 lg:grid-cols-4 items-start" : "space-y-6"}>
       {person && <Recipe c={c} onEdit={onEdit} />}
       {c.with.length > 0 && (
         <section>

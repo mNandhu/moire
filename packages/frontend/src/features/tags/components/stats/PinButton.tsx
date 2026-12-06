@@ -12,12 +12,14 @@ export function PinButton({
   disabled,
   noun,
   onClick,
+  className,
 }: {
   on: boolean;
   pending: boolean;
   disabled: boolean;
   noun: "avatar" | "cover";
   onClick: () => void;
+  className?: string;
 }) {
   return (
     <button
@@ -33,6 +35,7 @@ export function PinButton({
           ? "bg-brand-500 text-white"
           : "bg-black/60 text-white/85 hover:text-white opacity-0 group-hover/img:opacity-100 focus-visible:opacity-100",
         disabled && !pending && !on && "group-hover/img:opacity-40",
+        className,
       )}
     >
       <Pin size={12} />
@@ -41,9 +44,14 @@ export function PinButton({
 }
 
 /** Dims a tile behind a spinner while its pin is in flight. */
-export function PendingVeil() {
+export function PendingVeil({ className }: { className?: string }) {
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50">
+    <div
+      className={cn(
+        "pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50",
+        className,
+      )}
+    >
       <Loader2 size={20} className="animate-spin text-white" />
     </div>
   );
