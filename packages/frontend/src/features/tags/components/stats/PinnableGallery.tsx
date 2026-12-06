@@ -102,11 +102,9 @@ export function PinnableGallery({
   const { reserve, overSidebar, width } = useBesideReserve(beside, sectionRef, hostRef);
   // Beside the sidebar, the zoom ends over the first row's last tile, not at
   // the sidebar's edge (the tiles end short of it by a part of a column).
-  const headerPad = overSidebar
-    ? reserve
-      ? width - firstRowRight(width, density.density, reserve)
-      : overSidebar
-    : 0;
+  // With no tile beside it (every column starts below), it keeps clear of it.
+  const rowRight = reserve ? firstRowRight(width, density.density, reserve) : width;
+  const headerPad = !overSidebar ? 0 : rowRight < width ? width - rowRight : overSidebar;
 
   return (
     <section ref={sectionRef}>

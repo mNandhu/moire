@@ -297,8 +297,9 @@ describe("reservedStarts", () => {
     expect(reservedStarts(4, 100, 10, 430, { width: 150, height: 0 })).toBeUndefined();
   });
 
-  it("ignores a block every column would reach into", () => {
-    expect(reservedStarts(1, 100, 10, 100, { width: 50, height: 500 })).toBeUndefined();
+  it("starts every column below a block none clears", () => {
+    expect(reservedStarts(1, 100, 10, 100, { width: 50, height: 500 })).toEqual([500]);
+    expect(firstRowRight(100, 0, { width: 50, height: 500 })).toBe(100);
   });
 
   it("packs tiles into the free columns until they pass the block", () => {

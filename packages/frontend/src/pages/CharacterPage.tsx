@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Copy, ExternalLink, Pencil, Tag as TagIcon, UserRound, Wand2 } from "lucide-react";
 import { PageHeader } from "@/app/components/PageHeader";
@@ -67,6 +67,7 @@ export default function CharacterPage({ route = "character" }: { route?: "charac
   const { data: c, isError, isLoading } = useCharacterPage(tag);
   const [editing, setEditing] = useState(false);
   const sidebarRef = useRef<HTMLDivElement>(null);
+  const sidebarHeight = useHeight(sidebarRef, !!c);
   const person = c ? isCharacter(c) : route === "character";
 
   // A bare name (`furina`) answers with the full one, and a tag that is (or
@@ -145,7 +146,10 @@ export default function CharacterPage({ route = "character" }: { route?: "charac
                 start below its foot. A column held for a tall sidebar beside
                 a grid that scrolls on would sit empty, or push the images
                 out of view. On a narrow screen it's in the flow, above them. */}
-            <div className="relative flex flex-col gap-8">
+            {/* At least the sidebar's height: laid over the edge it adds none,
+                and with no grid under it (no images yet, or still loading)
+                it would hang past the page's end. */}
+            <div className="relative flex flex-col gap-8" style={{ minHeight: sidebarHeight || undefined }}>
               {(c.best.length > 0 || person) && (
                 <div className="space-y-8 min-w-0 lg:pr-[22rem]">
                   {c.best.length > 0 && <BestOf c={c} name={name} />}
@@ -169,6 +173,21 @@ export default function CharacterPage({ route = "character" }: { route?: "charac
       </div>
     </>
   );
+}
+
+/** An element's height, kept current; 0 until `ready` puts it on the page. */
+function useHeight(ref: RefObject<HTMLElement | null>, ready: boolean) {
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!ready || !el) return;
+    const measure = () => setHeight(Math.ceil(el.getBoundingClientRect().height));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, ready]);
+  return height;
 }
 
 function Avatar({ c, size, accent }: { c: Character; size: string; accent?: string }) {

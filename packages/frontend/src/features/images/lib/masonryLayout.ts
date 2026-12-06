@@ -235,8 +235,8 @@ export type Reserve = { width: number; height: number };
 /**
  * Each column's starting y for packColumns: a column reaching into `reserve`
  * starts below it, the rest at the top, so the grid flows round the block and
- * fills the space under it. No reserve, or one every column would reach into
- * (too narrow to flow beside it), starts them all at 0.
+ * fills the space under it. Too narrow for any column beside it, every column
+ * starts below it. No reserve starts them all at 0.
  */
 export function reservedStarts(
   cols: number,
@@ -250,14 +250,15 @@ export function reservedStarts(
   const starts = Array.from({ length: cols }, (_, c) =>
     c * (colWidth + gap) + colWidth > edge ? reserve.height : 0,
   );
-  return starts.some((y) => y === 0) ? starts : undefined;
+  return starts;
 }
 
 /**
  * Where the grid's first row ends on the right: the right edge of the last
  * column starting at the top (one under a `reserve` starts below it), packed
  * as VirtualizedGrid packs `width` at `density`. For lining up a control above
- * the grid with its last top tile.
+ * the grid with its last top tile. `width` when no column starts at the top
+ * (or there is no reserve).
  */
 export function firstRowRight(width: number, density: number, reserve: Reserve | null | undefined): number {
   const cols = gridColumns(width, density);
@@ -266,7 +267,7 @@ export function firstRowRight(width: number, density: number, reserve: Reserve |
   const starts = reservedStarts(cols, colWidth, gap, width, reserve);
   if (!starts) return width;
   const last = starts.lastIndexOf(0);
-  return last * (colWidth + gap) + colWidth;
+  return last < 0 ? width : last * (colWidth + gap) + colWidth;
 }
 
 /**
