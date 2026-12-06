@@ -123,6 +123,45 @@ def test_parse_drops_malformed_entries():
     assert got == {"a_b": ("c", "g", ()), "e": ("c", "g", ())}
 
 
+def test_body_part_filed_as_a_count_goes_by_its_body_group():
+    count = "image_composition_and_style"
+    got = attire.parse(
+        {
+            "tags": {
+                "shoulders": {
+                    "category": count,
+                    "group": "character_count",
+                    # Sorted as the build writes it: the generic group last.
+                    "also": ["body/shoulders_tags", "body/body_parts"],
+                },
+                "faceless": {
+                    "category": count,
+                    "group": "character_count",
+                    "also": ["body/face_tags"],
+                },
+            }
+        }
+    )
+    assert got["shoulders"] == (
+        "body",
+        "shoulders_tags",
+        ("body/body_parts", f"{count}/character_count"),
+    )
+    only_generic = attire.parse(
+        {
+            "tags": {
+                "x": {
+                    "category": count,
+                    "group": "character_count",
+                    "also": ["body/body_parts"],
+                }
+            }
+        }
+    )
+    assert only_generic["x"][:2] == ("body", "body_parts")
+    assert got["faceless"][1] == "character_count"
+
+
 def test_committed_list_is_well_formed():
     doc = json.loads(attire.TAG_GROUPS_PATH.read_text(encoding="utf-8"))
     assert list(doc["tags"]) == sorted(doc["tags"])

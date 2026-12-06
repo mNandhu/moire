@@ -340,6 +340,17 @@ def _entries(tags: object) -> dict[str, Entry]:
             continue
         if not (isinstance(also, list) and all(isinstance(a, str) for a in also)):
             also = []
+        # Danbooru files a body part or two under character count first;
+        # filed there, they'd show as a count. (Face tags are expressions:
+        # `faceless` stays.)
+        # The specific body group over the generic `body_parts`.
+        body = sorted(
+            (a for a in also if a.startswith("body/") and a != "body/face_tags"),
+            key=lambda a: a == "body/body_parts",
+        )
+        if group == "character_count" and body:
+            also = [a for a in also if a != body[0]] + [f"{category}/{group}"]
+            category, group = body[0].split("/", 1)
         out[tag_key(name)] = (category, group, tuple(also))
     return out
 
