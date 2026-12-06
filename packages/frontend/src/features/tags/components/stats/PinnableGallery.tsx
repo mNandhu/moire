@@ -7,7 +7,7 @@ import { useImageFeed } from "@/features/images/hooks/useImageFeed";
 import { useOpenImage } from "@/features/images/hooks/useOpenImage";
 import { usePinCover } from "@/features/characters/hooks/usePinCover";
 import { scrollParent } from "@/lib/dom";
-import { FETCH_AHEAD_PX, type Reserve } from "@/features/images/lib/masonryLayout";
+import { FETCH_AHEAD_PX, firstRowRight, type Reserve } from "@/features/images/lib/masonryLayout";
 import { PAGE_LIMIT, type FeedItem, type Filters } from "@/features/images/lib/imageFilter";
 import { PendingVeil, PinButton } from "./PinButton";
 
@@ -99,7 +99,14 @@ export function PinnableGallery({
 
   const sectionRef = useRef<HTMLElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
-  const { reserve, headerPad } = useBesideReserve(beside, sectionRef, hostRef);
+  const { reserve, overSidebar, width } = useBesideReserve(beside, sectionRef, hostRef);
+  // Beside the sidebar, the zoom ends over the first row's last tile, not at
+  // the sidebar's edge (the tiles end short of it by a part of a column).
+  const headerPad = overSidebar
+    ? reserve
+      ? width - firstRowRight(width, density.density, reserve)
+      : overSidebar
+    : 0;
 
   return (
     <section ref={sectionRef}>
@@ -138,18 +145,20 @@ const BESIDE_GAP = 32;
 
 /**
  * Where the sidebar sits over the grid: the block the grid flows round
- * (`reserve`, measured from the grid's top-right corner) and how far the
- * heading row keeps clear of it (`headerPad`, 0 once the sidebar ends above
- * it). Nothing while the sidebar is in the flow (a narrow screen).
+ * (`reserve`, measured from the grid's top-right corner), how far the heading
+ * row must keep clear of it (`overSidebar`, 0 once the sidebar ends above it)
+ * and the grid's width. Nothing while the sidebar is in the flow (a narrow
+ * screen).
  */
 function useBesideReserve(
   beside: RefObject<HTMLElement | null> | undefined,
   sectionRef: RefObject<HTMLElement | null>,
   hostRef: RefObject<HTMLDivElement | null>,
 ) {
-  const [state, setState] = useState<{ reserve: Reserve | null; headerPad: number }>({
+  const [state, setState] = useState<{ reserve: Reserve | null; overSidebar: number; width: number }>({
     reserve: null,
-    headerPad: 0,
+    overSidebar: 0,
+    width: 0,
   });
 
   useLayoutEffect(() => {
@@ -158,7 +167,7 @@ function useBesideReserve(
     const host = hostRef.current;
     if (!aside || !section || !host) return;
     const measure = () => {
-      let next: typeof state = { reserve: null, headerPad: 0 };
+      let next: typeof state = { reserve: null, overSidebar: 0, width: host.clientWidth };
       if (getComputedStyle(aside).position === "absolute") {
         const side = aside.getBoundingClientRect();
         const box = section.getBoundingClientRect();
@@ -166,12 +175,14 @@ function useBesideReserve(
         const height = Math.round(side.bottom + BESIDE_GAP - host.getBoundingClientRect().top);
         next = {
           reserve: height > 0 ? { width, height } : null,
-          headerPad: side.bottom + BESIDE_GAP > box.top ? width : 0,
+          overSidebar: side.bottom + BESIDE_GAP > box.top ? width : 0,
+          width: host.clientWidth,
         };
       }
       // Only a real change: the grid's own growth calls this again.
       setState((prev) =>
-        prev.headerPad === next.headerPad &&
+        prev.overSidebar === next.overSidebar &&
+        prev.width === next.width &&
         prev.reserve?.width === next.reserve?.width &&
         prev.reserve?.height === next.reserve?.height
           ? prev

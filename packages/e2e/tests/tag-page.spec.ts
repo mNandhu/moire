@@ -31,6 +31,12 @@ test("a tag's page shows its images in the gallery grid, zooms, pins a cover and
     expect(boxes.some((b) => b.top < sideBottom)).toBe(true);
     for (const b of boxes) expect(b.right <= side.x || b.top >= sideBottom || b.bottom <= side.y).toBe(true);
 
+    // The zoom ends over the first row's last tile.
+    const firstTop = Math.min(...boxes.map((b) => b.top));
+    const rowRight = Math.max(...boxes.filter((b) => b.top - firstTop < 1).map((b) => b.right));
+    const zoom = (await page.getByRole("button", { name: "Larger thumbnails" }).boundingBox())!;
+    expect(Math.abs(zoom.x + zoom.width - rowRight)).toBeLessThan(2);
+
     // The gallery's zoom: larger thumbnails pack fewer, wider tiles.
     const before = (await tiles.first().boundingBox())!.width;
     await page.getByRole("button", { name: "Larger thumbnails" }).click();

@@ -14,6 +14,7 @@ import {
   lowerBoundByBottom,
   packColumns,
   reservedStarts,
+  firstRowRight,
   visibleSlice,
   LOAD_AHEAD_PX,
   SCROLL_STEP_PX,
@@ -310,5 +311,21 @@ describe("reservedStarts", () => {
       [0, 210],
       [110, 250],
     ]);
+  });
+});
+
+describe("firstRowRight", () => {
+  it("is the grid's right edge with nothing laid over it", () => {
+    expect(firstRowRight(1200, 2, null)).toBe(1200);
+  });
+
+  it("ends at the last column clear of the block", () => {
+    const cols = gridColumns(1200, 2);
+    const gap = gapForDensity(2);
+    const w = columnWidth(1200, cols, gap);
+    const starts = reservedStarts(cols, w, gap, 1200, { width: 400, height: 300 })!;
+    const last = starts.lastIndexOf(0);
+    expect(firstRowRight(1200, 2, { width: 400, height: 300 })).toBe(last * (w + gap) + w);
+    expect(firstRowRight(1200, 2, { width: 400, height: 300 })).toBeLessThanOrEqual(800);
   });
 });

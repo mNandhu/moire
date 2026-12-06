@@ -254,6 +254,22 @@ export function reservedStarts(
 }
 
 /**
+ * Where the grid's first row ends on the right: the right edge of the last
+ * column starting at the top (one under a `reserve` starts below it), packed
+ * as VirtualizedGrid packs `width` at `density`. For lining up a control above
+ * the grid with its last top tile.
+ */
+export function firstRowRight(width: number, density: number, reserve: Reserve | null | undefined): number {
+  const cols = gridColumns(width, density);
+  const gap = gapForDensity(density);
+  const colWidth = columnWidth(width, cols, gap);
+  const starts = reservedStarts(cols, colWidth, gap, width, reserve);
+  if (!starts) return width;
+  const last = starts.lastIndexOf(0);
+  return last * (colWidth + gap) + colWidth;
+}
+
+/**
  * Index of the first tile in a column whose *bottom* reaches y. Columns are
  * sorted by ascending y and tiles don't overlap, so the predicate is monotonic
  * and a binary search is valid.
