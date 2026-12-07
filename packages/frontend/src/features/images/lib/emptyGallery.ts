@@ -1,15 +1,13 @@
 // What the gallery says, and offers, when the feed comes back empty. Pure.
 
-import { DEFAULT_FILTERS, hasClearableFilter, searchTermCount, withoutFilters, type Filters } from "./imageFilter";
+import { hasClearableFilter, withoutFilters, type Filters } from "./imageFilter";
 
-/** `f` without the search box's terms (tags, patterns, characters, loras,
- * embeddings, outfits, file names, prompt text); filters and the library stay. Pure. */
+/** `f` without the search query; filters and the library stay. Pure. */
 export function withoutSearch(f: Filters): Filters {
-  const { tags, tagMatch, character, lora, embedding, outfit, name, promptText, logic } = DEFAULT_FILTERS;
-  return { ...f, tags, tagMatch, character, lora, embedding, outfit, name, promptText, logic };
+  return { ...f, q: "" };
 }
 
-const hasSearch = (f: Filters) => searchTermCount(f) > 0;
+const hasSearch = (f: Filters) => f.q.trim() !== "";
 
 export type EmptyAction = { kind: "allLibraries" | "clearFilters" | "clearSearch" | "libraries"; label: string; next?: Filters };
 

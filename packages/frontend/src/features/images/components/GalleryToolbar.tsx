@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type Dispatch, type Ref, type SetStateAction } from "react";
+import type { Dispatch, Ref, SetStateAction } from "react";
 import {
   Check,
   CheckSquare,
@@ -14,25 +14,12 @@ import {
   Tags,
 } from "lucide-react";
 import type { Filters } from "@/features/images/lib/imageFilter";
-import { keepOrder, searchTerms, withSearchTerms } from "@/features/tags/lib/searchTerms";
 import type { FilterOptions } from "@/features/images/hooks/useFilterOptions";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { SortControl, SORT_OPTIONS } from "./SortControl";
-import { TagSearchInput } from "@/features/tags/components/TagSearchInput";
-
-const CHIP_ORDER_KEY = "moire.gallery.chipOrder";
-
-/** The chip order this tab last showed, if any. */
-function savedChipOrder(): string[] {
-  try {
-    const v: unknown = JSON.parse(sessionStorage.getItem(CHIP_ORDER_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((t): t is string => typeof t === "string") : [];
-  } catch {
-    return [];
-  }
-}
+import { QueryInput } from "./QueryInput";
 
 /**
  * The gallery header's control row: filter toggle, search, sort, grouping
@@ -101,24 +88,6 @@ export function GalleryToolbar({
   reshuffling: boolean;
 }) {
   const { tagOptions, resourceSuggestions, knownOutfits, searchCharacters, searchLibraries, searchContext } = options;
-  const gallery = useMemo(
-    () => ({ characters: searchCharacters, libraries: searchLibraries, quarantined: filters.quarantined }),
-    [searchCharacters, searchLibraries, filters.quarantined],
-  );
-  // The chips in the order they were added (the filter groups them by kind),
-  // kept for the tab's session so a reload doesn't regroup them.
-  const chipOrder = useRef<string[] | null>(null);
-  chipOrder.current ??= savedChipOrder();
-  const terms = keepOrder(chipOrder.current, searchTerms(filters, knownOutfits));
-  chipOrder.current = terms;
-  const termsKey = JSON.stringify(terms);
-  useEffect(() => {
-    try {
-      sessionStorage.setItem(CHIP_ORDER_KEY, termsKey);
-    } catch {
-      // Storage full or off: the order just won't outlive a reload.
-    }
-  }, [termsKey]);
   // Grouping and selection, one definition for the phone menu and the
   // desktop buttons: the same name, icon and on/off state in both.
   const toggles = [
@@ -185,13 +154,17 @@ export function GalleryToolbar({
         )}
       </Button>
       <div className="flex-1 min-w-0">
-        <TagSearchInput
+        <QueryInput
           ref={searchInputRef}
-          value={terms}
-          onChange={(terms) => setFilters(withSearchTerms(filters, terms, searchContext))}
+          q={filters.q}
+          onApply={(q, scope) => setFilters({ ...filters, q, ...scope })}
           suggestions={tagOptions}
           resources={resourceSuggestions}
-          gallery={gallery}
+          characters={searchCharacters}
+          libraries={searchLibraries}
+          outfits={knownOutfits}
+          context={searchContext}
+          quarantined={filters.quarantined}
           placeholder="Search tags, characters, files, libraries…"
           onFocus={onSearchFocus}
         />

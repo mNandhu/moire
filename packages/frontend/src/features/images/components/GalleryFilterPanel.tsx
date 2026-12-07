@@ -8,12 +8,16 @@ import { Picker } from "@/components/ui/Picker";
 import { SizeFilter } from "./SizeFilter";
 import { MadeFilter } from "./MadeFilter";
 import { TagSearchInput } from "@/features/tags/components/TagSearchInput";
+import { term, termsOf, withTerm } from "@/features/images/lib/query";
+
+/** The loras and embeddings the query already names. */
+function namedIn(q: string) {
+  const terms = termsOf(q);
+  const of = (kind: string) => new Set(terms.filter((t) => t.kind === kind).map((t) => t.value));
+  return { lora: of("lora"), embedding: of("embedding") };
+}
 
 const LOGIC_OPTIONS = {
-  tags: [
-    { value: "and", label: "Match all search terms (AND)" },
-    { value: "or", label: "Match any search term (OR)" },
-  ],
   prompt: [
     { value: "and", label: "Match all terms (AND)" },
     { value: "or", label: "Match any term (OR)" },
@@ -76,6 +80,7 @@ export function GalleryFilterPanel({
   onClearSelection: () => void;
 }) {
   const { workflowPickerOptions, modelOptions, loraOptions, embeddingOptions } = options;
+  const inQuery = namedIn(filters.q);
   return (
     <div
       ref={panelRef}
@@ -84,17 +89,6 @@ export function GalleryFilterPanel({
       aria-label="Filters"
     >
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div>
-          <label className="block text-xs font-medium text-muted mb-1.5">
-            Search logic
-          </label>
-          <Picker
-            aria-label="Search logic"
-            value={filters.logic}
-            onChange={(logic) => setFilters({ ...filters, logic: logic as Filters["logic"] })}
-            options={LOGIC_OPTIONS.tags}
-          />
-        </div>
         <div className="md:col-span-2">
           <div className="text-xs font-medium text-muted mb-1.5">
             Show only
@@ -196,10 +190,10 @@ export function GalleryFilterPanel({
             <Picker
               aria-label="LoRA filter"
               value=""
-              placeholder={filters.lora.length ? "Add another LoRA…" : "Add a LoRA…"}
-              onChange={(name) => setFilters({ ...filters, lora: [...filters.lora, name] })}
+              placeholder={inQuery.lora.size ? "Add another LoRA…" : "Add a LoRA…"}
+              onChange={(name) => setFilters({ ...filters, q: withTerm(filters.q, term("lora", name)) })}
               options={loraOptions
-                .filter((l) => !filters.lora.includes(l.name))
+                .filter((l) => !inQuery.lora.has(l.name))
                 .map((l) => ({ value: l.name, label: l.name, hint: l.count.toLocaleString() }))}
               searchable
             />
@@ -211,10 +205,10 @@ export function GalleryFilterPanel({
             <Picker
               aria-label="Embedding filter"
               value=""
-              placeholder={filters.embedding.length ? "Add another embedding…" : "Add an embedding…"}
-              onChange={(name) => setFilters({ ...filters, embedding: [...filters.embedding, name] })}
+              placeholder={inQuery.embedding.size ? "Add another embedding…" : "Add an embedding…"}
+              onChange={(name) => setFilters({ ...filters, q: withTerm(filters.q, term("embedding", name)) })}
               options={embeddingOptions
-                .filter((o) => !filters.embedding.includes(o.name))
+                .filter((o) => !inQuery.embedding.has(o.name))
                 .map((o) => ({ value: o.name, label: o.name, hint: o.count.toLocaleString() }))}
               searchable
             />

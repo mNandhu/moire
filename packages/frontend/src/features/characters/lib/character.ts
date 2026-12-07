@@ -6,6 +6,7 @@ import { ambientPalette } from "@/lib/blurhash";
 import { DEFAULT_FILTERS, type Filters } from "@/features/images/lib/imageFilter";
 import { formatTag, tagName } from "@/features/tags/lib/tags";
 import type { TagDetail } from "@/features/tags/lib/tagBrowse";
+import { term, termText } from "@/features/images/lib/query";
 
 /** `/tags/character`: a character page, under the name the page uses. */
 export type CharacterPage = Omit<TagDetail, "loras" | "focus"> & {
@@ -111,7 +112,7 @@ export function displayName(c: {
  * the search box's character term (the server resolves its names), so the
  * gallery shows it as the character chip a search for them would. */
 export function characterFilters(tag: string): Filters {
-  return { ...DEFAULT_FILTERS, character: [tag] };
+  return { ...DEFAULT_FILTERS, q: termText(term("character", tag)) };
 }
 
 /** How far around the face an avatar shows: the face's size times this. */

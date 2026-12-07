@@ -14,6 +14,7 @@ import { galleryHref, imageHref } from "@/features/images/lib/imageFilter";
 import type { BrowseTag } from "@/features/tags/lib/tagBrowse";
 import { groupHref, groupOptions, type TagGroups } from "@/features/tags/lib/tagGroups";
 import type { BatchSummary, Generator } from "@/features/generate/lib/generate";
+import { term, termText } from "@/features/images/lib/query";
 
 export type SearchGroup =
   | "pages"
@@ -167,7 +168,7 @@ export function imageItems(rows: readonly ImageHit[], query = ""): SearchItem[] 
             group: "images",
             label: `All files matching “${query}”`,
             also: [query],
-            href: galleryHref({ name: [query] }),
+            href: galleryHref({ q: termText(term("file", query)) }),
             last: true,
           },
         ]
@@ -208,7 +209,11 @@ export function resourceItems(
     label: r.name,
     hint: count(r.count),
     href: galleryHref(
-      group === "loras" ? { lora: [r.name] } : group === "embeddings" ? { embedding: [r.name] } : { model: r.name },
+      group === "loras"
+        ? { q: termText(term("lora", r.name)) }
+        : group === "embeddings"
+          ? { q: termText(term("embedding", r.name)) }
+          : { model: r.name },
     ),
   }));
 }

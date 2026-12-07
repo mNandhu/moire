@@ -16,7 +16,7 @@ import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useSignatures } from "@/features/metadata/lib/rules";
-import { DEFAULT_FILTERS, galleryHref } from "@/features/images/lib/imageFilter";
+import { DEFAULT_FILTERS, galleryHref, type Filters } from "@/features/images/lib/imageFilter";
 import { updateCharacter } from "@/features/tags/lib/tagMutations";
 import { characterHref, tagHref } from "@/features/characters/lib/character";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
@@ -28,11 +28,13 @@ import { danbooruWikiUrl, formatTag, onDanbooru } from "@/features/tags/lib/tags
 import { groupWorkflows, formatUsedRange } from "@/features/metadata/lib/workflows";
 import {
   galleryTag,
+  tagTerm,
   renamableTags,
   tagWorkflows,
   type TagSource,
   weightSpreadText,
 } from "@/features/tags/lib/tagBrowse";
+import { termText } from "@/features/images/lib/query";
 
 const PICK_PAGE = 30; // a 3-wide grid: ten rows a page
 const RELATED = 12;
@@ -79,7 +81,7 @@ export function TagPanel({
   // The tag's mosaic, pinned cover first. Pinning a new cover refreshes it
   // (usePinCover).
   const sampleId = galleryTag(tag, source);
-  const imageFilters = useMemo(() => ({ ...DEFAULT_FILTERS, tags: [sampleId] }), [sampleId]);
+  const imageFilters = useMemo<Filters>(() => ({ ...DEFAULT_FILTERS, q: termText(tagTerm(tag, source)) }), [tag, source]);
   const { data: samples } = useTagSamples(sampleId);
   const share = (n: number) => `${Math.round((n / (detail?.count || 1)) * 100)}%`;
   const qc = useQueryClient();
@@ -158,7 +160,7 @@ export function TagPanel({
       )}
 
       <div className="flex flex-wrap gap-2">
-        <ButtonLink size="sm" variant="primary" to={galleryHref({ tags: [galleryTag(tag, source)] })}>
+        <ButtonLink size="sm" variant="primary" to={galleryHref({ q: termText(tagTerm(tag, source)) })}>
           <ExternalLink size={14} /> Open in gallery
         </ButtonLink>
         {detail?.category === "character" ? (

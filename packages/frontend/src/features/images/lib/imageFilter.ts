@@ -134,8 +134,10 @@ export type FeedSort = "newest" | "oldest" | "top" | "shuffle";
 const SORTS: readonly FeedSort[] = ["newest", "oldest", "top", "shuffle"];
 
 export type Filters = {
-  tags: string[];
-  logic: TagLogic;
+  /** The search box's query (features/images/lib/query.ts): tags, patterns,
+   * characters, loras, embeddings, outfits, file names and prompt text under
+   * AND / OR / NOT, as the viewer wrote it. Empty: no search. */
+  q: string;
   libraryId?: string;
   noTags: boolean;
   noAiTags: boolean;
@@ -149,27 +151,6 @@ export type Filters = {
   promptTerms: string[];
   promptLogic: TagLogic;
   model?: string;
-  /** Loras the image used, every one (gen.loras). Search terms: they show
-   * as `lora:name` chips in the search box (see searchTerms). */
-  lora: string[];
-  /** Embeddings either of its prompts used, every one (gen.embeddings);
-   * `embedding:name` chips in the search box. */
-  embedding: string[];
-  /** Outfits the image wears, each (most of its tags): saved outfit ids, or
-   * `default:<character>`. `outfit:Name` chips in the search box. */
-  outfit: string[];
-  /** Characters, each (any of their names, from any source): their tags.
-   * `character:name` chips in the search box. */
-  character: string[];
-  /** Tag patterns, each: any tag whose name matches (`*` any run of
-   * letters; none means "contains"). Chips as typed (`sakura*`). */
-  tagMatch: string[];
-  /** File names (the path inside the library) holding each of these;
-   * `file:text` chips in the search box. */
-  name: string[];
-  /** Text the positive prompt holds, each (either spelling: `_` is a
-   * space); `in-prompt:text` chips in the search box. */
-  promptText: string[];
   /** Size presets ("2:3"): the image's shape is any of them. Matched by
    * ratio, so upscales count (services/images/shapes.py). */
   shape: string[];
@@ -208,8 +189,7 @@ export type Filters = {
 };
 
 export const DEFAULT_FILTERS: Filters = {
-  tags: [],
-  logic: "and",
+  q: "",
   libraryId: undefined,
   noTags: false,
   noAiTags: false,
@@ -218,13 +198,6 @@ export const DEFAULT_FILTERS: Filters = {
   promptTerms: [],
   promptLogic: "and",
   model: undefined,
-  lora: [],
-  embedding: [],
-  outfit: [],
-  character: [],
-  tagMatch: [],
-  name: [],
-  promptText: [],
   shape: [],
   minW: undefined,
   maxW: undefined,
@@ -275,20 +248,10 @@ export function normalizeFilters(f: Filters): Filters {
   return { ...f, aiTagged, workflow, minScore, unscored, unviewedDays, madeTo };
 }
 
-/**
- * Read an Image filter out of URL search params.
- *
- * Back-compat: accepts the legacy singular `tag` param as well as `tags`.
- * serializeFilters always emits `tags`, so simply re-pushing a parsed filter
- * migrates a legacy URL; no separate migration step needed.
- */
+/** Read an Image filter out of URL search params. */
 export function parseFilters(sp: URLSearchParams): Filters {
-  const tags = sp.getAll("tags");
-  const legacy = sp.getAll("tag");
-  const logic = sp.get("logic");
   return normalizeFilters({
-    tags: tags.length ? tags : legacy,
-    logic: logic === "or" ? "or" : "and",
+    q: (sp.get("q") ?? "").trim(),
     libraryId: sp.get("library_id") || undefined,
     noTags: sp.get("no_tags") === "1",
     noAiTags: sp.get("no_ai_tags") === "1",
@@ -297,15 +260,6 @@ export function parseFilters(sp: URLSearchParams): Filters {
     promptTerms: sp.getAll("pterms"),
     promptLogic: sp.get("plogic") === "or" ? "or" : "and",
     model: sp.get("model") || undefined,
-    lora: sp.getAll("lora").filter(Boolean),
-    embedding: sp.getAll("embedding").filter(Boolean),
-    outfit: sp.getAll("outfit").filter(Boolean),
-    character: sp.getAll("character").filter(Boolean),
-    // Two letters at least, as the server asks (`a*` would be refused).
-    tagMatch: sp.getAll("tag_match").filter((p) => p.replace(/\*/g, "").trim().length >= 2),
-    name: sp.getAll("name").filter(Boolean),
-    // Underscores are spaces: only those is nothing, which the server refuses.
-    promptText: sp.getAll("ptext").filter((p) => p.replace(/_/g, " ").trim()),
     shape: sp.getAll("shape").filter(Boolean),
     minW: numOrUndef(sp.get("min_w")),
     maxW: numOrUndef(sp.get("max_w")),
@@ -344,9 +298,7 @@ function numOrUndef(v: string | null): number | undefined {
 export function serializeFilters(f: Filters): URLSearchParams {
   const filters = normalizeFilters(f);
   const sp = new URLSearchParams();
-  filters.tags.forEach((t) => sp.append("tags", t));
-  // "and" is the default on both ends, so only "or" is written.
-  if (filters.logic === "or") sp.set("logic", "or");
+  if (filters.q.trim()) sp.set("q", filters.q.trim());
   if (filters.libraryId) sp.set("library_id", filters.libraryId);
   if (filters.noTags) sp.set("no_tags", "1");
   if (filters.noAiTags) sp.set("no_ai_tags", "1");
@@ -356,13 +308,6 @@ export function serializeFilters(f: Filters): URLSearchParams {
   if (filters.promptTerms.length && filters.promptLogic === "or")
     sp.set("plogic", "or");
   if (filters.model) sp.set("model", filters.model);
-  filters.lora.forEach((n) => sp.append("lora", n));
-  filters.embedding.forEach((n) => sp.append("embedding", n));
-  filters.outfit.forEach((n) => sp.append("outfit", n));
-  filters.character.forEach((n) => sp.append("character", n));
-  filters.tagMatch.forEach((p) => sp.append("tag_match", p));
-  filters.name.forEach((n) => sp.append("name", n));
-  filters.promptText.forEach((p) => sp.append("ptext", p));
   filters.shape.forEach((s) => sp.append("shape", s));
   if (filters.minW != null) sp.set("min_w", String(filters.minW));
   if (filters.maxW != null) sp.set("max_w", String(filters.maxW));
@@ -466,44 +411,23 @@ export function leaveGroupLabel(f: Filters, names: GalleryNames = {}): string {
 }
 
 /** Whether any filter axis is set (vs the empty default feed): whatever the
- * URL codec writes beyond the view settings (order, grouping, and the
- * search's Match any, written only when not the default), so a new axis
+ * URL codec writes beyond the view settings (order, grouping), so a new axis
  * counts as soon as it is serialized. The prompt search's own Match any is
  * written only beside prompt terms, which count anyway. */
 export function hasActiveFilter(f: Filters): boolean {
   const sp = serializeFilters({ ...f, sort: DEFAULT_FILTERS.sort, group: false });
-  sp.delete("logic");
   return sp.toString() !== "";
-}
-
-/** How many terms the search box holds: tags, patterns, characters,
- * loras, embeddings, outfits, file names and prompt text (what Match any
- * ORs). Pure. */
-export function searchTermCount(f: Filters): number {
-  return [f.tags, f.tagMatch, f.character, f.lora, f.embedding, f.outfit, f.name, f.promptText].reduce(
-    (n, l) => n + l.length,
-    0,
-  );
 }
 
 /**
  * `f` with its filters cleared: what "Clear filters" means everywhere. The
- * search box's terms (tags, patterns, characters, loras, embeddings, outfits,
- * file names), the library tab, the order and the
- * grouping aren't filters the viewer set in the panel, so they stay.
+ * search query, the library tab, the order and the grouping aren't filters
+ * the viewer set in the panel, so they stay.
  */
 export function withoutFilters(f: Filters): Filters {
   return {
     ...DEFAULT_FILTERS,
-    tags: f.tags,
-    lora: f.lora,
-    embedding: f.embedding,
-    outfit: f.outfit,
-    character: f.character,
-    tagMatch: f.tagMatch,
-    name: f.name,
-    promptText: f.promptText,
-    logic: f.logic,
+    q: f.q,
     libraryId: f.libraryId,
     sort: f.sort,
     group: f.group,
@@ -574,10 +498,6 @@ export function activeFilterChips(
   }
   if (f.libraryId) {
     add("library", `Library: ${libraryName(f.libraryId) ?? f.libraryId}`, { libraryId: undefined });
-  }
-  const terms = searchTermCount(f);
-  if (f.logic === "or" && terms > 1) {
-    add("logic", `Match any of ${terms} search terms`, { logic: "and" });
   }
   if (f.noTags) add("noTags", "Untagged", { noTags: false });
   if (f.noAiTags) add("noAiTags", "No AI tags", { noAiTags: false });

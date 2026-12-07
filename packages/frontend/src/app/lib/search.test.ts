@@ -74,7 +74,7 @@ describe("search rows", () => {
     expect(w.href).toBe("/generate?workflow=g1");
     expect(generationItems([batch(7, "Hu Tao beach")])[0]).toMatchObject({ href: "/generations/7", hint: "4 images" });
     expect(libraryItems([{ _id: "l1", path: "/pics" }, { _id: "l2", path: "/old", deleting: true }])).toHaveLength(1);
-    expect(resourceItems("loras", [{ name: "detail", count: 2 }])[0].href).toBe("/?lora=detail");
+    expect(resourceItems("loras", [{ name: "detail", count: 2 }])[0].href).toBe("/?q=lora%3Adetail");
     expect(resourceItems("checkpoints", [{ name: "pony", count: 2 }])[0].href).toContain("model=pony");
   });
 });
@@ -143,7 +143,7 @@ describe("imageItems", () => {
     }));
     const [section] = searchSections("gen_00030", imageItems(many, "gen_00030"));
     expect(section.items).toHaveLength(6);
-    expect(section.items[5]).toMatchObject({ label: "All files matching “gen_00030”", href: "/?name=gen_00030" });
+    expect(section.items[5]).toMatchObject({ label: "All files matching “gen_00030”", href: "/?q=file%3Agen_00030" });
     // A few hits are all shown already: no such row.
     expect(imageItems(many.slice(0, 3), "gen_00030")).toHaveLength(3);
   });

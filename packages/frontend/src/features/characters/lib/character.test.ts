@@ -56,8 +56,7 @@ describe("characterHref", () => {
 describe("characterFilters", () => {
   it("is the search box's character term, not raw tags", () => {
     const f = characterFilters("furina_(genshin_impact)");
-    expect(f.character).toEqual(["furina_(genshin_impact)"]);
-    expect(f.tags).toEqual([]);
+    expect(f.q).toBe("character:furina_(genshin_impact)");
   });
 });
 

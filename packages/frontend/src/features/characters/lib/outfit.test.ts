@@ -23,8 +23,8 @@ import { previewText } from "@/features/generate/lib/generateForm";
 import { loadDraft } from "@/features/generate/lib/generateDraft";
 import { formFromBatch, wearingOutfit, withCharacter } from "@/features/generate/lib/remixForm";
 import type { BatchInputs, Outfit, OutfitTag } from "@/features/generate/lib/generate";
-import { DEFAULT_FILTERS } from "@/features/images/lib/imageFilter";
-import { searchTerms, withSearchTerms } from "@/features/tags/lib/searchTerms";
+import { resolveTerm } from "@/features/tags/lib/searchTerms";
+import { term } from "@/features/images/lib/query";
 
 const funeral = pickOf({
   _id: "o1",
@@ -138,12 +138,12 @@ describe("outfits in the composer", () => {
 describe("outfitGalleryHref", () => {
   it("uses the outfit filter, with the character from their page", () => {
     const sp = new URLSearchParams(outfitGalleryHref({ _id: "o1", character: "hu_tao" }, "hu_tao").slice(2));
-    expect([sp.getAll("outfit"), sp.getAll("tags")]).toEqual([["o1"], ["hu_tao"]]);
+    expect(sp.get("q")).toBe("character:hu_tao outfit:o1");
   });
 
   it("names a Default by its character", () => {
     const sp = new URLSearchParams(outfitGalleryHref({ _id: "default", character: "nahida" }).slice(2));
-    expect([sp.getAll("outfit"), sp.getAll("tags")]).toEqual([["default:nahida"], []]);
+    expect(sp.get("q")).toBe("outfit:default:nahida");
   });
 });
 
@@ -154,24 +154,14 @@ describe("outfitsHref", () => {
 });
 
 describe("outfits in the search box", () => {
-  const list = [{ id: "o1", name: "Night out" }];
-  const base = { ...DEFAULT_FILTERS };
-
-  it("shows outfit chips by name and maps them back to ids", () => {
-    const f = { ...base, outfit: ["o1", "default:nahida"] };
-    const terms = searchTerms(f, list);
-    expect(terms).toEqual(["outfit:Night out", "outfit:Default, nahida"]);
-    expect(withSearchTerms(f, terms, { outfits: list }).outfit).toEqual(["o1", "default:nahida"]);
-  });
+  const outfits = [{ id: "o1", name: "Night out" }];
 
   it("resolves a typed outfit name, prefixed or plain, unless it is a tag", () => {
-    expect(withSearchTerms(base, ["outfit:night OUT"], { outfits: list }).outfit).toEqual(["o1"]);
-    const plain = withSearchTerms(base, ["Night out"], { outfits: list });
-    expect([plain.outfit, plain.tags]).toEqual([["o1"], []]);
-    const tag = withSearchTerms(base, ["Night out"], { outfits: list, tags: new Set(["Night_out"]) });
-    expect([tag.outfit, tag.tags]).toEqual([[], ["Night out"]]);
-    // An unknown name is dropped, not searched as an id.
-    expect(withSearchTerms(base, ["outfit:nope"], { outfits: list }).outfit).toEqual([]);
+    expect(resolveTerm(term("outfit", "night_OUT"), { outfits })).toEqual({ term: term("outfit", "o1") });
+    expect(resolveTerm(term("tag", "Night_out"), { outfits })).toEqual({ term: term("outfit", "o1") });
+    expect(resolveTerm(term("tag", "Night_out"), { outfits, tags: new Set(["Night_out"]) })).toEqual({ term: term("tag", "Night_out") });
+    // An unknown name stays as typed; the server says it is unknown.
+    expect(resolveTerm(term("outfit", "nope"), { outfits })).toEqual({ term: term("outfit", "nope") });
   });
 });
 

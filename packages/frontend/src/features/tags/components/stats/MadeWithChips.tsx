@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { galleryHref, type Filters } from "@/features/images/lib/imageFilter";
 import type { TagWorkflow } from "@/features/tags/lib/tagBrowse";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { term, withTerm } from "@/features/images/lib/query";
 
 function ChipRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -64,7 +65,7 @@ export function MadeWithChips({
             return (
               <Chip
                 key={l.name}
-                to={galleryHref({ ...base, lora: [l.name] })}
+                to={galleryHref({ ...base, q: withTerm(base?.q ?? "", term("lora", l.name)) })}
                 detail={[
                   `${l.count.toLocaleString()} images`,
                   strength !== null && `usually at ${strength}`,
@@ -84,7 +85,7 @@ export function MadeWithChips({
           {embeddings.map((e) => (
             <Chip
               key={e.name}
-              to={galleryHref({ ...base, embedding: [e.name] })}
+              to={galleryHref({ ...base, q: withTerm(base?.q ?? "", term("embedding", e.name)) })}
               detail={`${e.count.toLocaleString()} images`}
               label={e.name}
               share={share(e.count)}

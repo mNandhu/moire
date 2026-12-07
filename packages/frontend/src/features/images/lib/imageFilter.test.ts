@@ -33,8 +33,7 @@ describe("Image filter URL round-trip", () => {
 
   it("preserves a fully-populated filter", () => {
     const f: Filters = {
-      tags: ["1girl", "solo"],
-      logic: "or",
+      q: "(1girl or solo) -lora:detail_xl character:hu_tao_(genshin_impact)",
       libraryId: "lib123",
       noTags: false,
       noAiTags: true,
@@ -43,13 +42,6 @@ describe("Image filter URL round-trip", () => {
       promptTerms: ["cyberpunk", "neon"],
       promptLogic: "or",
       model: "sdxl",
-      lora: ["detail_xl", "NahidaXL"],
-      embedding: ["lazypos"],
-      outfit: ["o1", "default:nahida"],
-      character: ["hu_tao_(genshin_impact)"],
-      tagMatch: ["sakura*"],
-      name: ["ComfyUI_001"],
-      promptText: ["quiet lake"],
       shape: ["2:3", "3:4"],
       minW: 512,
       maxW: 2048,
@@ -66,18 +58,13 @@ describe("Image filter URL round-trip", () => {
     expect(roundTrip(f)).toEqual(f);
   });
 
-  it("preserves tag order", () => {
-    const f: Filters = { ...DEFAULT_FILTERS, tags: ["b", "a", "c"] };
-    expect(roundTrip(f).tags).toEqual(["b", "a", "c"]);
+  it("keeps the query as written", () => {
+    const f: Filters = { ...DEFAULT_FILTERS, q: "b  OR a -c" };
+    expect(roundTrip(f).q).toBe("b  OR a -c");
   });
 });
 
 describe("parseFilters", () => {
-  it("defaults logic to 'and' for missing/invalid values", () => {
-    expect(parseFilters(new URLSearchParams()).logic).toBe("and");
-    expect(parseFilters(new URLSearchParams("logic=bogus")).logic).toBe("and");
-  });
-
   it("reads the no_tags / no_ai_tags toggles", () => {
     const f = parseFilters(new URLSearchParams("no_tags=1&no_ai_tags=1"));
     expect(f.noTags).toBe(true);
@@ -92,18 +79,6 @@ describe("parseFilters", () => {
     expect(serializeFilters({ ...DEFAULT_FILTERS, aiTagged: true, noTags: true }).has("ai_tagged")).toBe(false);
   });
 
-  it("migrates the legacy singular `tag` param", () => {
-    const f = parseFilters(new URLSearchParams("tag=cat&tag=dog"));
-    expect(f.tags).toEqual(["cat", "dog"]);
-    // re-serializing emits the modern `tags` param
-    expect(serializeFilters(f).getAll("tags")).toEqual(["cat", "dog"]);
-    expect(serializeFilters(f).getAll("tag")).toEqual([]);
-  });
-
-  it("prefers `tags` over legacy `tag` when both present", () => {
-    const f = parseFilters(new URLSearchParams("tags=new&tag=old"));
-    expect(f.tags).toEqual(["new"]);
-  });
 });
 
 describe("serializeFilters", () => {
@@ -115,7 +90,7 @@ describe("serializeFilters", () => {
   });
 
   it("never includes pagination params", () => {
-    const sp = serializeFilters({ ...DEFAULT_FILTERS, tags: ["x"] });
+    const sp = serializeFilters({ ...DEFAULT_FILTERS, q: "x" });
     expect(sp.has("cursor")).toBe(false);
     expect(sp.has("limit")).toBe(false);
   });
@@ -189,9 +164,9 @@ describe("hasActiveFilter", () => {
 describe("activeFilterChips", () => {
   const f = (patch: Partial<typeof DEFAULT_FILTERS>) => ({ ...DEFAULT_FILTERS, ...patch });
 
-  it("is empty for the default feed, and ignores search tags", () => {
+  it("is empty for the default feed, and ignores the search", () => {
     expect(activeFilterChips(DEFAULT_FILTERS)).toEqual([]);
-    expect(activeFilterChips(f({ tags: ["cat", "dog"] }))).toEqual([]);
+    expect(activeFilterChips(f({ q: "cat or dog" }))).toEqual([]);
   });
 
   it("labels each active filter and removes only that one", () => {
@@ -207,20 +182,6 @@ describe("activeFilterChips", () => {
   it("resolves the library name, falling back to the id", () => {
     expect(activeFilterChips(f({ libraryId: "L1" }), () => "scary")[0].label).toBe("Library: scary");
     expect(activeFilterChips(f({ libraryId: "L1" }))[0].label).toBe("Library: L1");
-  });
-
-  it("counts every kind of search term toward OR mode", () => {
-    expect(activeFilterChips(f({ logic: "or", lora: ["x"] }))).toEqual([]);
-    const [chip] = activeFilterChips(f({ logic: "or", tags: ["a"], lora: ["x"], name: ["y"] }));
-    expect(chip.label).toBe("Match any of 3 search terms");
-  });
-
-  it("only shows OR mode when it changes the result", () => {
-    expect(activeFilterChips(f({ logic: "or", tags: ["a"] }))).toEqual([]);
-    const [chip] = activeFilterChips(f({ logic: "or", tags: ["a", "b"] }));
-    expect(chip.label).toBe("Match any of 2 search terms");
-    expect(chip.without.logic).toBe("and");
-    expect(chip.without.tags).toEqual(["a", "b"]);
   });
 
   it("gives each prompt term its own chip", () => {
@@ -250,40 +211,22 @@ describe("withoutFilters", () => {
   it("clears the panel's filters but keeps the search, tab, order and grouping", () => {
     const f: Filters = {
       ...DEFAULT_FILTERS,
-      tags: ["tokitou_muichirou"],
-      logic: "or",
+      q: "tokitou_muichirou or embedding:lazypos",
       libraryId: "lib1",
       sort: "top",
       group: true,
       noAiTags: true,
       model: "sdxl",
-      embedding: ["lazypos"],
-      character: ["hu_tao"],
-      tagMatch: ["*sakura*"],
-      name: ["ComfyUI"],
     };
     expect(withoutFilters(f)).toEqual({
       ...DEFAULT_FILTERS,
-      tags: ["tokitou_muichirou"],
-      // embeddings, characters, patterns and file names are search terms too: they stay
-      embedding: ["lazypos"],
-      character: ["hu_tao"],
-      tagMatch: ["*sakura*"],
-      name: ["ComfyUI"],
-      logic: "or",
+      q: "tokitou_muichirou or embedding:lazypos",
       libraryId: "lib1",
       sort: "top",
       group: true,
     });
     expect(hasClearableFilter(f)).toBe(true);
     expect(hasClearableFilter(withoutFilters(f))).toBe(false);
-  });
-});
-
-
-describe("lora filter", () => {
-  it("reads an old single-lora link", () => {
-    expect(parseFilters(new URLSearchParams("lora=detail_xl")).lora).toEqual(["detail_xl"]);
   });
 });
 
@@ -295,16 +238,16 @@ describe("galleryHref", () => {
   });
 
   it("round-trips every list axis", () => {
-    const patch = { tags: ["1girl"], lora: ["detail xl"], outfit: ["o1"], workflowSig: "abc" };
+    const patch = { q: '1girl lora:"detail xl" outfit:o1', workflowSig: "abc" };
     expect(parseFilters(new URLSearchParams(galleryHref(patch).slice(2)))).toEqual({ ...DEFAULT_FILTERS, ...patch });
   });
 });
 
 describe("imageHref", () => {
   it("encodes the id and carries the filter", () => {
-    const href = imageHref("L1:a/b c.png", { ...DEFAULT_FILTERS, tags: ["x"] });
+    const href = imageHref("L1:a/b c.png", { ...DEFAULT_FILTERS, q: "x or y" });
     expect(href.startsWith("/image/L1%3Aa%2Fb%20c.png?")).toBe(true);
-    expect(new URLSearchParams(href.split("?")[1]).getAll("tags")).toEqual(["x"]);
+    expect(new URLSearchParams(href.split("?")[1]).get("q")).toBe("x or y");
   });
 
   it("takes a query string already built", () => {
@@ -346,8 +289,7 @@ describe("normalizeFilters", () => {
 // Filters without a sample here fails the first test; one without a codec
 // line fails the round trip.
 const SAMPLES: Record<keyof Filters, Partial<Filters>> = {
-  tags: { tags: ["a", "b"] },
-  logic: { logic: "or" },
+  q: { q: "a or -b" },
   libraryId: { libraryId: "L1" },
   noTags: { noTags: true },
   noAiTags: { noAiTags: true },
@@ -356,13 +298,6 @@ const SAMPLES: Record<keyof Filters, Partial<Filters>> = {
   promptTerms: { promptTerms: ["x"] },
   promptLogic: { promptTerms: ["x"], promptLogic: "or" },
   model: { model: "m" },
-  lora: { lora: ["l"] },
-  embedding: { embedding: ["e"] },
-  outfit: { outfit: ["o"] },
-  character: { character: ["c"] },
-  tagMatch: { tagMatch: ["*ab*"] },
-  name: { name: ["n"] },
-  promptText: { promptText: ["p"] },
   shape: { shape: ["2:3"] },
   minW: { minW: 1 },
   maxW: { maxW: 2 },
@@ -393,7 +328,7 @@ describe("every Filters key", () => {
   });
 
   it("counts as an active filter unless it is a view setting", () => {
-    const view = new Set<keyof Filters>(["logic", "group", "sort"]);
+    const view = new Set<keyof Filters>(["group", "sort"]);
     for (const key of Object.keys(SAMPLES) as (keyof Filters)[]) {
       const f: Filters = { ...DEFAULT_FILTERS, ...SAMPLES[key] };
       expect([key, hasActiveFilter(f)]).toEqual([key, !view.has(key)]);
@@ -442,7 +377,7 @@ describe("a Generation batch in the URL", () => {
 
 describe("into and out of a group", () => {
   it("leaves to the view it was opened from, grouped or not", () => {
-    const grouped = { ...DEFAULT_FILTERS, group: true, tags: ["cat"] };
+    const grouped = { ...DEFAULT_FILTERS, group: true, q: "cat" };
     const inside = enterGroup(grouped, "g");
     expect(inside).toMatchObject({ group: true, groupId: "g" });
     expect(leaveGroup(inside)).toEqual(grouped);
@@ -458,7 +393,7 @@ describe("into and out of a group", () => {
     };
     const back = (f: Filters) => leaveGroupLabel(f, names);
     expect(back({ ...DEFAULT_FILTERS, group: true, groupId: "g" })).toBe("Back to All Images");
-    expect(back({ ...DEFAULT_FILTERS, groupId: "g", tags: ["cat"] })).toBe("Back to Filtered Images");
+    expect(back({ ...DEFAULT_FILTERS, groupId: "g", q: "cat" })).toBe("Back to Filtered Images");
     expect(back({ ...DEFAULT_FILTERS, groupId: "g", libraryId: "L1" })).toBe("Back to Renders");
     expect(back({ ...DEFAULT_FILTERS, groupId: "g", quarantined: true })).toBe("Back to Quarantined Images");
     // Inside a Generation batch's stack: back to that batch, by its name.
@@ -504,11 +439,5 @@ describe("made range", () => {
   });
   it("drops an end before the start", () => {
     expect(parseFilters(new URLSearchParams(`made_from=${next}&made_to=${from}`)).madeTo).toBeUndefined();
-  });
-});
-
-describe("prompt text in the URL", () => {
-  it("drops one that is only underscores or spaces", () => {
-    expect(parseFilters(new URLSearchParams("ptext=__&ptext=%20&ptext=lake")).promptText).toEqual(["lake"]);
   });
 });

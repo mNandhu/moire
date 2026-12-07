@@ -9,7 +9,7 @@ import { imageModelsQuery } from "@/features/images/lib/queries";
 import { useLucky } from "@/features/images/hooks/useLucky";
 import { useTagBrowse } from "@/features/tags/lib/queries";
 import { formatTag } from "@/features/tags/lib/tags";
-import { galleryTag } from "@/features/tags/lib/tagBrowse";
+import { tagTerm } from "@/features/tags/lib/tagBrowse";
 import { useCharacters } from "@/features/characters/lib/queries";
 import { characterFilters as filtersOf, focusPosition } from "@/features/characters/lib/character";
 import { DiscoverSection, ImageStrip, SHELF } from "@/features/discover/components/DiscoverSection";
@@ -19,6 +19,7 @@ import { bannerPicture, fillUp, heldPick, MIN_SHELF, pickOne, rareTags, type Hel
 import { useSignatures } from "@/features/metadata/lib/rules";
 import { groupWorkflows } from "@/features/metadata/lib/workflows";
 import { useQuery } from "@tanstack/react-query";
+import { termText } from "@/features/images/lib/query";
 
 const RARE_SHOWN = 12;
 const UNSCORED: Filters = { ...DEFAULT_FILTERS, unscored: true };
@@ -211,7 +212,7 @@ export default function DiscoverPage() {
                     "group relative block aspect-[4/5] w-36 shrink-0 snap-start overflow-hidden rounded-xl bg-sunken shadow-tile ring-brand-400 focus-visible:outline-none focus-visible:ring-2 sm:w-40";
                   if (!t || !rarePick) return <Skeleton key={i} className={box} />;
                   return (
-                    <Link key={t.tag} to={galleryHref({ tags: [galleryTag(t.tag, rarePick.source)] })} className={box}>
+                    <Link key={t.tag} to={galleryHref({ q: termText(tagTerm(t.tag, rarePick.source)) })} className={box}>
                       {t.thumb_url && (
                         <img
                           src={t.thumb_url}

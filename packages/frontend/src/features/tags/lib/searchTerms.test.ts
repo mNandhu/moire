@@ -1,81 +1,63 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_FILTERS, serializeFilters, type Filters } from "@/features/images/lib/imageFilter";
-import { isTagPattern, keepOrder, patternMatcher, resourceOf, searchTerms, typedKind, withSearchTerms } from "./searchTerms";
+import { term } from "@/features/images/lib/query";
+import { isTagPattern, patternMatcher, resolveTerm, resourceOf, rowTerm, termRowId, typedKind } from "./searchTerms";
 
 describe("search terms", () => {
-  it("shows loras and embeddings as prefixed chips after the tags", () => {
-    const f: Filters = { ...DEFAULT_FILTERS, tags: ["1girl"], lora: ["NahidaXL"], embedding: ["lazypos"] };
-    expect(searchTerms(f)).toEqual(["1girl", "lora:NahidaXL", "embedding:lazypos"]);
-  });
-
-  it("puts typed terms back where they belong, in the library's spelling", () => {
-    const f = withSearchTerms(DEFAULT_FILTERS, ["1girl", "lora:nahidaxl", "EMB: badhandv4", "lora:NahidaXL"], {
-      lora: ["NahidaXL"],
-      embedding: ["badhandv4"],
-    });
-    expect(f.tags).toEqual(["1girl"]);
-    expect(f.lora).toEqual(["NahidaXL"]);
-    expect(f.embedding).toEqual(["badhandv4"]);
-    expect(serializeFilters(f).getAll("tags")).toEqual(["1girl"]);
-  });
-
   it("knows a resource term from a tag", () => {
     expect(resourceOf("lora:x")).toEqual({ kind: "lora", name: "x" });
     expect(resourceOf("embedding:lazypos")).toEqual({ kind: "embedding", name: "lazypos" });
     expect(resourceOf("prompt:lora")).toBeNull();
     expect(resourceOf("lora:")).toBeNull();
   });
+
+  it("reads a suggestion row as a query term, and back", () => {
+    const rows = ["any:blue_hair", "manual:red", "prompt:sky", "1girl", "sakura*", "lora:NahidaXL", "character:hu_tao", "in-prompt:quiet lake", "file:a.png"];
+    expect(rows.map(rowTerm)).toEqual([
+      term("tag", "blue_hair"),
+      term("manual", "red"),
+      term("prompt", "sky"),
+      term("ai", "1girl"),
+      term("pattern", "sakura*"),
+      term("lora", "NahidaXL"),
+      term("character", "hu_tao"),
+      term("in_prompt", "quiet lake"),
+      term("file", "a.png"),
+    ]);
+    expect(rows.map((r) => termRowId(rowTerm(r)))).toEqual(rows);
+  });
 });
 
-describe("more kinds in the search box", () => {
+describe("resolving typed terms", () => {
   const ctx = {
-    libraries: [{ id: "L1", name: "Outputs" }],
+    libraries: [{ id: "L1", name: "My outputs" }],
     model: ["ponyXL.safetensors"],
+    lora: ["NahidaXL"],
     characters: [{ tag: "hu_tao_(genshin_impact)", names: ["hu_tao", "Hu Tao"] }],
+    workflows: [{ id: "w-1", name: "RemoteQ" }],
   };
 
-  it("maps character, file, library, checkpoint and pattern terms", () => {
-    const f = withSearchTerms(
-      DEFAULT_FILTERS,
-      ["char:hu tao", "file:ComfyUI_001", "library:outputs", "checkpoint:PONYxl.safetensors", "sakura*", "1girl"],
-      ctx,
-    );
-    expect(f.character).toEqual(["hu_tao_(genshin_impact)"]);
-    expect(f.name).toEqual(["ComfyUI_001"]);
-    expect(f.libraryId).toBe("L1");
-    expect(f.model).toBe("ponyXL.safetensors");
-    expect(f.tagMatch).toEqual(["sakura*"]);
-    expect(f.tags).toEqual(["1girl"]);
+  it("spells a lora, character or checkpoint as the library does", () => {
+    expect(resolveTerm(term("lora", "nahidaxl"), ctx)).toEqual({ term: term("lora", "NahidaXL") });
+    expect(resolveTerm(term("character", "Hu_Tao"), ctx)).toEqual({ term: term("character", "hu_tao_(genshin_impact)") });
+    expect(resolveTerm(term("model", "PONYxl.safetensors"), ctx)).toEqual({ scope: { model: "ponyXL.safetensors" } });
   });
 
-  it("takes prompt text by any spelling of its kind, but not one that is only underscores", () => {
-    const f = withSearchTerms(DEFAULT_FILTERS, ["in-prompt:quiet lake", "promptText:dawn", "inprompt:__"], ctx);
-    expect(f.promptText).toEqual(["quiet lake", "dawn"]);
-    expect(searchTerms(f)).toEqual(["in-prompt:quiet lake", "in-prompt:dawn"]);
+  it("keeps an unknown character, lower case as character tags are", () => {
+    expect(resolveTerm(term("character", "Fern"), ctx)).toEqual({ term: term("character", "fern") });
   });
 
-  it("sets the workflow from a picked row's id or a typed name, replacing a version", () => {
-    const workflows = [{ id: "w-1", name: "RemoteQ" }, { id: "w-2", name: "Upscale" }];
-    const from = { ...DEFAULT_FILTERS, workflowSig: "sig-9" };
-    const picked = withSearchTerms(from, ["workflow:w-2"], { ...ctx, workflows });
-    expect([picked.workflow, picked.workflowSig]).toEqual(["w-2", undefined]);
-    expect(withSearchTerms(DEFAULT_FILTERS, ["wf:remoteq"], { ...ctx, workflows }).workflow).toBe("w-1");
-    // An unknown one leaves the filter as it was, and no chip.
-    const unknown = withSearchTerms(from, ["workflow:nope"], { ...ctx, workflows });
-    expect([unknown.workflow, unknown.workflowSig, searchTerms(unknown)]).toEqual([undefined, "sig-9", []]);
+  it("sets a library or workflow by id or name, and drops an unknown one", () => {
+    expect(resolveTerm(term("library", "my_outputs"), ctx)).toEqual({ scope: { libraryId: "L1" } });
+    expect(resolveTerm(term("library", "nope"), ctx)).toEqual({ none: true });
+    expect(resolveTerm(term("workflow", "remoteq"), ctx)).toEqual({ scope: { workflow: "w-1", workflowSig: undefined } });
+    expect(resolveTerm(term("workflow", "w-1"), ctx)).toEqual({ scope: { workflow: "w-1", workflowSig: undefined } });
+    expect(resolveTerm(term("workflow", "nope"), ctx)).toEqual({ none: true });
   });
 
-  it("shows only multi-valued kinds as chips: a library or checkpoint is the filter's own", () => {
-    const f = withSearchTerms(DEFAULT_FILTERS, ["library:outputs", "char:hu_tao", "file:x", "*sky*"], ctx);
-    expect(searchTerms(f)).toEqual(["*sky*", "character:hu_tao_(genshin_impact)", "file:x"]);
-    // Removing a chip keeps the library it set.
-    const less = withSearchTerms(f, ["*sky*"], ctx);
-    expect([less.libraryId, less.character, less.name]).toEqual(["L1", [], []]);
-  });
-
-  it("keeps an unknown character (lower case, as character tags are), and drops an unknown library", () => {
-    const f = withSearchTerms(DEFAULT_FILTERS, ["character:Fern", "library:nope"], ctx);
-    expect([f.character, f.libraryId]).toEqual([["fern"], undefined]);
+  it("leaves tags, files and prompt text as typed", () => {
+    for (const t of [term("tag", "1girl"), term("file", "x"), term("in_prompt", "dawn"), term("pattern", "*sky*")]) {
+      expect(resolveTerm(t, ctx)).toEqual({ term: t });
+    }
   });
 
   it("knows a pattern only with two letters and no kind", () => {
@@ -91,14 +73,5 @@ describe("more kinds in the search box", () => {
     expect(patternMatcher("sakura*")("cherry_sakura")).toBe(false);
     expect(patternMatcher("*y blossom")("cherry_blossom")).toBe(true);
     expect(patternMatcher("a.b")("axb")).toBe(false);
-  });
-});
-
-describe("keepOrder", () => {
-  it("keeps the chips in the order they were added, new ones last", () => {
-    // The filter lists tags before characters; the chips don't move.
-    expect(keepOrder(["character:furina"], ["bike", "character:furina"])).toEqual(["character:furina", "bike"]);
-    expect(keepOrder(["character:furina", "bike"], ["bike"])).toEqual(["bike"]);
-    expect(keepOrder([], ["b", "a"])).toEqual(["b", "a"]);
   });
 });

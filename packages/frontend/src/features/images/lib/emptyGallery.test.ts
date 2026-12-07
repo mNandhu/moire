@@ -7,22 +7,22 @@ const kinds = (x: Filters, lib?: string) => emptyGallery(x, lib).actions.map((a)
 
 describe("the empty gallery", () => {
   it("offers all libraries first when a search finds nothing in one", () => {
-    const x = f({ libraryId: "L1", tags: ["sky"] });
+    const x = f({ libraryId: "L1", q: "sky" });
     const got = emptyGallery(x, "Unorganized2");
     expect(got.description).toBe("Nothing in Unorganized2 matches your search");
     expect(got.actions.map((a) => a.kind)).toEqual(["allLibraries", "clearSearch"]);
-    expect(got.actions[0].next).toMatchObject({ libraryId: undefined, tags: ["sky"] });
+    expect(got.actions[0].next).toMatchObject({ libraryId: undefined, q: "sky" });
   });
 
   it("offers both clears when a search and filters are set", () => {
-    const x = f({ character: ["hu_tao"], minScore: 4 });
+    const x = f({ q: "character:hu_tao", minScore: 4 });
     expect(emptyGallery(x).description).toBe("Nothing matches your search with these filters");
     expect(kinds(x)).toEqual(["clearFilters", "clearSearch"]);
   });
 
   it("offers Clear search for every kind of search term", () => {
-    for (const over of [{ tagMatch: ["*sak*"] }, { name: ["x"] }, { outfit: ["o"] }, { character: ["c"] }]) {
-      expect(kinds(f(over))).toEqual(["clearSearch"]);
+    for (const over of ["*sak*", "file:x", "outfit:o", "character:c", "a or -b"]) {
+      expect(kinds(f({ q: over }))).toEqual(["clearSearch"]);
     }
   });
 
@@ -37,7 +37,7 @@ describe("the empty gallery", () => {
   });
 
   it("drops the search but keeps filters and the library", () => {
-    const x = withoutSearch(f({ libraryId: "L1", tags: ["a"], logic: "or", lora: ["l"], minScore: 3 }));
-    expect(x).toMatchObject({ libraryId: "L1", tags: [], lora: [], logic: "and", minScore: 3 });
+    const x = withoutSearch(f({ libraryId: "L1", q: "a or lora:l", minScore: 3 }));
+    expect(x).toMatchObject({ libraryId: "L1", q: "", minScore: 3 });
   });
 });

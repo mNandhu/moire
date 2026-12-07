@@ -1,10 +1,12 @@
 // The gallery search box's terms: tags, plus the other things it can find
 // (characters, loras, embeddings, outfits, file names, a library, a
-// checkpoint, a workflow) typed as `kind:name`, and tag patterns (`sakura*`), mapped to
-// and from the Image filter. Pure.
+// checkpoint, a workflow) typed as `kind:name`, and tag patterns (`sakura*`):
+// what a suggestion row or typed text becomes in the search query
+// (features/images/lib/query.ts). Pure.
 
 import type { Filters } from "@/features/images/lib/imageFilter";
-import { canonicalName } from "./tags";
+import { term, type Term } from "@/features/images/lib/query";
+import { ANY_PREFIX, MANUAL_PREFIX, PROMPT_PREFIX, canonicalName } from "./tags";
 
 /**
  * Every kind a search term can name, the one table the prefixes are read
@@ -78,44 +80,12 @@ export function patternMatcher(pattern: string): (name: string) => boolean {
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Whether prompt text is something to search for: not only spaces and
- * underscores (each a space), which the server refuses. Pure. */
-function hasPromptText(text: string): boolean {
-  return text.replace(/_/g, " ").trim().length > 0;
-}
-
 /** A saved outfit as the search box knows it. */
 export type KnownOutfit = { id: string; name: string };
 
-/** Everything the search box shows as chips: tags, tag patterns, then
- * characters, loras, embeddings, outfits (by name; `outfits` gives the names
- * for the ids), file names and prompt text, each as its search term. Pure. */
-export function searchTerms(f: Filters, outfits: readonly KnownOutfit[] = []): string[] {
-  return [
-    ...f.tags,
-    ...f.tagMatch.map((p) => (p.includes("*") ? p : containsPattern(p))),
-    ...f.character.map((n) => RESOURCE_PREFIXES.character + n),
-    ...f.lora.map((n) => RESOURCE_PREFIXES.lora + n),
-    ...f.embedding.map((n) => RESOURCE_PREFIXES.embedding + n),
-    ...f.outfit.map((id) => RESOURCE_PREFIXES.outfit + outfitName(id, outfits)),
-    ...f.name.map((n) => RESOURCE_PREFIXES.file + n),
-    ...f.promptText.map((p) => RESOURCE_PREFIXES.promptText + p),
-  ];
-}
-
-/** `terms` in the order `shown` had them, the new ones after: the chips
- * stay in the order they were added, though the filter keeps each kind in
- * its own list. Pure. */
-export function keepOrder(shown: readonly string[], terms: readonly string[]): string[] {
-  const now = new Set(terms);
-  const kept = shown.filter((t) => now.has(t));
-  const had = new Set(kept);
-  return [...kept, ...terms.filter((t) => !had.has(t))];
-}
-
 /** An outfit's name for its chip; one the list doesn't name reads as its
  * id, a character's Default as "Default, <character>". Pure. */
-function outfitName(id: string, outfits: readonly KnownOutfit[]): string {
+export function outfitName(id: string, outfits: readonly KnownOutfit[]): string {
   const known = outfits.find((o) => o.id === id)?.name;
   if (known) return known;
   return id.startsWith("default:") ? `Default, ${id.slice(8).replace(/_/g, " ")}` : id;
@@ -138,100 +108,91 @@ export type SearchContext = {
   tags?: ReadonlySet<string>;
 };
 
+/** A suggestion row's id as a query term: `any:x` a tag from any source,
+ * `manual:x` / `prompt:x` that source's, a bare id the AI tag, a pattern as
+ * it is, and `kind:name` that kind's (`in-prompt:` prompt text). Pure. */
+export function rowTerm(id: string): Term {
+  if (id.startsWith(ANY_PREFIX)) return term("tag", id.slice(ANY_PREFIX.length));
+  if (id.startsWith(MANUAL_PREFIX)) return term("manual", id.slice(MANUAL_PREFIX.length));
+  if (id.startsWith(PROMPT_PREFIX)) return term("prompt", id.slice(PROMPT_PREFIX.length));
+  if (isTagPattern(id)) return term("pattern", id.trim());
+  const typed = typedKind(id);
+  if (typed) return term(typed.kind === "promptText" ? "in_prompt" : typed.kind, typed.rest);
+  return term("ai", id);
+}
+
+/** What a committed term does: stays a term (its typed name made the
+ * library's spelling), or (`library:`, `model:`, `workflow:`) sets that
+ * single gallery field instead, or (an unknown library or workflow) nothing. */
+export type Resolved = { term: Term } | { scope: Partial<Filters> } | { none: true };
+
 /**
- * `f` with the search box's chips put back where they belong: typed kinds
- * into their lists (never into tags, whose names the backend respells),
- * patterns into `tagMatch`, the rest as tags. A `library:`, `model:` or
- * `workflow:` term sets that single field instead and leaves no chip. Pure.
+ * `t` as the gallery searches it: a character by any of its names becomes
+ * its tag, a lora or embedding takes the library's spelling, an outfit by
+ * name becomes its id, and a plain name that is an outfit (and not a tag the
+ * library has) the outfit. Pure.
  */
-export function withSearchTerms(f: Filters, terms: readonly string[], ctx: SearchContext = {}): Filters {
-  const next = {
-    tags: [] as string[],
-    tagMatch: [] as string[],
-    character: [] as string[],
-    lora: [] as string[],
-    embedding: [] as string[],
-    outfit: [] as string[],
-    name: [] as string[],
-    promptText: [] as string[],
-  };
-  let { libraryId, model, workflow, workflowSig } = f;
-  const add = (list: string[], v: string) => {
-    if (!list.includes(v)) list.push(v);
-  };
+export function resolveTerm(t: Term, ctx: SearchContext = {}): Resolved {
+  const name = t.value;
+  const lower = name.toLowerCase();
+  const spelled = (list: readonly string[] | undefined) => list?.find((k) => k.toLowerCase() === lower) ?? name;
   const outfits = ctx.outfits ?? [];
-  const outfitNamed = (name: string) => {
-    const lower = name.toLowerCase();
-    return outfits.find((o) => o.name.toLowerCase() === lower);
-  };
-  const spelled = (list: readonly string[] | undefined, name: string) => {
-    const lower = name.toLowerCase();
-    return list?.find((k) => k.toLowerCase() === lower) ?? name;
-  };
-  // An outfit chip already in the filter keeps its id (a Default has no name
-  // in the list): the term it shows maps back to it.
-  const shown = new Map(f.outfit.map((id) => [RESOURCE_PREFIXES.outfit + outfitName(id, outfits), id]));
-  for (const term of terms) {
-    const typed = typedKind(term);
-    // A bare `lora:` with no name yet is nothing to search for.
-    if (typed && !typed.rest) continue;
-    if (!typed) {
-      if (isTagPattern(term)) {
-        add(next.tagMatch, term.trim());
-        continue;
-      }
-      // A plain name that is an outfit, and not a tag the library has.
-      const o = outfitNamed(term.trim());
-      if (o && !ctx.tags?.has(canonicalName(term))) add(next.outfit, o.id);
-      else next.tags.push(term);
-      continue;
+  // An outfit name typed with underscores (a space would end the term).
+  const spelledAs = (n: string) => canonicalName(n).toLowerCase();
+  const outfitNamed = () => outfits.find((o) => o.id === name) ?? outfits.find((o) => spelledAs(o.name) === spelledAs(name));
+  switch (t.kind) {
+    case "tag": {
+      const o = outfits.find((x) => spelledAs(x.name) === spelledAs(name));
+      if (o && !ctx.tags?.has(canonicalName(name))) return { term: term("outfit", o.id) };
+      return { term: t };
     }
-    const name = typed.rest;
-    switch (typed.kind) {
-      case "outfit": {
-        const id = shown.get(term) ?? outfitNamed(name)?.id;
-        if (id) add(next.outfit, id);
-        break;
-      }
-      case "lora":
-      case "embedding":
-        add(next[typed.kind], spelled(ctx[typed.kind], name));
-        break;
-      case "character": {
-        const key = canonicalName(name).toLowerCase();
-        const c = ctx.characters?.find(
-          (x) => x.tag.toLowerCase() === key || x.names.some((n) => canonicalName(n).toLowerCase() === key),
-        );
-        // Character tags are lower case; the server resolves an alias.
-        add(next.character, c?.tag ?? key);
-        break;
-      }
-      case "file":
-        add(next.name, name);
-        break;
-      case "promptText":
-        if (hasPromptText(name)) add(next.promptText, name);
-        break;
-      case "library": {
-        const lower = name.toLowerCase();
-        const lib = ctx.libraries?.find((l) => l.id === name || l.name.toLowerCase() === lower);
-        if (lib) libraryId = lib.id;
-        break;
-      }
-      case "model":
-        model = spelled(ctx.model, name);
-        break;
-      case "workflow": {
-        // By id (a picked row), else by a typed name.
-        const lower = name.toLowerCase();
-        const wf = ctx.workflows?.find((w) => w.id === name) ?? ctx.workflows?.find((w) => w.name.toLowerCase() === lower);
-        if (wf) {
-          workflow = wf.id;
-          workflowSig = undefined;
-        }
-        break;
-      }
+    case "outfit": {
+      const o = outfitNamed();
+      return { term: o ? term("outfit", o.id) : t };
     }
+    case "lora":
+    case "embedding":
+      return { term: term(t.kind, spelled(ctx[t.kind])) };
+    case "character": {
+      const key = canonicalName(name).toLowerCase();
+      const c = ctx.characters?.find(
+        (x) => x.tag.toLowerCase() === key || x.names.some((n) => canonicalName(n).toLowerCase() === key),
+      );
+      // Character tags are lower case; the server resolves an alias.
+      return { term: term("character", c?.tag ?? key) };
+    }
+    case "library": {
+      const lib = ctx.libraries?.find((l) => l.id === name || spelledAs(l.name) === spelledAs(name));
+      return lib ? { scope: { libraryId: lib.id } } : { none: true };
+    }
+    case "model":
+      return { scope: { model: spelled(ctx.model) } };
+    case "workflow": {
+      // By id (a picked row), else by a typed name.
+      const wf = ctx.workflows?.find((w) => w.id === name) ?? ctx.workflows?.find((w) => spelledAs(w.name) === spelledAs(name));
+      return wf ? { scope: { workflow: wf.id, workflowSig: undefined } } : { none: true };
+    }
+    default:
+      return { term: t };
   }
-  return { ...f, ...next, libraryId, model, workflow, workflowSig };
+}
+
+/** A term as a suggestion row's id (the inverse of `rowTerm`), so rows for
+ * what the query already holds aren't offered again. Pure. */
+export function termRowId(t: Term): string {
+  switch (t.kind) {
+    case "tag":
+      return ANY_PREFIX + t.value;
+    case "ai":
+    case "pattern":
+      return t.value;
+    case "manual":
+      return MANUAL_PREFIX + t.value;
+    case "prompt":
+      return PROMPT_PREFIX + t.value;
+    case "in_prompt":
+      return RESOURCE_PREFIXES.promptText + t.value;
+    default:
+      return `${t.kind}:${t.value}`;
+  }
 }

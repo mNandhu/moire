@@ -56,7 +56,6 @@ import { useDismiss } from "@/hooks/useDismiss";
 import { withBackgroundLocation } from "@/lib/backgroundLocation";
 import { contextState } from "@/lib/viewContext";
 import { galleryContext } from "@/features/images/lib/galleryContext";
-import { searchTerms } from "@/features/tags/lib/searchTerms";
 import { emptyGallery } from "@/features/images/lib/emptyGallery";
 
 /** `f` without its library scope (a tab, not a filter). */
@@ -140,7 +139,8 @@ export default function AllImagesPage() {
   // the Back control.
   const viewContext = useMemo(
     () =>
-      galleryContext(searchTerms(filters, knownOutfits), filterChips, {
+      galleryContext(filters.q, filterChips, {
+        outfits: knownOutfits,
         library: scopeInTabs && filters.libraryId ? galleryNames.library?.(filters.libraryId) : undefined,
         batch: !!filters.groupId,
       }),

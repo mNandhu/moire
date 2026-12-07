@@ -43,6 +43,7 @@ import {
   type CharacterPage as Character,
 } from "@/features/characters/lib/character";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { allOf, term } from "@/features/images/lib/query";
 
 const SIGNATURE = 16;
 
@@ -268,7 +269,7 @@ function Profile({
                 bubble
               >
                 <Link
-                  to={galleryHref({ ...characterFilters(c.tag), tags: [`any:${s.tag}`] })}
+                  to={galleryHref({ ...characterFilters(c.tag), q: allOf(term("character", c.tag), term("tag", s.tag)) })}
                   style={chipBorderStyle(s.tag)}
                   className="inline-flex items-center h-6 px-2 rounded-full bg-raised/80 border border-line text-xs text-neutral-200 hover:border-line-strong"
                 >

@@ -1,30 +1,46 @@
 // The gallery's filter as a name for the image view's corner (see
 // lib/viewContext). Pure.
 
-import { resourceOf } from "@/features/tags/lib/searchTerms";
-import { ANY_PREFIX, formatTag } from "@/features/tags/lib/tags";
+import { outfitName, type KnownOutfit } from "@/features/tags/lib/searchTerms";
+import { formatTag } from "@/features/tags/lib/tags";
+import { KIND_PREFIX, TAG_KINDS, tryParseQuery, type QueryNode, type Term } from "./query";
+
+/** One term as its chip reads: a tag (of any source) or character spelled
+ * with spaces, an outfit by name, the rest as typed. */
+function termName(t: Term, outfits: readonly KnownOutfit[]): string {
+  if (TAG_KINDS.has(t.kind) || t.kind === "character") return formatTag(t.value);
+  if (t.kind === "outfit") return outfitName(t.value, outfits);
+  return KIND_PREFIX[t.kind] ? `${KIND_PREFIX[t.kind]}:${t.value}` : t.value;
+}
+
+/** A query node in words; `nested` brackets an AND or OR inside another. */
+function describe(node: QueryNode, outfits: readonly KnownOutfit[], nested = false): string {
+  switch (node.type) {
+    case "term":
+      return termName(node, outfits);
+    case "not":
+      return `not ${describe(node.child, outfits, true)}`;
+    case "and":
+    case "or": {
+      const s = node.children.map((c) => describe(c, outfits, true)).join(node.type === "or" ? " or " : " ");
+      return nested ? `(${s})` : s;
+    }
+  }
+}
 
 /**
  * What the gallery shows, in a line: the library tab it is on, the batch
- * it is drilled into, its search terms (`searchTerms`: tags spelled with spaces, whatever their kind,
- * and `lora:name` and the like as typed), then its filter chips. Undefined for the whole library, which
- * needs no name.
+ * it is drilled into, its search query (each top-level AND term a part),
+ * then its filter chips. Undefined for the whole library, which needs no name.
  */
 export function galleryContext(
-  terms: readonly string[],
+  q: string,
   chips: readonly { label: string }[],
-  { library, batch = false }: { library?: string; batch?: boolean } = {},
+  { library, batch = false, outfits = [] }: { library?: string; batch?: boolean; outfits?: readonly KnownOutfit[] } = {},
 ): string | undefined {
-  const parts = [
-    ...(library ? [library] : []),
-    ...(batch ? ["Batch"] : []),
-    ...terms.map((t) => {
-      const r = resourceOf(t);
-      // A character by its name, as its chip reads.
-      if (r?.kind === "character") return formatTag(r.name);
-      return r ? t : formatTag(t.startsWith(ANY_PREFIX) ? t.slice(ANY_PREFIX.length) : t);
-    }),
-    ...chips.map((c) => c.label),
-  ];
+  const parsed = tryParseQuery(q);
+  const node = parsed.error ? null : parsed.node;
+  const search = !node ? (q.trim() ? [q.trim()] : []) : node.type === "and" ? node.children.map((c) => describe(c, outfits)) : [describe(node, outfits)];
+  const parts = [...(library ? [library] : []), ...(batch ? ["Batch"] : []), ...search, ...chips.map((c) => c.label)];
   return parts.length ? parts.join(" · ") : undefined;
 }

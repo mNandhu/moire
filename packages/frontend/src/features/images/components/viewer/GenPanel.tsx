@@ -21,6 +21,7 @@ import { identityFill, useHoveredIdentity, type HoveredIdentity } from "./Charac
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { SENSITIVITY_KEY, useSensitivity } from "@/features/tags/lib/sensitivityQueries";
 import type { ImageDetail } from "@/features/images/lib/imageFilter";
+import { term, termText } from "@/features/images/lib/query";
 
 // A small key/value pill for the "Other metadata" row.
 function MetaChip({ label, value }: { label: string; value: React.ReactNode }) {
@@ -424,7 +425,7 @@ export function GenPanel({
               name={l.name}
               badge="LoRA"
               sub={l.strength != null ? `Strength ${l.strength}` : undefined}
-              to={galleryHref({ lora: [l.name] })}
+              to={galleryHref({ q: termText(term("lora", l.name)) })}
             />
           ))}
           {gen.embeddings?.map((e) => (
@@ -433,7 +434,7 @@ export function GenPanel({
               name={e.name}
               badge="Embedding"
               sub={e.negative ? "In the negative prompt" : undefined}
-              to={galleryHref({ embedding: [e.name] })}
+              to={galleryHref({ q: termText(term("embedding", e.name)) })}
             />
           ))}
         </div>

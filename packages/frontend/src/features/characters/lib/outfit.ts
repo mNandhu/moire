@@ -7,6 +7,7 @@ import { DEFAULT_OUTFIT, DEFAULT_OUTFIT_NAME } from "@/features/generate/lib/gen
 import type { DefaultOutfitPatch, Outfit, OutfitBody, OutfitInput, OutfitPrefill } from "@/features/generate/lib/generate";
 import { galleryHref } from "@/features/images/lib/imageFilter";
 import { canonicalName } from "@/features/tags/lib/tags";
+import { allOf, term } from "@/features/images/lib/query";
 
 /** As many tags as an outfit takes (the backend's MAX_TAGS). */
 export const MAX_OUTFIT_TAGS = 40;
@@ -120,8 +121,7 @@ export function pickFromInput(o: OutfitInput | null | undefined): OutfitPick | n
  * the character when given; a Default is named by its character. Pure. */
 export function outfitGalleryHref(o: Pick<Outfit, "_id" | "character">, character?: string | null): string {
   const id = o._id === "default" ? `default:${o.character}` : o._id;
-  const tags = character ? [character] : [];
-  return galleryHref({ tags, outfit: [id] });
+  return galleryHref({ q: allOf(character ? term("character", character) : null, term("outfit", id)) });
 }
 
 /** The Outfits page, filtered to one character. Pure. */

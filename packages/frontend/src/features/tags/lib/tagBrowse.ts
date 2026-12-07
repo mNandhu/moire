@@ -7,6 +7,7 @@
 import type { TagRenameResult } from "./queries";
 import { ANY_PREFIX, MANUAL_PREFIX, PROMPT_PREFIX, formatTag, formatWeight, tagQueryText } from "./tags";
 import { workflowFilterName, type WorkflowFamily } from "@/features/metadata/lib/workflows";
+import { term, type Term } from "@/features/images/lib/query";
 
 export type TagSource = "all" | "ai" | "prompt" | "manual";
 export type TagSort = "count" | "name" | "recent";
@@ -78,7 +79,13 @@ export const SORT_LABEL: Record<TagSort, string> = {
   recent: "Recently used",
 };
 
-/** The gallery tag a Tags page entry links to: the same images it counts. */
+/** The search term a Tags page entry opens the gallery with: the same
+ * images it counts. */
+export function tagTerm(tag: string, source: TagSource): Term {
+  return term(source === "all" ? "tag" : source === "prompt" ? "prompt" : source === "manual" ? "manual" : "ai", tag);
+}
+
+/** The tag id a Tags page entry stands for (its samples' key). */
 export function galleryTag(tag: string, source: TagSource): string {
   if (source === "all") return `${ANY_PREFIX}${tag}`;
   if (source === "prompt") return `${PROMPT_PREFIX}${tag}`;
