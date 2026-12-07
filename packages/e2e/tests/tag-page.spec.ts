@@ -53,3 +53,16 @@ test("a tag's page shows its images in the gallery grid, zooms, pins a cover and
     await request.delete(`${API}/tags/thumbnail/solo`);
   }
 });
+
+test("a character's Open in gallery fills the search with their character chip", async ({ page }) => {
+  await page.goto("/characters/furina_(genshin_impact)");
+  await page.getByRole("banner").getByRole("link", { name: "Open in gallery" }).click();
+
+  // The same term a search for them picks: `character:`, not their raw tags.
+  await expect(page).toHaveURL(/[?&]character=furina_%28genshin_impact%29(&|$)/);
+  await expect(page).not.toHaveURL(/[?&]tags=/);
+  const remove = page.getByRole("button", { name: /^Remove furina/i });
+  await expect(remove).toBeVisible();
+  await expect(remove.locator("..")).toContainText("Character");
+  await expect(page.locator("[data-tile-index]").first()).toBeVisible();
+});

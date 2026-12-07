@@ -4,7 +4,7 @@
  */
 import { ambientPalette } from "@/lib/blurhash";
 import { DEFAULT_FILTERS, type Filters } from "@/features/images/lib/imageFilter";
-import { ANY_PREFIX, formatTag, tagName } from "@/features/tags/lib/tags";
+import { formatTag, tagName } from "@/features/tags/lib/tags";
 import type { TagDetail } from "@/features/tags/lib/tagBrowse";
 
 /** `/tags/character`: a character page, under the name the page uses. */
@@ -107,13 +107,11 @@ export function displayName(c: {
   return { name: c.name || fromTag.name, series: c.series || fromTag.series };
 }
 
-/** The gallery filter for everything the character is in, under any name. */
-export function characterFilters(tag: string, aliases: readonly string[]): Filters {
-  return {
-    ...DEFAULT_FILTERS,
-    tags: [tag, ...aliases].map((t) => `${ANY_PREFIX}${t}`),
-    logic: aliases.length ? "or" : "and",
-  };
+/** The gallery filter for everything the character is in, under any name:
+ * the search box's character term (the server resolves its names), so the
+ * gallery shows it as the character chip a search for them would. */
+export function characterFilters(tag: string): Filters {
+  return { ...DEFAULT_FILTERS, character: [tag] };
 }
 
 /** How far around the face an avatar shows: the face's size times this. */

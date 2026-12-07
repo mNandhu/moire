@@ -120,7 +120,7 @@ export default function CharacterPage({ route = "character" }: { route?: "charac
                 </ButtonAnchor>
               )}
               {!c.made && (
-                <ButtonLink size="sm" variant="primary" to={galleryHref(characterFilters(c.tag, c.aliases))}>
+                <ButtonLink size="sm" variant="primary" to={galleryHref(characterFilters(c.tag))}>
                   <ExternalLink size={14} /> Open in gallery
                 </ButtonLink>
               )}
@@ -264,15 +264,11 @@ function Profile({
             {look.map((s) => (
               <Tooltip
                 key={s.tag}
-                content={
-                  lookShare(s.count) +
-                  // The gallery can't AND a look onto "any of these names".
-                  (c.aliases.length ? `. Opens those tagged ${formatTag(c.tag)}.` : "")
-                }
+                content={lookShare(s.count)}
                 bubble
               >
                 <Link
-                  to={galleryHref({ ...characterFilters(c.tag, []), tags: [`any:${c.tag}`, `any:${s.tag}`] })}
+                  to={galleryHref({ ...characterFilters(c.tag), tags: [`any:${s.tag}`] })}
                   style={chipBorderStyle(s.tag)}
                   className="inline-flex items-center h-6 px-2 rounded-full bg-raised/80 border border-line text-xs text-neutral-200 hover:border-line-strong"
                 >
@@ -295,7 +291,7 @@ function Profile({
 
 /** Their best-scored images; only shown once some are scored. */
 function BestOf({ c, name }: { c: Character; name: string }) {
-  const open = useOpenImage(characterFilters(c.tag, c.aliases), name);
+  const open = useOpenImage(characterFilters(c.tag), name);
   return (
     <section>
       <h2 className="text-2xs uppercase tracking-wider text-faint mb-2">
@@ -334,7 +330,7 @@ function Images({
   /** The sidebar the grid flows round. */
   beside: RefObject<HTMLElement | null>;
 }) {
-  const filters = useMemo(() => characterFilters(c.tag, c.aliases), [c.tag, c.aliases]);
+  const filters = useMemo(() => characterFilters(c.tag), [c.tag]);
   // A person's new avatar is framed first.
   const [cropping, setCropping] = useState<string | null>(null);
   return (
@@ -504,7 +500,7 @@ function Sidebar({
           embeddings={c.embeddings}
           workflows={workflows}
           total={c.count}
-          base={characterFilters(c.tag, c.aliases)}
+          base={characterFilters(c.tag)}
           heading="h2"
           detailed
         />

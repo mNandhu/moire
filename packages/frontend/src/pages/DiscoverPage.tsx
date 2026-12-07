@@ -91,7 +91,7 @@ export default function DiscoverPage() {
   );
   // Every name the character goes by, as their page does.
   const characterFilters = useMemo<Filters | null>(
-    () => (character ? filtersOf(character.tag, character.aliases) : null),
+    () => (character ? filtersOf(character.tag) : null),
     [character],
   );
   const characterImages = useRandomImages(characterFilters, deal);

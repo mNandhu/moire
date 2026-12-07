@@ -54,11 +54,10 @@ describe("characterHref", () => {
 });
 
 describe("characterFilters", () => {
-  it("matches any of the character's names", () => {
-    const f = characterFilters("furina_(genshin_impact)", ["furina"]);
-    expect(f.tags).toEqual(["any:furina_(genshin_impact)", "any:furina"]);
-    expect(f.logic).toBe("or");
-    expect(characterFilters("holo", []).logic).toBe("and");
+  it("is the search box's character term, not raw tags", () => {
+    const f = characterFilters("furina_(genshin_impact)");
+    expect(f.character).toEqual(["furina_(genshin_impact)"]);
+    expect(f.tags).toEqual([]);
   });
 });
 
