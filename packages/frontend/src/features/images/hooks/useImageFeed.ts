@@ -2,7 +2,13 @@ import { useMemo } from "react";
 import { infiniteQueryOptions, useInfiniteQuery, type QueryClient } from "@tanstack/react-query";
 import { PAGE_LIMIT, isGroupedView, type Filters, type FeedItem } from "@/features/images/lib/imageFilter";
 import { filtersFrom } from "@/features/images/hooks/useFilters";
+import { ApiError } from "@/lib/api";
 import { IMAGE_FEED_PREFIX, IMAGE_GROUPS_PREFIX, fetchImagesPage, fetchGroupsPage, type FeedPage } from "@/features/images/lib/imageApi";
+
+/** A filter the server refused (a 4xx: a search it can't run) is not
+ * retried; anything else is, as by default. */
+const feedRetry = (failures: number, error: unknown) =>
+  !(error instanceof ApiError && error.status >= 400 && error.status < 500) && failures < 3;
 
 /**
  * Query key for the Image feed. Keyed by the Image filter so the gallery and
@@ -25,6 +31,7 @@ function imageFeedOptions(filters: Filters, limit: number) {
     // The server sends no cursor after its last page. Not the page's length:
     // a removal patched into a cached page shortens it without ending the list.
     getNextPageParam: (lastPage: FeedPage) => lastPage.next ?? undefined,
+    retry: feedRetry,
   });
 }
 
@@ -81,6 +88,7 @@ export function useImageGroups(
     // The server sends no cursor after its last page. Not the page's length:
     // a removal patched into a cached page shortens it without ending the list.
     getNextPageParam: (lastPage: FeedPage) => lastPage.next ?? undefined,
+    retry: feedRetry,
   });
 
   const items = useMemo<FeedItem[]>(

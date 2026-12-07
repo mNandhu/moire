@@ -138,3 +138,36 @@ export const QUERY_ERRORS: Record<string, string> = {
   term_too_long: "This term is too long",
   scope_nested: "A library, checkpoint or workflow can't go inside OR, NOT or brackets",
 };
+
+/** The server's reason for refusing a query the box let through (the
+ * feed's 422: an unknown outfit, a pattern matching too many tags), as the
+ * box says it. */
+export function rejectionText(detail: string): string {
+  const outfit = /^search query: no outfit ['"](.*)['"]$/.exec(detail);
+  if (outfit) return `No outfit is called \u201c${outfit[1]}\u201d`;
+  const code = /^search query: (\w+)$/.exec(detail)?.[1];
+  if (code && QUERY_ERRORS[code]) return QUERY_ERRORS[code];
+  if (/ matches too many tags/.test(detail)) return "A pattern matches too many tags: narrow it";
+  if (/ match too many tags/.test(detail)) return "These patterns match too many tags together: narrow one";
+  return detail;
+}
+
+/** Whether a feed 422's detail is about the search query (not another
+ * filter a hand-edited link got wrong). */
+export const isQueryRejection = (detail: string): boolean =>
+  detail.startsWith("search query") || / too many tags/.test(detail);
+
+/** The pieces a server refusal is about: the unknown outfit, the patterns
+ * when one matches too many tags, else every term. */
+export function rejectedAt(pieces: readonly string[], detail: string): number[] {
+  const outfit = /no outfit ['"](.*)['"]$/.exec(detail)?.[1];
+  const patterns = / too many tags/.test(detail);
+  const terms = pieces.flatMap((p, i) => {
+    const piece = pieceOf(p);
+    return piece.type === "term" ? [{ i, term: piece.term }] : [];
+  });
+  const hit = terms.filter(({ term }) =>
+    outfit != null ? term.kind === "outfit" && term.value === outfit : patterns ? term.kind === "pattern" : true,
+  );
+  return (hit.length ? hit : terms).map(({ i }) => i);
+}

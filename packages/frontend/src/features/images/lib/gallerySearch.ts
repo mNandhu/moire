@@ -265,6 +265,28 @@ export function typedPattern(text: string, rows: readonly TagSuggestion[]): stri
   return isTagPattern(pattern) ? pattern : null;
 }
 
+// Rows a space doesn't end: a file name or prompt words run on (`filler 04`).
+const PHRASE_SOURCES = new Set<string>([TERM_KINDS.file.label, TERM_KINDS.promptText.label]);
+
+/**
+ * Whether a space typed after `text` (the term being typed, its `-` / `(`
+ * set aside) stays in it rather than ending it: unless a row other than a
+ * file or prompt one starts with it (`blue_hair`, a character), it runs on
+ * while a file or prompt row matches, or while the server is still asked
+ * (`pending`). An operator, a pattern or another kind (`lora:`) always
+ * ends at the space. Pure.
+ */
+export function keepsTyping(text: string, rows: readonly TagSuggestion[], pending: boolean): boolean {
+  const q = text.trim();
+  if (!q || /^(or|and|not)$/i.test(q) || /[()]$/.test(q) || isTagPattern(q)) return false;
+  const typed = typedKind(q);
+  if (typed && typed.kind !== "file" && typed.kind !== "promptText") return false;
+  const phrase = (r: TagSuggestion) => PHRASE_SOURCES.has(r.source ?? "");
+  const named = norm(q);
+  if (rows.some((r) => !phrase(r) && r.source !== "Partial" && norm(r.label ?? bare(r._id)).startsWith(named))) return false;
+  return rows.some(phrase) || pending;
+}
+
 /** The rows grouped by source, each group where its first row was (so the
  * row Enter takes leads), and every group with its row count. Pure. */
 export function bySource(rows: readonly TagSuggestion[]): {

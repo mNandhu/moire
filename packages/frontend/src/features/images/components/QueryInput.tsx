@@ -27,6 +27,8 @@ import { queryTerms, termText, tryParseQuery, type Term } from "@/features/image
 import {
   QUERY_ERRORS,
   checkPieces,
+  rejectedAt,
+  rejectionText,
   commitTyped,
   joinPieces,
   pieceOf,
@@ -36,6 +38,7 @@ import {
 import {
   bySource,
   enterRow,
+  keepsTyping,
   gallerySuggestions,
   serverQuery,
   typedPattern,
@@ -62,6 +65,10 @@ type Props = {
   placeholder?: string;
   /** The box got focus (the gallery loads what only the search needs). */
   onFocus?: () => void;
+  /** A query the server refused (`q`, its 422 `detail`), and the one the
+   * gallery went `back` to, if any: the box keeps showing the refused one,
+   * marked, until it is edited. */
+  rejected?: { q: string; detail: string; back: string | null } | null;
 };
 
 const NO_RESOURCES: TagSuggestion[] = [];
@@ -119,7 +126,7 @@ const leadOf = (text: string) => /^[-(\s]*/.exec(text)?.[0] ?? "";
  * one that did stays applied.
  */
 export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInput(
-  { q, onApply, suggestions, resources, characters, libraries, outfits, context, quarantined, placeholder, onFocus },
+  { q, onApply, suggestions, resources, characters, libraries, outfits, context, quarantined, placeholder, onFocus, rejected },
   ref,
 ) {
   const [pieces, setPieces] = useState<string[]>(() => splitPieces(q));
@@ -137,13 +144,17 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
   // A query from outside (a link, Back) replaces what the box shows.
   useEffect(() => {
     if (q === applied.current) return;
+    // The gallery went back from a query the server refused: the box keeps
+    // the refused one to fix.
+    const keep = rejected != null && rejected.back === q && rejected.q === applied.current;
     applied.current = q;
+    if (keep) return;
     const next = splitPieces(q);
     setPieces(next);
     setCaret(next.length);
     setText("");
     setEditing(null);
-  }, [q]);
+  }, [q, rejected]);
 
   const check = useMemo(() => checkPieces(pieces), [pieces]);
   const { data: tagGroups } = useTagGroups({ enabled: pieces.length > 0 });
@@ -167,16 +178,24 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
   const plain = useTagMatches(typed, pool, NO_RESOURCES);
   const fileText = serverQuery(typed, "file");
   const asked = useDebouncedValue(fileText, 200);
-  const { data: fileHits } = useQuery({ ...imageNameSearchQuery(asked ?? ""), enabled: !!asked, placeholderData: keepPreviousData });
+  const { data: fileHits, isFetching: filesFetching } = useQuery({
+    ...imageNameSearchQuery(asked ?? ""),
+    enabled: !!asked,
+    placeholderData: keepPreviousData,
+  });
   const files = asked && asked === fileText ? fileHits : undefined;
   const promptText = serverQuery(typed, "promptText");
   const askedPrompt = useDebouncedValue(promptText, 200);
-  const { data: promptHits } = useQuery({
+  const { data: promptHits, isFetching: promptsFetching } = useQuery({
     ...promptSearchQuery(askedPrompt ?? "", quarantined),
     enabled: !!askedPrompt,
     placeholderData: keepPreviousData,
   });
   const prompts = askedPrompt && askedPrompt === promptText ? promptHits : undefined;
+  // The server's rows for the typed text aren't in yet.
+  const serverPending =
+    (fileText != null && (asked !== fileText || filesFetching)) ||
+    (promptText != null && (askedPrompt !== promptText || promptsFetching));
   const matches = useMemo(
     () =>
       gallerySuggestions(typed, { tagRows: plain, tags: suggestions, resources, characters, libraries, files, prompts, selected }),
@@ -304,8 +323,13 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
 
   useDismiss(wrapRef, () => setOpen(false), open, { escape: false });
 
-  const errorText = check.ok ? null : (QUERY_ERRORS[check.code] ?? "This search doesn't read right");
-  const errorAt = new Set(check.ok ? [] : check.at);
+  const refused = check.ok && rejected != null && joinPieces(pieces) === rejected.q ? rejected.detail : null;
+  const errorText = !check.ok
+    ? (QUERY_ERRORS[check.code] ?? "This search doesn't read right")
+    : refused != null
+      ? rejectionText(refused)
+      : null;
+  const errorAt = new Set(!check.ok ? check.at : refused != null ? rejectedAt(pieces, refused) : []);
 
   const renderPiece = (p: string, i: number) => {
     const info: Piece = pieceOf(p);
@@ -402,8 +426,15 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
       onChange={(e) => {
         setOpen(true);
         const v = e.target.value;
-        // A space ends a term, as a paste does.
-        if (/\s/.test(v)) commit(v, false);
+        // A space ends a term, as a paste does, except in a file name or
+        // prompt words (`filler 04`): once one runs on past a space it stays
+        // one term until a row is picked or Enter commits it.
+        // A quote is commitTyped's to keep together.
+        const quoted = text.includes('"');
+        const phrase = !quoted && /\S\s/.test(text);
+        const spaced = !quoted && v.startsWith(text) && /^\s+$/.test(v.slice(text.length));
+        if (phrase || (spaced && keepsTyping(typed, matches, serverPending))) setText(v);
+        else if (/\s/.test(v)) commit(v, false);
         else setText(v);
       }}
       onPaste={(e) => {
@@ -424,7 +455,7 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
       onKeyDown={onKeyDown}
       placeholder={pieces.length ? "" : (placeholder ?? "Search…")}
       aria-label="Search the gallery"
-      aria-invalid={!check.ok || undefined}
+      aria-invalid={errorText != null || undefined}
       className={cn(
         "bg-transparent px-1 py-0.5 text-neutral-100 placeholder:text-faint outline-none focus-visible:shadow-none",
         atEnd ? "flex-1 min-w-[4rem]" : "min-w-[1ch]",
@@ -439,7 +470,7 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
       <div
         className={cn(
           "flex flex-wrap items-center gap-1 w-full rounded-lg bg-neutral-950/70 border px-2 py-1.5 text-sm transition-colors cursor-text",
-          check.ok ? "border-neutral-800 focus-within:border-brand-600/60" : "border-red-500/50",
+          errorText == null ? "border-neutral-800 focus-within:border-brand-600/60" : "border-red-500/50",
         )}
         onClick={() => {
           setCaret(pieces.length);

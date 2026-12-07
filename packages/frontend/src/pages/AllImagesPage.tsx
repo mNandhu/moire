@@ -51,7 +51,8 @@ import {
 import { useScrollRestoration } from "@/features/images/hooks/useScrollRestoration";
 import { PAGE_LIMIT } from "@/features/images/lib/imageFilter";
 import { FETCH_AHEAD_PX } from "@/features/images/lib/masonryLayout";
-import { errorText } from "@/lib/api";
+import { ApiError, errorText } from "@/lib/api";
+import { isQueryRejection, rejectionText } from "@/features/images/lib/queryPieces";
 import { useDismiss } from "@/hooks/useDismiss";
 import { withBackgroundLocation } from "@/lib/backgroundLocation";
 import { contextState } from "@/lib/viewContext";
@@ -80,6 +81,31 @@ export default function AllImagesPage() {
   const groups = useImageGroups(filters, groupMode);
   const activeFeed = groupMode ? groups : feed;
   const items = activeFeed.items;
+
+  // A search the server refuses (an unknown outfit, a pattern matching too
+  // many tags; the box catches the rest) goes back to the last one that
+  // loaded, saying why, and the box keeps the refused one to fix. A link
+  // opened with one has nothing to go back to: the empty state says why.
+  const lastGoodQ = useRef<string | null>(null);
+  useEffect(() => {
+    if (activeFeed.isSuccess) lastGoodQ.current = filters.q;
+  }, [activeFeed.isSuccess, filters.q]);
+  const [rejected, setRejected] = useState<{ q: string; detail: string; back: string | null } | null>(null);
+  const feedError = activeFeed.error;
+  const refusal =
+    feedError instanceof ApiError && feedError.status === 422 && filters.q && isQueryRejection(feedError.message)
+      ? feedError.message
+      : null;
+  useEffect(() => {
+    if (refusal == null) return;
+    const back = lastGoodQ.current != null && lastGoodQ.current !== filters.q ? lastGoodQ.current : null;
+    setRejected({ q: filters.q, detail: refusal, back });
+    if (back == null) return;
+    push(`Can't search that: ${rejectionText(refusal)}`, "error");
+    setFilters({ ...filters, q: back });
+    // Only a new refusal acts; the filter it went back from is read as it was.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refusal, filters.q]);
 
   // Tint the app with the strongest hues among the first images in the feed.
   useEffect(() => {
@@ -442,6 +468,7 @@ export default function AllImagesPage() {
           luckyBusy={luckyBusy}
           onReshuffle={() => void reshuffle()}
           reshuffling={reshuffling}
+          rejected={rejected}
         />
 
       </PageHeader>
@@ -492,9 +519,13 @@ export default function AllImagesPage() {
       {!activeFeed.isLoading && items.length === 0 && !emptyScan && (
         <EmptyState
           icon={ImageOff}
-          title={hasActiveFilter(filters) ? "No images found" : "No images yet"}
+          title={refusal != null ? "This search can't run" : hasActiveFilter(filters) ? "No images found" : "No images yet"}
           description={
-            hasActiveFilter(filters) ? empty.description : "Add a library to import your images, or generate some."
+            refusal != null
+              ? rejectionText(refusal)
+              : hasActiveFilter(filters)
+                ? empty.description
+                : "Add a library to import your images, or generate some."
           }
           actions={
             !hasActiveFilter(filters) ? (

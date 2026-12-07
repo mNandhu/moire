@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPieces, commitTyped, pieceOf, splitPieces } from "./queryPieces";
+import { checkPieces, commitTyped, pieceOf, rejectedAt, rejectionText, splitPieces } from "./queryPieces";
 
 describe("splitPieces", () => {
   it("is one piece per chip, operator or bracket, a minus joined to what it negates", () => {
@@ -56,5 +56,22 @@ describe("checkPieces", () => {
     expect(checkPieces(["a", "or"])).toEqual({ ok: false, code: "dangling_operator", at: [1] });
     expect(checkPieces(["(", "a"])).toEqual({ ok: false, code: "unclosed_bracket", at: [0] });
     expect(checkPieces(["a", "(", "b", ")"])).toEqual({ ok: true });
+  });
+});
+
+describe("rejectionText", () => {
+  it("says why the server refused a query", () => {
+    expect(rejectionText("search query: no outfit 'nope'")).toBe("No outfit is called \u201cnope\u201d");
+    expect(rejectionText("search query: unclosed_bracket")).toBe("This bracket isn't closed");
+    expect(rejectionText("'*a*' matches too many tags; narrow it")).toBe("A pattern matches too many tags: narrow it");
+    expect(rejectionText("something else")).toBe("something else");
+  });
+});
+
+describe("rejectedAt", () => {
+  it("marks the term the server refused", () => {
+    expect(rejectedAt(["a", "or", "outfit:nope"], "search query: no outfit 'nope'")).toEqual([2]);
+    expect(rejectedAt(["*ab*", "c"], "'*ab*' matches too many tags; narrow it")).toEqual([0]);
+    expect(rejectedAt(["a", "or", "b"], "search query: what")).toEqual([0, 2]);
   });
 });

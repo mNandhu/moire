@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bySource, enterRow, serverQuery, gallerySuggestions, MAX_ROWS, typedPattern, type GallerySources } from "./gallerySearch";
+import { bySource, enterRow, serverQuery, gallerySuggestions, MAX_ROWS, keepsTyping, typedPattern, type GallerySources } from "./gallerySearch";
 import { rankSuggestions, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 
 const tags: TagSuggestion[] = [
@@ -181,5 +181,29 @@ describe("typedPattern", () => {
   it("gives nothing for a typed kind or too little text", () => {
     expect(typedPattern("lora:foo", [])).toBeNull();
     expect(typedPattern("a", [])).toBeNull();
+  });
+});
+
+describe("keepsTyping", () => {
+  const row = (source: string, label = "x"): TagSuggestion => ({ _id: `${source}:${label}`, count: 0, source, label });
+
+  it("runs on past a space while no tag starts with the text and a file or prompt row matches", () => {
+    expect(keepsTyping("filler", [row("File", "filler")], false)).toBe(true);
+    // A loose fuzzy tag doesn't end it.
+    expect(keepsTyping("filler", [row("Tag", "full body"), row("File", "filler")], false)).toBe(true);
+    expect(keepsTyping("file:filler", [row("File", "filler")], false)).toBe(true);
+  });
+
+  it("waits on the server when nothing matches yet", () => {
+    expect(keepsTyping("filler", [], true)).toBe(true);
+    expect(keepsTyping("zzq", [], false)).toBe(false);
+  });
+
+  it("ends at the space for a tag, an operator, a pattern or another kind", () => {
+    expect(keepsTyping("blue_hair", [row("Tag", "blue_hair"), row("File", "blue_hair")], true)).toBe(false);
+    expect(keepsTyping("OR", [], true)).toBe(false);
+    expect(keepsTyping("sakura*", [], true)).toBe(false);
+    expect(keepsTyping("lora:detail", [], true)).toBe(false);
+    expect(keepsTyping("x)", [], true)).toBe(false);
   });
 });

@@ -170,6 +170,45 @@ test("the query is typed like a log search, and a chip opens back into text", as
   await expect.poll(() => qOf(page)).toBe('-blue_hair or file:"filler 04"');
 });
 
+test("a file name runs on past a space while only file rows match", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(tiles).first()).toBeVisible();
+  const search = page.getByPlaceholder(SEARCH);
+  await search.click();
+  // No tag holds `filler`: the space stays in the term, unquoted.
+  await search.pressSequentially("filler 04");
+  await expect(search).toHaveValue("filler 04");
+  await page.getByRole("option").filter({ hasText: "filler_04" }).click();
+  await expect.poll(() => qOf(page)).toBe('file:"filler 04"');
+  await expect(page.locator(tiles)).toHaveCount(10);
+});
+
+test("a search the server refuses goes back to the last one, the box keeping it marked", async ({ page }) => {
+  await page.goto(`/?q=blue_hair`);
+  await expect(page.locator(tiles)).toHaveCount(2);
+  const box = page.locator('input[aria-autocomplete="list"]').first();
+  await box.click();
+  await box.pressSequentially("outfit:nope");
+  await box.press("Enter");
+  // Said in a toast; the gallery stays on the last search that loaded.
+  await expect(page.getByText("Can't search that: No outfit is called \u201cnope\u201d")).toBeVisible();
+  await expect.poll(() => qOf(page)).toBe("blue_hair");
+  await expect(page.locator(tiles)).toHaveCount(2);
+  // The box still shows the refused search, marked, to fix.
+  await expect(box).toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Remove nope" }).click();
+  await expect(box).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("a link with a search the server refuses says why instead of showing everything", async ({ page }) => {
+  await page.goto(`/?q=${encodeURIComponent("outfit:nope")}`);
+  await expect(page.getByText("This search can't run")).toBeVisible();
+  await expect(page.getByRole("paragraph").filter({ hasText: "No outfit is called \u201cnope\u201d" })).toBeVisible();
+  await expect(page.locator(tiles)).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page.locator(tiles).first()).toBeVisible();
+});
+
 test("Prompt contains finds images by any words of their prompt", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(tiles).first()).toBeVisible();

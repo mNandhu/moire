@@ -1,6 +1,6 @@
 # Boolean gallery search
 
-Status: built 2026-12-07 (backend, frontend, e2e + docs commits after 8f1cf59a), unpushed. Not yet reviewed. Typing a multi-word file or prompt search needs a quote (`"filler 04`); suggestions search inside it.
+Status: built 2026-12-07 (backend, frontend, e2e + docs commits after 8f1cf59a), unpushed. Follow-ups: a space stays in a term while only file or prompt rows match (`filler 04`), and a query the server refuses goes back to the last one with the box keeping it marked (item 3 below).
 
 The gallery search box becomes one boolean query, typed like a log search
 (Datadog): terms side by side are ANDed, `or` / `and` between them, `-` for
@@ -228,8 +228,3 @@ A shared fixture, `packages/backend/tests/fixtures/mirrored/query_cases.json`
    today's behaviour and stays out of scope; a parity test runs one nested
    query across feed, groups, ids and random, before and after tightening
    sensitivity, with a group whose newest member fails the query.
-
-## Open questions
-
-- Should a NOT-only query (`-hat`) be allowed? Yes: everything without the
-  term (the rest of the filter still scopes it).

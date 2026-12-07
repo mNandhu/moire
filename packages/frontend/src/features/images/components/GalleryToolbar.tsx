@@ -1,4 +1,4 @@
-import type { Dispatch, Ref, SetStateAction } from "react";
+import type { ComponentProps, Dispatch, Ref, SetStateAction } from "react";
 import {
   Check,
   CheckSquare,
@@ -51,6 +51,7 @@ export function GalleryToolbar({
   luckyBusy,
   onReshuffle,
   reshuffling,
+  rejected,
 }: {
   filters: Filters;
   setFilters: (f: Filters) => void;
@@ -86,6 +87,8 @@ export function GalleryToolbar({
   /** Re-roll the shuffled order (shown while the gallery is shuffled). */
   onReshuffle: () => void;
   reshuffling: boolean;
+  /** A search the server refused (see QueryInput). */
+  rejected: ComponentProps<typeof QueryInput>["rejected"];
 }) {
   const { tagOptions, resourceSuggestions, knownOutfits, searchCharacters, searchLibraries, searchContext } = options;
   // Grouping and selection, one definition for the phone menu and the
@@ -167,6 +170,7 @@ export function GalleryToolbar({
           quarantined={filters.quarantined}
           placeholder="Search tags, characters, files, libraries…"
           onFocus={onSearchFocus}
+          rejected={rejected}
         />
       </div>
       {/* Phones: sort, grouping and selection fold into one menu so the
