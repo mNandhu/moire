@@ -5,7 +5,7 @@ test("a tag opens its panel, and the panel opens the gallery on it", async ({ pa
   // The fixture images carrying solo, plus any Generate run whose prompt had
   // it (the fake ComfyUI saves the prompt like the real one): read, not
   // assumed, so the spec holds whichever specs ran before it.
-  const res = await request.get(`${API}/images/ids?tags=any%3Asolo`);
+  const res = await request.get(`${API}/images/ids?q=solo`);
   const n: number = (await res.json()).ids.length;
   expect(n).toBeGreaterThanOrEqual(7);
 
@@ -18,7 +18,7 @@ test("a tag opens its panel, and the panel opens the gallery on it", async ({ pa
   await expect(panel.getByRole("heading", { name: `Images · ${n}` })).toBeVisible();
 
   await panel.getByRole("link", { name: "Open in gallery" }).click();
-  await expect(page).toHaveURL(/\/\?tags=any%3Asolo/);
+  await expect(page).toHaveURL(/\/\?q=solo(&|$)/);
   await expect(page.locator("[data-tile-index]")).toHaveCount(n);
 });
 

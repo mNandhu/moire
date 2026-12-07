@@ -8,7 +8,7 @@ test("a tag's page shows its images in the gallery grid, zooms, pins a cover and
   request,
 }) => {
   // Read, not assumed: Generate runs from other specs can carry the tag too.
-  const n: number = (await (await request.get(`${API}/images/ids?tags=any%3Asolo`)).json()).ids.length;
+  const n: number = (await (await request.get(`${API}/images/ids?q=solo`)).json()).ids.length;
   expect(n).toBeGreaterThanOrEqual(7);
 
   try {
@@ -59,8 +59,7 @@ test("a character's Open in gallery fills the search with their character chip",
   await page.getByRole("banner").getByRole("link", { name: "Open in gallery" }).click();
 
   // The same term a search for them picks: `character:`, not their raw tags.
-  await expect(page).toHaveURL(/[?&]character=furina_%28genshin_impact%29(&|$)/);
-  await expect(page).not.toHaveURL(/[?&]tags=/);
+  await expect(page).toHaveURL(/[?&]q=character%3Afurina_%28genshin_impact%29(&|$)/);
   const remove = page.getByRole("button", { name: /^Remove furina/i });
   await expect(remove).toBeVisible();
   await expect(remove.locator("..")).toContainText("Character");

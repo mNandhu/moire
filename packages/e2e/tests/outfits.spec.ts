@@ -128,6 +128,6 @@ test("Outfits page: the starter outfits by category, one saved as a copy", async
   // Its gallery filter reads as its name, not its id.
   await starters.getByRole("button", { name: "Wizard robe actions" }).click();
   await page.getByRole("menuitem", { name: "Open in gallery" }).click();
-  await expect(page).toHaveURL(/outfit=starter%3Awizard-robe|outfit=starter:wizard-robe/);
+  await expect(page).toHaveURL(/[?&]q=outfit%3Astarter%3Awizard-robe(&|$)/);
   await expect(page.getByRole("button", { name: /^Remove .*Wizard robe$/ })).toBeVisible();
 });

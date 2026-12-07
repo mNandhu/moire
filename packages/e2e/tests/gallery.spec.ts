@@ -1,8 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { API, imageById, imageByPath, libraries, sandbox, viewOpened } from "./helpers";
 
 const tiles = "[data-tile-index]";
 const SEARCH = "Search tags, characters, files, libraries…";
+/** The gallery's search query, as the URL holds it. */
+const qOf = (page: Page) => new URL(page.url()).searchParams.get("q");
 
 test("the feed pages in the rest of the library on scroll", async ({ page }) => {
   const pages: string[] = [];
@@ -36,13 +38,13 @@ test("searching a tag filters the gallery and the URL", async ({ page }) => {
   await search.press("Enter");
 
   // A typed tag matches any kind (AI, manual or prompt).
-  await expect(page).toHaveURL(/[?&]tags=any%3Ablue_hair(&|$)/);
+  await expect.poll(() => qOf(page)).toBe("blue_hair");
   await expect(page.locator(tiles)).toHaveCount(2);
 
   // The URL alone rebuilds the same view.
   await page.reload();
   await expect(page.locator(tiles)).toHaveCount(2);
-  await expect(page.getByRole("button", { name: /^Remove blue[_ ]hair$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove blue hair" })).toBeVisible();
   // The chip says the tag's group.
   await expect(page.getByText("Hair color", { exact: true })).toBeVisible();
 });
@@ -66,18 +68,19 @@ test("the search offers every tag holding the text, and files by name", async ({
   await page.getByRole("button", { name: "Partial match, show" }).click();
   await expect(rows).toHaveCount(before);
   await search.press("Enter");
-  await expect(page).toHaveURL(/[?&]tag_match=(\*|%2A)hair(\*|%2A)(&|$)/);
+  await expect.poll(() => qOf(page)).toBe("*hair*");
   await expect(page.getByRole("button", { name: "Remove hair" })).toBeVisible();
   await page.getByRole("button", { name: "Remove hair" }).click();
-  await expect(page).not.toHaveURL(/tag_match=/);
+  await expect(page).not.toHaveURL(/[?&]q=/);
 
-  // A file name, from the image search, under its own label.
-  await search.fill("filler 04");
+  // A file name, from the image search, under its own label (a quote keeps
+  // the space from ending the term).
+  await search.fill('"filler 04');
   await expect(page.getByRole("button", { name: "Files, hide" })).toBeVisible();
   const file = page.getByRole("option").filter({ hasText: "filler_04" });
   await expect(file).toBeVisible();
   await file.click();
-  await expect(page).toHaveURL(/[?&]name=filler(\+|%20)04(&|$)/);
+  await expect.poll(() => qOf(page)).toBe('file:"filler 04"');
   await expect(page.locator(tiles)).toHaveCount(10);
 });
 
@@ -92,13 +95,12 @@ test("mid-word, Enter takes the tag and Shift+Enter every tag holding the text",
   const partial = page.getByRole("option").filter({ hasText: "Shift+Enter" });
   await expect(partial).toBeVisible();
   await search.press("Enter");
-  await expect(page).toHaveURL(/[?&]tags=any%3Awhite_/);
-  await expect(page).not.toHaveURL(/tag_match=/);
+  await expect.poll(() => qOf(page)).toMatch(/^white_/);
   await page.getByRole("button", { name: /^Remove white / }).click();
 
   await search.fill("whit");
   await search.press("Shift+Enter");
-  await expect(page).toHaveURL(/[?&]tag_match=(\*|%2A)whit(\*|%2A)(&|$)/);
+  await expect.poll(() => qOf(page)).toBe("*whit*");
 });
 
 test("a workflow, named on the Rules page, is found by its name and filters the gallery", async ({ page, request }) => {
@@ -120,51 +122,69 @@ test("a workflow, named on the Rules page, is found by its name and filters the 
   }
 });
 
-test("Match any takes an image matching any search term, a tag or a file name alike", async ({ page }) => {
+test("OR, NOT and brackets combine any kind of search term", async ({ page }) => {
   // blue_hair is on two images, `filler 04` names ten others.
-  await page.goto("/?tags=any%3Ablue_hair&name=filler%2004");
+  await page.goto(`/?q=${encodeURIComponent('blue_hair file:"filler 04"')}`);
   await expect(page.getByText(/^Nothing matches your search$/)).toBeVisible();
-  await page.goto("/?tags=any%3Ablue_hair&name=filler%2004&logic=or");
+  await page.goto(`/?q=${encodeURIComponent('blue_hair or file:"filler 04"')}`);
   await expect(page.locator(tiles)).toHaveCount(12);
-  await expect(page.getByText("Match any of 2 search terms")).toBeVisible();
+  // The operator shows between the chips.
+  await expect(page.getByRole("button", { name: "Edit or" })).toBeVisible();
+  // NOT a bracket: the ten files, less the one named filler_040.
+  await page.goto(`/?q=${encodeURIComponent('file:"filler 04" -(file:filler_040 or blue_hair)')}`);
+  await expect(page.locator(tiles)).toHaveCount(9);
+  await expect(page.getByRole("button", { name: "Edit not (" })).toBeVisible();
+});
+
+test("the query is typed like a log search, and a chip opens back into text", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(tiles).first()).toBeVisible();
+  const search = page.getByPlaceholder(SEARCH);
+  await search.click();
+  // A space ends each term; `or` stays an operator.
+  await page.keyboard.type('blue_hair or file:"filler 04" ');
+  await expect.poll(() => qOf(page)).toBe('blue_hair or file:"filler 04"');
+  await expect(page.locator(tiles)).toHaveCount(12);
+
+  // An unfinished query is marked and leaves the last one applied.
+  // The placeholder goes with the first chip: find the box by its list.
+  const box = page.locator('input[aria-autocomplete="list"]').first();
+  await box.pressSequentially("or ");
+  await expect(box).toHaveAttribute("aria-invalid", "true");
+  await expect.poll(() => qOf(page)).toBe('blue_hair or file:"filler 04"');
+  await box.press("Backspace");
+  await expect(box).toHaveValue("or");
+  await box.fill("");
+  await expect(box).not.toHaveAttribute("aria-invalid", "true");
+
+  // Clicking a chip edits it as text; Escape puts it back.
+  await page.getByRole("button", { name: "Edit blue hair" }).click();
+  await expect(box).toHaveValue("blue_hair");
+  await box.press("Escape");
+  await box.press("Escape");
+  await expect(page.getByRole("button", { name: "Edit blue hair" })).toBeVisible();
+  // Edited and committed, the query follows.
+  await page.getByRole("button", { name: "Edit blue hair" }).click();
+  await box.fill("-blue_hair");
+  await box.press("Enter");
+  await expect.poll(() => qOf(page)).toBe('-blue_hair or file:"filler 04"');
 });
 
 test("Prompt contains finds images by any words of their prompt", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(tiles).first()).toBeVisible();
-  await page.getByPlaceholder(SEARCH).fill("on ruins");
+  await page.getByPlaceholder(SEARCH).fill('"on ruins');
   await expect(page.getByRole("button", { name: "Prompt contains, hide" })).toBeVisible();
   // The row shows the newest prompt's words around the text.
   await page.getByRole("option").filter({ hasText: "broken pillar" }).click();
-  await expect(page).toHaveURL(/[?&]ptext=on(\+|%20)ruins(&|$)/);
+  await expect.poll(() => qOf(page)).toBe('in-prompt:"on ruins"');
   await expect(page.locator(tiles)).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Remove on ruins" })).toBeVisible();
 });
 
-test("search chips stay in the order they were added, whatever their kind", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.locator(tiles).first()).toBeVisible();
-  // The placeholder goes with the first chip: find the box by its list.
-  const search = page.locator('input[aria-autocomplete="list"]').first();
-  await search.fill("filler 04");
-  await page.getByRole("option").filter({ hasText: "filler_04" }).click();
-  await expect(page).toHaveURL(/[?&]name=/);
-  await search.fill("blue_hair");
-  await search.press("Enter");
-  await expect(page).toHaveURL(/[?&]tags=any%3Ablue_hair/);
-  // The file chip was first, so it stays first, though tags list first in the filter.
-  const chips = page.getByRole("button", { name: /^Remove (filler 04|blue[_ ]hair)$/ });
-  await expect(chips.first()).toHaveAccessibleName("Remove filler 04");
-  await expect(chips.nth(1)).toHaveAccessibleName(/^Remove blue[_ ]hair$/);
-  // And through a reload, in the same tab.
-  await page.reload();
-  await expect(chips.first()).toHaveAccessibleName("Remove filler 04");
-  await expect(chips.nth(1)).toHaveAccessibleName(/^Remove blue[_ ]hair$/);
-});
-
 test("an empty gallery offers each way out: clear filters, all libraries, clear search", async ({ page, request }) => {
   const [lib] = await libraries(request);
-  await page.goto(`/?library_id=${encodeURIComponent(lib._id)}&tags=any%3Ano_such_tag&min_score=5`);
+  await page.goto(`/?library_id=${encodeURIComponent(lib._id)}&q=no_such_tag&min_score=5`);
   const empty = page.getByText(/^Nothing in .+ matches your search with these filters$/);
   await expect(empty).toBeVisible();
   // A library-scoped search never sends you off to the Libraries page.
@@ -179,7 +199,7 @@ test("an empty gallery offers each way out: clear filters, all libraries, clear 
   await expect(page.getByText("Nothing matches your search")).toBeVisible();
 
   await page.getByRole("button", { name: "Clear search" }).click();
-  await expect(page).not.toHaveURL(/tags=/);
+  await expect(page).not.toHaveURL(/[?&]q=/);
   await expect(page.locator(tiles).first()).toBeVisible();
 });
 
@@ -206,7 +226,7 @@ test("Ctrl+K lists every file matching a name past the ones it shows", async ({ 
   const all = page.getByRole("option", { name: /All files matching “filler 04”/ });
   await expect(all).toBeVisible();
   await all.click();
-  await expect(page).toHaveURL(/[?&]name=filler(\+|%20)04/);
+  await expect.poll(() => qOf(page)).toBe('file:"filler 04"');
   // filler_040 .. filler_049: more than the five Ctrl+K shows.
   await expect(page.locator(tiles)).toHaveCount(10);
 });
@@ -246,7 +266,7 @@ test("Edit tags adds and removes a manual tag on a whole Select all", async ({ p
     await expect(dialog).toBeHidden();
   };
   const tagged = async () => {
-    const r = await request.get(`${API}/images/ids`, { params: { tags: "manual:e2e_bulk" } });
+    const r = await request.get(`${API}/images/ids`, { params: { q: "manual:e2e_bulk" } });
     return (await r.json()).ids.length;
   };
 
@@ -265,7 +285,7 @@ test("Edit tags adds and removes a manual tag on a whole Select all", async ({ p
     expect(await tagged()).toBe(0);
   } finally {
     // And through the API if a step above failed with the tag still on.
-    const ids = (await (await request.get(`${API}/images/ids`, { params: { tags: "manual:e2e_bulk" } })).json()).ids;
+    const ids = (await (await request.get(`${API}/images/ids`, { params: { q: "manual:e2e_bulk" } })).json()).ids;
     if (ids.length) await request.post(`${API}/tags/bulk`, { data: { image_ids: ids, remove: ["e2e_bulk"] } });
   }
 });
@@ -375,10 +395,6 @@ test("the filter panel stays open while filters are picked, a Made range among t
   const panel = page.getByRole("dialog", { name: "Filters" });
 
   // Picking an option leaves the panel open for the next filter.
-  await panel.getByRole("button", { name: "Search logic" }).click();
-  await page.getByRole("option", { name: /Match any/ }).click();
-  await expect(panel).toBeVisible();
-
   await panel.getByRole("button", { name: "Made filter" }).click();
   await page.getByRole("option", { name: /Custom range/ }).click();
   await expect(panel).toBeVisible();

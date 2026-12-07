@@ -269,24 +269,32 @@ belongs in this file.
 ## Frontend
 
 - **Image filter**: the criteria selecting which Images the gallery shows:
-  tags + match logic (`and`/`or`), library, and the `no_tags`/`no_ai_tags`
-  toggles. Its URL round-trip is pure: `parseFilters` / `serializeFilters`
-  (`features/images/lib/imageFilter.ts`) are the single source of truth, so the URL and the
-  query never drift.
-- **Gallery search box**: the Image filter's typed half. Its chips are
-  search terms (`features/tags/lib/searchTerms.ts`, one `TERM_KINDS` table
-  of prefixes): tags, tag patterns (`sakura*`; "every tag holding" a text is
-  `*text*`, the backend's `tag_match`), and `character:`, `lora:`,
-  `embedding:`, `outfit:`, `file:` (the path inside the library, matched as
-  the Ctrl/Cmd+K image search matches it, `name`) and `in-prompt:` (text the
-  positive prompt holds, `ptext`; not `prompt:`, a prompt tag's prefix)
-  terms. `library:`, `model:` and `workflow:` set the filter's one library,
-  checkpoint or workflow family and leave no chip. A character term matches
-  any of the character's names (the backend resolves its aliases). Every
-  term must hold, or under Search logic `or` (Match any) any one of them,
-  of any kind; the library and the panel's filters scope them either way.
-  Suggestions say which kind each row is
-  (`features/images/lib/gallerySearch.ts`).
+  the search query (`q`), library, and the panel's filters (`no_tags`/
+  `no_ai_tags`, score, size, ...). Its URL round-trip is pure: `parseFilters`
+  / `serializeFilters` (`features/images/lib/imageFilter.ts`) are the single
+  source of truth, so the URL and the query never drift.
+- **Search query**: the Image filter's typed half, one boolean expression
+  carried in `q` exactly as written, like a log search. Terms side by side
+  are ANDed; `or`, `-term` (NOT) and brackets group them, NOT binding
+  tightest, then AND, then OR. A term is a tag of any source (bare), `ai:`,
+  `manual:` or `prompt:` one source's tag, a pattern (`sakura*`; "every tag
+  holding" a text is `*text*`), or `character:`, `lora:`, `embedding:`,
+  `outfit:`, `file:` (the path inside the library, matched as the Ctrl/Cmd+K
+  image search matches it) and `in-prompt:` (text the positive prompt holds)
+  terms; a quoted value is literal. A character term matches any of the
+  character's names (the backend resolves its aliases). `library:`, `model:`
+  and `workflow:` are no query terms: the box sets the filter's one library,
+  checkpoint or workflow family from them. The grammar is parsed twice, kept
+  in step by a shared fixture: `services/images/query.py` (the feed's SQL)
+  and `features/images/lib/query.ts` (the box). Link builders write a query
+  with `term`/`termText`/`allOf`, never by hand.
+- **Gallery search box** (`features/images/components/QueryInput.tsx`): the
+  query typed, its terms shown as chips and its operators and brackets as
+  marks. A space ends a term; a chip clicked opens as text with completion.
+  A query that doesn't parse stays in the box, marked, while the last one
+  that did stays applied. Suggestions say which kind each row is
+  (`features/images/lib/gallerySearch.ts`); typed names resolve through
+  `features/tags/lib/searchTerms.ts` (`resolveTerm`).
 - **Tag kinds (frontend)**: the `manual:` / `prompt:` / `any:` prefixes and the
   predicates over them live once in `features/tags/lib/tags.ts` (`isManual`, `isPrompt`,
   `isAiTag`, `partitionTags`, `formatTag`, `formatSearchTag`), mirroring the

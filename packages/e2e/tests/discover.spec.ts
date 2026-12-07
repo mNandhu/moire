@@ -50,7 +50,7 @@ test("Discover's rare tags lead to their gallery", async ({ page }) => {
   const tag = rare.locator("a[href^='/?']").first();
   await expect(tag).toBeVisible();
   await tag.click();
-  await expect(page).toHaveURL(/[?&]tags=/);
+  await expect(page).toHaveURL(/[?&]q=/);
   await expect(page.locator("[data-tile-index]").first()).toBeVisible();
 });
 

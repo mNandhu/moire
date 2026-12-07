@@ -37,7 +37,7 @@ test("an image opened from Discover's Top rated says so, image after image, and 
 });
 
 test("an image opened from a filtered gallery names the filter, an unfiltered one nothing", async ({ page }) => {
-  await page.goto("/?tags=any%3Asmile");
+  await page.goto("/?q=smile");
   await page.locator("[data-tile-index]").first().click();
   await expect(page).toHaveURL(/\/image\//);
   await expect(context(page)).toHaveText(/^All Images\s*\/\s*smile$/);
