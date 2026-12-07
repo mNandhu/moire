@@ -104,8 +104,9 @@ def library(seed):
 FILTERS = [
     {},
     {"library_id": "L2"},
-    {"tags": ["red"]},
-    {"tags": ["red", "blue"], "logic": "or"},
+    {"q": "red"},
+    {"q": "red or blue"},
+    {"q": "-(red blue)"},
     {"quarantined": 1},
     {"no_tags": 1},
     {"group_id": "largest"},
@@ -126,7 +127,9 @@ async def _largest_group() -> str:
 
 
 @pytest.mark.parametrize("sort", list(SORTS))
-@pytest.mark.parametrize("filt", FILTERS, ids=lambda d: ",".join(d) or "none")
+@pytest.mark.parametrize(
+    "filt", FILTERS, ids=lambda d: ",".join(f"{k}={v}" for k, v in d.items()) or "none"
+)
 @pytest.mark.parametrize("limit", [1, 3, 7])
 async def test_cursor_walk_matches_full_aggregation(library, sort, filt, limit):
     if filt.get("group_id"):
@@ -153,7 +156,7 @@ async def test_sensitivity_filter_applies_to_the_representative(
 async def test_a_rare_tag_drives_by_id_and_still_matches(library, monkeypatch):
     # Force the id-driven path (`_drive_by_rarest`) for a common tag too.
     monkeypatch.setattr(image_feed, "_rare_cap", lambda n, all_rows: 10_000)
-    f = FeedFilter(tags=["solo"], sort="top")
+    f = FeedFilter(q="solo", sort="top")
     assert await _walk(f, 2) == await _reference(f)
 
 

@@ -4,7 +4,7 @@ const { chromium } = require('./paths.cjs').playwright();
   const b = await chromium.launch({ channel: 'chromium', args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=gl-egl'] });
   const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
   await p.goto('http://127.0.0.1:8820/'); await p.waitForSelector('[data-tile-index] img'); await p.waitForTimeout(1000);
-  const ids = await p.evaluate(async () => (await (await fetch('/api/v1/images?logic=and&limit=12')).json()).map((x) => [x._id, x.width, x.height]));
+  const ids = await p.evaluate(async () => (await (await fetch('/api/v1/images?limit=12')).json()).map((x) => [x._id, x.width, x.height]));
   await p.locator('[data-tile-index="0"] img').click(); await p.waitForTimeout(2500); // neighbours 1,2,3 preloaded + decoded
   const r = await p.evaluate(async (ids) => { const out = [];
     for (const [k, [id, w, h]] of ids.slice(1, 8).entries()) { const u = `/api/v1/images/${encodeURIComponent(id)}/file`;

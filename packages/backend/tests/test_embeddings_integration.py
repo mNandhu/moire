@@ -76,11 +76,13 @@ async def test_embeddings_are_filterable_counted_and_not_tags(client, seed):
     assert doc["tags"] == ["prompt:cat"]
 
     ids = lambda r: sorted(it["_id"] for it in r.json())  # noqa: E731
-    assert ids(await client.get("/images", params={"embedding": "badhandv4"})) == [
+    assert ids(await client.get("/images", params={"q": "embedding:badhandv4"})) == [
         "L1:a",
         "L1:b",
     ]
-    assert ids(await client.get("/images", params={"embedding": "lazypos"})) == ["L1:a"]
+    assert ids(await client.get("/images", params={"q": "embedding:lazypos"})) == [
+        "L1:a"
+    ]
     assert (await client.get("/images/embeddings")).json() == [
         {"name": "badhandv4", "count": 2},
         {"name": "lazyneg", "count": 1},

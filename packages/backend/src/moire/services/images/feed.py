@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import sqlalchemy as sa
 from sqlalchemy.sql.util import ClauseAdapter
@@ -25,13 +25,14 @@ from sqlalchemy.sql.util import ClauseAdapter
 from ...database.db import async_conn
 from ...database import schema as t
 from . import (
+    query as query_lang,
     search as image_search,
     shapes as image_shapes,
     visibility as image_visibility,
 )
 from ..tags import image_tags, index as tag_index, kinds as tag_kinds
 from ..metadata import workflow_family
-from ..characters.outfit_wear import WearRule, wear_condition
+from ..characters.outfit_wear import wear_condition
 from ..tags.names import canonical_name
 
 
@@ -131,8 +132,10 @@ class FeedFilter:
     input raises :class:`FeedFilterError` so the same rules guard the feed, the
     grouped view, and any future caller."""
 
-    tags: list[str] | None = None
-    logic: str = "and"
+    # The search query (services/images/query.py): tags, patterns,
+    # characters, loras, embeddings, outfits, file names and prompt text
+    # under AND / OR / NOT. Parsed into `query` on construction.
+    q: str | None = None
     library_id: str | None = None
     no_tags: int | None = None
     no_ai_tags: int | None = None
@@ -142,8 +145,6 @@ class FeedFilter:
     pterms: list[str] | None = None
     plogic: str = "and"
     model: list[str] | None = None
-    lora: list[str] | None = None
-    embedding: list[str] | None = None
     # Size presets (`image_shapes`), any of them.
     shape: list[str] | None = None
     min_w: int | None = None
@@ -155,8 +156,6 @@ class FeedFilter:
     gen_batch: int | None = None
     workflow_id: str | None = None
     workflow_sig: str | None = None
-    # Outfits the image wears (saved ids, or `default:<character>`), each.
-    outfit: list[str] | None = None
     # Scored at least this (0..5), or (`unscored=1`) not scored at all.
     min_score: int | None = None
     unscored: int | None = None
@@ -167,16 +166,6 @@ class FeedFilter:
     # before `made_to`, epoch seconds: a day of the Overview calendar.
     made_from: float | None = None
     made_to: float | None = None
-    # File names (the path inside the library) holding each of these, as the
-    # Ctrl/Cmd+K image search matches them (`search.name_matches`).
-    name: list[str] | None = None
-    # Characters, each: any of the character's names, from any source.
-    character: list[str] | None = None
-    # Tag patterns, each: any tag whose name matches (`*` any run of
-    # characters; no `*` at all means "contains"), from any source.
-    tag_match: list[str] | None = None
-    # Text the positive prompt holds, each (`search.prompt_matches`).
-    ptext: list[str] | None = None
     sort: str = "newest"
     # `unviewed_days`' cutoff (epoch seconds), fixed when the filter is made
     # so every query of one request agrees on it (not a user input).
@@ -184,24 +173,22 @@ class FeedFilter:
     # The family's signatures, resolved from `workflow_id` by `_resolved`
     # before the query is built (not a user input).
     family_sigs: tuple[str, ...] | None = None
-    # Each outfit's `outfit_wear.WearRule`, resolved from `outfit` by `_resolved`;
-    # None for an unknown outfit (matches nothing).
-    outfit_rules: tuple[WearRule | None, ...] | None = None
+    # `q` parsed (not a user input).
+    query: query_lang.Node | None = None
+    # What the query's character, pattern and outfit terms stand for, resolved
+    # by `_resolved`: tag bases for a character (all its names) or a pattern
+    # (every name it matches), a `WearRule` for an outfit (not a user input).
+    resolved_terms: dict | None = field(default=None, compare=False)
     # The images of the filter's rarest tag group or prompt term, when that
     # is few enough to drive the query by id (`_drive_by_rarest`).
     driver_ids: tuple[str, ...] | None = None
     # `gen_batch`'s images, resolved by `_resolved` (a handful: they drive
     # the query too).
     gen_batch_ids: tuple[str, ...] | None = None
-    # Each character's names and each tag pattern's matching names, resolved
-    # by `_resolved`: one AND group of tag bases each (not a user input).
-    base_groups: tuple[tuple[str, ...], ...] | None = None
 
     def __post_init__(self) -> None:
         if self.sort not in SORTS:
             raise FeedFilterError(f"sort must be one of {', '.join(SORTS)}")
-        if self.logic not in ("and", "or"):
-            raise FeedFilterError("logic must be 'and' or 'or'")
         if self.plogic not in ("and", "or"):
             raise FeedFilterError("plogic must be 'and' or 'or'")
         if self.ai_tagged == 1 and (self.no_ai_tags == 1 or self.no_tags == 1):
@@ -223,80 +210,47 @@ class FeedFilter:
             and self.made_to <= self.made_from
         ):
             raise FeedFilterError("made_to must be after made_from")
-        if self.outfit and len(self.outfit) > 10:
-            raise FeedFilterError("too many outfits (max 10)")
-        for field, values in (
-            ("name", self.name),
-            ("character", self.character),
-            ("tag_match", self.tag_match),
-            ("ptext", self.ptext),
-        ):
-            if not values:
-                continue
-            if len(values) > 10:
-                raise FeedFilterError(f"too many {field} terms (max 10)")
-            for v in values:
-                # A name normalizes as the image search does: `__` is empty.
-                if field == "name":
-                    empty = image_search.normalize(v)
-                elif field == "ptext":
-                    empty = image_search.prompt_needle(v)
-                else:
-                    empty = v.strip()
-                if not isinstance(v, str) or not empty:
-                    raise FeedFilterError(f"{field} terms must be non-empty")
-                if len(v) > 200:
-                    raise FeedFilterError(f"{field} term too long (max 200)")
-        for pattern in self.tag_match or []:
-            if len(pattern.replace("*", "").strip()) < 2:
-                raise FeedFilterError("tag_match needs two or more letters")
-        if self.tags:
-            if len(self.tags) > 100:
-                raise FeedFilterError("too many tags (max 100)")
-            for tag in self.tags:
-                if not isinstance(tag, str) or len(tag) == 0:
-                    raise FeedFilterError("tags must be non-empty")
-                if len(tag) > 128:
-                    raise FeedFilterError("tag too long (max 128)")
-            if self.no_tags == 1:
-                raise FeedFilterError("no_tags=1 cannot be combined with tags filter")
+        if self.q is not None and self.query is None:
+            object.__setattr__(self, "query", _parse_query(self.q))
 
 
-def _tag_group_exists(ids: list[str]):
-    """An EXISTS clause: the image carries at least one tag from ``ids``."""
-    return sa.exists(
-        sa.select(1).where(
-            t.image_tags.c.image_id == t.images.c._id,
-            t.image_tags.c.tag.in_(ids),
-        )
+def _parse_query(text: str) -> query_lang.Node | None:
+    """``text`` parsed, every term checked as its kind needs."""
+    try:
+        node = query_lang.parse(text)
+    except query_lang.QueryError as exc:
+        raise FeedFilterError(f"search query: {exc.code}") from None
+    for term in query_lang.terms(node):
+        if term.kind in query_lang.SCOPE_KINDS:
+            raise FeedFilterError(
+                f"search query: {term.kind} is a filter, not a search term"
+            )
+        # A name normalizes as the image search does: `__` is empty.
+        if term.kind == "file" and not image_search.normalize(term.value):
+            raise FeedFilterError("search query: empty file name")
+        if term.kind == "in_prompt" and not image_search.prompt_needle(term.value):
+            raise FeedFilterError("search query: empty prompt text")
+    return node
+
+
+def _tag_ids(term: query_lang.Term) -> list[str]:
+    """The tag ids a tag term matches: a bare tag any source's, `ai:` the AI
+    tag alone, `manual:` / `prompt:` that source's. Either spelling finds a
+    tag (`blue eyes` = `blue_eyes`)."""
+    prefix = {
+        "tag": tag_kinds.ANY_PREFIX,
+        "ai": "",
+        "manual": "manual:",
+        "prompt": "prompt:",
+    }
+    return tag_kinds.expand_search_tag(
+        image_tags.canonical_tag(prefix[term.kind] + term.value)
     )
 
 
-def _tag_groups(f: FeedFilter) -> list[list[str]]:
-    """The filter's tag groups: AND across groups, OR within each one.
-    `any:<base>` entries fan out to all sources; exact tags stay precise.
-    Either spelling finds a tag (`blue eyes` = `blue_eyes`), so a typed tag
-    or an old bookmarked URL still matches the canonical stored form."""
-    if not f.tags:
-        return []
-    wanted = [image_tags.canonical_tag(tag) for tag in f.tags]
-    return tag_kinds.tag_match_groups(wanted, f.logic)
-
-
-def _base_groups(f: FeedFilter) -> tuple[tuple[str, ...], ...]:
-    """The filter's characters and tag patterns, as tag bases: AND across
-    groups, any source of any base within one."""
-    if not f.character and not f.tag_match:
-        return ()
-    if f.base_groups is None:
-        raise RuntimeError("character / tag_match filter used before _resolved()")
-    return f.base_groups
-
-
-def _base_group_exists(bases: tuple[str, ...]):
+def _bases_exists(bases: tuple[str, ...]):
     """An EXISTS clause: the image carries a tag on one of ``bases``. An
-    empty group (an unknown character, a pattern matching no tag) matches
-    nothing."""
+    empty group (a pattern matching no tag) matches nothing."""
     if not bases:
         return sa.false()
     return sa.exists(
@@ -305,6 +259,71 @@ def _base_group_exists(bases: tuple[str, ...]):
             t.image_tags.c.base.in_(bases),
         )
     )
+
+
+def _resolved_term(f: FeedFilter, term: query_lang.Term):
+    if f.resolved_terms is None or term not in f.resolved_terms:
+        raise RuntimeError(f"{term.kind} term used before _resolved()")
+    return f.resolved_terms[term]
+
+
+def _term_cond(f: FeedFilter, term: query_lang.Term):
+    """One search term as a condition on ``images``."""
+    kind = term.kind
+    if kind in query_lang.TAG_KINDS:
+        return sa.exists(
+            sa.select(1).where(
+                t.image_tags.c.image_id == t.images.c._id,
+                t.image_tags.c.tag.in_(_tag_ids(term)),
+            )
+        )
+    if kind in ("character", "pattern"):
+        return _bases_exists(_resolved_term(f, term))
+    if kind == "outfit":
+        return wear_condition(_resolved_term(f, term))
+    if kind == "lora":
+        lo = t.image_loras.c
+        return sa.exists(
+            sa.select(1).where(lo.image_id == t.images.c._id, lo.name == term.value)
+        )
+    if kind == "embedding":
+        # Either prompt side.
+        em = t.image_embeddings.c
+        return sa.exists(
+            sa.select(1).where(em.image_id == t.images.c._id, em.name == term.value)
+        )
+    if kind == "file":
+        return image_search.name_matches(term.value)
+    if kind == "in_prompt":
+        return image_search.prompt_matches(term.value)
+    raise FeedFilterError(f"search query: {kind} is not a search term")
+
+
+def _query_cond(f: FeedFilter, node: query_lang.Node):
+    """The query tree as one condition. A NOT reads a NULL child (a prompt
+    test on an image with no prompt) as false, so `-in-prompt:x` keeps the
+    images without a prompt rather than dropping them."""
+    if isinstance(node, query_lang.Term):
+        return _term_cond(f, node)
+    if isinstance(node, query_lang.Not):
+        return sa.not_(sa.func.coalesce(_query_cond(f, node.child), sa.false()))
+    parts = [_query_cond(f, c) for c in node.children]
+    return sa.and_(*parts) if isinstance(node, query_lang.And) else sa.or_(*parts)
+
+
+def _search_conds(f: FeedFilter) -> list:
+    """The search query's condition, if any."""
+    return [] if f.query is None else [_query_cond(f, f.query)]
+
+
+def _required_terms(node: query_lang.Node | None) -> list[query_lang.Term]:
+    """The terms every match must carry: reached from the root through AND
+    alone (never under OR or NOT). Any of them bounds the result."""
+    if isinstance(node, query_lang.Term):
+        return [node]
+    if isinstance(node, query_lang.And):
+        return [t for c in node.children for t in _required_terms(c)]
+    return []
 
 
 def _pterms(f: FeedFilter) -> list[str]:
@@ -318,56 +337,10 @@ def _term_exists(cond):
     )
 
 
-def _search_conds(f: FeedFilter) -> list:
-    """The search box's terms, one condition each: tags (one group for all
-    of them under OR), characters and tag patterns, loras, embeddings,
-    outfits, file names and prompt text. Every one must hold, or with ``logic="or"`` (the
-    search's Match any) any one: the rest of the filter scopes them either
-    way."""
-    conds: list = [_tag_group_exists(group) for group in _tag_groups(f)]
-    conds += [_base_group_exists(bases) for bases in _base_groups(f)]
-    for name in dict.fromkeys(n for n in f.lora or [] if n):
-        conds.append(
-            sa.exists(
-                sa.select(1).where(
-                    t.image_loras.c.image_id == t.images.c._id,
-                    t.image_loras.c.name == name,
-                )
-            )
-        )
-    # Either prompt side.
-    for name in dict.fromkeys(n for n in f.embedding or [] if n):
-        conds.append(
-            sa.exists(
-                sa.select(1).where(
-                    t.image_embeddings.c.image_id == t.images.c._id,
-                    t.image_embeddings.c.name == name,
-                )
-            )
-        )
-    conds += _outfit_conds(f)
-    conds += [image_search.name_matches(needle) for needle in f.name or []]
-    conds += [image_search.prompt_matches(text) for text in f.ptext or []]
-    if f.logic == "or" and len(conds) > 1:
-        return [sa.or_(*conds)]
-    return conds
-
-
-def _any_of_search(f: FeedFilter) -> bool:
-    """Whether the search's terms are OR'd across more than one group (the
-    search's Match any): then no one tag group bounds the result."""
-    if f.logic != "or":
-        return False
-    groups = len(_tag_groups(f)) + len(_base_groups(f))
-    groups += len(f.lora or []) + len(f.embedding or [])
-    groups += len(f.outfit or []) + len(f.name or []) + len(f.ptext or [])
-    return groups > 1
-
-
 def _tag_conds(f: FeedFilter) -> list:
     """The tag-state flags, the library and quarantine."""
     conds: list = []
-    if not f.tags and f.no_tags == 1:
+    if f.no_tags == 1:
         conds.append(t.images.c.has_tags.is_(False))
     if f.no_ai_tags == 1:
         conds.append(t.images.c.has_ai_tags.is_(False))
@@ -401,15 +374,6 @@ def _gen_conds(f: FeedFilter) -> list:
         if models:
             conds.append(t.images.c.gen_model.in_(models))
     return conds
-
-
-def _outfit_conds(f: FeedFilter) -> list:
-    if not f.outfit:
-        return []
-    if f.outfit_rules is None:
-        raise RuntimeError("outfit filter used before _resolved()")
-    # An unknown outfit (None) matches nothing.
-    return [wear_condition(r) if r else sa.false() for r in f.outfit_rules]
 
 
 def _score_conds(f: FeedFilter) -> list:
@@ -507,11 +471,6 @@ async def _resolved(conn, f: FeedFilter, *, all_rows: bool = False) -> FeedFilte
     if f.workflow_id and f.family_sigs is None:
         sigs = await workflow_family.family_sigs(conn, f.workflow_id)
         f = replace(f, family_sigs=sigs)
-    if f.outfit and f.outfit_rules is None:
-        from ..characters import outfits
-
-        rules = [await outfits.wear_rule(o) for o in dict.fromkeys(f.outfit) if o]
-        f = replace(f, outfit_rules=tuple(rules))
     if f.gen_batch is not None and f.gen_batch_ids is None:
         # A batch is a handful of images: they drive the query by id, like a
         # rare tag, instead of a walk of the whole sort index.
@@ -520,8 +479,8 @@ async def _resolved(conn, f: FeedFilter, *, all_rows: bool = False) -> FeedFilte
             had = set(f.driver_ids)
             ids = tuple(i for i in ids if i in had)
         f = replace(f, gen_batch_ids=ids, driver_ids=ids)
-    if (f.character or f.tag_match) and f.base_groups is None:
-        f = replace(f, base_groups=await _resolve_base_groups(f))
+    if f.query is not None and f.resolved_terms is None:
+        f = replace(f, resolved_terms=await _resolve_terms(f.query))
     return await _drive_by_rarest(conn, f, all_rows=all_rows)
 
 
@@ -584,22 +543,48 @@ async def _tag_match_bases(pattern: str) -> tuple[str, ...]:
     return bases
 
 
-async def _resolve_base_groups(f: FeedFilter) -> tuple[tuple[str, ...], ...]:
-    """One group of tag bases per character (all its names, a bare alias
-    included) and per tag pattern (every name it matches)."""
-    from ..characters import pages as characters
+async def _resolve_terms(node: query_lang.Node) -> dict:
+    """What each character, pattern and outfit term stands for: a
+    character's tag bases (all its names, a bare alias included; a name that
+    is no character is just that tag), a pattern's (every name it matches),
+    an outfit's wear rule. An unknown outfit is refused: under a NOT it would
+    silently match everything."""
+    from ..characters import outfits, pages as characters
 
-    groups: list[tuple[str, ...]] = []
-    # Character tags are lower case (the tagger's, and those made by hand), so
-    # `Hu Tao` from a link finds `hu_tao`.
-    for name in dict.fromkeys(canonical_name(c).lower() for c in f.character or []):
-        _, names, _ = await characters.names_of(name)
-        groups.append(tuple(dict.fromkeys(canonical_name(n) for n in names)))
-    for pattern in dict.fromkeys(p.strip() for p in f.tag_match or []):
-        groups.append(await _tag_match_bases(pattern))
-    if sum(len(g) for g in groups) > TAG_MATCH_CAP:
+    out: dict = {}
+    for term in query_lang.terms(node):
+        if term in out:
+            continue
+        if term.kind == "character":
+            # Character tags are lower case (the tagger's, and those made by
+            # hand), so `Hu Tao` from a link finds `hu_tao`.
+            _, names, _ = await characters.names_of(canonical_name(term.value).lower())
+            out[term] = tuple(dict.fromkeys(canonical_name(n) for n in names))
+        elif term.kind == "pattern":
+            out[term] = await _tag_match_bases(term.value.strip())
+        elif term.kind == "outfit":
+            rule = await outfits.wear_rule(term.value)
+            if rule is None:
+                raise FeedFilterError(f"search query: no outfit {term.value!r}")
+            out[term] = rule
+    total = sum(len(v) for k, v in out.items() if k.kind in ("character", "pattern"))
+    if total > TAG_MATCH_CAP:
         raise FeedFilterError("these searches match too many tags; narrow one")
-    return tuple(groups)
+    return out
+
+
+def _query_binds(f: FeedFilter) -> int:
+    """About how many bound values the search query renders: its tag ids,
+    tag bases and term texts."""
+    n = 0
+    for term in query_lang.terms(f.query):
+        if term.kind in query_lang.TAG_KINDS:
+            n += len(_tag_ids(term))
+        elif term.kind in ("character", "pattern"):
+            n += len(_resolved_term(f, term))
+        else:
+            n += 8
+    return n
 
 
 # Below this many matches, fetching a tag's ids first beats walking `images`
@@ -615,6 +600,8 @@ _RARE_PER_ROOT = 7
 # full N probes (~3 us each, ~100 ms at 30k) and the list wins up to about
 # 0.47 * N matches; a third of N stays clear of the crossover.
 _RARE_IDS_SHARE = 3
+# Bound values a feed query may carry, well under SQLite's 32766.
+_BIND_BUDGET = 24_000
 
 
 def _rare_cap(n_images: int, *, all_rows: bool) -> int:
@@ -645,20 +632,28 @@ async def _drive_by_rarest(
     other conditions still apply."""
     if f.driver_ids is not None:
         return f
-    # The same groups feed_where ANDs in, so the driver never prunes a match.
-    # Under Match any across groups (a tag OR a lora...), no one group
-    # bounds the result, so none drives.
+    # Only terms every match carries (ANDed in from the root), so the driver
+    # never prunes a match: a term under OR or NOT bounds nothing.
     groups: list = []
-    if not _any_of_search(f):
-        it = t.image_tags.c
-        groups += [(t.image_tags, it.tag.in_(grp)) for grp in _tag_groups(f)]
-        groups += [(t.image_tags, it.base.in_(b)) for b in _base_groups(f)]
+    it = t.image_tags.c
+    for term in dict.fromkeys(_required_terms(f.query)):
+        if term.kind in query_lang.TAG_KINDS:
+            groups.append((t.image_tags, it.tag.in_(_tag_ids(term))))
+        elif term.kind in ("character", "pattern"):
+            bases = _resolved_term(f, term)
+            if bases:
+                groups.append((t.image_tags, it.base.in_(bases)))
     if f.plogic == "and":
         for term in _pterms(f):
             groups.append((t.image_gen_terms, t.image_gen_terms.c.term == term))
     if not groups:
         return f
     cap = _rare_cap(await _image_count_estimate(conn), all_rows=all_rows)
+    # The id list is bound values too, beside the query's own (twice in the
+    # grouped view): keep the whole under SQLite's limit.
+    cap = min(cap, _BIND_BUDGET - 2 * _query_binds(f))
+    if cap < 1:
+        return f
     best: list[str] | None = None
     for tbl, cond in groups:
         # Distinct ids, capped: one query both sizes the group and, when it

@@ -59,18 +59,18 @@ async def test_random_respects_the_filter_and_hidden_images(client, seed, monkey
     seed("L1:other", tags=("dog",), rating="general", shuffle_key=0.3)
     seed("L1:hidden", tags=("cat",), quarantined=True, shuffle_key=0.4)
     seed("L1:sensitive", tags=("cat",), rating="questionable", shuffle_key=0.5)
-    resp = await client.get("/images/random", params={"tags": "cat"})
+    resp = await client.get("/images/random", params={"q": "cat"})
     assert resp.status_code == 200
     assert {r["_id"] for r in resp.json()} == {"L1:shown", "L1:sensitive"}
     assert all(r["thumb_url"] is None or "thumb" in r["thumb_url"] for r in resp.json())
     monkeypatch.setattr(sensitivity_filter, "_max", 0)
-    resp = await client.get("/images/random", params={"tags": "cat"})
+    resp = await client.get("/images/random", params={"q": "cat"})
     assert [r["_id"] for r in resp.json()] == ["L1:shown"]
 
 
 async def test_random_with_no_match_is_empty(client, seed):
     seed("L1:a", tags=("cat",), shuffle_key=0.1)
-    resp = await client.get("/images/random", params={"tags": "nothing_here"})
+    resp = await client.get("/images/random", params={"q": "nothing_here"})
     assert resp.status_code == 200
     assert resp.json() == []
 

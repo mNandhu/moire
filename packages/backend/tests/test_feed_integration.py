@@ -61,33 +61,39 @@ async def test_quarantined_filter_shows_only_quarantined(client, seed):
     assert await _ids(client, quarantined=1) == ["L1:b"]
 
 
-async def test_tag_filter_exact(client, seed):
+async def test_tag_term(client, seed):
     seed("L1:a", tags=("cat", "dog"))
     seed("L1:b", tags=("dog",))
-    assert await _ids(client, tags="cat") == ["L1:a"]
+    assert await _ids(client, q="cat") == ["L1:a"]
 
 
 async def test_tag_and_logic_requires_all(client, seed):
     seed("L1:a", tags=("cat", "dog"))
     seed("L1:b", tags=("cat",))
-    assert await _ids(client, tags=["cat", "dog"], logic="and") == ["L1:a"]
+    assert await _ids(client, q="cat dog") == ["L1:a"]
+    assert await _ids(client, q="cat AND dog") == ["L1:a"]
 
 
 async def test_tag_or_logic_unions(client, seed):
     seed("L1:a", tags=("cat",))
     seed("L1:b", tags=("dog",))
     seed("L1:c", tags=("bird",))
-    got = await _ids(client, tags=["cat", "dog"], logic="or")
+    got = await _ids(client, q="cat or dog")
     assert set(got) == {"L1:a", "L1:b"}
 
 
-async def test_any_prefix_fans_out_across_sources(client, seed):
+async def test_a_bare_tag_is_any_source_and_a_prefix_one(client, seed):
     seed("L1:a", tags=("cat",))
     seed("L1:b", tags=("manual:cat",))
     seed("L1:c", tags=("prompt:cat",))
     seed("L1:d", tags=("dog",))
-    got = await _ids(client, tags="any:cat")
-    assert set(got) == {"L1:a", "L1:b", "L1:c"}
+    assert set(await _ids(client, q="cat")) == {"L1:a", "L1:b", "L1:c"}
+    assert await _ids(client, q="ai:cat") == ["L1:a"]
+    assert await _ids(client, q="manual:cat") == ["L1:b"]
+    assert await _ids(client, q="prompt:cat") == ["L1:c"]
+    # Either spelling.
+    seed("L1:e", tags=("blue_eyes",))
+    assert await _ids(client, q='"blue eyes"') == ["L1:e"]
 
 
 async def test_no_ai_tags_filter(client, seed):
@@ -101,7 +107,7 @@ async def test_ai_tagged_filter(client, seed):
     seed("L1:b", tags=("manual:fav",))  # manual only
     seed("L1:c", tags=("prompt:1girl", "smile"))  # prompt + AI
     assert set(await _ids(client, ai_tagged=1)) == {"L1:a", "L1:c"}
-    assert await _ids(client, ai_tagged=1, tags="smile") == ["L1:c"]
+    assert await _ids(client, ai_tagged=1, q="smile") == ["L1:c"]
     r = await client.get("/images", params={"ai_tagged": 1, "no_ai_tags": 1})
     assert r.status_code == 422
 
@@ -111,6 +117,8 @@ async def test_no_tags_filter(client, seed):
     seed("L1:b", tags=())  # untagged
     seed("L1:c", tags=("prompt:x",))  # prompt-only stays "untagged" for curation
     assert set(await _ids(client, no_tags=1)) == {"L1:b", "L1:c"}
+    # The query runs inside Untagged: a prompt-only image can match.
+    assert await _ids(client, no_tags=1, q="prompt:x") == ["L1:c"]
 
 
 async def test_dimension_ranges(client, seed):
@@ -336,13 +344,11 @@ async def test_select_all_follows_the_feed_filter(client, seed, monkeypatch):
         return (await client.get("/images/ids", params=params)).json()
 
     # batches don't matter: images, not batch representatives
-    assert sorted((await ids(tags="cat"))["ids"]) == ["L1:a", "L1:b"]
-    assert (await ids(tags="cat", quarantined=1))["ids"] == ["L1:c"]
-    assert (
-        await client.get("/images/ids", params={"logic": "bogus"})
-    ).status_code == 422
+    assert sorted((await ids(q="cat"))["ids"]) == ["L1:a", "L1:b"]
+    assert (await ids(q="cat", quarantined=1))["ids"] == ["L1:c"]
+    assert (await client.get("/images/ids", params={"q": "(bogus"})).status_code == 422
     monkeypatch.setattr(images, "SELECT_ALL_CAP", 1)
-    capped = await ids(tags="cat")
+    capped = await ids(q="cat")
     assert len(capped["ids"]) == 1 and capped["truncated"] is True
 
 
@@ -506,7 +512,7 @@ async def test_gen_batch_is_one_queue_press_not_the_prompt_group(client, seed):
     seed("OUT:e.png", gen=gen, mtime=5)
     with db.sync_tx() as conn:
         third = _gen_batch(conn, ["OUT:d.png", "OUT:e.png"])
-    assert await _ids(client, gen_batch=third, tags="cat") == ["OUT:d.png"]
+    assert await _ids(client, gen_batch=third, q="cat") == ["OUT:d.png"]
     groups = (await client.get("/images/groups", params={"gen_batch": third})).json()
     assert [(g["_id"], g["group_count"]) for g in groups] == [("OUT:e.png", 2)]
 
@@ -543,16 +549,18 @@ async def test_name_filter_matches_the_path_inside_the_library(client, seed):
     seed("L1:out/other.png", library_id="L1")
     seed("L1:keep/comfyui_00999_.png", library_id="L1")
     # `_` and space are one, case is ignored, every term must match.
-    assert set(await _ids(client, name="comfyui 001")) == {"L1:out/ComfyUI_00123_.png"}
-    assert set(await _ids(client, name="comfyui")) == {
+    assert set(await _ids(client, q='file:"comfyui 001"')) == {
+        "L1:out/ComfyUI_00123_.png"
+    }
+    assert set(await _ids(client, q="file:comfyui")) == {
         "L1:out/ComfyUI_00123_.png",
         "L1:keep/comfyui_00999_.png",
     }
-    assert await _ids(client, name=["comfyui", "keep/"]) == [
+    assert await _ids(client, q="file:comfyui file:keep/") == [
         "L1:keep/comfyui_00999_.png"
     ]
     # The library id itself is not part of the name.
-    assert await _ids(client, name="L1") == []
+    assert await _ids(client, q="file:L1") == []
 
 
 async def test_tag_match_finds_tags_holding_the_text_from_any_source(client, seed):
@@ -560,18 +568,20 @@ async def test_tag_match_finds_tags_holding_the_text_from_any_source(client, see
     seed("L1:b", tags=("manual:cherry_pie",))
     seed("L1:c", tags=("prompt:blossom_tree",))
     seed("L1:d", tags=("dog",))
-    assert set(await _ids(client, tag_match="cherry")) == {"L1:a", "L1:b"}
-    assert set(await _ids(client, tag_match="blossom")) == {"L1:a", "L1:c"}
+    assert set(await _ids(client, q="*cherry*")) == {"L1:a", "L1:b"}
+    assert set(await _ids(client, q="*blossom*")) == {"L1:a", "L1:c"}
     # `*` anchors: a prefix only, spaces spelled as underscores.
-    assert set(await _ids(client, tag_match="blossom*")) == {"L1:c"}
-    assert set(await _ids(client, tag_match="*y blossom")) == {"L1:a"}
-    # Each pattern is its own AND group; a pattern matching nothing, nothing.
-    assert await _ids(client, tag_match=["cherry", "blossom"]) == ["L1:a"]
-    assert await _ids(client, tag_match="zzz") == []
+    assert set(await _ids(client, q="blossom*")) == {"L1:c"}
+    assert set(await _ids(client, q="*y_blossom")) == {"L1:a"}
+    # Each pattern is its own term; a pattern matching nothing, nothing.
+    assert await _ids(client, q="*cherry* *blossom*") == ["L1:a"]
+    assert await _ids(client, q="*zzz*") == []
+    # A quoted star is a literal tag, not a pattern.
+    assert await _ids(client, q='"*cherry*"') == []
 
 
 async def test_tag_match_needs_two_letters(client, seed):
-    resp = await client.get("/images", params={"tag_match": "*a*"})
+    resp = await client.get("/images", params={"q": "*a*"})
     assert resp.status_code == 422
 
 
@@ -588,25 +598,27 @@ async def test_character_filter_matches_any_of_its_names(client, seed, monkeypat
     seed("L1:b", tags=("manual:hero",))
     seed("L1:c", tags=("dog",))
     seed("L1:d", tags=("hero", "dog"))
-    assert set(await _ids(client, character="hero_(series)")) == {
+    assert set(await _ids(client, q="char:hero_(series)")) == {
         "L1:a",
         "L1:b",
         "L1:d",
     }
     # Beside a tag, both must hold.
-    assert await _ids(client, character="hero", tags="dog") == ["L1:d"]
+    assert await _ids(client, q="char:hero dog") == ["L1:d"]
     # Not a character: just that name.
-    assert set(await _ids(client, character="dog")) == {"L1:c", "L1:d"}
+    assert set(await _ids(client, q="char:dog")) == {"L1:c", "L1:d"}
+    # NOT a character is none of its names: the canonical tag and the alias.
+    assert await _ids(client, q="-char:hero_(series)") == ["L1:c"]
 
 
 async def test_character_filter_ignores_case(client, seed):
     seed("L1:a", tags=("hu_tao",))
-    assert await _ids(client, character="Hu Tao") == ["L1:a"]
+    assert await _ids(client, q='char:"Hu Tao"') == ["L1:a"]
 
 
 @pytest.mark.parametrize("path", ["/images", "/images/ids", "/images/random"])
 async def test_bad_search_terms_are_422_on_every_feed_route(client, seed, path):
-    for params in ({"name": "__"}, {"tag_match": "a*"}):
+    for params in ({"q": "file:__"}, {"q": "a*"}, {"q": "(a"}, {"q": "outfit:nope"}):
         resp = await client.get(path, params=params)
         assert resp.status_code == 422, (path, params, resp.text)
 
@@ -618,34 +630,104 @@ def _lora(image_id: str, name: str) -> None:
         )
 
 
-async def test_match_any_spans_every_kind_of_search_term(client, seed):
-    """With Match any, an image matching any one search term shows: a tag,
-    a pattern or a lora alike. The tag is rare, so it would drive the query
-    by its ids if it were ANDed in; it isn't, so the lora's image stays."""
+async def test_or_spans_every_kind_of_search_term(client, seed):
+    """Under OR an image matching any one term shows: a tag, a pattern or a
+    lora alike. The tag is rare, so it would drive the query by its ids if
+    it were ANDed in; it isn't, so the lora's image stays."""
     seed("L1:tag", tags=("lake",))
     seed("L1:pattern", tags=("cherry_blossom",))
     seed("L1:lora")
     seed("L1:none", tags=("forest",))
     _lora("L1:lora", "style")
-    q = {"tags": ["any:lake"], "tag_match": "blossom", "lora": "style"}
-    assert set(await _ids(client, **q, logic="or")) == {
+    assert set(await _ids(client, q="lake or *blossom* or lora:style")) == {
         "L1:tag",
         "L1:pattern",
         "L1:lora",
     }
-    # Match all needs every one: no image has them all.
-    assert await _ids(client, **q) == []
+    # AND needs every one: no image has them all.
+    assert await _ids(client, q="lake *blossom* lora:style") == []
 
 
-async def test_match_any_keeps_the_rest_of_the_filter(client, seed):
-    """The library and the other filters still narrow a Match any search."""
+async def test_or_keeps_the_rest_of_the_filter(client, seed):
+    """The library and the other filters still narrow an OR search."""
     seed("L1:tag", tags=("lake",))
     seed("L2:tag", library_id="L2", tags=("lake",))
     seed("L2:lora", library_id="L2")
     _lora("L2:lora", "style")
-    q = {"tags": ["any:lake"], "lora": "style", "logic": "or"}
-    assert set(await _ids(client, **q)) == {"L1:tag", "L2:tag", "L2:lora"}
-    assert set(await _ids(client, **q, library_id="L2")) == {"L2:tag", "L2:lora"}
+    q = "lake or lora:style"
+    assert set(await _ids(client, q=q)) == {"L1:tag", "L2:tag", "L2:lora"}
+    assert set(await _ids(client, q=q, library_id="L2")) == {"L2:tag", "L2:lora"}
+
+
+async def test_brackets_and_not(client, seed):
+    seed("L1:a", tags=("furina", "black_tuxedo"))
+    seed("L1:b", tags=("furina", "suit", "hat"))
+    seed("L1:c", tags=("furina", "suit"))
+    seed("L1:d", tags=("suit",))
+    assert await _ids(
+        client, q="furina (black_tuxedo or suit) -hat", sort="oldest"
+    ) == [
+        "L1:a",
+        "L1:c",
+    ]
+    # AND binds tighter than OR.
+    assert set(await _ids(client, q="furina black_tuxedo or suit")) == {
+        "L1:a",
+        "L1:b",
+        "L1:c",
+        "L1:d",
+    }
+    # NOT alone: everything without it.
+    assert set(await _ids(client, q="-furina")) == {"L1:d"}
+    assert set(await _ids(client, q="-(suit or hat)")) == {"L1:a"}
+
+
+async def test_not_keeps_images_a_term_cannot_be_read_on(client, seed):
+    """A prompt test on an image with no prompt is NULL in SQL; under NOT it
+    must read as "doesn't hold", so the image stays."""
+    seed("L1:lake", gen={"prompt": "a lake at dawn"})
+    seed("L1:other", gen={"prompt": "a forest"})
+    seed("L1:none")
+    assert set(await _ids(client, q="-in-prompt:lake")) == {"L1:other", "L1:none"}
+    assert await _ids(client, q="in-prompt:lake") == ["L1:lake"]
+
+
+async def test_a_term_under_or_or_not_never_drives(client, seed, monkeypatch):
+    """Only a term every match carries may drive the query by its ids."""
+    from moire.services.images import feed as image_feed
+
+    monkeypatch.setattr(image_feed, "_rare_cap", lambda n, all_rows: 10_000)
+    seed("L1:rare_a", tags=("rare", "a"))
+    seed("L1:rare", tags=("rare",))
+    seed("L1:b", tags=("b",))
+    seed("L1:none")
+    assert set(await _ids(client, q="rare (a or -b)")) == {"L1:rare_a", "L1:rare"}
+    assert set(await _ids(client, q="(rare a) or -b")) == {
+        "L1:rare_a",
+        "L1:rare",
+        "L1:none",
+    }
+
+
+async def test_the_driver_backs_off_near_the_bind_limit(client, seed, monkeypatch):
+    """The id list counts against SQLite's bound-value limit beside the
+    query's own values; past the budget the query walks instead, same rows."""
+    from moire.services.images import feed as image_feed
+
+    seed("L1:a", tags=("rare", "x"))
+    seed("L1:b", tags=("rare",))
+    monkeypatch.setattr(image_feed, "_rare_cap", lambda n, all_rows: 10_000)
+    f = image_feed.FeedFilter(q="rare x")
+    async with db.async_conn() as conn:
+        assert (await image_feed._resolved(conn, f)).driver_ids is not None
+        monkeypatch.setattr(image_feed, "_BIND_BUDGET", 1)
+        assert (await image_feed._resolved(conn, f)).driver_ids is None
+    assert await _ids(client, q="rare x") == ["L1:a"]
+
+
+async def test_library_and_model_are_not_query_terms(client, seed):
+    for q in ("library:L1", "cat or model:x", "-workflow:y"):
+        assert (await client.get("/images", params={"q": q})).status_code == 422
 
 
 async def test_match_all_still_drives_by_a_rare_tag(client, seed):
@@ -655,4 +737,4 @@ async def test_match_all_still_drives_by_a_rare_tag(client, seed):
     seed("L1:lora")
     _lora("L1:both", "style")
     _lora("L1:lora", "style")
-    assert await _ids(client, tags=["any:lake"], lora="style") == ["L1:both"]
+    assert await _ids(client, q="lake lora:style") == ["L1:both"]

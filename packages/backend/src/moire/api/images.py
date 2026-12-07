@@ -47,8 +47,7 @@ async def _attach_thumb_urls(items: list[dict]) -> None:
 
 
 def feed_filter(
-    tags: list[str] | None = Query(default=None),
-    logic: str = Query(default="and"),
+    q: str | None = Query(default=None, max_length=1000),
     library_id: str | None = Query(default=None),
     no_tags: int | None = Query(default=None, alias="no_tags"),
     no_ai_tags: int | None = Query(default=None, alias="no_ai_tags"),
@@ -58,8 +57,6 @@ def feed_filter(
     pterms: list[str] | None = Query(default=None),
     plogic: str = Query(default="and"),
     model: list[str] | None = Query(default=None),
-    lora: list[str] | None = Query(default=None),
-    embedding: list[str] | None = Query(default=None),
     shape: list[str] | None = Query(default=None),
     min_w: int | None = Query(default=None, ge=0),
     max_w: int | None = Query(default=None, ge=0),
@@ -69,24 +66,18 @@ def feed_filter(
     gen_batch: int | None = Query(default=None),
     workflow: str | None = Query(default=None, max_length=256),
     workflow_sig: str | None = Query(default=None, max_length=256),
-    outfit: list[str] | None = Query(default=None),
     min_score: int | None = Query(default=None),
     unscored: int | None = Query(default=None),
     unviewed_days: int | None = Query(default=None),
     made_from: float | None = Query(default=None),
     made_to: float | None = Query(default=None),
-    name: list[str] | None = Query(default=None),
-    character: list[str] | None = Query(default=None),
-    tag_match: list[str] | None = Query(default=None),
-    ptext: list[str] | None = Query(default=None),
     sort: str = Query(default="newest"),
 ) -> FeedFilter:
     """The gallery filter from the query string: one parameter set for every
     route that answers "which images match", so they can't drift."""
     try:
         return FeedFilter(
-            tags=tags,
-            logic=logic,
+            q=q,
             library_id=library_id,
             no_tags=no_tags,
             no_ai_tags=no_ai_tags,
@@ -96,8 +87,6 @@ def feed_filter(
             pterms=pterms,
             plogic=plogic,
             model=model,
-            lora=lora,
-            embedding=embedding,
             shape=shape,
             min_w=min_w,
             max_w=max_w,
@@ -107,16 +96,11 @@ def feed_filter(
             gen_batch=gen_batch,
             workflow_id=workflow,
             workflow_sig=workflow_sig,
-            outfit=outfit,
             min_score=min_score,
             unscored=unscored,
             unviewed_days=unviewed_days,
             made_from=made_from,
             made_to=made_to,
-            name=name,
-            character=character,
-            tag_match=tag_match,
-            ptext=ptext,
             sort=sort,
         )
     except FeedFilterError as exc:

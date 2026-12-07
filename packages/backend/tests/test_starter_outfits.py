@@ -158,7 +158,7 @@ async def test_starters_in_the_app(client, comfy, seed, monkeypatch):  # noqa: F
     # The gallery's outfit filter takes a starter.
     feed = (
         await client.get(
-            "/images", params={"outfit": "starter:maid-dress", "limit": 50}
+            "/images", params={"q": "outfit:starter:maid-dress", "limit": 50}
         )
     ).json()
     assert {i["_id"] for i in feed} >= {"L1:maid", "L1:maid_more", "L1:other"}

@@ -81,6 +81,12 @@ FIX = {
 }[args.dataset]
 
 
+def _tq(tag: str) -> str:
+    """An old-style tag filter as the feed's query: `manual:` / `prompt:` as
+    they are, a bare tag the AI tag alone."""
+    return tag if tag.startswith(("manual:", "prompt:")) else f"ai:{tag}"
+
+
 async def case_fn():
     from moire.services.tags import browse, views, rename, detail
     from moire.services.characters import pages
@@ -149,11 +155,11 @@ async def case_fn():
 
             return lambda: search.search("zzqx", 8)
         return lambda: feed.list_feed(
-            FeedFilter(tags=[FIX[k]]), cursor=None, limit=200, offset=0
+            FeedFilter(q=_tq(FIX[k])), cursor=None, limit=200, offset=0
         )
     if c.startswith("ids:"):
         k = c.split(":", 1)[1]
-        f = FeedFilter() if k == "all" else FeedFilter(tags=[FIX[k]])
+        f = FeedFilter() if k == "all" else FeedFilter(q=_tq(FIX[k]))
         return lambda: feed.list_ids(f, limit=20001)
     if c == "samples":
         from moire.services.tags import covers

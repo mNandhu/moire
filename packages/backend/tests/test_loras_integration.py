@@ -44,13 +44,13 @@ async def test_loras_are_extracted_filterable_and_counted(client, seed):
     ]
 
     ids = lambda r: sorted(it["_id"] for it in r.json())  # noqa: E731
-    assert ids(await client.get("/images", params={"lora": "style"})) == [
+    assert ids(await client.get("/images", params={"q": "lora:style"})) == [
         "L1:a",
         "L1:b",
     ]
-    assert ids(
-        await client.get("/images", params=[("lora", "style"), ("lora", "eyes")])
-    ) == ["L1:a"]
+    assert ids(await client.get("/images", params={"q": "lora:style lora:eyes"})) == [
+        "L1:a"
+    ]
 
     counts = (await client.get("/images/loras")).json()
     assert counts == [{"name": "style", "count": 2}, {"name": "eyes", "count": 1}]

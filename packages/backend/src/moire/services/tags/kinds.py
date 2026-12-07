@@ -79,28 +79,6 @@ def expand_search_tag(tag: str) -> list[str]:
     return any_variants(tag) if is_any(tag) else [tag]
 
 
-def tag_match_groups(tags: list[str], logic: str) -> list[list[str]]:
-    """Translate selected search entries into AND-of-EXISTS groups for SQL.
-
-    Each returned group is a list of acceptable tag ids; the caller requires the
-    image to carry at least one id from *every* group (one ``EXISTS`` per group,
-    all ANDed).
-
-    - OR  → a single group: the union of every entry's variants (one EXISTS, IN).
-    - AND → one group per entry (the image must satisfy each entry).
-    """
-    if logic == "or":
-        flat: list[str] = []
-        seen: set[str] = set()
-        for entry in tags:
-            for v in expand_search_tag(entry):
-                if v not in seen:
-                    seen.add(v)
-                    flat.append(v)
-        return [flat]
-    return [expand_search_tag(entry) for entry in tags]
-
-
 def excluded_prefixes(*, include_manual: bool, include_prompt: bool) -> list[str]:
     """Tag prefixes the tag browser should hide. Default browse is AI-only."""
     excluded: list[str] = []

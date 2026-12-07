@@ -76,6 +76,20 @@ FIX = {
 }[args.dataset]
 
 
+def tq(*tags: str, op: str = "and") -> str:
+    """Old-style tag filters as the feed's search query: `any:x` is any
+    source (a bare term), a bare tag the AI tag alone (`ai:x`), `manual:` and
+    `prompt:` as they are."""
+    def one(t: str) -> str:
+        if t.startswith("any:"):
+            return t[4:]
+        if t.startswith(("manual:", "prompt:")):
+            return t
+        return f"ai:{t}"
+
+    return f" {op} ".join(one(t) for t in tags) if op == "or" else " ".join(one(t) for t in tags)
+
+
 def loadavg() -> str:
     return " ".join(Path("/proc/loadavg").read_text().split()[:3])
 
@@ -217,29 +231,29 @@ def feed_suite():
     ]
     for k in tagkeys:
         tag = FIX[k]
-        run(f"feed tag {k}", q("images", limit=200, tags=tag))
-        run(f"ids  tag {k}", q("images/ids", tags=tag))
+        run(f"feed tag {k}", q("images", limit=200, q=tq(tag)))
+        run(f"ids  tag {k}", q("images/ids", q=tq(tag)))
     base = FIX["rare"].split(":")[-1]
-    run("feed any:rare", q("images", limit=200, tags=f"any:{base}"))
+    run("feed any:rare", q("images", limit=200, q=tq(f"any:{base}")))
     run(
         "feed any:dense",
-        q("images", limit=200, tags="any:" + FIX["dense"].split(":")[-1]),
+        q("images", limit=200, q=tq("any:" + FIX["dense"].split(":")[-1])),
     )
-    run("feed tag dense top", q("images", limit=200, tags=FIX["dense"], sort="top"))
-    run("feed tag mid oldest", q("images", limit=200, tags=FIX["mid"], sort="oldest"))
+    run("feed tag dense top", q("images", limit=200, q=tq(FIX["dense"]), sort="top"))
+    run("feed tag mid oldest", q("images", limit=200, q=tq(FIX["mid"]), sort="oldest"))
     # deep page within a dense tag
-    dp = n_pages({"tags": FIX["dense"]})
-    cur, got = walk({"tags": FIX["dense"]}, max(2, dp // 2))
+    dp = n_pages({"q": tq(FIX["dense"])})
+    cur, got = walk({"q": tq(FIX["dense"])}, max(2, dp // 2))
     if cur:
         run(
             f"feed tag dense deep{got}",
-            q("images", limit=200, tags=FIX["dense"], cursor=cur),
+            q("images", limit=200, q=tq(FIX["dense"]), cursor=cur),
         )
-    cur, got = walk({"tags": FIX["mid"]}, max(2, n_pages({"tags": FIX["mid"]})))
+    cur, got = walk({"q": tq(FIX["mid"])}, max(2, n_pages({"q": tq(FIX["mid"])})))
     if cur:
         run(
             f"feed tag mid deep{got}(last)",
-            q("images", limit=200, tags=FIX["mid"], cursor=cur),
+            q("images", limit=200, q=tq(FIX["mid"]), cursor=cur),
         )
 
     # prompt terms
@@ -259,23 +273,23 @@ def feed_suite():
     # combined
     run(
         "feed tag dense+pterm rare",
-        q("images", limit=200, tags=FIX["dense"], pterms=FIX["t_rare"]),
+        q("images", limit=200, q=tq(FIX["dense"]), pterms=FIX["t_rare"]),
     )
     run(
         "feed tag mid+tag dense",
-        q("images", limit=200, tags=[FIX["mid"], FIX["dense"]]),
+        q("images", limit=200, q=tq(FIX["mid"], FIX["dense"])),
     )
     run(
         "feed tag rare|mid OR",
-        q("images", limit=200, tags=[FIX["rare"], FIX["mid"]], logic="or"),
+        q("images", limit=200, q=tq(FIX["rare"], FIX["mid"], op="or")),
     )
-    run("feed tag mid+lib", q("images", limit=200, tags=FIX["mid"], library_id=big))
-    run("feed tag rare+lib", q("images", limit=200, tags=FIX["rare"], library_id=big))
+    run("feed tag mid+lib", q("images", limit=200, q=tq(FIX["mid"]), library_id=big))
+    run("feed tag rare+lib", q("images", limit=200, q=tq(FIX["rare"]), library_id=big))
     run(
         "feed tag dense+pterm mid+lib",
-        q("images", limit=200, tags=FIX["dense"], pterms=FIX["t_mid"], library_id=big),
+        q("images", limit=200, q=tq(FIX["dense"]), pterms=FIX["t_mid"], library_id=big),
     )
-    run("ids  tag mid+tag dense", q("images/ids", tags=[FIX["mid"], FIX["dense"]]))
+    run("ids  tag mid+tag dense", q("images/ids", q=tq(FIX["mid"], FIX["dense"])))
     run("feed no_tags=1", q("images", limit=200, no_tags=1))
     run("feed no_ai_tags=1", q("images", limit=200, no_ai_tags=1))
     run("feed ai_tagged=1", q("images", limit=200, ai_tagged=1))
@@ -289,7 +303,7 @@ def feed_suite():
     loras = cli.get(q("images/loras")).json()
     if loras:
         m = loras[0]["name"] if isinstance(loras[0], dict) else loras[0]
-        run("feed lora top1", q("images", limit=200, lora=m))
+        run("feed lora top1", q("images", limit=200, q=f"lora:{m}"))
     run("ids  all", q("images/ids"))
     run("ids  lib", q("images/ids", library_id=big))
     # search
@@ -304,8 +318,8 @@ def feed_suite():
             f"groups deep{got} l100",
             q("images/groups", limit=100, cursor=cur),
         )
-    run("groups tag dense", q("images/groups", limit=100, tags=FIX["dense"]))
-    run("groups tag rare", q("images/groups", limit=100, tags=FIX["rare"]))
+    run("groups tag dense", q("images/groups", limit=100, q=tq(FIX["dense"])))
+    run("groups tag rare", q("images/groups", limit=100, q=tq(FIX["rare"])))
     run("groups lib", q("images/groups", limit=100, library_id=big))
 
 
@@ -467,9 +481,9 @@ def sens_suite():
         if cur:
             run(f"SENS feed deep{got} newest", q("images", limit=200, cursor=cur))
         run("SENS feed first top", q("images", limit=200, sort="top"))
-        run("SENS feed tag rare", q("images", limit=200, tags=FIX["rare"]))
-        run("SENS feed tag mid", q("images", limit=200, tags=FIX["mid"]))
-        run("SENS feed tag dense", q("images", limit=200, tags=FIX["dense"]))
+        run("SENS feed tag rare", q("images", limit=200, q=tq(FIX["rare"])))
+        run("SENS feed tag mid", q("images", limit=200, q=tq(FIX["mid"])))
+        run("SENS feed tag dense", q("images", limit=200, q=tq(FIX["dense"])))
         run(
             "SENS feed lib",
             q(

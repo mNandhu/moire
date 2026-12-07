@@ -24,15 +24,13 @@ from moire.services.images.feed import (
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"logic": "xor"},
-        {"logic": ""},
-        {"logic": "AND"},
         {"plogic": "xor"},
         {"plogic": "nope"},
-        {"tags": [str(i) for i in range(101)]},  # too many
-        {"tags": ["ok", ""]},  # an empty one
-        {"tags": ["x" * 129]},  # overlong
-        {"tags": ["cat"], "no_tags": 1},  # contradictory
+        {"q": " ".join(f"t{i}" for i in range(51))},  # too many terms
+        {"q": "x" * 129},  # overlong tag
+        {"q": "(cat"},  # malformed
+        {"q": "cat or library:x"},  # a filter, not a term
+        {"q": "file:__"},  # an empty file name
     ],
 )
 def test_bad_filters_are_rejected(kwargs):

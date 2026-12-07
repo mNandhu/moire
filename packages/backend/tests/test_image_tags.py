@@ -71,37 +71,6 @@ def test_expand_search_tag_exact_stays_precise():
     assert tk.expand_search_tag("any:cat") == ["cat", "manual:cat", "prompt:cat"]
 
 
-# --- tag_match_groups: AND-of-EXISTS translation for SQL ----------------------
-
-
-@pytest.mark.parametrize(
-    "entries, expected",
-    [
-        # One group whose ids are the any: fan-out.
-        (["any:cat"], [["cat", "manual:cat", "prompt:cat"]]),
-        (["prompt:cat"], [["prompt:cat"]]),
-        # AND across groups (one group per entry), OR within each group.
-        (
-            ["any:cat", "any:dog"],
-            [["cat", "manual:cat", "prompt:cat"], ["dog", "manual:dog", "prompt:dog"]],
-        ),
-        (
-            ["any:cat", "prompt:dog"],
-            [["cat", "manual:cat", "prompt:cat"], ["prompt:dog"]],
-        ),
-    ],
-)
-def test_tag_match_groups_and_logic(entries, expected):
-    assert tk.tag_match_groups(entries, "and") == expected
-
-
-def test_tag_match_groups_or_logic_unions_into_one_group_deduped():
-    # OR flattens every variant into one group; overlapping ids dedupe, order kept.
-    assert tk.tag_match_groups(["any:cat", "cat"], "or") == [
-        ["cat", "manual:cat", "prompt:cat"]
-    ]
-
-
 def test_excluded_prefixes_per_kind():
     # AI-only default excludes both prefixes.
     assert tk.excluded_prefixes(include_manual=False, include_prompt=False) == [

@@ -340,18 +340,19 @@ async def test_gallery_outfit_filter(client, seed, monkeypatch):
         return {i["_id"] for i in r.json()}
 
     # Wears most of it (2 of 3), from any tag source.
-    got = ids(await client.get("/images", params={"outfit": o["_id"]}))
+    got = ids(await client.get("/images", params={"q": f"outfit:{o['_id']}"}))
     assert {"L1:all", "L1:two"} <= got and "L1:one" not in got
     # With the character too.
-    got = ids(await client.get("/images", params={"outfit": o["_id"], "tags": HU}))
+    got = ids(await client.get("/images", params={"q": f"outfit:{o['_id']} ai:{HU}"}))
     assert got == {"L1:all"}
-    # An unknown outfit matches nothing; Default by character works.
-    assert ids(await client.get("/images", params={"outfit": "nope"})) == set()
-    got = ids(await client.get("/images", params={"outfit": f"default:{HU}"}))
+    # An unknown outfit is refused (under a NOT it would match everything);
+    # Default by character works.
+    assert (await client.get("/images", params={"q": "outfit:nope"})).status_code == 422
+    got = ids(await client.get("/images", params={"q": f"outfit:default:{HU}"}))
     assert "L1:h0" in got
     # Its thumbnail wears it, even carrying less than most of its tags.
     await client.put(f"/generate/outfits/{o['_id']}", json={"image_id": "L1:one"})
-    got = ids(await client.get("/images", params={"outfit": o["_id"]}))
+    got = ids(await client.get("/images", params={"q": f"outfit:{o['_id']}"}))
     assert {"L1:all", "L1:two", "L1:one"} <= got
 
 

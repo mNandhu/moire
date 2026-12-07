@@ -175,11 +175,13 @@ async def test_the_ptext_filter_matches_what_the_prompt_search_finds(client, see
         assert resp.status_code == 200, resp.text
         return {r["_id"] for r in resp.json()}
 
-    assert await ids(ptext="quiet lake") == {"L1:a"}
+    assert await ids(q='in-prompt:"quiet lake"') == {"L1:a"}
     # Each must hold, or any one under Match any (beside a tag, too).
-    assert await ids(ptext=["quiet", "forest"]) == {"L1:b"}
-    assert await ids(ptext="forest", tags="any:lake", logic="or") == {"L1:b", "L1:c"}
-    assert (await client.get("/images", params={"ptext": "  "})).status_code == 422
+    assert await ids(q="in-prompt:quiet in-prompt:forest") == {"L1:b"}
+    assert await ids(q="in-prompt:forest or lake") == {"L1:b", "L1:c"}
+    assert (
+        await client.get("/images", params={"q": 'in-prompt:"  "'})
+    ).status_code == 422
 
 
 def test_snippet_cuts_at_word_gaps():
@@ -216,4 +218,6 @@ async def test_prompt_search_follows_the_quarantined_view(client, seed):
 
 
 async def test_an_underscore_only_ptext_is_422(client, seed):
-    assert (await client.get("/images", params={"ptext": "__"})).status_code == 422
+    assert (
+        await client.get("/images", params={"q": "in-prompt:__"})
+    ).status_code == 422
