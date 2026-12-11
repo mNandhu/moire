@@ -24,8 +24,10 @@ still growing stays pending for a later pass.
 from __future__ import annotations
 
 import itertools
+import os
 import logging
 import queue
+import select
 import stat
 import sys
 import threading
@@ -35,7 +37,13 @@ from pathlib import Path
 from watchfiles import Change
 
 from ...core.config import settings
-from . import nesting as library_nesting, scan_incremental, scanner, thumbnailer
+from . import (
+    mounts,
+    nesting as library_nesting,
+    scan_incremental,
+    scanner,
+    thumbnailer,
+)
 from .watch_child import ChildWatcher
 
 logger = logging.getLogger("moire.watch")
@@ -50,6 +58,8 @@ class _Watch:
         "stop_event",
         "thread",
         "reconcile_timer",
+        "mount",
+        "mount_path",
     )
 
     def __init__(self, library_id: str, root: Path) -> None:
@@ -63,6 +73,11 @@ class _Watch:
         self.stop_event = threading.Event()
         self.thread: threading.Thread | None = None
         self.reconcile_timer: threading.Timer | None = None
+        # The mount the watch was set up on (`_check_mounts`).
+        self.mount: mounts.Mount | None = None
+        # `root` with symlinks resolved, read once while the drive is there:
+        # resolving it later would wake an automount.
+        self.mount_path = str(root)
 
 
 _gens = itertools.count(1)
@@ -289,6 +304,10 @@ def _schedule_reconcile(w: _Watch) -> None:
 
 
 def start_watch(library_id: str, path: str) -> None:
+    _start_watch(library_id, path)
+
+
+def _start_watch(library_id: str, path: str, replacing: _Watch | None = None) -> bool:
     """Start (or restart) watching `path` for `library_id`. Idempotent.
 
     The stop-old-then-install-new sequence holds `_lock` for its full
@@ -296,9 +315,16 @@ def start_watch(library_id: str, path: str) -> None:
     two calls for the same `library_id` racing (startup vs. a concurrent PATCH)
     would otherwise both read no existing watcher, then both write, leaking
     the loser's thread with a `stop_event` nothing will ever set again.
+
+    With `replacing`, only while that watch is still the library's: a library
+    stopped meanwhile (deleted, moved, shutdown) stays stopped. False then.
     """
     root = Path(path)
     with _lock:
+        if replacing is not None and (
+            _mount_stop.is_set() or _watches.get(library_id) is not replacing
+        ):
+            return False
         existing = _watches.pop(library_id, None)
         if existing is not None:
             _stop(existing)
@@ -312,7 +338,11 @@ def start_watch(library_id: str, path: str) -> None:
         th.start()
         # Replaces the child's watch for this library, if any.
         _child.send(_add_cmd(w))
+        w.mount_path = os.path.realpath(root)
+        w.mount = _mount_now(w.mount_path)
+        _ensure_mount_checker()
     _schedule_reconcile(w)
+    return True
 
 
 def _signal_stop(w: _Watch) -> None:
@@ -338,6 +368,7 @@ def stop_watch(library_id: str) -> None:
 
 
 def stop_all() -> None:
+    _mount_stop.set()
     with _lock:
         ws = list(_watches.values())
         _watches.clear()
@@ -355,3 +386,82 @@ def stop_all() -> None:
 def is_watching(library_id: str) -> bool:
     with _lock:
         return library_id in _watches
+
+
+# A remounted drive comes back with no watches (see `mounts`). The kernel
+# flags /proc/self/mountinfo on every mount change; on each (and at least
+# every `_MOUNT_CHECK_S`) a library whose drive is back on a new mount is
+# watched again and scanned once for what arrived meanwhile.
+_MOUNT_CHECK_S = 30.0
+_mount_stop = threading.Event()
+_mount_thread: threading.Thread | None = None
+
+
+def _mount_now(path: str) -> mounts.Mount | None:
+    found = mounts.read_mounts()
+    return None if found is None else mounts.top_mount(path, found)
+
+
+def _ensure_mount_checker() -> None:
+    """Start the checker once. Called under `_lock`."""
+    global _mount_thread
+    if _mount_thread is not None and _mount_thread.is_alive():
+        return
+    _mount_stop.clear()
+    _mount_thread = threading.Thread(
+        target=_mount_loop, name="watch-mounts", daemon=True
+    )
+    _mount_thread.start()
+
+
+def _mount_loop() -> None:
+    try:
+        f = open(mounts.MOUNTINFO, "rb")  # noqa: SIM115 (held for the loop)
+    except OSError:
+        return  # not Linux: nothing to check
+    with f:
+        poller = select.poll() if hasattr(select, "poll") else None
+        if poller is not None:
+            poller.register(f, select.POLLPRI | select.POLLERR)
+        while not _mount_stop.is_set():
+            f.seek(0)
+            f.read()  # re-arms the change flag
+            try:
+                _check_mounts()
+            except Exception:
+                logger.exception("watch mount check failed")
+            if poller is not None:
+                poller.poll(_MOUNT_CHECK_S * 1000)
+            else:
+                _mount_stop.wait(_MOUNT_CHECK_S)
+
+
+def _check_mounts() -> None:
+    found = mounts.read_mounts()
+    if found is None:
+        return
+    with _lock:
+        ws = list(_watches.values())
+    for w in ws:
+        if w.mount is None or w.stop_event.is_set():
+            continue
+        now = mounts.top_mount(w.mount_path, found)
+        if now is None:
+            continue
+        if not mounts.needs_rewatch(w.mount, now):
+            # Remember the drive went away, so it counts as new when it
+            # returns even under its old mount id.
+            w.mount = mounts.after_check(w.mount, now)
+            continue
+        # A new mount there need not hold the library (another drive, one
+        # reformatted): a scan of a missing folder would wipe the library.
+        if not w.root.is_dir():
+            continue
+        logger.info(
+            "watch remounted library=%s mount=%s: watching again",
+            w.library_id,
+            now.point,
+        )
+        if _start_watch(w.library_id, str(w.root), replacing=w):
+            if not scanner.is_scanning(w.library_id):
+                scanner.scan_library_async(w.library_id, str(w.root))
