@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bySource, enterRow, serverQuery, gallerySuggestions, MAX_ROWS, keepsTyping, typedPattern, type GallerySources } from "./gallerySearch";
+import { bySource, enterRow, serverQuery, gallerySuggestions, MAX_ROWS, keepsTyping, phraseTerm, typedPattern, type GallerySources } from "./gallerySearch";
 import { rankSuggestions, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 
 const tags: TagSuggestion[] = [
@@ -205,5 +205,28 @@ describe("keepsTyping", () => {
     expect(keepsTyping("sakura*", [], true)).toBe(false);
     expect(keepsTyping("lora:detail", [], true)).toBe(false);
     expect(keepsTyping("x)", [], true)).toBe(false);
+  });
+});
+
+describe("phraseTerm", () => {
+  const file = (q: string): TagSuggestion => ({ _id: `file:${q}`, count: 0, source: "File", label: q });
+  const prompt = (q: string): TagSuggestion => ({ _id: `in-prompt:${q}`, count: 0, source: "Prompt", label: q });
+  const tag = (q: string): TagSuggestion => ({ _id: q, count: 0, source: "Tag", label: q });
+
+  it("commits a run-on phrase as one quoted term of its row's kind", () => {
+    expect(phraseTerm("filler 04", [tag("full body"), file("filler 04")])).toBe('file:"filler 04"');
+    expect(phraseTerm("long hair ", [prompt("long hair")])).toBe('in-prompt:"long hair"');
+  });
+
+  it("keeps a typed kind", () => {
+    expect(phraseTerm("file:filler 04", [])).toBe('file:"filler 04"');
+    expect(phraseTerm("in-prompt:long hair", [])).toBe('in-prompt:"long hair"');
+    expect(phraseTerm("lora:a b", [])).toBeNull();
+  });
+
+  it("leaves one word, a quote, or words no file or prompt row matches", () => {
+    expect(phraseTerm("filler", [file("filler")])).toBeNull();
+    expect(phraseTerm('"a b"', [file("a b")])).toBeNull();
+    expect(phraseTerm("a b", [tag("a")])).toBeNull();
   });
 });

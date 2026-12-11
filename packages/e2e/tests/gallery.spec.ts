@@ -183,6 +183,18 @@ test("a file name runs on past a space while only file rows match", async ({ pag
   await expect(page.locator(tiles)).toHaveCount(10);
 });
 
+test("a file name left typed stays one term when the box loses focus", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(tiles).first()).toBeVisible();
+  const search = page.getByPlaceholder(SEARCH);
+  await search.click();
+  await search.pressSequentially("filler 04");
+  await expect(page.getByRole("option").filter({ hasText: "filler_04" }).first()).toBeVisible();
+  await search.blur();
+  await expect.poll(() => qOf(page)).toBe('file:"filler 04"');
+  await expect(page.locator(tiles)).toHaveCount(10);
+});
+
 test("a search the server refuses goes back to the last one, the box keeping it marked", async ({ page }) => {
   await page.goto(`/?q=blue_hair`);
   await expect(page.locator(tiles)).toHaveCount(2);

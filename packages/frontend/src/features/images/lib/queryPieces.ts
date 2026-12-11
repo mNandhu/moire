@@ -137,6 +137,7 @@ export const QUERY_ERRORS: Record<string, string> = {
   pattern_too_short: "A pattern needs two letters or more",
   term_too_long: "This term is too long",
   scope_nested: "A library, checkpoint or workflow can't go inside OR, NOT or brackets",
+  untagged_has_tag: "Untagged images have no AI or manual tags",
 };
 
 /** The server's reason for refusing a query the box let through (the
@@ -158,16 +159,24 @@ export const isQueryRejection = (detail: string): boolean =>
   detail.startsWith("search query") || / too many tags/.test(detail);
 
 /** The pieces a server refusal is about: the unknown outfit, the patterns
- * when one matches too many tags, else every term. */
+ * when one matches too many tags, the AI and manual tags Untagged rules out,
+ * else every term. */
 export function rejectedAt(pieces: readonly string[], detail: string): number[] {
   const outfit = /no outfit ['"](.*)['"]$/.exec(detail)?.[1];
   const patterns = / too many tags/.test(detail);
+  const untagged = detail === "search query: untagged_has_tag";
   const terms = pieces.flatMap((p, i) => {
     const piece = pieceOf(p);
     return piece.type === "term" ? [{ i, term: piece.term }] : [];
   });
   const hit = terms.filter(({ term }) =>
-    outfit != null ? term.kind === "outfit" && term.value === outfit : patterns ? term.kind === "pattern" : true,
+    outfit != null
+      ? term.kind === "outfit" && term.value === outfit
+      : patterns
+        ? term.kind === "pattern"
+        : untagged
+          ? term.kind === "ai" || term.kind === "manual"
+          : true,
   );
   return (hit.length ? hit : terms).map(({ i }) => i);
 }

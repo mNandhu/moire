@@ -205,7 +205,7 @@ def tokenize(text: str) -> list[Token]:
             value, i = _read_quoted(text, i)
             if i < n and text[i] not in _WS and text[i] != ")":
                 raise QueryError("text_after_quote", start, _read_bare(text, i))
-            if not value.strip():
+            if not value.strip(_WS):
                 raise QueryError("empty_term", start, i)
         else:
             end = _read_bare(text, i)
@@ -349,14 +349,14 @@ def _check_scope(node: Node, top: bool) -> None:
 def _check_term(t: Term) -> None:
     v = t.value
     if t.kind == "pattern":
-        if len(v.replace("*", "").strip()) < 2:
+        if _code_points(v.replace("*", "").strip(_WS)) < 2:
             raise QueryError("pattern_too_short")
     elif t.kind in TAG_KINDS:
         if _code_points(v) > _TAG_MAX:
             raise QueryError("term_too_long")
     elif _code_points(v) > _TEXT_MAX:
         raise QueryError("term_too_long")
-    if not v.strip():
+    if not v.strip(_WS):
         raise QueryError("empty_term")
 
 

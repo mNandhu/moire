@@ -30,7 +30,7 @@ from . import (
     shapes as image_shapes,
     visibility as image_visibility,
 )
-from ..tags import image_tags, index as tag_index, kinds as tag_kinds
+from ..tags import index as tag_index, kinds as tag_kinds
 from ..metadata import workflow_family
 from ..characters.outfit_wear import wear_condition
 from ..tags.names import canonical_name
@@ -212,6 +212,12 @@ class FeedFilter:
             raise FeedFilterError("made_to must be after made_from")
         if self.q is not None and self.query is None:
             object.__setattr__(self, "query", _parse_query(self.q))
+        if self.no_tags == 1 and any(
+            term.kind in ("ai", "manual") for term in _required_terms(self.query)
+        ):
+            # Untagged means no AI or manual tag, so these match nothing. (A
+            # bare tag may still find an untagged image's prompt tag.)
+            raise FeedFilterError("search query: untagged_has_tag")
 
 
 def _parse_query(text: str) -> query_lang.Node | None:
@@ -236,16 +242,20 @@ def _parse_query(text: str) -> query_lang.Node | None:
 def _tag_ids(term: query_lang.Term) -> list[str]:
     """The tag ids a tag term matches: a bare tag any source's, `ai:` the AI
     tag alone, `manual:` / `prompt:` that source's. Either spelling finds a
-    tag (`blue eyes` = `blue_eyes`)."""
-    prefix = {
-        "tag": tag_kinds.ANY_PREFIX,
-        "ai": "",
-        "manual": "manual:",
-        "prompt": "prompt:",
-    }
-    return tag_kinds.expand_search_tag(
-        image_tags.canonical_tag(prefix[term.kind] + term.value)
-    )
+    tag (`blue eyes` = `blue_eyes`). The value is a name, never a prefixed
+    id: `ai:"prompt:x"` is an AI tag spelled `prompt:x`, which can't exist
+    (that id is the prompt tag `x`), so it matches nothing."""
+    name = canonical_name(term.value)
+    sources = {
+        "tag": ("", tag_kinds.MANUAL_PREFIX, tag_kinds.PROMPT_PREFIX),
+        "ai": ("",),
+        "manual": (tag_kinds.MANUAL_PREFIX,),
+        "prompt": (tag_kinds.PROMPT_PREFIX,),
+    }[term.kind]
+    ids = [prefix + name for prefix in sources]
+    if tag_kinds.is_manual(name) or tag_kinds.is_prompt(name):
+        ids = [i for i in ids if i != name]
+    return ids
 
 
 def _bases_exists(bases: tuple[str, ...]):
@@ -465,7 +475,9 @@ def feed_where(f: FeedFilter):
     return sa.and_(*conds) if conds else sa.true()
 
 
-async def _resolved(conn, f: FeedFilter, *, all_rows: bool = False) -> FeedFilter:
+async def _resolved(
+    conn, f: FeedFilter, *, all_rows: bool = False, grouped: bool = False
+) -> FeedFilter:
     """``f`` with its workflow family expanded to signatures: one small lookup
     up front, so the page query filters on a plain indexed ``IN`` list."""
     if f.workflow_id and f.family_sigs is None:
@@ -481,7 +493,7 @@ async def _resolved(conn, f: FeedFilter, *, all_rows: bool = False) -> FeedFilte
         f = replace(f, gen_batch_ids=ids, driver_ids=ids)
     if f.query is not None and f.resolved_terms is None:
         f = replace(f, resolved_terms=await _resolve_terms(f.query))
-    return await _drive_by_rarest(conn, f, all_rows=all_rows)
+    return await _drive_by_rarest(conn, f, all_rows=all_rows, grouped=grouped)
 
 
 # The most tag names the filter's patterns and characters may stand for, all
@@ -622,7 +634,7 @@ async def _image_count_estimate(conn) -> int:
 
 
 async def _drive_by_rarest(
-    conn, f: FeedFilter, *, all_rows: bool = False
+    conn, f: FeedFilter, *, all_rows: bool = False, grouped: bool = False
 ) -> FeedFilter:
     """``f`` driven by the ids of its rarest tag group or prompt term, when
     that is rare. SQLite walks ``images`` in sort order and probes each row's
@@ -649,9 +661,11 @@ async def _drive_by_rarest(
     if not groups:
         return f
     cap = _rare_cap(await _image_count_estimate(conn), all_rows=all_rows)
-    # The id list is bound values too, beside the query's own (twice in the
-    # grouped view): keep the whole under SQLite's limit.
-    cap = min(cap, _BIND_BUDGET - 2 * _query_binds(f))
+    # The id list is bound values too, beside the query's own. The grouped
+    # view renders the WHERE twice (`_group_head`), ids and all: keep the
+    # whole under SQLite's limit.
+    renders = 2 if grouped else 1
+    cap = min(cap, _BIND_BUDGET // renders - 2 * _query_binds(f))
     if cap < 1:
         return f
     best: list[str] | None = None
@@ -863,7 +877,7 @@ async def list_groups(
     shows once, and the cursor is the last representative's (see
     :func:`encode_cursor`)."""
     async with async_conn() as conn:
-        f = await _resolved(conn, f)
+        f = await _resolved(conn, f, grouped=True)
     keys = SORTS[f.sort][0]
     where = feed_where(f)
     stmt = sa.select(

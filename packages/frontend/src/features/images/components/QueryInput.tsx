@@ -39,6 +39,7 @@ import {
   bySource,
   enterRow,
   keepsTyping,
+  phraseTerm,
   gallerySuggestions,
   serverQuery,
   typedPattern,
@@ -246,6 +247,13 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
     if (raw.length) insert(raw);
   };
 
+  /** The typed text as it commits whole (Enter, leaving the box): a run-on
+   * file name or prompt words stays one term. */
+  const wholeText = () => {
+    const phrase = text.includes('"') ? null : phraseTerm(typed, matches);
+    return phrase != null ? lead + phrase : text;
+  };
+
   const pick = (s: TagSuggestion) => {
     const { pieces: raw } = commitTyped(lead + termText(rowTerm(s._id)), true);
     setText("");
@@ -257,8 +265,7 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
     let base = pieces;
     let idx = i;
     if (text.trim()) {
-      const { pieces: raw } = commitTyped(text, true);
-      base = insert(raw);
+      base = insert(commitTyped(wholeText(), true).pieces);
       if (caret <= i) idx += base.length - pieces.length;
     }
     const piece = base[idx];
@@ -301,7 +308,7 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
     if (e.key === "Enter" || (e.key === "Tab" && text.trim())) {
       if (!text.trim()) return;
       e.preventDefault();
-      commit(text, true);
+      commit(wholeText(), true);
     } else if (e.key === "Escape" && editing != null) {
       e.preventDefault();
       setText("");
@@ -450,7 +457,7 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
         onFocus?.();
       }}
       onBlur={() => {
-        if (text.trim() && !editing) commit(text, true);
+        if (text.trim() && !editing) commit(wholeText(), true);
       }}
       onKeyDown={onKeyDown}
       placeholder={pieces.length ? "" : (placeholder ?? "Search…")}

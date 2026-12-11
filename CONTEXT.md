@@ -281,7 +281,9 @@ belongs in this file.
   holding" a text is `*text*`), or `character:`, `lora:`, `embedding:`,
   `outfit:`, `file:` (the path inside the library, matched as the Ctrl/Cmd+K
   image search matches it) and `in-prompt:` (text the positive prompt holds)
-  terms; a quoted value is literal. A character term matches any of the
+  terms; a quoted value is literal (a name, never a prefixed tag id).
+  Untagged (`no_tags`) with an `ai:` or `manual:` term every match needs
+  is refused: it could match nothing. A character term matches any of the
   character's names (the backend resolves its aliases). `library:`, `model:`
   and `workflow:` are no query terms: the box sets the filter's one library,
   checkpoint or workflow family from them. The grammar is parsed twice, kept
@@ -290,7 +292,9 @@ belongs in this file.
   with `term`/`termText`/`allOf`, never by hand.
 - **Gallery search box** (`features/images/components/QueryInput.tsx`): the
   query typed, its terms shown as chips and its operators and brackets as
-  marks. A space ends a term; a chip clicked opens as text with completion.
+  marks. A space ends a term, except in a file name or prompt words only
+  file or prompt rows match (`filler 04`), which commit as one quoted term;
+  a chip clicked opens as text with completion.
   A query that doesn't parse stays in the box, marked, while the last one
   that did stays applied. Suggestions say which kind each row is
   (`features/images/lib/gallerySearch.ts`); typed names resolve through

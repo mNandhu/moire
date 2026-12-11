@@ -90,6 +90,8 @@ const MAX_LEN = 1000;
 const TAG_MAX = 128;
 const TEXT_MAX = 200;
 const WS = " \t\n\r";
+// `text` without leading or trailing WS (the set Python strips by, not JS trim's).
+const strip = (text: string) => text.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
 const OPS: Record<string, "OR" | "AND" | "NOT"> = { or: "OR", and: "AND", not: "NOT" };
 
 export type QueryErrorCode =
@@ -205,7 +207,7 @@ export function tokenize(text: string): Token[] {
     if (text[i] === '"') {
       [value, i] = readQuoted(text, i);
       if (i < n && !WS.includes(text[i]) && text[i] !== ")") throw new QueryError("text_after_quote", start, readBare(text, i));
-      if (!value.trim()) throw new QueryError("empty_term", start, i);
+      if (!strip(value)) throw new QueryError("empty_term", start, i);
     } else {
       const end = readBare(text, i);
       value = text.slice(i, end);
@@ -340,11 +342,11 @@ function checkScope(node: QueryNode, top: boolean): void {
 function checkTerm(t: Term): void {
   const v = t.value;
   if (t.kind === "pattern") {
-    if (v.replace(/\*/g, "").trim().length < 2) throw new QueryError("pattern_too_short");
+    if (codePoints(strip(v.replace(/\*/g, ""))) < 2) throw new QueryError("pattern_too_short");
   } else if (TAG_KINDS.has(t.kind)) {
     if (codePoints(v) > TAG_MAX) throw new QueryError("term_too_long");
   } else if (codePoints(v) > TEXT_MAX) throw new QueryError("term_too_long");
-  if (!v.trim()) throw new QueryError("empty_term");
+  if (!strip(v)) throw new QueryError("empty_term");
 }
 
 /** `text` as a query tree, or null when it holds no terms. Throws

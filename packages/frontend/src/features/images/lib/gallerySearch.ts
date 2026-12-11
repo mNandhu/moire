@@ -12,8 +12,10 @@ import {
   containsPattern,
   isTagPattern,
   patternMatcher,
+  rowTerm,
   typedKind,
 } from "@/features/tags/lib/searchTerms";
+import { term, termText } from "./query";
 
 export type SearchCharacter = { tag: string; names: readonly string[]; label: string; count: number };
 export type SearchLibrary = { id: string; name: string; count: number };
@@ -285,6 +287,26 @@ export function keepsTyping(text: string, rows: readonly TagSuggestion[], pendin
   const named = norm(q);
   if (rows.some((r) => !phrase(r) && r.source !== "Partial" && norm(r.label ?? bare(r._id)).startsWith(named))) return false;
   return rows.some(phrase) || pending;
+}
+
+/**
+ * A run-on phrase (`keepsTyping`: a file name or prompt words typed past a
+ * space) committed whole, as one quoted term: its typed kind (`file:`,
+ * `in-prompt:`), else the first file or prompt row's. Null when `text`
+ * isn't one, or no such row is left (then the words are tags). Pure.
+ */
+export function phraseTerm(text: string, rows: readonly TagSuggestion[]): string | null {
+  const q = text.trim();
+  if (q.includes('"') || !/\s/.test(q)) return null;
+  const typed = typedKind(q);
+  if (typed) {
+    if (!typed.rest) return null;
+    if (typed.kind === "file") return termText(term("file", typed.rest));
+    if (typed.kind === "promptText") return termText(term("in_prompt", typed.rest));
+    return null;
+  }
+  const row = rows.find((r) => PHRASE_SOURCES.has(r.source ?? ""));
+  return row ? termText(term(rowTerm(row._id).kind, q)) : null;
 }
 
 /** The rows grouped by source, each group where its first row was (so the

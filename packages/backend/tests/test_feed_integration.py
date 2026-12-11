@@ -119,6 +119,14 @@ async def test_no_tags_filter(client, seed):
     assert set(await _ids(client, no_tags=1)) == {"L1:b", "L1:c"}
     # The query runs inside Untagged: a prompt-only image can match.
     assert await _ids(client, no_tags=1, q="prompt:x") == ["L1:c"]
+    # An AI or manual tag every match needs can't be on an untagged image.
+    for q in ("ai:x", "manual:x", "a ai:x"):
+        r = await client.get("/images", params={"no_tags": 1, "q": q})
+        assert r.status_code == 422
+        assert r.json()["detail"] == "search query: untagged_has_tag"
+    assert (
+        await client.get("/images", params={"no_tags": 1, "q": "ai:x or y"})
+    ).status_code == 200
 
 
 async def test_dimension_ranges(client, seed):
@@ -723,6 +731,33 @@ async def test_the_driver_backs_off_near_the_bind_limit(client, seed, monkeypatc
         monkeypatch.setattr(image_feed, "_BIND_BUDGET", 1)
         assert (await image_feed._resolved(conn, f)).driver_ids is None
     assert await _ids(client, q="rare x") == ["L1:a"]
+
+
+async def test_the_grouped_view_counts_the_id_list_twice(seed, monkeypatch):
+    """The grouped view renders the WHERE twice (`_group_head`), the id list
+    with it, so its driver backs off at half the budget."""
+    from moire.services.images import feed as image_feed
+
+    seed("L1:a", tags=("rare", "x"))
+    seed("L1:b", tags=("rare", "x"))
+    monkeypatch.setattr(image_feed, "_rare_cap", lambda n, all_rows: 10_000)
+    # "rare x" renders 6 tag ids (12 counted): 26 leaves 14 ids for the
+    # feed, 1 for the grouped view (each group has 2).
+    monkeypatch.setattr(image_feed, "_BIND_BUDGET", 26)
+    f = image_feed.FeedFilter(q="rare x")
+    async with db.async_conn() as conn:
+        assert (await image_feed._resolved(conn, f)).driver_ids is not None
+        assert (await image_feed._resolved(conn, f, grouped=True)).driver_ids is None
+
+
+async def test_a_quoted_value_is_a_name_not_a_tag_id(client, seed):
+    """`ai:"prompt:x"` is an AI tag spelled `prompt:x`, not the prompt tag."""
+    seed("L1:p", tags=("prompt:blue_hair",))
+    seed("L1:m", tags=("manual:blue_hair",))
+    assert await _ids(client, q='ai:"prompt:blue_hair"') == []
+    assert await _ids(client, q='"manual:blue_hair"') == []
+    assert await _ids(client, q="manual:blue_hair") == ["L1:m"]
+    assert set(await _ids(client, q="blue_hair")) == {"L1:p", "L1:m"}
 
 
 async def test_library_and_model_are_not_query_terms(client, seed):

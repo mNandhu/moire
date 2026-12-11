@@ -64,6 +64,7 @@ describe("rejectionText", () => {
     expect(rejectionText("search query: no outfit 'nope'")).toBe("No outfit is called \u201cnope\u201d");
     expect(rejectionText("search query: unclosed_bracket")).toBe("This bracket isn't closed");
     expect(rejectionText("'*a*' matches too many tags; narrow it")).toBe("A pattern matches too many tags: narrow it");
+    expect(rejectionText("search query: untagged_has_tag")).toBe("Untagged images have no AI or manual tags");
     expect(rejectionText("something else")).toBe("something else");
   });
 });
@@ -73,5 +74,6 @@ describe("rejectedAt", () => {
     expect(rejectedAt(["a", "or", "outfit:nope"], "search query: no outfit 'nope'")).toEqual([2]);
     expect(rejectedAt(["*ab*", "c"], "'*ab*' matches too many tags; narrow it")).toEqual([0]);
     expect(rejectedAt(["a", "or", "b"], "search query: what")).toEqual([0, 2]);
+    expect(rejectedAt(["a", "ai:b", "manual:c"], "search query: untagged_has_tag")).toEqual([1, 2]);
   });
 });
