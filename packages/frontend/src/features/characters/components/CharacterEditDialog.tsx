@@ -207,6 +207,7 @@ export function CharacterEditDialog({
                   startCrop({ face: c.face, focus: crop === null ? null : c.focus, aspect: c.aspect })
                 }
                 onChange={setCrop}
+                className="max-w-72"
                 aside={
                   (crop || (c.focus && crop !== null)) && (
                     <Button size="sm" variant="ghost" onClick={() => setCrop(null)}>

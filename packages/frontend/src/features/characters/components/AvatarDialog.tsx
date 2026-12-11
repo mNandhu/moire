@@ -54,7 +54,7 @@ export function AvatarDialog({
       open
       onClose={() => pending === null && onClose()}
       title={`Avatar for ${name}`}
-      className="max-w-lg"
+      className="max-w-sm"
       footer={
         <DialogFooter
           onCancel={onClose}
@@ -70,7 +70,7 @@ export function AvatarDialog({
       ) : shown && src && aspect ? (
         <AvatarCropper src={src} aspect={aspect} crop={shown} onChange={setCrop} />
       ) : (
-        <Skeleton className="h-56 w-56 rounded-xl" />
+        <Skeleton className="aspect-square w-full rounded-xl" />
       )}
     </Dialog>
   );

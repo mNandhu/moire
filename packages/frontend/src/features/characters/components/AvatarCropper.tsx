@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { ZoomIn, ZoomOut } from "lucide-react";
+import { cn } from "@/lib/cn";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { cropFocus, cropRange, panCrop, zoomCrop, type Crop } from "@/features/characters/lib/character";
 
@@ -21,13 +22,16 @@ export function AvatarCropper({
   crop,
   onChange,
   aside,
+  className,
 }: {
   src: string;
   aspect: number;
   crop: Crop;
   onChange: (crop: Crop) => void;
-  /** Under the small previews (a Back to face button). */
+  /** Beside the zoom slider (a Back to face button). */
   aside?: React.ReactNode;
+  /** Its width; the crop fills it. */
+  className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // Pointer and wheel handlers read the crop as it is now, not as it was
@@ -60,14 +64,14 @@ export function AvatarCropper({
   const focus = cropFocus(crop);
 
   return (
-    <div className="flex flex-wrap items-start gap-4">
-      <div className="space-y-2">
+    <div className={cn("space-y-3", className)}>
+      <div className="relative">
         <div
           ref={box}
           tabIndex={0}
           role="group"
           aria-label="Avatar crop"
-          className="relative h-56 w-56 cursor-grab touch-none select-none overflow-hidden rounded-xl bg-raised outline-none ring-brand-500/70 focus-visible:ring-2 active:cursor-grabbing"
+          className="relative aspect-square w-full cursor-grab touch-none select-none overflow-hidden rounded-xl bg-raised outline-none ring-brand-500/70 focus-visible:ring-2 active:cursor-grabbing"
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -116,7 +120,29 @@ export function AvatarCropper({
             style={{ boxShadow: "0 0 0 200px rgb(0 0 0 / 0.55)" }}
           />
         </div>
-        <label className="flex w-56 items-center gap-2 text-muted">
+        {/* The avatar small, in the corner the circle drops. Sized from the
+            box (13% and 7%, 1% in) so both stay outside the circle. */}
+        <span aria-hidden className="pointer-events-none absolute bottom-[1%] right-[1%] w-[13%]">
+          <CharacterAvatar
+            src={src}
+            face={null}
+            focus={focus}
+            aspect={aspect}
+            className="aspect-square w-full ring-2 ring-black/50"
+          />
+        </span>
+        <span aria-hidden className="pointer-events-none absolute bottom-[15.5%] right-[1%] w-[7%]">
+          <CharacterAvatar
+            src={src}
+            face={null}
+            focus={focus}
+            aspect={aspect}
+            className="aspect-square w-full ring-2 ring-black/50"
+          />
+        </span>
+      </div>
+      <div className="flex items-center gap-2 text-muted">
+        <label className="flex min-w-0 flex-1 items-center gap-2">
           <ZoomOut size={14} aria-hidden />
           <input
             type="range"
@@ -133,10 +159,6 @@ export function AvatarCropper({
           />
           <ZoomIn size={14} aria-hidden />
         </label>
-      </div>
-      <div className="flex flex-col items-center gap-3 pt-2">
-        <CharacterAvatar src={src} face={null} focus={focus} aspect={aspect} className="h-20 w-20 ring-1 ring-line" />
-        <CharacterAvatar src={src} face={null} focus={focus} aspect={aspect} className="h-8 w-8 ring-1 ring-line" />
         {aside}
       </div>
     </div>

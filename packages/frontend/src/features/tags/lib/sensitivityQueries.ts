@@ -1,7 +1,7 @@
 // The Global Sensitivity Filter's setting and this library's tag levels.
 // Changing either changes what every list holds, so both refetch everything.
 
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useQuery, type Query, type QueryClient } from "@tanstack/react-query";
 import { api, apiJson, ApiError } from "@/lib/api";
 import type { Rating } from "@/lib/rating";
 import type { FilterLevel, SensitivityState, TagLevels } from "./sensitivity";
@@ -29,12 +29,17 @@ export function useTagLevels() {
 }
 
 /** Set the filter's maximum (null: off). Every cached list was read under the
- * old setting, so all of it refetches. */
+ * old setting, so all of it refetches. Resolves once the setting is saved, not
+ * when the refetches land: on a big library they take seconds, and the picker
+ * waits on this. A fetch still running was asked under an earlier level, so it
+ * is cancelled first rather than left to land as fresh. */
 export async function setFilterLevel(qc: QueryClient, max: FilterLevel | null): Promise<void> {
   const state = await apiJson<SensitivityState>("/api/v1/sensitivity", "POST", { max_level: max });
   qc.setQueryData(SENSITIVITY_KEY, state);
-  await qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== SENSITIVITY_KEY[0] });
-  await qc.invalidateQueries({ queryKey: TAG_LEVELS_KEY });
+  const lists = { predicate: (q: Query) => q.queryKey[0] !== SENSITIVITY_KEY[0] };
+  await Promise.all([qc.cancelQueries(lists), qc.cancelQueries({ queryKey: TAG_LEVELS_KEY })]);
+  void qc.invalidateQueries(lists);
+  void qc.invalidateQueries({ queryKey: TAG_LEVELS_KEY });
 }
 
 /** Turn the viewer's blur on prompt words above the level on or off. Image

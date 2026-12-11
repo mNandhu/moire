@@ -51,6 +51,38 @@ test("the header shield hides images above the level, and says so on a direct li
   }
 });
 
+test("the shield opens again straight after a change, while the lists still refetch", async ({ page, request }) => {
+  await page.goto("/");
+  const shield = page.getByRole("button", { name: "Sensitivity filter" });
+  await expect(shield).toBeVisible();
+  // A big library's refetch takes seconds: hold the feed's back until the end.
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/api/v1/images?**", async (route) => {
+    await held;
+    await route.continue().catch(() => {});
+  });
+  const saved = () =>
+    page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/sensitivity");
+  try {
+    await shield.click();
+    let save = saved();
+    await page.getByRole("option", { name: /^Up to questionable/ }).click();
+    expect((await save).ok()).toBeTruthy();
+    // Saved, and the feed still held: the shield takes a second change.
+    await expect(shield).toBeEnabled({ timeout: 2000 });
+    await shield.click();
+    save = saved();
+    await page.getByRole("option", { name: /^Show everything/ }).click();
+    expect((await save).ok()).toBeTruthy();
+    const now = await (await request.get(`${API}/sensitivity`)).json();
+    expect(now.max_level).toBeNull();
+  } finally {
+    release();
+    await page.unroute("**/api/v1/images?**");
+  }
+});
+
 test("Tag them shows the job's progress in the banner, and the activity list cancels it", async ({ page, request }) => {
   test.setTimeout(120_000);
   const res = await request.post(`${API}/sensitivity`, { data: { max_level: "questionable" } });
