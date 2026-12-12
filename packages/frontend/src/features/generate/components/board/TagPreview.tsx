@@ -3,7 +3,7 @@ import { smallThumb } from "@/lib/media";
 import { tagHref } from "@/features/characters/lib/character";
 import type { Placed } from "@/features/generate/lib/promptBoard";
 import { useTagDescription } from "@/features/tags/lib/queries";
-import { formatWeight } from "@/features/tags/lib/tags";
+import { formatTag, formatWeight } from "@/features/tags/lib/tags";
 import { groupHref } from "@/features/tags/lib/tagGroups";
 import { useTagSamples } from "@/features/tags/lib/tagSamples";
 
@@ -44,7 +44,7 @@ export function TagPreview({ term, count, swap }: { term: Placed; count: number 
       {description && <p className="text-xs leading-snug text-neutral-200">{description}</p>}
       {p?.alias_of && (
         <div className="flex items-center gap-2 text-xs text-amber-200">
-          Alias of {p.alias_of.replace(/_/g, " ")}
+          Alias of {formatTag(p.alias_of)}
           {swap && (
             <button type="button" onClick={swap.run} className="ml-auto rounded-md bg-amber-500/15 px-2 py-0.5 text-amber-100 hover:bg-amber-500/25">
               {swap.label}

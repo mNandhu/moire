@@ -218,6 +218,14 @@ describe("promptTerms agrees with the backend's prompt_parse", () => {
   }
 });
 
+it("a face added to a prompt keeps its underscore and reads back as the same tag", () => {
+  expect(appendTag("1girl", "@_@")).toBe("1girl, @_@");
+  for (const face of KAOMOJIS) {
+    const terms = promptTerms(appendTag("1girl", face));
+    expect(terms.map((t) => [t.name, t.kind]), face).toEqual([["1girl", "tag"], [face, "tag"]]);
+  }
+});
+
 // The splitter's word lists are copies of prompt_parse.py's; the backend
 // test_prompt_vocab_matches_fixture holds the same file against its side.
 describe("prompt vocabulary", () => {

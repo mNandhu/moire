@@ -68,8 +68,8 @@ export function promptTerms(text: string, limit = 2): string[] {
     .map((t) => formatTag(t.name.toLowerCase()));
 }
 
-/** Chip / name display: underscores read as spaces, embeddings by name. */
+/** Chip / name display: underscores read as spaces (faces kept), embeddings by name. */
 export function displayWord(word: string): string {
   if (isEmbedding(word)) return word.slice(EMBEDDING_PREFIX.length);
-  return word.replace(/_/g, " ");
+  return formatTag(word);
 }

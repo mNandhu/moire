@@ -13,7 +13,7 @@ import { TagAddInput } from "@/features/tags/components/TagAddInput";
 import { useSuggestNav, useTagMatches } from "@/features/tags/hooks/useSuggestNav";
 import { cn } from "@/lib/cn";
 import { characterHref, characterName, displayName } from "@/features/characters/lib/character";
-import { canonicalName, unescapeParens } from "@/features/tags/lib/tags";
+import { canonicalName, formatTag, unescapeParens } from "@/features/tags/lib/tags";
 import { createCharacter } from "@/features/tags/lib/tagMutations";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
 import { putDefaultOutfit, putRecipe, useCharacterNames, useComfyModels, useLoraWords } from "@/features/generate/lib/generate";
@@ -361,7 +361,7 @@ function TagBox({
       >
         {tags.map((t) => (
           <span key={t} className="inline-flex items-center gap-1 rounded-md border border-line bg-raised py-0.5 pl-2 pr-1 text-sm text-neutral-100">
-            {t.replace(/_/g, " ")}
+            {formatTag(t)}
             <button
               type="button"
               aria-label={`Remove ${t}`}
@@ -391,7 +391,7 @@ function OfferChip({ tag, onAdd }: { tag: string; onAdd: (tag: string) => void }
       )}
     >
       <Plus size={12} />
-      {tag.replace(/_/g, " ")}
+      {formatTag(tag)}
     </button>
   );
 }

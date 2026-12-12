@@ -25,7 +25,7 @@ import { useTagCovers } from "@/features/tags/lib/tagSamples";
 import type { TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import type { TagPlaces } from "@/features/generate/lib/queries";
 import { useLocalPref } from "@/hooks/useLocalPref";
-import { descriptionKey } from "@/features/tags/lib/tags";
+import { descriptionKey, formatTag } from "@/features/tags/lib/tags";
 import { useToast } from "@/components/ui/Toasts";
 import { GroupBox } from "@/features/generate/components/board/GroupBox";
 
@@ -124,7 +124,7 @@ export function PromptBoard({
     if (!tag) return undefined;
     return hasTag(t)
       ? { label: "Remove duplicate", run: () => onPrompt(removeTerms(prompt, [t])) }
-      : { label: `Use ${tag.replace(/_/g, " ")}`, run: () => onPrompt(replaceName(prompt, t, tag)) };
+      : { label: `Use ${formatTag(tag)}`, run: () => onPrompt(replaceName(prompt, t, tag)) };
   };
 
   const byBox = groupByBox(mine);

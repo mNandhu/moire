@@ -10,7 +10,7 @@
  * authority: both are checked against
  * `packages/backend/tests/fixtures/mirrored/prompt_terms.json`.
  */
-import { KAOMOJIS, canonicalName, escapeParens } from "@/features/tags/lib/tags";
+import { KAOMOJIS, canonicalName, escapeParens, formatTag } from "@/features/tags/lib/tags";
 
 export type PromptTerm = {
   /** Canonical tag name: underscores, lowercase, no weight, escapes or edge
@@ -544,9 +544,9 @@ export function removeTerms(text: string, ranges: readonly { start: number; end:
   return res;
 }
 
-/** How a tag reads in a prompt: spaces, parens escaped. */
+/** How a tag reads in a prompt: spaces (a face like `@_@` kept), parens escaped. */
 function promptWord(name: string): string {
-  return escapeParens(name.replace(/_/g, " "));
+  return escapeParens(formatTag(name));
 }
 
 /** `text` with a piece (as written) added at the end. */

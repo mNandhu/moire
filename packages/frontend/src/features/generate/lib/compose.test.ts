@@ -25,6 +25,7 @@ describe("compose", () => {
   });
   it("displays words", () => {
     expect(displayWord("red_dress")).toBe("red dress");
+    expect(displayWord("@_@")).toBe("@_@");
     expect(displayWord("embedding:pos/aesthetic")).toBe("pos/aesthetic");
   });
 });

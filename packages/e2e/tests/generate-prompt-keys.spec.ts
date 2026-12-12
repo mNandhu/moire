@@ -45,3 +45,13 @@ test("Ctrl+Up weighs in a preset's text too", async ({ page }) => {
   await text.press("ControlOrMeta+ArrowUp");
   await expect(text).toHaveValue("(masterpiece, best quality:1.1), (smile:1.05)");
 });
+
+test("a face added in Tags by part keeps its underscore", async ({ page }) => {
+  await page.goto("/generate");
+  const prompt = page.getByLabel("Prompt", { exact: true });
+  await prompt.fill("1girl");
+  const add = page.getByLabel("Add to Expression");
+  await add.fill("@_@");
+  await add.press("Enter");
+  await expect(prompt).toHaveValue("1girl, @_@");
+});

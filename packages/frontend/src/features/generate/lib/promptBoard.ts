@@ -5,6 +5,7 @@
  */
 import type { CharacterEntry } from "@/features/characters/lib/character";
 import type { PromptTerm } from "@/features/generate/lib/prompt/promptOutline";
+import { formatTag } from "@/features/tags/lib/tags";
 import type { BoardSection, TagPlace } from "./queries";
 
 /** A board box: a server section, or one the prompt's own syntax decides. */
@@ -58,7 +59,7 @@ export const tagOf = (t: Placed) => t.place?.alias_of ?? t.name;
 
 /** A layer tag as a term (it has no place in the Prompt's text). */
 export function layerTerm(t: LayerTag): PromptTerm & Pick<Placed, "dropped" | "self" | "onToggle"> {
-  return { name: t.tag.toLowerCase(), written: t.tag.replace(/_/g, " "), kind: "tag", start: -1, end: -1, nameStart: -1, nameEnd: -1, grouped: false, dropped: t.dropped, self: t.self, onToggle: t.onToggle };
+  return { name: t.tag.toLowerCase(), written: formatTag(t.tag), kind: "tag", start: -1, end: -1, nameStart: -1, nameEnd: -1, grouped: false, dropped: t.dropped, self: t.self, onToggle: t.onToggle };
 }
 
 function boxOf(t: PromptTerm, place: TagPlace | undefined, boilerplate: (n: string) => boolean): BoxKey {
