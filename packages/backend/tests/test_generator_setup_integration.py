@@ -351,6 +351,21 @@ async def test_missing_models_are_proposed_out(client, comfy, seed):  # noqa: F8
     assert sent["20"]["inputs"]["ckpt_name"] in comfy.checkpoints
 
 
+async def test_the_test_run_uses_the_workflows_own_checkpoint(client, comfy, seed):  # noqa: F811
+    graph = _graph("graph_hires_detailer.json")
+    own = graph["20"]["inputs"]["ckpt_name"]
+    comfy.checkpoints = ["a_first.safetensors", own]
+    gen = await _create(client, seed, graph, checkpoint=["20", "ckpt_name"])
+    url = f"/generate/generators/{gen['_id']}/test"
+    # Not the first one installed: that may be another family's.
+    await client.post(url, json={})
+    assert comfy.prompts[comfy.order[-1]]["20"]["inputs"]["ckpt_name"] == own
+    # A picked one wins.
+    await client.post(url, json={"checkpoint": "a_first.safetensors"})
+    sent = comfy.prompts[comfy.order[-1]]
+    assert sent["20"]["inputs"]["ckpt_name"] == "a_first.safetensors"
+
+
 async def test_prompts_carry_the_family_and_no_cached_text(client, comfy, seed):  # noqa: F811
     g = _graph("graph_runtime_prompt.json")
     _with_raw(seed, "L1:a.png", g)

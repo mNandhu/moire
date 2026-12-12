@@ -9,7 +9,7 @@ import { stemOf } from "@/features/metadata/lib/modelNames";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
 import { WorkflowPicker } from "@/features/generate/components/WorkflowPicker";
 import { RemixStrip, type RemixState } from "@/features/generate/components/Remix";
-import { blockedReason, countModeOf, defaultBatchSize, forWorkflow, runBarOf } from "@/features/generate/lib/generatorRunBar";
+import { blockedReason, countModeOf, defaultBatchSize, forWorkflow, ownCheckpoint, runBarOf } from "@/features/generate/lib/generatorRunBar";
 import { useCharacters } from "@/features/characters/lib/queries";
 import { useNextEstimate } from "@/features/generate/components/NextBatch";
 import { QueueDeck } from "@/features/generate/components/QueueDeck";
@@ -177,15 +177,16 @@ export default function GeneratePage() {
   // bar would ride above it, over the field being typed in.
   const [writing, setWriting] = useState(false);
   const asked = params.get("workflow");
+  const checkpoints = models?.checkpoints ?? NO_STRINGS;
   const chooseWorkflow = (id: string) => {
     const next = generators?.find((g) => g._id === id);
-    setForm((f) => switchWorkflow(f, id, next));
+    setForm((f) => switchWorkflow(f, id, next, checkpoints));
   };
-  const checkpoints = models?.checkpoints ?? NO_STRINGS;
-  // The first installed checkpoint until the user picks one.
+  // Until the user picks one: the workflow's own checkpoint, else the first installed.
+  const startCheckpoint = gen && (ownCheckpoint(gen, checkpoints) ?? checkpoints[0]);
   useEffect(() => {
-    if (!form.checkpoint && checkpoints.length) history.setQuietly((f) => ({ ...f, checkpoint: checkpoints[0] }));
-  }, [checkpoints, form.checkpoint, history]);
+    if (!form.checkpoint && startCheckpoint) history.setQuietly((f) => ({ ...f, checkpoint: startCheckpoint }));
+  }, [startCheckpoint, form.checkpoint, history]);
 
   useEffect(() => {
     if (!asked || !generators?.some((g) => g._id === asked)) return;

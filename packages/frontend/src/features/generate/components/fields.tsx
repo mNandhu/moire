@@ -24,12 +24,14 @@ export function CheckpointPicker({
   onChange,
   invalid,
   disabled,
+  side = "up",
 }: {
   value: string | null;
   options: readonly string[];
   onChange: (v: string) => void;
   invalid?: string | null;
   disabled?: boolean;
+  side?: "up" | "down";
 }) {
   const opts: PickerOption[] = options.map((n) => ({ value: n, label: stemOf(n), detail: n.includes("/") ? n : undefined }));
   return (
@@ -46,7 +48,7 @@ export function CheckpointPicker({
             searchable
             disabled={disabled}
             className="w-full"
-            side="up"
+            side={side}
           />
         </div>
       </Tooltip>

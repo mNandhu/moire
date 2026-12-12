@@ -5,6 +5,7 @@
  */
 import type { Generator, Recipe } from "./generate";
 import type { GenerateForm } from "./generateForm";
+import { ownCheckpoint } from "./generatorRunBar";
 import { keepOff } from "./generateDraft";
 import { keepPicked, restoreWorn, strikeWorn, type OutfitPick } from "@/features/characters/lib/outfit";
 import { restoreOff, strikeOff, toggleOff } from "./recipe";
@@ -44,13 +45,21 @@ export function settleFresh(f: GenerateForm, tag: string, pick: OutfitPick | nul
 }
 
 /** Switching workflows: settings tied to the old graph go; an empty
- * Prompt and Negative take the new one's own. */
-export function switchWorkflow(f: GenerateForm, id: string, next: Generator | undefined): GenerateForm {
+ * Prompt and Negative take the new one's own. One still waiting on its test
+ * run starts on its own checkpoint, which the test is most likely to pass
+ * with; a tested one keeps the picked checkpoint. */
+export function switchWorkflow(
+  f: GenerateForm,
+  id: string,
+  next: Generator | undefined,
+  installed: readonly string[] = [],
+): GenerateForm {
   return {
     ...f,
     workflow: id,
     sampling: {},
     perRequest: null,
+    checkpoint: (next && !next.ready && ownCheckpoint(next, installed)) || f.checkpoint,
     prompt: !f.prompt.trim() && next?.defaults ? next.defaults.base : f.prompt,
     negative: !f.negative.trim() && next?.defaults ? next.defaults.negative : f.negative,
   };

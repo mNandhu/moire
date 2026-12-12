@@ -313,7 +313,8 @@ async def rename(batch_id: int, name: str) -> bool:
 # -- Generator test gate ----------------------------------------------------------
 
 
-def _checkpoint_default(gen: dict[str, Any]) -> str | None:
+def checkpoint_default(gen: dict[str, Any]) -> str | None:
+    """The checkpoint slot's own value in the Generator's graph."""
     value = slot_value(gen["graph"], gen["slots"].get("checkpoint"))
     return value if isinstance(value, str) else None
 
@@ -395,8 +396,8 @@ async def generator_view(
         "sampling": sampling_defaults(gen["graph"], gen["slots"]),
         # What the workflow sets itself where there's no slot (shown read-only).
         "fixed": fixed_values(gen["graph"], gen["slots"]),
-        # The checkpoint slot's own value: what a remix into it starts on.
-        "checkpoint_default": _checkpoint_default(gen),
+        # What a remix into it, and its test run, start on.
+        "checkpoint_default": checkpoint_default(gen),
         "test": test,
     }
 

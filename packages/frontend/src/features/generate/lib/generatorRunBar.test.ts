@@ -5,6 +5,7 @@ import {
   countModeOf,
   defaultBatchSize,
   forWorkflow,
+  ownCheckpoint,
   runBarOf,
   testState,
   workflowLine,
@@ -37,6 +38,14 @@ describe("runBarOf", () => {
   it("keeps everything while the list is loading", () => {
     expect(runBarOf(undefined)).toEqual({ checkpoint: true, size: true, sampling: false, batchSize: false, loras: true });
   });
+});
+
+it("ownCheckpoint is the workflow's, only when it can be set and is installed", () => {
+  const own = gen({ slots: { checkpoint: ["86", "value"] }, checkpoint_default: "anima.safetensors" });
+  expect(ownCheckpoint(own, ["a.safetensors", "anima.safetensors"])).toBe("anima.safetensors");
+  expect(ownCheckpoint(own, ["a.safetensors"])).toBeNull();
+  expect(ownCheckpoint({ ...own, slots: {} }, ["anima.safetensors"])).toBeNull();
+  expect(ownCheckpoint(undefined, ["anima.safetensors"])).toBeNull();
 });
 
 describe("count", () => {

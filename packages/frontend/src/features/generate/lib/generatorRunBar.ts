@@ -28,6 +28,13 @@ export function runBarOf(gen: Generator | undefined): RunBar {
   };
 }
 
+/** The checkpoint the workflow came with, when ComfyUI has it and Moiré can
+ * set it; null otherwise. */
+export function ownCheckpoint(gen: Generator | undefined, installed: readonly string[]): string | null {
+  const own = gen?.slots.checkpoint ? gen.checkpoint_default : null;
+  return own && installed.includes(own) ? own : null;
+}
+
 /** How the count splits: images when the batch size is Moiré's to set, else
  * runs of a size the workflow decides. */
 export function countModeOf(gen: Generator | undefined, perRequest: number | null, builtinDefault: number): CountMode {

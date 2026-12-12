@@ -1,0 +1,60 @@
+import { expect, test } from "@playwright/test";
+import { API } from "./helpers";
+
+// The setup page's test run: on the workflow's own checkpoint unless another
+// is picked. The model list and the test are answered here, since the fake
+// ComfyUI has a single checkpoint.
+test("a workflow's test run starts on its own checkpoint and takes a picked one", async ({ page, request }) => {
+  const node = (class_type: string, inputs: Record<string, unknown>) => ({ class_type, inputs });
+  const created = await request.post(`${API}/generate/generators`, {
+    data: {
+      name: "Own checkpoint",
+      source: {
+        filename: "own.json",
+        graph: {
+          "1": node("CheckpointLoaderSimple", { ckpt_name: "own_model.safetensors" }),
+          "2": node("CLIPTextEncode", { text: "1girl", clip: ["1", 1] }),
+          "3": node("CLIPTextEncode", { text: "lowres", clip: ["1", 1] }),
+          "4": node("EmptyLatentImage", { width: 832, height: 1216, batch_size: 1 }),
+          "5": node("KSampler", {
+            model: ["1", 0], positive: ["2", 0], negative: ["3", 0], latent_image: ["4", 0],
+            seed: 1, steps: 20, cfg: 5, sampler_name: "euler", scheduler: "normal", denoise: 1,
+          }),
+          "6": node("VAEDecode", { samples: ["5", 0], vae: ["1", 2] }),
+          "7": node("SaveImage", { images: ["6", 0], filename_prefix: "own" }),
+        },
+      },
+      slots: { positive: ["2", "text"], negative: ["3", "text"], seeds: [["5", "seed"]], checkpoint: ["1", "ckpt_name"] },
+      defaults: { base: "1girl", negative: "lowres" },
+    },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { _id } = (await created.json()) as { _id: string };
+  try {
+    await page.route(`**${API}/generate/comfyui/models`, async (route) => {
+      const models = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...models, checkpoints: ["a_first.safetensors", "own_model.safetensors"] } });
+    });
+    const sent: unknown[] = [];
+    await page.route(`**${API}/generate/generators/${_id}/test`, async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ json: { batch_id: 0 } });
+    });
+
+    await page.goto(`/generate/workflows/${_id}`);
+    const picker = page.getByRole("button", { name: "Checkpoint", exact: true });
+    const run = page.getByRole("button", { name: "Run test image" });
+    await expect(picker).toContainText("own_model");
+    await run.click();
+    await expect.poll(() => sent).toEqual([{ checkpoint: "own_model.safetensors" }]);
+
+    await picker.click();
+    await page.getByRole("option", { name: "a_first" }).click();
+    await expect(picker).toContainText("a_first");
+    await run.click();
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toEqual({ checkpoint: "a_first.safetensors" });
+  } finally {
+    await request.delete(`${API}/generate/generators/${_id}`);
+  }
+});

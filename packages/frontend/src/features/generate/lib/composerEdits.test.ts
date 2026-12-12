@@ -63,13 +63,22 @@ describe("settleFresh", () => {
 });
 
 describe("switchWorkflow", () => {
-  const next = { defaults: { base: "1girl", negative: "bad" } } as Generator;
+  const next = { ready: true, defaults: { base: "1girl", negative: "bad" } } as Generator;
 
   it("drops the old graph's settings and fills an empty prompt", () => {
     const f: GenerateForm = { ...DEFAULT_FORM, sampling: { steps: 20 }, perRequest: 2, prompt: " ", negative: "mine" };
     const out = switchWorkflow(f, "g2", next);
     expect(out).toMatchObject({ workflow: "g2", sampling: {}, perRequest: null, prompt: "1girl", negative: "mine" });
     expect(switchWorkflow(f, "gone", undefined).prompt).toBe(" ");
+  });
+
+  it("starts an untested workflow on its own checkpoint, and keeps the pick on a tested one", () => {
+    const f: GenerateForm = { ...DEFAULT_FORM, checkpoint: "sdxl.safetensors" };
+    const anima = { ...next, ready: false, slots: { checkpoint: ["86", "value"] }, checkpoint_default: "anima.safetensors" } as Generator;
+    const installed = ["anima.safetensors", "sdxl.safetensors"];
+    expect(switchWorkflow(f, "g2", anima, installed).checkpoint).toBe("anima.safetensors");
+    expect(switchWorkflow(f, "g2", { ...anima, ready: true }, installed).checkpoint).toBe("sdxl.safetensors");
+    expect(switchWorkflow(f, "g2", anima, ["sdxl.safetensors"]).checkpoint).toBe("sdxl.safetensors");
   });
 });
 

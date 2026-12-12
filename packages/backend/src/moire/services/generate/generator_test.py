@@ -6,7 +6,7 @@ tick calls it, and queueing settles its own Generator first)."""
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 
@@ -20,11 +20,22 @@ if TYPE_CHECKING:
     from .jobs import GenerationManager
 
 
+def _default_checkpoint(gen: dict[str, Any], installed: list[str]) -> str | None:
+    """The workflow's own checkpoint when ComfyUI has it, else the first one
+    there. Mirrored by the setup page's picker (``TestStep.tsx``)."""
+    own = generation_batches.checkpoint_default(gen)
+    if own in installed:
+        return own
+    return installed[0] if installed else None
+
+
 async def start_test(
     manager: GenerationManager, generator_id: str, checkpoint: str | None
 ) -> int:
     """Queue the Generator's test run: one image, with one installed LoRA
-    chained at strength 0 so a bad insertion point fails here."""
+    chained at strength 0 so a bad insertion point fails here. Without a
+    ``checkpoint`` it runs on the workflow's own: another family's may not
+    work with the rest of its graph (its CLIP and VAE)."""
     gen = await load_generator(generator_id)
     if gen is None:
         raise Invalid("Unknown workflow")
@@ -47,7 +58,7 @@ async def start_test(
             "base": defaults.get("base") or "1girl, solo, simple background",
             "negative_base": defaults.get("negative") or "",
             "checkpoint": checkpoint
-            or (installed["checkpoint"][0] if installed["checkpoint"] else None),
+            or _default_checkpoint(gen, installed["checkpoint"]),
             "loras": loras,
             "count": 1,
             "name": "Test run",

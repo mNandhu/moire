@@ -1,10 +1,12 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Wand2 } from "lucide-react";
 import { Button, Card, Tooltip } from "@/components/ui";
+import { CheckpointPicker } from "@/features/generate/components/fields";
 import { TestBadge } from "@/features/generate/components/TestBadge";
-import { GENERATORS_KEY, RejectedError, startTest, useComfyStatus, useGenerators } from "@/features/generate/lib/generate";
-import { canRunTest, testState } from "@/features/generate/lib/generatorRunBar";
+import { GENERATORS_KEY, RejectedError, startTest, useComfyModels, useComfyStatus, useGenerators } from "@/features/generate/lib/generate";
+import { canRunTest, ownCheckpoint, testState } from "@/features/generate/lib/generatorRunBar";
 
 /** A saved workflow's test run: start it (again), follow it, and once it
  * passed, open Generate on it. */
@@ -13,9 +15,14 @@ export function TestStep({ id }: { id: string }) {
   const navigate = useNavigate();
   const { data: generators } = useGenerators();
   const { data: status } = useComfyStatus();
+  const { data: models } = useComfyModels();
   const gen = generators?.find((g) => g._id === id);
+  const checkpoints = models?.checkpoints ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  // What the server runs on when none is named (generator_test.py).
+  const checkpoint = picked ?? ownCheckpoint(gen, checkpoints) ?? checkpoints[0] ?? null;
   const run = useMutation({
-    mutationFn: () => startTest(id, null),
+    mutationFn: () => startTest(id, gen?.slots.checkpoint ? checkpoint : null),
     onSettled: () => qc.invalidateQueries({ queryKey: GENERATORS_KEY }),
   });
   if (!gen) return null;
@@ -54,6 +61,17 @@ export function TestStep({ id }: { id: string }) {
           )}
         </div>
       </div>
+      {state !== "ready" && gen.slots.checkpoint && (
+        <div className="max-w-sm">
+          <CheckpointPicker
+            value={checkpoint}
+            options={checkpoints}
+            onChange={setPicked}
+            disabled={state === "running" || run.isPending}
+            side="down"
+          />
+        </div>
+      )}
       {state === "failed" && t?.error && (
         <p className="font-mono text-xs text-red-300">
           {t.error.class_type} {t.error.node && `node ${t.error.node}`}: {t.error.message}
