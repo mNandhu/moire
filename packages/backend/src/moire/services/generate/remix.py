@@ -2,7 +2,7 @@
 
 A light read for the viewer's Workflow line and Remix menu (the image's
 workflow, so the page can tell whether it is set up), and a full one when
-Remix is clicked: the prompt split into characters (those with a recipe) and the rest,
+Remix is clicked: the prompt (the AI tags when the file had none) split into characters (those with a recipe) and the rest,
 and the run settings checked against what the connected ComfyUI has. An image
 Moiré queued itself also returns the batch and request it came from, which
 replay it exactly.
@@ -11,7 +11,7 @@ replay it exactly.
 from __future__ import annotations
 
 import re
-from collections.abc import Set
+from collections.abc import Mapping
 from typing import Any
 
 import sqlalchemy as sa
@@ -20,14 +20,17 @@ from ...database import schema as t
 from ...database.db import async_conn
 from . import comfy_models, batches as generation_batches, generator_setup, recipes
 from ..metadata import gen_raw
+from ..characters import pages as characters
 from ..tags import categories as tag_categories
+from ..tags.kinds import is_manual, is_prompt
 from ..metadata.prompt_parse import without_terms
 from ..tags.image_tags import find_image
 from .limits import CFG_RANGE, MAX_CHARACTERS, STEPS_RANGE
 from .generator_discovery import base_settings
 from ..metadata.model_names import model_stem
 from ..metadata.prompt_parse import parse_prompt
-from ..tags.names import canonical_name
+from ..tags.names import canonical_name, display_tag
+from .compose import compose_parts
 
 
 # A1111 extra networks written into the prompt (`<lora:name:0.7>`): ComfyUI
@@ -51,16 +54,32 @@ def strip_networks(text: str) -> str:
     return re.sub(r"^[\s,]+|[\s,]+$", "", "".join(out))
 
 
-def prompt_characters(text: str, names: Set[str]) -> list[str]:
-    """Character names the prompt holds (canonical, first seen first). Pure."""
-    out: list[str] = []
+def prompt_characters(text: str, key_of: Mapping[str, str]) -> list[tuple[str, str]]:
+    """The characters the prompt names, first seen first: each one's page key
+    (``key_of``: name -> page key) and the name as the prompt spells it
+    (canonical). A spelling with a series the library doesn't use
+    (``raiden_shogun_(genshin_impact)`` for ``raiden_shogun``) is still that
+    character. Pure."""
+    out: list[tuple[str, str]] = []
+    keys: set[str] = set()
     for p in parse_prompt(text, "comfyui"):
         if p.kind != "tag":
             continue
         c = canonical_name(p.text)
-        if c in names and c not in out:
-            out.append(c)
+        key = key_of.get(c)
+        if key is None and (parts := tag_categories.character_parts(c)):
+            key = key_of.get(parts[0])
+        if key is not None and key not in keys:
+            keys.add(key)
+            out.append((key, c))
     return out
+
+
+def ai_prompt(tags: list[str]) -> str:
+    """A prompt made of the image's AI tags, in their order, for an image
+    whose own prompt wasn't found. Pure."""
+    ai = [display_tag(tag) for tag in tags if not is_manual(tag) and not is_prompt(tag)]
+    return compose_parts([ai])
 
 
 def a1111_size(parameters: object) -> tuple[int, int] | None:
@@ -149,9 +168,9 @@ async def _lora_table(stems: list[str], installed: list[str]) -> dict[str, str |
 
 async def _info(
     image_id: str,
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None] | None:
-    """The light read, plus the image's ``gen`` and ComfyUI graph for the
-    full one; None when it has no generation data."""
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None, list[str]] | None:
+    """The light read, plus the image's ``gen``, ComfyUI graph and tags for
+    the full one; None when it has no generation data."""
     img = await find_image(image_id)
     gen = img.get("gen") if img else None
     if not isinstance(gen, dict) or not gen.get("source"):
@@ -179,7 +198,7 @@ async def _info(
         "seed": gen.get("seed") if isinstance(gen.get("seed"), int) else None,
         "batch": batch,
     }
-    return out, gen, graph
+    return out, gen, graph, list(img.get("tags") or [])
 
 
 async def remix_info(image_id: str) -> dict[str, Any] | None:
@@ -211,24 +230,29 @@ async def _base_settings(
 
 
 async def _split_characters(prompt: str) -> tuple[list[str], str]:
-    """Characters with a recipe move to Character blocks: their name and the
-    identity tags the block adds back leave the prompt. Worn things stay
-    (the Outfit block comes later)."""
+    """Characters with a recipe move to Character blocks: their name (as the
+    prompt spells it, and every other name they go by) and the identity
+    tags the block adds back leave the prompt. Worn things stay (the Outfit
+    block comes later)."""
     vocab = await tag_categories.load()
-    characters: list[str] = []
+    _, key_of, _ = await characters.grouped()
+    # A listed name the library has no image of: a recipe may still know it
+    # (one made by hand).
+    key_of = {**{n: n for n in vocab.names}, **key_of}
+    found: list[str] = []
     drop: set[str] = set()
-    for name in prompt_characters(prompt, vocab.names):
-        if len(characters) >= MAX_CHARACTERS:
+    for name, spelled in prompt_characters(prompt, key_of):
+        if len(found) >= MAX_CHARACTERS:
             break
         r = await recipes.recipe(name)
-        if r is None or r["tag"] in characters:
+        if r is None or r["tag"] in found:
             continue
-        characters.append(r["tag"])
-        drop.add(name)
+        found.append(r["tag"])
+        drop.update({name, spelled, r["tag"], *r.get("aliases", ())})
         drop.update(canonical_name(c["tag"]) for c in r["identity"] if not c["dropped"])
     if drop:
         prompt = without_terms(prompt, drop, canonical_name)
-    return characters, prompt
+    return found, prompt
 
 
 def _match_checkpoint(model: object, installed: list[str]) -> str | None:
@@ -249,7 +273,7 @@ async def remix_doc(image_id: str) -> dict[str, Any] | None:
     found = await _info(image_id)
     if found is None:
         return None
-    out, gen, graph = found
+    out, gen, graph, tags = found
     size, sampling = await _base_settings(gen, graph, out["image_id"])
 
     have = await comfy_models.installed()
@@ -258,15 +282,19 @@ async def remix_doc(image_id: str) -> dict[str, Any] | None:
     table = await _lora_table(
         list(dict.fromkeys(model_stem(lo["name"]) for lo in used)), have["lora"]
     )
-    characters, prompt = await _split_characters(
-        strip_networks(gen.get("prompt") or "")
-    )
+    # No prompt was found in the file: the AI tags say what is in it.
+    prompt = strip_networks(gen.get("prompt") or "")
+    prompt_from = "image" if prompt else "ai_tags"
+    if not prompt:
+        prompt = ai_prompt(tags)
+    cast, prompt = await _split_characters(prompt)
 
     return {
         **out,
         "prompt": prompt,
+        "prompt_from": prompt_from,
         "negative": strip_networks(gen.get("negative") or ""),
-        "characters": characters,
+        "characters": cast,
         "width": size[0] if size else None,
         "height": size[1] if size else None,
         "sampling": checked_sampling(sampling, have),

@@ -702,6 +702,9 @@ export type RemixInfo = {
 export type RemixDoc = RemixInfo & {
   /** The prompt without the characters' names and identity tags. */
   prompt: string;
+  /** Where the prompt came from: the image's own, or its AI tags when the
+   * file had none. */
+  prompt_from: "image" | "ai_tags";
   negative: string;
   /** Characters with a recipe, page keys in prompt order. */
   characters: string[];

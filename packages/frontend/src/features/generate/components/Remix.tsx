@@ -102,6 +102,9 @@ export function RemixButton({ info }: { info: RemixInfo }) {
       const form = formFromRemix(doc, target, mine ? seedChoice : "new", loadDraft(), mine);
       saveDraft(form);
       navigate("/generate", { state: { remixForm: form } satisfies RemixState });
+      if (doc.prompt_from === "ai_tags") {
+        toast.push("This image has no prompt. Remix used AI Tags");
+      }
     } catch (e) {
       toast.push(e instanceof Error ? e.message : "Couldn't read this image", "error");
     }

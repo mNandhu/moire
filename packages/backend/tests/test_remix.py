@@ -25,11 +25,30 @@ def test_strip_networks():
 
 
 def test_prompt_characters_first_seen_first():
-    names = {"hu_tao_(genshin_impact)", "furina"}
+    key_of = {"hu_tao_(genshin_impact)": "hu_tao_(genshin_impact)", "furina": "furina"}
     got = remix.prompt_characters(
-        "furina, smile, hu tao \\(genshin impact\\), furina", names
+        "furina, smile, hu tao \\(genshin impact\\), furina", key_of
     )
-    assert got == ["furina", "hu_tao_(genshin_impact)"]
+    assert got == [
+        ("furina", "furina"),
+        ("hu_tao_(genshin_impact)", "hu_tao_(genshin_impact)"),
+    ]
+
+
+def test_prompt_characters_by_another_name_or_series():
+    key_of = {"raiden_shogun": "raiden_shogun", "nahida": "nahida_(genshin_impact)"}
+    got = remix.prompt_characters(
+        "(Raiden Shogun \\(Genshin Impact\\):1.2), nahida, smile_(happy)", key_of
+    )
+    assert got == [
+        ("raiden_shogun", "raiden_shogun_(genshin_impact)"),
+        ("nahida_(genshin_impact)", "nahida"),
+    ]
+
+
+def test_ai_prompt_reads_only_ai_tags():
+    tags = ["prompt:x", "1girl", "manual:mine", "hu_tao_(genshin_impact)", "^_^"]
+    assert remix.ai_prompt(tags) == "1girl, hu tao \\(genshin impact\\), ^_^"
 
 
 def test_a1111_size():
@@ -135,6 +154,7 @@ async def test_comfyui_image(client, seed, monkeypatch):
     # The name and the identity the block adds back go; a dropped identity
     # chip and worn things stay.
     assert d["prompt"] == "blue eyes, maid, smile"
+    assert d["prompt_from"] == "image"
     assert d["negative"] == "lowres"
     assert d["seed"] == 42
     assert (d["width"], d["height"]) == (832, 1216)
@@ -224,3 +244,25 @@ def test_linked_sampling_keeps_the_scanned_value():
 async def test_no_generation_data(client, seed):
     seed("L1:d.png")
     assert (await client.get("/generate/remix/L1:d.png")).status_code == 404
+
+
+async def test_no_prompt_starts_from_the_ai_tags(client, seed, monkeypatch):
+    seed(
+        "L1:f.png",
+        tags=("prompt:old", "furina", "white_hair", "smile", "manual:keep_out"),
+        gen={"source": "comfyui", "prompt": "", "seed": 5},
+    )
+
+    async def vocab():
+        return tag_categories.vocab({"furina"}, set())
+
+    async def recipe(tag):
+        assert tag == "furina"
+        return {"tag": "furina", "identity": [{"tag": "white_hair", "dropped": False}]}
+
+    monkeypatch.setattr(tag_categories, "load", vocab)
+    monkeypatch.setattr(recipes, "recipe", recipe)
+    d = (await client.get("/generate/remix/L1:f.png?full=1")).json()
+    assert d["characters"] == ["furina"]
+    assert d["prompt"] == "smile"
+    assert d["prompt_from"] == "ai_tags"

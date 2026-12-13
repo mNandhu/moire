@@ -32,6 +32,7 @@ const doc: RemixDoc = {
   source: "comfyui",
   workflow: { family: "fam", family_name: "Portrait", file_name: null, workflow_sig: "s" },
   prompt: "maid, smile",
+  prompt_from: "image",
   negative: "lowres",
   characters: ["furina"],
   seed: 42,
