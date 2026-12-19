@@ -1,0 +1,188 @@
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from moire.services.llm import auto, client, writer
+
+
+@pytest.mark.asyncio
+async def test_reference_in_edit_and_write(monkeypatch):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(
+        client, "probe", AsyncMock(return_value={"vision": True, "model": "local"})
+    )
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=Mock()))
+    monkeypatch.setattr(writer, "_taste", Mock(return_value={}))
+    image = {"type": "image_url", "image_url": {"url": "data:image/webp;base64,AAAA"}}
+    monkeypatch.setattr(
+        writer, "_reference", AsyncMock(return_value=([image], "original scene"))
+    )
+    chat = AsyncMock(return_value={"changes": [], "swaps": []})
+    monkeypatch.setattr(client, "chat_json", chat)
+    await writer.edit(
+        "fix pose", "forest", ["forest"], "", 1, [], reference_id="sample"
+    )
+    edit = chat.call_args.args[1][1]["content"]
+    write = AsyncMock(return_value={})
+    monkeypatch.setattr(writer, "_one", write)
+    await writer.write(
+        "fix pose", current="forest", reference_id="sample", use_taste=False
+    )
+    for content in (edit, write.call_args.args[3]):
+        assert content[0] == image
+        assert "original scene" in content[1]["text"]
+        assert "forest" in content[2]["text"]
+
+
+@pytest.mark.asyncio
+async def test_reference_never_silently_downgrades(monkeypatch):
+    monkeypatch.setattr(writer, "_reference", AsyncMock(return_value=([], "scene")))
+    with pytest.raises(client.LlmError):
+        await writer.visual_context("missing", True)
+    with pytest.raises(client.LlmError):
+        await writer.visual_context("missing", False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("all_images", [False, True])
+async def test_queue_tracks_active_checks(monkeypatch, all_images):
+    monkeypatch.setattr(auto, "_waiting", {})
+    monkeypatch.setattr(auto, "_task", None)
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(
+        auto,
+        "get_settings",
+        AsyncMock(return_value={"check_generated": True, "check_all": all_images}),
+    )
+    monkeypatch.setattr(auto, "_ready", AsyncMock(return_value=True))
+    monkeypatch.setattr(auto.feedback, "cached", lambda _: None)
+    seen = []
+
+    async def run(image_id):
+        assert auto.pending(image_id)
+        seen.append(image_id)
+
+    monkeypatch.setattr(auto.feedback, "run", run)
+    await auto.queue(["a", "b"])
+    await auto._task
+    assert seen == (["a", "b"] if all_images else ["b"])
+    assert not auto.waiting()
+
+
+@pytest.mark.asyncio
+async def test_diagnostic_retry_keeps_reference_and_separates_negative_tags(
+    monkeypatch,
+):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(client, "probe", AsyncMock(return_value={"vision": True}))
+    image = {"type": "image_url", "image_url": {"url": "data:image/webp;base64,AAAA"}}
+    monkeypatch.setattr(
+        writer, "_reference", AsyncMock(return_value=([image], "cross_swimsuit"))
+    )
+    g = Mock()
+    g.danbooru.tags = {"criss-cross_halter": (0, 34431), "cross_swimsuit": (0, 42)}
+    g.tagger = set()
+    g.boilerplate.return_value = False
+    g.status.side_effect = lambda t: {
+        "tag": t,
+        "status": "unknown" if t == "invented" else "known",
+    }
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    swap = {"before": "cross_swimsuit", "after": "criss-cross_halter"}
+    chat = AsyncMock(
+        side_effect=[
+            {"changes": [{"before": "cross_swimsuit", "after": "invented"}]},
+            {
+                "changes": [swap],
+                "negative_add": ["cross", "smile", "rain"],
+                "reason": "The symbol is unintended.",
+            },
+        ]
+    )
+    monkeypatch.setattr(client, "chat_json", chat)
+    result = await writer.edit(
+        "model doesn't seem to understand cross swimsuit",
+        "cross_swimsuit, smile",
+        ["cross_swimsuit", "smile"],
+        "",
+        1,
+        [],
+        reference_id="sample",
+        negative_tags=["rain"],
+    )
+    content = chat.call_args.args[1][1]["content"]
+    assert content[0] == image
+    assert "criss-cross_halter (34431)" in content[-1]["text"]
+    assert "cross_swimsuit (42)" not in content[-1]["text"]
+    assert result["variants"] == [
+        {
+            "changes": [swap],
+            "negative": [{"before": "", "after": "cross"}],
+            "characters": [],
+            "reason": "The symbol is unintended.",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [1, 3])
+async def test_creative_pose_keeps_scene_and_fills_duplicate_picks(monkeypatch, count):
+    from moire.services.llm import creative
+
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(client, "probe", AsyncMock(return_value={"vision": True}))
+    image = {"type": "image_url", "image_url": {"url": "data:image/webp;base64,AAAA"}}
+    monkeypatch.setattr(
+        writer, "_reference", AsyncMock(return_value=([image], "standing"))
+    )
+    g = Mock()
+    g.status.return_value = {"status": "known"}
+    g.boilerplate.return_value = False
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(
+        creative,
+        "place",
+        lambda t, *_: {
+            "section": "pose"
+            if t in {"standing", "hand_on_own_hip", "holding_book"}
+            else "other"
+        },
+    )
+    chat = AsyncMock(
+        return_value={
+            "picks": ["sitting", "sitting", "invalid", "standing", "kneeling"]
+        }
+    )
+    monkeypatch.setattr(client, "chat_json", chat)
+    tags = ["standing", "hand_on_own_hip", "smile", "holding_book", "forest"]
+    result = await writer.edit(
+        "This is good, let's change the pose",
+        ", ".join(tags),
+        tags,
+        "",
+        count,
+        ["cast"],
+        reference_id="test",
+        negative_tags=["kneeling"],
+    )
+    assert chat.await_count == 1
+    assert chat.call_args.args[1][1]["content"][0] == image
+    options = result["variants"]
+    assert len({v["changes"][0]["after"] for v in options}) == count
+    for option in options:
+        assert [c["before"] for c in option["changes"]] == tags[:2]
+        assert option["changes"][0]["after"] not in ("standing", "kneeling", "invalid")
+        assert option["characters"] == ["cast"] and not option["negative"]
+
+
+def test_open_edits_leave_specific_and_compound_instructions_to_normal_writer():
+    from moire.services.llm.creative import open_facet
+
+    assert open_facet("Let’s try a different pose!") == "pose"
+    assert open_facet("Change the expression") == "expression"
+    for request in (
+        "Change the pose to sitting",
+        "Don't change the pose",
+        "Change the lighting, change the pose",
+    ):
+        assert open_facet(request) is None

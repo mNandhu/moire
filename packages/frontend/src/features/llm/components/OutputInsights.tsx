@@ -1,0 +1,102 @@
+import { useContext, useState } from "react";
+import { ImagePlus, Loader2, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { errorText } from "@/lib/api";
+import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
+import { useFeedback, useFeedbackRun, usePendingCheck, type Feedback } from "../lib/llmApi";
+import { correction } from "../lib/corrections";
+import { AssistantContext } from "./AssistantProvider";
+import { Results, suggestedRemoval } from "./FeedbackPanel";
+
+export function OutputInsights({ id }: { id: string }) {
+  const assistant = useContext(AssistantContext);
+  if (!assistant?.settings) return null;
+  const { attach, reference, settings, form } = assistant;
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted">
+      {!form.remix && (
+        <Button size="sm" variant="ghost" active={reference === id} aria-pressed={reference === id}
+          onClick={() => attach(reference === id ? null : id)}>
+          <ImagePlus size={13} /> {reference === id ? "Attached to assistant" : "Use in assistant"}
+        </Button>
+      )}
+      {settings.show_insights && <Insights id={id} auto={settings.check_generated} fixes={settings.suggest_fixes} />}
+    </div>
+  );
+}
+
+function Insights({ id, auto, fixes }: { id: string; auto: boolean; fixes: boolean }) {
+  const pending = usePendingCheck(id, auto);
+  const run = useFeedbackRun(id);
+  const waiting = auto && (pending.isLoading || pending.data?.pending);
+  const result = useFeedback(id, !waiting, auto);
+  const fb = result.data;
+  const error = run.error || result.error;
+  if (waiting || run.busy || result.isLoading) {
+    return <div role="status" className="flex items-center gap-2 px-2"><Loader2 size={13} className="animate-spin" />
+      {waiting ? "Waiting for image analysis…" : "Checking image…"}</div>;
+  }
+  if (!fb) return (
+    <div>
+      {error && <div className="text-red-300">{errorText(error)}</div>}
+      <Button size="sm" variant="ghost" onClick={run.start}><Sparkles size={13} /> {error ? "Retry analysis" : "Analyze image"}</Button>
+    </div>
+  );
+  return (
+    <div className="min-w-0 basis-full space-y-2 rounded-lg border border-line bg-raised/30 p-3">
+      <div className="flex items-center gap-1.5 font-medium text-brand-200"><Sparkles size={13} /> Insights</div>
+      <p className="leading-relaxed text-neutral-100">{fb.summary}</p>
+      <div className="flex flex-wrap gap-x-3">
+        <span className="text-emerald-300">{fb.matched.filter((t) => !suggestedRemoval(fb, t)).length + fb.missed.filter((m) => m.verdict === "tagger_missed" && !suggestedRemoval(fb, m.tag)).length} matched</span>
+        {fb.fixes.filter((f) => f.where === "positive" && f.op === "remove").map((f) => (
+          <span key={f.tag} className="text-red-300">Suggested removal · {f.tag}</span>
+        ))}
+        {fb.missed.filter((m) => m.verdict !== "tagger_missed" && !suggestedRemoval(fb, m.tag)).map((m) => (
+          <span key={m.tag} className="text-amber-300">{m.verdict === "absent" ? "Missing" : "Partial"} · {m.tag}</span>
+        ))}
+        {fb.unwanted.map((u, i) => <span key={i}>Unexpected · {u.what}</span>)}
+      </div>
+      {fixes && fb.fixes.length > 0 && <Corrections feedback={fb} />}
+      <details><summary className="cursor-pointer">Show details</summary>
+        <div className="pt-3"><Results fb={fb} inline /></div>
+      </details>
+    </div>
+  );
+}
+
+function Corrections({ feedback }: { feedback: Feedback }) {
+  const assistant = useContext(AssistantContext);
+  const [accepted, setAccepted] = useState<Record<number, string>>({});
+  if (!assistant) return null;
+  const { form, setForm, layers } = assistant;
+  const positive = new Set(layers.flatMap((l) => l.tags?.filter((t) => !t.dropped).map((t) => t.tag)
+    ?? promptTerms(l.text ?? "").map((t) => t.name)));
+  const negative = new Set(promptTerms(form.negativePreset?.text ?? "").map((t) => t.name));
+  return (
+    <details>
+      <summary className="cursor-pointer font-medium text-brand-200">Improve prompt</summary>
+      {feedback.fixes.map((fix, i) => {
+        const field = fix.where === "negative" ? "negative" : "prompt";
+        const edit = correction(form[field], fix, field === "negative" ? negative : positive);
+        return (
+          <div key={i} className="mt-2 space-y-1 border-t border-line pt-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{field === "negative" ? "Negative" : "Prompt"}</span>
+              {accepted[i] === form[field] ? <span role="status">Applied · {fix.tag}</span> : edit ? (
+                <>
+                  {edit.before && <del className="text-red-300">− {edit.before}</del>}
+                  {edit.after && <span className="text-emerald-300">+ {edit.after}</span>}
+                  <Button className="ml-auto" size="sm" onClick={() => {
+                    setForm((f) => f[field] === form[field] ? { ...f, [field]: edit.next } : f);
+                    setAccepted((old) => ({ ...old, [i]: edit.next }));
+                  }}>Apply</Button>
+                </>
+              ) : <span>{fix.tag} · No matching edit in this draft</span>}
+            </div>
+            <p>{fix.why}</p>
+          </div>
+        );
+      })}
+    </details>
+  );
+}

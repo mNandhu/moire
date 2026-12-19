@@ -30,6 +30,10 @@ async def get_settings() -> dict:
 
 class SettingsBody(BaseModel):
     check_generated: bool = False
+    show_insights: bool = True
+    attach_latest: bool = False
+    suggest_fixes: bool = True
+    check_all: bool = False
 
 
 @router.put("/settings")
@@ -60,7 +64,13 @@ async def run_feedback(image_id: str) -> dict:
     return got
 
 
+@router.get("/pending/{image_id:path}")
+async def pending(image_id: str) -> dict:
+    return {"pending": auto.pending(image_id)}
+
+
 class WriteBody(BaseModel):
+    reference_id: str | None = None
     text: str = Field(min_length=1, max_length=1000)
     current: str | None = Field(default=None, max_length=4000)
     variants: int = Field(default=1, ge=1, le=4)
@@ -68,7 +78,7 @@ class WriteBody(BaseModel):
     #: Remix: the image the prompt starts from.
     image_id: str | None = None
     #: Characters already in Generate's Character layer.
-    characters: list[str] = Field(default_factory=list, max_length=6)
+    characters: list[str] = Field(default_factory=list, max_length=8)
 
 
 @router.post("/write")
@@ -80,6 +90,7 @@ async def write(body: WriteBody) -> dict:
             variants=body.variants,
             use_taste=body.use_taste,
             image_id=body.image_id,
+            reference_id=body.reference_id,
             characters=body.characters,
         )
     except (client.LlmError, httpx.HTTPError) as e:
@@ -87,6 +98,8 @@ async def write(body: WriteBody) -> dict:
 
 
 class EditBody(BaseModel):
+    negative_tags: list[str] = Field(default_factory=list, max_length=1000)
+    reference_id: str | None = None
     text: str = Field(min_length=1, max_length=1000)
     current: str = Field(max_length=4000)
     characters: list[str] = Field(default_factory=list, max_length=8)

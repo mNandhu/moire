@@ -22,7 +22,13 @@ from . import client, feedback
 log = logging.getLogger(__name__)
 
 ROW = "llm"
-DEFAULTS: dict[str, Any] = {"check_generated": False}
+DEFAULTS: dict[str, Any] = {
+    "check_generated": False,
+    "show_insights": True,
+    "attach_latest": False,
+    "suggest_fixes": True,
+    "check_all": False,
+}
 WAIT_SECONDS = 15 * 60
 POLL_SECONDS = 5
 
@@ -43,12 +49,13 @@ async def put_settings(body: dict[str, Any]) -> dict[str, Any]:
 async def queue(ids: list[str]) -> None:
     """Called by Generate when a run's images are placed."""
     ids = [i for i in ids if i]
-    if (
-        not ids
-        or client.config() is None
-        or not (await get_settings())["check_generated"]
-    ):
+    if not ids or client.config() is None:
         return
+    settings = await get_settings()
+    if not settings["check_generated"]:
+        return
+    if not settings["check_all"]:
+        ids = ids[-1:]
     until = time.time() + WAIT_SECONDS
     for i in ids:
         _waiting.setdefault(i, until)
@@ -72,11 +79,12 @@ async def _work() -> None:
             if feedback.cached(image_id) is not None:
                 _waiting.pop(image_id, None)
             elif await _ready(image_id):
-                _waiting.pop(image_id, None)
                 try:
                     await feedback.run(image_id)
                 except Exception as e:  # one bad image doesn't stop the rest
                     log.warning("LLM check of %s failed: %s", image_id, e)
+                finally:
+                    _waiting.pop(image_id, None)
             elif now > until:
                 _waiting.pop(image_id, None)
         if _waiting:
@@ -85,3 +93,7 @@ async def _work() -> None:
 
 def waiting() -> int:
     return len(_waiting)
+
+
+def pending(image_id: str) -> bool:
+    return image_id in _waiting

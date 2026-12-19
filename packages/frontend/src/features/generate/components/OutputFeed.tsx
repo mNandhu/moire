@@ -1,4 +1,5 @@
-import { useContext } from "react";
+import { AssistantContext } from "@/features/llm/components/AssistantProvider";
+import { useContext, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { UndoActionContext } from "@/features/generate/lib/undoActions";
 import { Link } from "react-router-dom";
@@ -202,7 +203,11 @@ export function OutputFeed() {
   // What an image opened from here steps through: the images on show, in
   // the order they were made (the column puts the newest batch on top).
   const shown = (started ?? []).map((b) => detailOf(b._id)).reverse();
-  const steps = useStepList("generate", shownImages(shown, hidden));
+  const images = shownImages(shown, hidden);
+  const steps = useStepList("generate", images);
+  const latest = images[images.length - 1]?._id;
+  const setLatest = useContext(AssistantContext)?.setLatest;
+  useEffect(() => { setLatest?.(latest); }, [latest, setLatest]);
   // Kept while their batch is still among the last few; older ones go.
   const stillRejected = new Set(rejectedIds(details));
   const qc = useQueryClient();

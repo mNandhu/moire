@@ -1,0 +1,164 @@
+"""Open-ended edits: rank alternatives together and change only the selected facet."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from ..generate.prompt_board import place
+from ..tags import sensitivity_filter
+from . import client
+from .vocab import Grounding
+
+# A different primary tag per option keeps three previews visually distinct.
+CHOICES = {
+    "pose": [
+        ("sitting", "hands_on_lap"),
+        ("kneeling", "hands_on_thighs"),
+        ("walking", "arms_at_sides"),
+        ("standing", "crossed_arms"),
+        ("squatting", "hands_on_knees"),
+        ("lying", "on_back"),
+        ("stretching", "arms_up"),
+        ("leaning_forward", "hands_behind_back"),
+    ],
+    "expression": [
+        ("smile",),
+        ("grin",),
+        ("serious",),
+        ("surprised",),
+        ("pout",),
+        ("laughing",),
+        ("smirk",),
+        ("frown",),
+    ],
+    "lighting": [
+        ("backlighting",),
+        ("sunlight",),
+        ("rim_lighting",),
+        ("dappled_sunlight",),
+        ("dramatic_lighting",),
+        ("neon_lights",),
+        ("candlelight",),
+    ],
+    "background": [
+        ("outdoors", "garden"),
+        ("indoors", "bedroom"),
+        ("beach",),
+        ("rooftop",),
+        ("forest",),
+        ("cityscape",),
+        ("cafe",),
+    ],
+}
+
+# Only route open requests here. A specified destination ("change the pose
+# to sitting") or a compound request still goes through normal editing.
+_OPEN = re.compile(
+    r"(?:(?:this (?:is|looks) (?:good|great|nice)|great|nice|good|ok|okay|i like (?:it|this))[,!. ]+)?"
+    r"(?:(?:let['’]s|can you|could you|please|just|now)\s+)*"
+    r"(?:(?:change|vary|switch|try|suggest|choose|pick|give me|show me)\s+"
+    r"(?:(?:up|the|her|his|their|this|a|some|another|different|new|better|alternative)\s+)*"
+    r"|(?:a )?(?:different|new|alternative|another)\s+)"
+    r"(pose|expression|lighting|background)s?(?:\s+(?:ideas|options|please|instead))?[?.!\s]*$",
+    re.I,
+)
+
+
+def open_facet(text: str) -> str | None:
+    match = _OPEN.fullmatch(text.strip())
+    return match[1].lower() if match else None
+
+
+async def alternatives(
+    cfg: client.LlmConfig,
+    g: Grounding,
+    facet: str,
+    tags: list[str],
+    negative: list[str],
+    cast: list[str],
+    variants: int,
+    context: str | list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    def belongs(tag: str) -> bool:
+        if facet == "lighting" and tag.endswith("_lighting"):
+            return True
+        if facet == "pose" and tag.startswith("holding_"):
+            return False
+        return place(tag, g.danbooru, g.characters)["section"] == facet
+
+    old = [tag for tag in tags if belongs(tag) and tags.count(tag) == 1]
+
+    def usable(tag: str) -> bool:
+        return (
+            tag not in tags
+            and tag not in negative
+            and sensitivity_filter.allowed(tag)
+            and not g.boilerplate(tag)
+            and g.status(tag)["status"] == "known"
+        )
+
+    choices = {}
+    for primary, *details in CHOICES[facet]:
+        if usable(primary):
+            choices[primary] = [primary, *(t for t in details if usable(t))]
+    if not choices:
+        return []
+    menu = "\n".join(", ".join(option) for option in choices.values())
+    instruction = (
+        f"Choose {variants} different {facet} options that suit this scene. "
+        "Rank the options by returning the first tag of each chosen line. "
+        f"Current {facet} tags to replace: {old}. Options:\n{menu}"
+    )
+    content = (
+        context + "\n" + instruction
+        if isinstance(context, str)
+        else [*context, {"type": "text", "text": instruction}]
+    )
+    out = await client.chat_json(
+        cfg,
+        [
+            {
+                "role": "system",
+                "content": "The user wants creative alternatives. Keep all other aspects of the image unchanged.",
+            },
+            {"role": "user", "content": content},
+        ],
+        schema={
+            "type": "object",
+            "properties": {
+                "picks": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": list(choices)},
+                }
+            },
+            "required": ["picks"],
+            "additionalProperties": False,
+        },
+        hint='{"picks":["..."]}',
+        name="creative_edits",
+        temperature=0.7,
+    )
+    # Fill missing or repeated picks from the same validated menu.
+    picks = out.get("picks")
+    ranked = (
+        [t for t in picks if isinstance(t, str) and t in choices]
+        if isinstance(picks, list)
+        else []
+    )
+    results = []
+    for key in dict.fromkeys([*ranked, *choices]):
+        new = choices[key]
+        changes = [
+            {
+                "before": old[i] if i < len(old) else "",
+                "after": new[i] if i < len(new) else "",
+            }
+            for i in range(max(len(old), len(new)))
+        ]
+        results.append(
+            {"changes": changes, "negative": [], "characters": cast, "reason": ""}
+        )
+        if len(results) == variants:
+            break
+    return results

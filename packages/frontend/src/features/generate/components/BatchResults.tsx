@@ -1,3 +1,4 @@
+import { OutputInsights } from "@/features/llm/components/OutputInsights";
 import { useState } from "react";
 import { EyeOff, ImageOff, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
 import { cellTitle, failureLabel, isHiddenSlot, resultGrid, resultSlots, shownSlot, slotKey, slotWhy, stepIndex, type ResultSlot } from "@/features/generate/lib/batches";
@@ -159,6 +160,9 @@ function PanelResults({
             arrow keys with it) stays on the tile. */}
         <SlotCell batch={batch} s={s} ratio={ratio} onChanged={onChanged} />
       </div>
+      {s.kind === "image" && s.out.in_library && !s.out.hidden && (
+        <OutputInsights key={s.out.image_id} id={s.out.image_id} />
+      )}
       {many && (
         <div className="mt-2 flex flex-wrap justify-center gap-1.5" role="tablist" aria-label="Images in this batch">
           {slots.map((x, i) => (

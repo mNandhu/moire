@@ -1,3 +1,4 @@
+import { AssistantProvider } from "@/features/llm/components/AssistantProvider";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -461,7 +462,7 @@ export default function GeneratePage() {
   };
 
   return (
-    <>
+    <AssistantProvider form={form} setForm={setForm} layers={boardLayers}>
       {/* On the right: which Generator this page runs, then one status, with
           ComfyUI's state and the Generator's test run folded into a word. */}
       <PageHeader title="Generate" width="wide">
@@ -561,6 +562,6 @@ export default function GeneratePage() {
           </aside>
         </div>
       </PageBody>
-    </>
+    </AssistantProvider>
   );
 }

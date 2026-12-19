@@ -15,12 +15,17 @@ const PARTS = [
   { id: "absent", label: "missing", bar: "bg-amber-400", dot: "bg-amber-400" },
 ] as const;
 
+/** Contradictory tags marked for removal are not unmet goals. */
+export function suggestedRemoval(fb: Feedback, tag: string) {
+  return fb.fixes.some((f) => f.where === "positive" && f.op === "remove" && f.tag === tag);
+}
+
 // Style and mood words (cinematic, chiaroscuro) the LLM leaves unjudged stay
 // out of the count: nothing in a picture says yes or no to them.
 function counts(fb: Feedback): Record<(typeof PARTS)[number]["id"], number> {
-  const by = (v: string) => fb.missed.filter((m) => m.verdict === v).length;
+  const by = (v: string) => fb.missed.filter((m) => m.verdict === v && !suggestedRemoval(fb, m.tag)).length;
   return {
-    tagger: fb.matched.length,
+    tagger: fb.matched.filter((t) => !suggestedRemoval(fb, t)).length,
     llm: by("tagger_missed"),
     partial: by("partial"),
     absent: by("absent"),
@@ -109,16 +114,22 @@ const FIX = {
   weight_down: { icon: <ArrowDown size={12} />, label: "Weaker" },
 };
 
-function Results({ fb }: { fb: Feedback }) {
+export function Results({ fb, inline = false }: { fb: Feedback; inline?: boolean }) {
   const model = fb.model.split("/").pop()?.split("-").slice(0, 2).join(" ") ?? "the LLM";
-  const of = (v: string) => fb.missed.filter((m) => m.verdict === v);
+  const of = (v: string) => fb.missed.filter((m) => m.verdict === v && !suggestedRemoval(fb, m.tag));
+  const removals = fb.missed.filter((m) => suggestedRemoval(fb, m.tag));
   const absent = of("absent");
   const partial = of("partial");
   const found = of("tagger_missed");
   return (
     <div className="space-y-5">
       <Adherence fb={fb} model={model} />
-      {fb.summary && <p className="text-sm leading-relaxed text-neutral-100">{fb.summary}</p>}
+      {!inline && fb.summary && <p className="text-sm leading-relaxed text-neutral-100">{fb.summary}</p>}
+      {removals.length > 0 && (
+        <Section title="Suggested removal" count={removals.length}>
+          {removals.map((m) => <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />)}
+        </Section>
+      )}
       {absent.length > 0 && (
         <Section title="Missing" dot="bg-amber-400" count={absent.length}>
           {absent.map((m) => (
@@ -140,7 +151,7 @@ function Results({ fb }: { fb: Feedback }) {
           ))}
         </Section>
       )}
-      {fb.fixes.length > 0 && (
+      {!inline && fb.fixes.length > 0 && (
         <Section title="Try in the prompt" count={fb.fixes.length}>
           {fb.fixes.map((f, i) => (
             <div key={i} className="grid grid-cols-[minmax(0,9.5rem)_1fr] gap-3 px-3 py-1.5 text-sm">

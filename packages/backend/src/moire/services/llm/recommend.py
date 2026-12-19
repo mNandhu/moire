@@ -61,7 +61,7 @@ async def candidates(tags: list[str], cast: list[str]) -> list[dict]:
 
 async def recommend(
     cfg: client.LlmConfig,
-    context: str,
+    context: str | list[dict[str, Any]],
     tags: list[str],
     cast: list[str],
     slot: int,
@@ -78,6 +78,14 @@ async def recommend(
         f"{i}. {row['tag']} {row.get('name') or ''} {row.get('series') or ''}"
         for i, row in enumerate(rows, 1)
     )
+    instruction = (
+        f"Library:\n{menu}\nPick {min(variants, len(rows))} distinct characters."
+    )
+    content = (
+        context + "\n" + instruction
+        if isinstance(context, str)
+        else [*context, {"type": "text", "text": instruction}]
+    )
     out = await client.chat_json(
         cfg,
         [
@@ -91,7 +99,7 @@ async def recommend(
             },
             {
                 "role": "user",
-                "content": f"{context}\nLibrary:\n{menu}\nPick {min(variants, len(rows))} distinct characters.",
+                "content": content,
             },
         ],
         schema=SCHEMA,

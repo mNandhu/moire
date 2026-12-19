@@ -1,6 +1,8 @@
+import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
+import { AssistantContext } from "./AssistantProvider";
 import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
 import { useContext, useState } from "react";
-import { Check, ChevronDown, Columns3, FilePenLine, GitCompareArrows, Loader2, Sparkles, UserRound, X } from "lucide-react";
+import { Check, ImagePlus, ChevronDown, Columns3, FilePenLine, GitCompareArrows, Loader2, Sparkles, UserRound, X } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
@@ -131,6 +133,9 @@ export function DescribeBox({
 }) {
   const { data: status } = useLlmStatus();
   const applied = useContext(AppliedEditContext);
+  const assistant = useContext(AssistantContext);
+  const reference = assistant?.reference;
+  const thumb = useThumbUrl(reference);
   const patch = useEditPrompt();
   const write = useWritePrompt();
   const [text, setText] = useState("");
@@ -143,18 +148,21 @@ export function DescribeBox({
   const editing = edit && !remix && canEdit;
   const request = editing ? patch : write;
   const context = editing ? editContext(prompt, layers) : null;
-  const stale = patch.variables?.current !== prompt || patch.variables?.layers !== context?.layers ||
+  const negativeTags = editing ? promptTerms([form.negativePreset?.text, form.negative].filter(Boolean).join(", "))
+    .filter((term) => term.kind === "tag").map((term) => term.name) : [];
+  const stale = JSON.stringify(negativeTags) !== JSON.stringify(patch.variables?.negative_tags) || patch.variables?.reference_id !== reference || patch.variables?.current !== prompt || patch.variables?.layers !== context?.layers ||
     JSON.stringify(patch.variables?.characters) !== JSON.stringify(form.characters);
   const submit = (variants: number) => {
     if (!text.trim() || request.isPending) return;
     if (context) {
       setExpanded(null);
-      patch.mutate({ ...context, characters: form.characters, text: text.trim(), variants });
+      patch.mutate({ ...context, negative_tags: negativeTags, reference_id: reference, characters: form.characters, text: text.trim(), variants });
       return;
     }
     write.mutate({
       text: text.trim(),
-      current: remix && prompt.trim() ? prompt : undefined,
+      current: (remix || reference) && prompt.trim() ? prompt : undefined,
+      reference_id: reference,
       variants,
       image_id: remix,
       characters: form.characters,
@@ -203,6 +211,20 @@ export function DescribeBox({
             ))}
           </div>
         )}
+        {!remix && assistant && (reference ? (
+          <button type="button" className="relative shrink-0" aria-label="Remove attached image" title="Remove attached image"
+            onClick={() => assistant.attach(null)}>
+            {thumb ? <img src={thumb} alt="Attached output" className="h-8 w-8 rounded object-cover ring-1 ring-brand-400" />
+              : <ImagePlus size={18} />}
+            <X size={13} className="absolute -right-1 -top-1 rounded-full bg-surface" />
+          </button>
+        ) : assistant.latest && (
+          <Tooltip bubble content="Attach latest output and its prompt">
+            <Button size="iconSm" variant="ghost" aria-label="Attach latest output" onClick={() => assistant.attach(assistant.latest)}>
+              <ImagePlus size={15} />
+            </Button>
+          </Tooltip>
+        ))}
         <input
           value={text}
           onChange={(e) => {
@@ -258,11 +280,13 @@ export function DescribeBox({
       {editing && patch.data && (
         <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
           <div className="flex items-center justify-between text-xs text-faint">
-            {stale ? "Prompt or layers changed. Preview again." : "Review changes before applying."}
+            {stale ? "Draft or attachment changed. Preview again." : "Review changes before applying."}
             <button type="button" aria-label="Dismiss" onClick={() => patch.reset()}><X size={14} /></button>
           </div>
-          {!stale && patch.data.variants.map(({ changes, characters, reason }, i) => {
+          {!stale && patch.data.variants.map(({ changes, characters, reason, negative = [] }, i) => {
             const next = applyChanges(prompt, changes);
+            const nextNegative = applyChanges(form.negative, negative);
+            const changed = next !== prompt || nextNegative !== form.negative;
             const swaps = characters.flatMap((after, index) =>
               after === form.characters[index] ? [] : [{ before: form.characters[index] ?? "", after }],
             );
@@ -285,9 +309,12 @@ export function DescribeBox({
                       {after && <ins className="text-emerald-300 no-underline">+ {formatTag(after)}</ins>}
                     </div>
                   ))}
-                  {next === prompt && !swaps.length && <span>No applicable changes.</span>}
+                  {negative.map(({ after }) => (
+                    <span key={after} className="text-amber-200">Negative · + {formatTag(after)}</span>
+                  ))}
+                  {!changed && !swaps.length && !reason && <span>No applicable changes.</span>}
                 </div>
-                {next !== prompt && (
+                {changed && (
                   <Button
                     size="iconSm"
                     variant="ghost"
@@ -298,11 +325,11 @@ export function DescribeBox({
                     <ChevronDown size={15} className={cn(expanded === i && "rotate-180")} />
                   </Button>
                 )}
-                {(next !== prompt || swaps.length > 0) && (
+                {(changed || swaps.length > 0) && (
                   <Button className="ml-auto shrink-0" size="sm" variant="primary" onClick={() => {
                     setForm((f) => {
-                      if (f.prompt !== prompt || JSON.stringify(f.characters) !== JSON.stringify(form.characters)) return f;
-                      const updated = { ...f, prompt: next };
+                      if (f.prompt !== prompt || f.negative !== form.negative || JSON.stringify(f.characters) !== JSON.stringify(form.characters)) return f;
+                      const updated = { ...f, prompt: next, negative: nextNegative };
                       return swaps.length ? setCharacters(updated, characters) : updated;
                     });
                     onApply(next, [...changes, ...swaps]);
@@ -310,15 +337,21 @@ export function DescribeBox({
                     setText("");
                   }}><Check size={14} /> Apply</Button>
                 )}
-                {expanded === i && next !== prompt && (
-                  <div className="min-w-0 basis-full whitespace-pre-wrap break-words text-xs text-muted">{next}</div>
+                {expanded === i && changed && (
+                  <div className="min-w-0 basis-full whitespace-pre-wrap break-words text-xs text-muted">
+                    {next !== prompt && <div>{next}</div>}
+                    {nextNegative !== form.negative && <div>Negative · {nextNegative}</div>}
+                  </div>
                 )}
               </div>
             );
           })}
         </div>
       )}
-      {!editing && write.data && (
+      {!editing && write.data && write.variables?.reference_id !== reference && (
+        <div className="text-xs text-muted">Attachment changed. Request a new draft.</div>
+      )}
+      {!editing && write.data && write.variables?.reference_id === reference && (
         <div className="space-y-2">
           {write.data.variants.map((w, i) => (
             <Proposal key={i} w={w} onUse={(mode, chars) => use(w, mode, chars)} />

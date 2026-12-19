@@ -12,19 +12,21 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 from typing import Any
 
 
 from . import client
 from .recommend import recommend
+from .creative import alternatives, open_facet
 from .tools import SPECS as TOOL_SPECS, Session
 from ..characters import attire, pages
 from ..library import storage_fs
 from ..tags.image_tags import find_image
 from ..tags.kinds import is_manual, is_prompt
 from ..tags import sensitivity as tag_sensitivity, sensitivity_filter
-from .vocab import Grounding, grounding
+from .vocab import MIN_POSTS, Grounding, grounding
 
 RULES = """You write Stable Diffusion prompts for anime checkpoints (Illustrious / Anima / Pony family) trained on Danbooru tags.
 - Only real Danbooru tags, lowercase with underscores (looking_back, rooftop, rain). Never invent compound tags like hair_shining_like_sun.
@@ -139,6 +141,28 @@ async def _reference(
     return parts, prompt
 
 
+async def visual_context(image_id: str, vision: bool) -> list[dict[str, Any]]:
+    if not vision:
+        raise client.LlmError("The selected model cannot see images.")
+    ref = await _reference(image_id, True)
+    if not ref or not ref[0]:
+        raise client.LlmError(
+            "The attached image is unavailable or still being scanned."
+        )
+    parts, original = ref
+    return [
+        *parts,
+        {
+            "type": "text",
+            "text": (
+                "Attached output for visual context only. Follow the user's request and current draft. "
+                "Do not copy the original prompt or change unrelated tags. Original generation prompt:\n"
+                + original
+            ),
+        },
+    ]
+
+
 async def _identity(session: Session, keys: list[str]) -> set[str]:
     """Names and identity tags the Character layer adds for ``keys``."""
     out: set[str] = set()
@@ -224,6 +248,7 @@ async def write(
     variants: int = 1,
     use_taste: bool = True,
     image_id: str | None = None,
+    reference_id: str | None = None,
     characters: list[str] | None = None,
 ) -> dict[str, Any]:
     cfg = client.config()
@@ -236,6 +261,8 @@ async def write(
     picked = list(characters or [])
     lines: list[str] = []
     content: list[dict[str, Any]] = []
+    if reference_id and not image_id:
+        content.extend(await visual_context(reference_id, cap["vision"]))
     if image_id:
         ref = await _reference(image_id, cap["vision"])
         if ref is None:
@@ -253,7 +280,7 @@ async def write(
             + ", ".join(picked)
             + ". Leave their names and identity tags out."
         )
-    if current and not image_id:
+    if current and not image_id and not reference_id:
         lines.append(
             f"Current prompt:\n{current}\nChange it as asked and return the whole revised prompt."
         )
@@ -275,6 +302,28 @@ async def write(
     }
 
 
+def tag_options(g: Grounding, queries: list[str]) -> str:
+    """Find usable alternatives, prioritizing shared words then post count."""
+    words = set(re.findall(r"[a-z0-9]+", " ".join(queries[:8]).lower()))
+    if not words:
+        return ""
+    hits = []
+    for tag, (category, count) in g.danbooru.tags.items():
+        if category != 0 or (count < MIN_POSTS and tag not in g.tagger):
+            continue
+        overlap = words.intersection(re.split(r"[_-]", tag))
+        if overlap and sensitivity_filter.allowed(tag) and not g.boilerplate(tag):
+            hits.append((len(overlap), count, tag, overlap))
+    hits.sort(key=lambda h: (-h[0], -h[1], h[2]))
+    # Keep a common noun from crowding out less frequent modifiers.
+    result = {}
+    for word in sorted(words)[:16]:
+        matching = [h for h in hits if word in h[3]]
+        for _, count, tag, _ in matching[:8]:
+            result[tag] = count
+    return ", ".join(f"{tag} ({count})" for tag, count in result.items())
+
+
 EDIT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -290,6 +339,9 @@ EDIT_SCHEMA = {
                 "additionalProperties": False,
             },
         },
+        "search": {"type": "array", "items": {"type": "string"}},
+        "reason": {"type": "string"},
+        "negative_add": {"type": "array", "items": {"type": "string"}},
         "recommend_slot": {"type": "integer"},
         "swaps": {
             "type": "array",
@@ -301,7 +353,14 @@ EDIT_SCHEMA = {
             },
         },
     },
-    "required": ["changes", "swaps", "recommend_slot"],
+    "required": [
+        "changes",
+        "swaps",
+        "recommend_slot",
+        "search",
+        "reason",
+        "negative_add",
+    ],
     "additionalProperties": False,
 }
 
@@ -313,11 +372,14 @@ async def edit(
     layers: str,
     variants: int,
     characters: list[str],
+    reference_id: str | None = None,
+    negative_tags: list[str] | None = None,
 ) -> dict[str, Any]:
     cfg = client.config()
     if cfg is None:
         raise client.LlmError("No LLM is set up")
     g = await grounding()
+    negative_tags = negative_tags or []
     slots = dict(enumerate(characters, 1))
     messages = [
         {
@@ -327,6 +389,16 @@ async def edit(
                 "to the 1-based slot to replace (1 for an empty cast or unspecified slot). Leave swaps empty "
                 "and changes empty unless the user also explicitly requests scene edits. For all other requests "
                 "including a named replacement, set recommend_slot to 0. "
+                "Open-ended creative requests grant you freedom to choose a concrete alternative. "
+                "If asked to change an aspect without a destination, select a different one and replace "
+                "conflicting tags. Keep all unrelated details. "
+                "A complaint about a result or a misunderstood tag is a request to diagnose and fix it. "
+                "For complaints fill search with the problematic tag and related concrete garment, shape, object or "
+                "attribute words to look up. Compare the attached image with the intent when available. "
+                "Never claim to see an image without one. Explain likely ambiguity and the proposed solution in "
+                "reason (one short sentence, state assumptions). Replace ambiguous tags with familiar visual components. "
+                "Use negative_add only for specific unwanted elements that are visible or explicitly described. "
+                "When an unintended literal symbol is visible, suggest that symbol in negative_add. Do not negate the intended subject. For straightforward edits leave search and reason empty. "
                 "Make only the requested changes to the editable anime prompt. Return a minimal list of changes. "
                 "Each before is one exact editable tag, or empty for an addition. Each after is one real lowercase "
                 "Danbooru tag with underscores, or empty for removal. Use a single replacement for a swap. For additions use a separate change with empty before for each new tag. "
@@ -339,20 +411,75 @@ async def edit(
         {
             "role": "user",
             "content": (
-                f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\nPrompt: {current}\nEditable tags: {', '.join(tags)}\nRequest: {text}"
+                f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\nPrompt: {current}\nEditable tags: {', '.join(tags)}\nExisting negative tags: {negative_tags}\nRequest: {text}"
             ),
         },
     ]
 
-    async def proposal() -> dict[str, Any]:
-        out = await client.chat_json(
+    if reference_id:
+        parts = await visual_context(reference_id, (await client.probe(cfg))["vision"])
+        messages[1]["content"] = [
+            *parts,
+            {"type": "text", "text": messages[1]["content"]},
+        ]
+
+    facet = open_facet(text)
+    if facet:
+        options = await alternatives(
             cfg,
-            messages,
+            g,
+            facet,
+            tags,
+            negative_tags,
+            characters,
+            variants,
+            messages[1]["content"],
+        )
+        if options:
+            return {"variants": options}
+
+    async def ask(conversation):
+        return await client.chat_json(
+            cfg,
+            conversation,
             schema=EDIT_SCHEMA,
             name="edit_prompt",
-            hint='{"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}],"recommend_slot":0}',
+            hint='{"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}],"recommend_slot":0,"search":[],"negative_add":[],"reason":""}',
             temperature=0.2 if variants == 1 else 0.7,
         )
+
+    async def proposal() -> dict[str, Any]:
+        out = await ask(messages)
+        queries = [q for q in out.get("search") or [] if isinstance(q, str)]
+        if not queries and not any(
+            out.get(k) for k in ("recommend_slot", "swaps", "negative_add")
+        ):
+            proposed = out.get("changes", [])
+            if not validated_changes(proposed, tags, g):
+                words = " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+                queries = [t for t in tags if t.replace("_", " ") in words]
+                queries.extend(
+                    c["after"]
+                    for c in proposed
+                    if isinstance(c, dict) and isinstance(c.get("after"), str)
+                )
+        if queries and not out.get("recommend_slot") and not out.get("swaps"):
+            lookup = await asyncio.to_thread(tag_options, g, queries)
+            counts = {t: g.danbooru.tags[t][1] for t in tags if t in g.danbooru.tags}
+            follow = (
+                f"Existing tags and their local post counts: {counts}. "
+                "Rare or unlisted does not mean nonexistent. "
+                f"Local tag lookup (post counts, not model guarantees): {lookup or 'no matches'}. "
+                "Now propose a concrete fix using these tags. Prefer widely used components over obscure compounds. Preserve the core object or garment when replacing a compound with a modifier. "
+                "Keep unrelated tags. Return empty search and explain the fix or what needs clarification in reason."
+            )
+            content = messages[1]["content"]
+            enriched = (
+                content + "\n" + follow
+                if isinstance(content, str)
+                else [*content, {"type": "text", "text": follow}]
+            )
+            out = await ask([messages[0], {"role": "user", "content": enriched}])
         slot = out.get("recommend_slot", 0)
         if type(slot) is int and slot > 0:
             return {
@@ -363,9 +490,41 @@ async def edit(
         swaps = out.get("swaps")
         if swaps:
             cast = resolve_swaps(characters, swaps, await pages.listing())
+        changes = validated_changes(out.get("changes", []), tags, g)
+        positive = (set(tags) - {c["before"] for c in changes}) | {
+            c["after"] for c in changes
+        }
+        negative = validated_changes(
+            [
+                {"before": "", "after": t}
+                for t in out.get("negative_add") or []
+                if isinstance(t, str)
+            ],
+            [*negative_tags, *positive],
+            g,
+        )
+        reason = str(out.get("reason") or "")[:400]
+        if not reason and (queries or reference_id) and changes:
+            for change in changes:
+                before, after = change["before"], change["after"]
+                if before in g.danbooru.tags and after in g.danbooru.tags:
+                    old, new = g.danbooru.tags[before][1], g.danbooru.tags[after][1]
+                    if old < new:
+                        reason = (
+                            f"{after} occurs in {new:,} local vocabulary posts versus {old:,} for {before}. "
+                            "The more common tag may be easier for the model to interpret."
+                        )
+                        break
+        if not changes and not negative and cast == characters:
+            if out.get("changes") or out.get("negative_add"):
+                reason = "The proposed tags were unrecognized, already present, or not editable. Describe the intended visual detail."
+            elif not reason:
+                reason = "Describe what appeared and what you wanted instead, or attach an example."
         return {
-            "changes": validated_changes(out.get("changes"), tags, g),
+            "changes": changes,
+            "negative": negative,
             "characters": cast,
+            "reason": reason,
         }
 
     proposals = await asyncio.gather(*(proposal() for _ in range(variants)))

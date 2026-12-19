@@ -55,7 +55,7 @@ export function useFeedbackReady(): boolean {
 
 const feedbackKey = (id: string) => ["llm", "feedback", id];
 
-export function useFeedback(id: string, enabled: boolean) {
+export function useFeedback(id: string, enabled: boolean, live = false) {
   return useQuery({
     queryKey: feedbackKey(id),
     queryFn: async () => {
@@ -69,7 +69,7 @@ export function useFeedback(id: string, enabled: boolean) {
     enabled,
     // A result never changes; none yet may mean a background check is on
     // its way (Generate outputs), so look again now and then.
-    staleTime: (q) => (q.state.data ? Infinity : 15_000),
+    staleTime: (q) => (q.state.data ? Infinity : live ? 0 : 15_000),
   });
 }
 
@@ -106,6 +106,10 @@ export function useFeedbackTab(id: string) {
 export interface LlmSettings {
   /** Check each image a Generate run makes, once it's scanned and tagged. */
   check_generated: boolean;
+  show_insights: boolean;
+  suggest_fixes: boolean;
+  attach_latest: boolean;
+  check_all: boolean;
 }
 
 const SETTINGS_KEY = ["llm", "settings"];
@@ -124,7 +128,7 @@ export function useSaveLlmSettings() {
 
 export function useWritePrompt() {
   return useMutation({
-    mutationFn: (body: { text: string; current?: string; variants?: number; image_id?: string; characters?: string[] }) =>
+    mutationFn: (body: { text: string; reference_id?: string; current?: string; variants?: number; image_id?: string; characters?: string[] }) =>
       apiJson<WriteResult>("/api/v1/llm/write", "POST", body),
   });
 }
@@ -137,7 +141,17 @@ export function termsText(terms: readonly Term[]): string {
 
 export function useEditPrompt() {
   return useMutation({
-    mutationFn: (body: { text: string; current: string; tags: string[]; layers: string; characters: string[]; variants: number }) =>
-      apiJson<{ variants: { changes: import("./promptChanges").Change[]; characters: string[]; reason?: string }[] }>("/api/v1/llm/edit", "POST", body),
+    mutationFn: (body: { text: string; reference_id?: string; current: string; tags: string[]; negative_tags: string[]; layers: string; characters: string[]; variants: number }) =>
+      apiJson<{ variants: { changes: import("./promptChanges").Change[]; negative?: import("./promptChanges").Change[]; characters: string[]; reason?: string }[] }>("/api/v1/llm/edit", "POST", body),
+  });
+}
+
+export function usePendingCheck(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["llm", "pending", id],
+    queryFn: () => api<{ pending: boolean }>(`/api/v1/llm/pending/${enc(id)}`),
+    enabled,
+    refetchInterval: (query) => query.state.data?.pending || query.state.dataUpdateCount === 1 ? 3000 : false,
+    staleTime: 0,
   });
 }

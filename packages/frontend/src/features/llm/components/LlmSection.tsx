@@ -24,16 +24,20 @@ export function LlmSection() {
           </div>
         )}
       </Section>
-      <Section title="Feedback">
-        {settings && (
-          <Checkbox
-            id="llm_check_generated"
-            checked={settings.check_generated}
-            disabled={!vision || save.isPending}
-            onChange={(v) => save.mutate({ ...settings, check_generated: v })}
-            label="Check images from Generate as they arrive"
-          />
-        )}
+      <Section title="Generate">
+        {settings && ([
+          ["check_generated", "Analyze the last image of each completed request"],
+          ["check_all", "Analyze every image in multi-image requests"],
+          ["show_insights", "Show insights beneath generated images"],
+          ["suggest_fixes", "Offer prompt corrections in insights"],
+          ["attach_latest", "Include the latest output in assistant requests by default"],
+        ] as const).map(([key, label]) => (
+          <Checkbox key={key} id={`llm_${key}`} checked={settings[key]} label={label}
+            disabled={!vision || save.isPending || (key === "check_all" && !settings.check_generated)
+              || (key === "suggest_fixes" && !settings.show_insights)}
+            onChange={(v) => save.mutate({ ...settings, [key]: v })} />
+        ))}
+        <p className="text-xs text-muted">Analysis and attachments send a thumbnail and prompt to your configured model.</p>
       </Section>
     </div>
   );
