@@ -64,6 +64,46 @@ def display_tag(name: str) -> str:
 
 
 _PAREN_ESCAPE = re.compile(r"\\([()])")
+# What ends a weighted group's inside: ``:1.4`` in ``(x:1.4)``.
+_GROUP_WEIGHT_END = re.compile(r":\s*-?[0-9]*\.?[0-9]+\s*$")
+
+
+def _is_weighted(inside: str) -> bool:
+    m = _GROUP_WEIGHT_END.search(inside)
+    return bool(m and inside[: m.start()].strip())
+
+
+def escape_parens(text: str) -> str:
+    """``nahida_(genshin_impact)`` -> ``nahida_\\(genshin_impact\\)``: parens
+    escaped so ComfyUI doesn't read a name's qualifier as emphasis. A weighted
+    group (``(x:1.4)``, ``(a_(b):1.2)``) is prompt syntax, not part of a name:
+    its own pair is kept and only the parens inside it are escaped. A paren
+    already escaped is left as it is. Pure. Twin of
+    ``features/tags/lib/tags.ts`` ``escapeParens``; both read
+    ``tests/fixtures/mirrored/escape_parens.json``."""
+    bare: list[int] = []
+    keep: set[int] = set()
+    opens: list[int] = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch in "()":
+            bare.append(i)
+            if ch == "(":
+                opens.append(i)
+            elif opens:
+                start = opens.pop()
+                if _is_weighted(text[start + 1 : i]):
+                    keep.update((start, i))
+        i += 1
+    out = list(text)
+    for j in bare:
+        if j not in keep:
+            out[j] = "\\" + text[j]
+    return "".join(out)
 
 
 def unescape_parens(name: str) -> str:

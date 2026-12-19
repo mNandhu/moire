@@ -122,3 +122,18 @@ def test_compose_leaves_an_escaped_chip_escaped_once():
 
 def test_compose_writes_a_chip_once_however_it_was_escaped():
     assert compose("", ["a_(b)"], ["a_\\(b\\)"]) == "a_\\(b\\)"
+
+
+def test_compose_keeps_a_weighted_chip_weighted():
+    # A weight is prompt syntax: escaping it made ComfyUI read
+    # `\(shallow depth of field:1.4\)` as plain text. A name's parens are
+    # still escaped, inside a weighted group too.
+    assert (
+        compose(
+            "",
+            ["(shallow_depth_of_field:1.4)", "nahida_(genshin_impact)"],
+            ["(hu_tao_(genshin_impact):1.2)"],
+        )
+        == "(shallow_depth_of_field:1.4), nahida_\\(genshin_impact\\), "
+        "(hu_tao_\\(genshin_impact\\):1.2)"
+    )

@@ -19,6 +19,11 @@ describe("compose", () => {
   it("writes a chip once however it was escaped", () => {
     expect(compose("", ["a_(b)"], ["a_\\(b\\)"])).toBe("a_\\(b\\)");
   });
+  it("keeps a weighted chip weighted (same case as test_generation_compose.py)", () => {
+    expect(
+      compose("", ["(shallow_depth_of_field:1.4)", "nahida_(genshin_impact)"], ["(hu_tao_(genshin_impact):1.2)"]),
+    ).toBe("(shallow_depth_of_field:1.4), nahida_\\(genshin_impact\\), (hu_tao_\\(genshin_impact\\):1.2)");
+  });
   it("handles an empty base", () => {
     expect(compose("", ["a"], [])).toBe("a");
     expect(compose("  ")).toBe("");

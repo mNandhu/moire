@@ -1,0 +1,23 @@
+{
+  "about": "Paren escaping for ComfyUI prompt text: names.escape_parens and tags.ts escapeParens must both turn `text` into `out`. A name's parens are escaped; a weighted group `(x:1.4)` keeps its own pair (only the parens inside it are escaped); a paren already escaped is left as it is.",
+  "cases": [
+    { "text": "(shallow_depth_of_field:1.4)", "out": "(shallow_depth_of_field:1.4)" },
+    { "text": "nahida_(genshin_impact)", "out": "nahida_\\(genshin_impact\\)" },
+    { "text": "(hu_tao_(genshin_impact):1.2)", "out": "(hu_tao_\\(genshin_impact\\):1.2)" },
+    { "text": "(white dress, blue sky:1.2)", "out": "(white dress, blue sky:1.2)" },
+    { "text": "(smile: .5 )", "out": "(smile: .5 )" },
+    { "text": "(>_<:1.1)", "out": "(>_<:1.1)" },
+    { "text": "furina \\(genshin impact\\)", "out": "furina \\(genshin impact\\)" },
+    { "text": "\\(shallow depth of field:1.4\\)", "out": "\\(shallow depth of field:1.4\\)" },
+    { "text": "rem_(re:zero)", "out": "rem_\\(re:zero\\)" },
+    { "text": "(o)_(o)", "out": "\\(o\\)_\\(o\\)" },
+    { "text": "(:3)", "out": "\\(:3\\)" },
+    { "text": "(x:1.4", "out": "\\(x:1.4" },
+    { "text": "x:1.4)", "out": "x:1.4\\)" },
+    { "text": "(nested (inner:1.2) group)", "out": "\\(nested (inner:1.2) group\\)" },
+    {
+      "text": "fern \\(sousou no frieren\\), chiaroscuro, (shallow depth of field:1.4), (foreshortening:1.2), cinematic",
+      "out": "fern \\(sousou no frieren\\), chiaroscuro, (shallow depth of field:1.4), (foreshortening:1.2), cinematic"
+    }
+  ]
+}

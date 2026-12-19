@@ -106,10 +106,48 @@ function weightOf(raw: string, weights?: PromptWeights | null): number | undefin
   return weights?.[tagName(raw).toLowerCase()];
 }
 
-/** `word` with its parens escaped for ComfyUI, one already escaped left as
- * it is. The backend's generation_compose `_PAREN` is its twin. */
-export function escapeParens(word: string): string {
-  return word.replace(/(?<!\\)([()])/g, "\\$1");
+// What ends a weighted group's inside: `:1.4` in `(x:1.4)`.
+const GROUP_WEIGHT_END = /:\s*-?[0-9]*\.?[0-9]+\s*$/;
+
+function isWeighted(inside: string): boolean {
+  const m = GROUP_WEIGHT_END.exec(inside);
+  return !!m && inside.slice(0, m.index).trim() !== "";
+}
+
+/** `text` with its parens escaped for ComfyUI, one already escaped left as
+ * it is. A weighted group (`(x:1.4)`, `(a_(b):1.2)`) is prompt syntax, not
+ * part of a name: its own pair is kept and only the parens inside it are
+ * escaped. The backend's `services/tags/names.py` `escape_parens` is its
+ * twin; both read `tests/fixtures/mirrored/escape_parens.json`. */
+export function escapeParens(text: string): string {
+  const bare: number[] = [];
+  const keep = new Set<number>();
+  const opens: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch !== "(" && ch !== ")") continue;
+    bare.push(i);
+    if (ch === "(") opens.push(i);
+    else if (opens.length) {
+      const start = opens.pop()!;
+      if (isWeighted(text.slice(start + 1, i))) {
+        keep.add(start);
+        keep.add(i);
+      }
+    }
+  }
+  let out = "";
+  let from = 0;
+  for (const j of bare) {
+    if (keep.has(j)) continue;
+    out += `${text.slice(from, j)}\\`;
+    from = j;
+  }
+  return out + text.slice(from);
 }
 
 /**

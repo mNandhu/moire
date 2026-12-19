@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import escapeCases from "../../../../../backend/tests/fixtures/mirrored/escape_parens.json";
 import {
   adherenceGroups,
   bareTagPool,
   bulkTagNames,
   danbooruWikiUrl,
   descriptionKey,
+  escapeParens,
   onDanbooru,
   formatSearchTag,
   formatTag,
@@ -41,6 +43,13 @@ describe("formatTag", () => {
 describe("tagQueryText", () => {
   it("matches either spelling against the display form", () => {
     expect(formatTag("blue_eyes").includes(tagQueryText("Blue_Eyes"))).toBe(true);
+  });
+});
+
+describe("escapeParens (mirrored with names.escape_parens)", () => {
+  it.each(escapeCases.cases)("$text", ({ text, out }) => {
+    // A name's parens are escaped, a weighted group keeps its weight.
+    expect(escapeParens(text)).toBe(out);
   });
 });
 

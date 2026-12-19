@@ -8,16 +8,13 @@ previews the same text) and ``features/tags/lib/tags.ts`` ``toPromptText`` escap
 
 from __future__ import annotations
 
-import re
 from typing import Iterable
 
 from ..characters.outfits import DEFAULT_ID, DEFAULT_NAME
 from ..metadata.prompt_parse import parse_prompt
-from ..tags.names import display_tag
+from ..tags.names import display_tag, escape_parens
 
 EMBEDDING_PREFIX = "embedding:"
-# A paren not already escaped: a chip written escaped is sent as it is.
-_PAREN = re.compile(r"(?<!\\)([()])")
 
 
 def is_embedding(word: str) -> bool:
@@ -26,8 +23,9 @@ def is_embedding(word: str) -> bool:
 
 def _chip_text(word: str) -> str:
     # Embedding names are file names, sent untouched; tag parentheses are
-    # escaped so ComfyUI doesn't read them as weights.
-    return word if is_embedding(word) else _PAREN.sub(r"\\\1", word)
+    # escaped so ComfyUI doesn't read them as weights (a chip written escaped
+    # is sent as it is, a weighted group `(x:1.4)` keeps its weight).
+    return word if is_embedding(word) else escape_parens(word)
 
 
 def compose_parts(items: Iterable[str | Iterable[str]]) -> str:
