@@ -68,6 +68,8 @@
     {"q": "-model:x", "error": "scope_nested"},
     {"q": "a (library:x b)", "ast": {"and": [{"term": ["tag", "a"]}, {"term": ["library", "x"]}, {"term": ["tag", "b"]}]}},
     {"q": "----------------------------------x", "error": "too_deep"},
-    {"q": "-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(x)))))))))))))))))", "error": "too_deep"}
+    {"q": "-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(x)))))))))))))))))", "error": "too_deep"},
+    {"q": "level:sensitive", "ast": {"term": ["level", "sensitive"]}, "canonical": "level:sensitive"},
+    {"q": "-level:general (level:unknown or Level:explicit)", "ast": {"and": [{"not": {"term": ["level", "general"]}}, {"or": [{"term": ["level", "unknown"]}, {"term": ["level", "explicit"]}]}]}, "canonical": "-level:general (level:unknown or level:explicit)"}
   ]
 }

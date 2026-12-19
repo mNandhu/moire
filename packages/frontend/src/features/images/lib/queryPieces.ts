@@ -3,6 +3,7 @@
 // query is the pieces joined by spaces, as the viewer wrote them. Pure.
 
 import { QueryError, tokenize, tryParseQuery, type Term, type Token } from "./query";
+import { isLevelName } from "@/features/tags/lib/sensitivity";
 
 export type Piece =
   | { type: "term"; term: Term; negated: boolean }
@@ -138,6 +139,7 @@ export const QUERY_ERRORS: Record<string, string> = {
   term_too_long: "This term is too long",
   scope_nested: "A library, checkpoint or workflow can't go inside OR, NOT or brackets",
   untagged_has_tag: "Untagged images have no AI or manual tags",
+  bad_level: "A level is general, sensitive, questionable, explicit or unknown",
 };
 
 /** The server's reason for refusing a query the box let through (the
@@ -160,11 +162,12 @@ export const isQueryRejection = (detail: string): boolean =>
 
 /** The pieces a server refusal is about: the unknown outfit, the patterns
  * when one matches too many tags, the AI and manual tags Untagged rules out,
- * else every term. */
+ * a level that names none, else every term. */
 export function rejectedAt(pieces: readonly string[], detail: string): number[] {
   const outfit = /no outfit ['"](.*)['"]$/.exec(detail)?.[1];
   const patterns = / too many tags/.test(detail);
   const untagged = detail === "search query: untagged_has_tag";
+  const level = detail === "search query: bad_level";
   const terms = pieces.flatMap((p, i) => {
     const piece = pieceOf(p);
     return piece.type === "term" ? [{ i, term: piece.term }] : [];
@@ -176,7 +179,9 @@ export function rejectedAt(pieces: readonly string[], detail: string): number[] 
         ? term.kind === "pattern"
         : untagged
           ? term.kind === "ai" || term.kind === "manual"
-          : true,
+          : level
+            ? term.kind === "level" && !isLevelName(term.value)
+            : true,
   );
   return (hit.length ? hit : terms).map(({ i }) => i);
 }

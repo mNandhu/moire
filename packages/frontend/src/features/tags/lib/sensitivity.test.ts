@@ -3,6 +3,8 @@ import {
   filterLabel,
   fromOption,
   hiddenCount,
+  isLevelName,
+  levelChoices,
   OFF,
   toOption,
   unknownHidden,
@@ -39,5 +41,20 @@ describe("sensitivity filter", () => {
   it("counts the unknown only while the filter is on", () => {
     expect(unknownHidden(state(null))).toBe(0);
     expect(unknownHidden(state("sensitive"))).toBe(5);
+  });
+});
+
+describe("level search terms", () => {
+  it("offers every level and unknown while the filter is off", () => {
+    expect(levelChoices(state(null))).toEqual(["general", "sensitive", "questionable", "explicit", "unknown"]);
+  });
+
+  it("offers only the levels the filter lets through", () => {
+    expect(levelChoices(state("sensitive"))).toEqual(["general", "sensitive"]);
+  });
+
+  it("knows a level's name in any case", () => {
+    expect(isLevelName("Unknown")).toBe(true);
+    expect(isLevelName("spicy")).toBe(false);
   });
 });

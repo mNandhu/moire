@@ -51,6 +51,40 @@ test("the header shield hides images above the level, and says so on a direct li
   }
 });
 
+test("the filter panel's Level buttons and a typed level: show only images of those levels", async ({ page, request }) => {
+  const sensitive = (await imageByPath(request, "frieren/frieren_31.png"))._id;
+  const questionable = (await imageByPath(request, "frieren/frieren_57.png"))._id;
+  await rate(request, sensitive, "sensitive");
+  await rate(request, questionable, "questionable");
+  const tiles = page.locator("[data-tile-index]");
+  const q = () => new URL(page.url()).searchParams.get("q");
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Show filters" }).click();
+    const levels = page.getByRole("dialog", { name: "Filters" }).getByRole("group", { name: "Level filter" });
+    await levels.getByRole("button", { name: /^Sensitive/ }).click();
+    await expect.poll(q).toBe("level:sensitive");
+    await expect(tiles).toHaveCount(1);
+    await levels.getByRole("button", { name: /^Questionable/ }).click();
+    await expect.poll(q).toBe("level:sensitive or level:questionable");
+    await expect(tiles).toHaveCount(2);
+    await expect(levels.getByRole("button", { name: /^Questionable/ })).toHaveAttribute("aria-pressed", "true");
+    await levels.getByRole("button", { name: /^Sensitive/ }).click();
+    await expect.poll(q).toBe("level:questionable");
+    await expect(tiles).toHaveCount(1);
+
+    // Typed, with NOT.
+    await page.goto(`/?q=${encodeURIComponent("(level:sensitive or level:questionable) -level:sensitive")}`);
+    await expect(tiles).toHaveCount(1);
+    // A name that is no level is refused, and said why.
+    await page.goto(`/?q=${encodeURIComponent("level:spicy")}`);
+    await expect(page.getByText(/A level is general, sensitive/)).toBeVisible();
+  } finally {
+    await rate(request, sensitive, "-");
+    await rate(request, questionable, "-");
+  }
+});
+
 test("the shield opens again straight after a change, while the lists still refetch", async ({ page, request }) => {
   await page.goto("/");
   const shield = page.getByRole("button", { name: "Sensitivity filter" });

@@ -28,6 +28,8 @@ export const TERM_KINDS = {
   model: { prefix: "model:", short: ["checkpoint", "ckpt"], label: "Checkpoint" },
   // A workflow family by its id; its row shows the name.
   workflow: { prefix: "workflow:", short: ["wf"], label: "Workflow" },
+  // The image's sensitivity level (or `unknown`).
+  level: { prefix: "level:", short: [], label: "Level" },
 } as const;
 export type TermKind = keyof typeof TERM_KINDS;
 
@@ -172,6 +174,10 @@ export function resolveTerm(t: Term, ctx: SearchContext = {}): Resolved {
       const wf = ctx.workflows?.find((w) => w.id === name) ?? ctx.workflows?.find((w) => spelledAs(w.name) === spelledAs(name));
       return wf ? { scope: { workflow: wf.id, workflowSig: undefined } } : { none: true };
     }
+    case "level":
+      // The server reads it in any case; one spelling, so a row for it
+      // isn't offered again.
+      return { term: term("level", lower) };
     default:
       return { term: t };
   }

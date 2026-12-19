@@ -15,6 +15,7 @@ import {
   rowTerm,
   typedKind,
 } from "@/features/tags/lib/searchTerms";
+import { levelLabel, type LevelTerm } from "@/features/tags/lib/sensitivity";
 import { term, termText } from "./query";
 
 export type SearchCharacter = { tag: string; names: readonly string[]; label: string; count: number };
@@ -34,6 +35,8 @@ export type GallerySources = {
   files?: readonly FileHit[];
   /** Images whose prompt holds the text (the prompt search), once in. */
   prompts?: readonly { snippet: string }[];
+  /** The levels a `level:` term can find (`levelChoices`). */
+  levels?: readonly LevelTerm[];
   /** Terms already chosen, not offered again. */
   selected: ReadonlySet<string>;
 };
@@ -83,6 +86,7 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
     if (kind === "library") return fresh(libraryRows(rest, src.libraries)).slice(0, MAX_ROWS);
     if (kind === "file") return fresh(fileRow(rest, src.files));
     if (kind === "promptText") return fresh(promptRow(rest, src.prompts));
+    if (kind === "level") return fresh(levelRows(rest, src.levels));
     const prefix = TERM_KINDS[kind].prefix;
     const ofKind = src.resources.filter((r) => r._id.startsWith(prefix));
     const rows = rest
@@ -100,9 +104,11 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
   const tags = src.tagRows.filter((t) => !charNames.has(norm(bare(t._id)))).map((t) => ({ ...t, source: "Tag" }));
   const exact = tags.length && norm(bare(tags[0]._id)) === norm(q) ? tags.slice(0, 1) : [];
   const libs = fresh(libraryRows(q, src.libraries)).slice(0, MAX_ROWS);
-  const res = fresh(
-    fuzzyRank(q, src.resources, (r) => r.label ?? r._id.slice(r._id.indexOf(":") + 1), MAX_ROWS).map((r) => withSource(r)),
-  );
+  const res = fresh([
+    ...fuzzyRank(q, src.resources, (r) => r.label ?? r._id.slice(r._id.indexOf(":") + 1), MAX_ROWS).map((r) => withSource(r)),
+    // A level only once its name is plain: `gen` is more likely a tag.
+    ...(norm(q).length >= LEVEL_MIN ? levelRows(q, src.levels) : []),
+  ]);
   const server = fresh([...fileRow(q, src.files), ...promptRow(q, src.prompts)]);
   const lay = (partial: TagSuggestion[]) => {
     const [shownChars, rest, shownLibs, shownRes] = shareRows(
@@ -116,6 +122,15 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
   // The partial match, unless the one tag it covers is listed anyway: then
   // it would only repeat that row.
   const partial = partialMatch(q, src.tags, charNames);
+  // `level` (or `lev`) typed bare: every level, ahead of rows that only
+  // match it loosely (`sleeveless`), unless something holds the text.
+  if (namesLevelKind(q)) {
+    const needle = norm(q);
+    const holds = (r: TagSuggestion) => norm(r.label ?? r._id.slice(r._id.indexOf(":") + 1)).includes(needle);
+    if (!partial && !chars.length && !libs.length && !res.some(holds) && !server.length) {
+      return [...fresh(levelRows("", src.levels)), ...lay([])].slice(0, MAX_ROWS);
+    }
+  }
   if (!partial || src.selected.has(partial.row._id)) return lay([]);
   if (partial.names.length === 1) {
     const without = lay([]);
@@ -207,6 +222,26 @@ function libraryRows(q: string, libraries: readonly SearchLibrary[]): TagSuggest
     // Names starting with it first, then as people count: 2 before 10.
     .sort((a, b) => starts(a) - starts(b) || a.name.localeCompare(b.name, undefined, { numeric: true }))
     .map((l) => ({ _id: RESOURCE_PREFIXES.library + l.name, count: l.count, source: TERM_KINDS.library.label, label: l.name }));
+}
+
+// Letters of a level's name typed before it is offered among the other rows.
+const LEVEL_MIN = 4;
+// Letters of the word `level` typed before it lists the levels.
+const LEVEL_KIND_MIN = 3;
+
+/** Whether `q` is the start of the word `level` (`lev`, `level`). */
+const namesLevelKind = (q: string) => {
+  const n = norm(q);
+  return n.length >= LEVEL_KIND_MIN && "level".startsWith(n);
+};
+
+/** The levels whose name starts with `q` (every one for an empty `q`), in
+ * level order. */
+function levelRows(q: string, levels: GallerySources["levels"]): TagSuggestion[] {
+  const needle = norm(q);
+  return (levels ?? [])
+    .filter((l) => l.startsWith(needle))
+    .map((l) => ({ _id: RESOURCE_PREFIXES.level + l, count: 0, source: TERM_KINDS.level.label, label: levelLabel(l) }));
 }
 
 /** "Prompts holding `q`", once the prompt search has found any: the

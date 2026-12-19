@@ -29,6 +29,29 @@ const src = (text: string, over: Partial<GallerySources> = {}): GallerySources =
 const ids = (text: string, over?: Partial<GallerySources>) => gallerySuggestions(text, src(text, over)).map((s) => s._id);
 
 describe("gallery search suggestions", () => {
+  const levels = ["general", "sensitive", "unknown"] as const;
+
+  it("lists the levels for `level:`, in level order, and a level by its name", () => {
+    expect(ids("level:", { levels })).toEqual(["level:general", "level:sensitive", "level:unknown"]);
+    expect(ids("level:s", { levels })).toEqual(["level:sensitive"]);
+    expect(ids("level:", { levels, selected: new Set(["level:general"]) })).toEqual(["level:sensitive", "level:unknown"]);
+    expect(ids("sensi", { levels })).toContain("level:sensitive");
+    // Too short to mean a level rather than a tag.
+    expect(ids("sen", { levels })).not.toContain("level:sensitive");
+  });
+
+  it("lists every level for the word `level`, ahead of loose matches", () => {
+    const loose: TagSuggestion[] = [{ _id: "any:sleeveless", count: 7 }];
+    const rows = gallerySuggestions("level", { ...src("level"), tags: loose, tagRows: loose, levels });
+    expect(rows.map((r) => r._id)).toEqual(["level:general", "level:sensitive", "level:unknown", "any:sleeveless"]);
+    expect(ids("lev", { levels }).slice(0, 3)).toEqual(["level:general", "level:sensitive", "level:unknown"]);
+    // Not when something holds the text.
+    const held: TagSuggestion[] = [{ _id: "any:level_up", count: 2 }];
+    expect(gallerySuggestions("level", { ...src("level"), tags: held, tagRows: held, levels }).map((r) => r._id)).not.toContain(
+      "level:general",
+    );
+  });
+
   it("leads with every tag holding the text, then the rest, each kind labelled", () => {
     const rows = gallerySuggestions("sakura", src("sakura"));
     expect(rows[0]).toMatchObject({ _id: "*sakura*", source: "Partial" });

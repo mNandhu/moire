@@ -46,6 +46,7 @@ PREFIXES: dict[str, str] = {
     "ckpt": "model",
     "workflow": "workflow",
     "wf": "workflow",
+    "level": "level",
 }
 # Each kind's prefix as the serializer writes it.
 KIND_PREFIX: dict[str, str] = {
@@ -61,6 +62,7 @@ KIND_PREFIX: dict[str, str] = {
     "library": "library",
     "model": "model",
     "workflow": "workflow",
+    "level": "level",
 }
 # Kinds that set a single gallery field rather than test an image: only as a
 # top-level AND term (the frontend lifts them out before sending).

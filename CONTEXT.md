@@ -280,8 +280,12 @@ belongs in this file.
   `manual:` or `prompt:` one source's tag, a pattern (`sakura*`; "every tag
   holding" a text is `*text*`), or `character:`, `lora:`, `embedding:`,
   `outfit:`, `file:` (the path inside the library, matched as the Ctrl/Cmd+K
-  image search matches it) and `in-prompt:` (text the positive prompt holds)
-  terms; a quoted value is literal (a name, never a prefixed tag id).
+  image search matches it), `in-prompt:` (text the positive prompt holds)
+  and `level:` (the image's sensitivity level, the one the Global
+  Sensitivity Filter reads: `general` .. `explicit`, or `unknown` for none
+  yet; the filter still caps what shows, and the filter panel's Level
+  buttons write one top-level `level:` group) terms; a quoted value is
+  literal (a name, never a prefixed tag id).
   Untagged (`no_tags`) with an `ai:` or `manual:` term every match needs
   is refused: it could match nothing. A character term matches any of the
   character's names (the backend resolves its aliases). `library:`, `model:`

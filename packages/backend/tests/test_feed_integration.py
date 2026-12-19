@@ -773,3 +773,37 @@ async def test_match_all_still_drives_by_a_rare_tag(client, seed):
     _lora("L1:both", "style")
     _lora("L1:lora", "style")
     assert await _ids(client, q="lake lora:style") == ["L1:both"]
+
+
+async def test_level_term_matches_the_level_the_filter_reads(client, seed, monkeypatch):
+    """`level:` tests the image's level: a rating picked by hand settles it,
+    else the AI's; `unknown` is an image with none yet. It combines like any
+    term, and the sensitivity filter still caps what shows."""
+    from moire.services.tags import sensitivity_filter
+
+    seed("L1:g", rating="general")
+    seed("L1:s", rating="sensitive")
+    seed("L1:q", rating="questionable", rating_manual=True)
+    seed("L1:none")
+    assert await _ids(client, q="level:sensitive") == ["L1:s"]
+    assert await _ids(client, q="level:Questionable") == ["L1:q"]
+    assert await _ids(client, q="level:unknown") == ["L1:none"]
+    assert set(await _ids(client, q="level:general or level:sensitive")) == {
+        "L1:g",
+        "L1:s",
+    }
+    # NOT keeps the unknown image: it has no level to be general.
+    assert set(await _ids(client, q="-level:general")) == {
+        "L1:s",
+        "L1:q",
+        "L1:none",
+    }
+    monkeypatch.setattr(sensitivity_filter, "_max", 1)
+    assert set(await _ids(client, q="-level:general")) == {"L1:s"}
+    assert await _ids(client, q="level:questionable") == []
+
+
+async def test_a_level_term_names_a_level(client, seed):
+    resp = await client.get("/images", params={"q": "level:spicy"})
+    assert resp.status_code == 422
+    assert "bad_level" in resp.text

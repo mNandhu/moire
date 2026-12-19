@@ -33,7 +33,8 @@ export type TermKind =
   | "in_prompt"
   | "library"
   | "model"
-  | "workflow";
+  | "workflow"
+  | "level";
 
 export type Term = { type: "term"; kind: TermKind; value: string };
 export type QueryNode =
@@ -63,6 +64,7 @@ const PREFIXES: Readonly<Record<string, TermKind>> = {
   ckpt: "model",
   workflow: "workflow",
   wf: "workflow",
+  level: "level",
 };
 
 /** Each kind's prefix as written back. */
@@ -79,6 +81,7 @@ export const KIND_PREFIX: Partial<Record<TermKind, string>> = {
   library: "library",
   model: "model",
   workflow: "workflow",
+  level: "level",
 };
 
 const SCOPE_KINDS: ReadonlySet<TermKind> = new Set(["library", "model", "workflow"]);

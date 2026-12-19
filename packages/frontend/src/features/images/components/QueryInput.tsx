@@ -8,6 +8,8 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { GALLERY } from "@/lib/shortcuts";
 import { formatTag } from "@/features/tags/lib/tags";
+import { levelChoices, levelLabel } from "@/features/tags/lib/sensitivity";
+import { useSensitivity } from "@/features/tags/lib/sensitivityQueries";
 import { groupLabel, groupOf } from "@/features/tags/lib/tagGroups";
 import { useTagGroups } from "@/features/tags/lib/queries";
 import { TagSuggestList } from "@/features/tags/components/TagSuggestList";
@@ -108,6 +110,8 @@ function termLabel(
       return { kind: "Checkpoint", name: t.value };
     case "workflow":
       return { kind: "Workflow", name: t.value };
+    case "level":
+      return { kind: "Level", name: levelLabel(t.value) };
     default:
       return { kind: groupOfTag(t.value), name: formatTag(t.value) };
   }
@@ -197,10 +201,12 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
   const serverPending =
     (fileText != null && (asked !== fileText || filesFetching)) ||
     (promptText != null && (askedPrompt !== promptText || promptsFetching));
+  const { data: sensitivity } = useSensitivity();
+  const levels = useMemo(() => levelChoices(sensitivity), [sensitivity]);
   const matches = useMemo(
     () =>
-      gallerySuggestions(typed, { tagRows: plain, tags: suggestions, resources, characters, libraries, files, prompts, selected }),
-    [typed, plain, suggestions, resources, characters, libraries, files, prompts, selected],
+      gallerySuggestions(typed, { tagRows: plain, tags: suggestions, resources, characters, libraries, files, prompts, levels, selected }),
+    [typed, plain, suggestions, resources, characters, libraries, files, prompts, levels, selected],
   );
   const [folded, setFolded] = useLocalPref<string[]>("moire.gallery.searchFolded", []);
   const grouped = useMemo(() => bySource(matches), [matches]);

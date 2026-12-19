@@ -38,6 +38,8 @@ describe("resolving typed terms", () => {
 
   it("spells a lora, character or checkpoint as the library does", () => {
     expect(resolveTerm(term("lora", "nahidaxl"), ctx)).toEqual({ term: term("lora", "NahidaXL") });
+    // A level in one spelling, so its row isn't offered again.
+    expect(resolveTerm(term("level", "Sensitive"), ctx)).toEqual({ term: term("level", "sensitive") });
     expect(resolveTerm(term("character", "Hu_Tao"), ctx)).toEqual({ term: term("character", "hu_tao_(genshin_impact)") });
     expect(resolveTerm(term("model", "PONYxl.safetensors"), ctx)).toEqual({ scope: { model: "ponyXL.safetensors" } });
   });

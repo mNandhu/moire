@@ -9,6 +9,9 @@ import { SizeFilter } from "./SizeFilter";
 import { MadeFilter } from "./MadeFilter";
 import { TagSearchInput } from "@/features/tags/components/TagSearchInput";
 import { term, termsOf, withTerm } from "@/features/images/lib/query";
+import { queryLevels, withLevels } from "@/features/images/lib/levelQuery";
+import { levelChoices, levelLabel } from "@/features/tags/lib/sensitivity";
+import { useSensitivity } from "@/features/tags/lib/sensitivityQueries";
 
 /** The loras and embeddings the query already names. */
 function namedIn(q: string) {
@@ -61,6 +64,38 @@ export function ActiveFilterChips({
           Clear all
         </Button>
       )}
+    </div>
+  );
+}
+
+/** One button per sensitivity level the filter lets through: the gallery
+ * shows the images of any level pressed (a `level:` group in the query). */
+function LevelFilter({ filters, setFilters }: { filters: Filters; setFilters: (f: Filters) => void }) {
+  const { data } = useSensitivity();
+  const choices = levelChoices(data);
+  const on = queryLevels(filters.q);
+  return (
+    <div className="md:col-span-3">
+      <div className="text-xs font-medium text-muted mb-1.5">Level</div>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Level filter">
+        {choices.map((level) => {
+          const pressed = on.includes(level);
+          return (
+            <Button
+              key={level}
+              type="button"
+              variant="secondary"
+              active={pressed}
+              aria-pressed={pressed}
+              onClick={() =>
+                setFilters({ ...filters, q: withLevels(filters.q, pressed ? on.filter((l) => l !== level) : [...on, level]) })
+              }
+            >
+              {levelLabel(level)}
+            </Button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -141,6 +176,7 @@ export function GalleryFilterPanel({
           </div>
         </div>
         <MadeFilter filters={filters} setFilters={setFilters} />
+        <LevelFilter filters={filters} setFilters={setFilters} />
       </div>
 
       {/* Generation-metadata search */}

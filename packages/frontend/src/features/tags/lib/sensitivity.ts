@@ -63,3 +63,23 @@ export function hiddenCount(state: SensitivityState | undefined): number {
 export function unknownHidden(state: SensitivityState | undefined): number {
   return state?.counts && state.max_level !== null ? state.counts.unknown : 0;
 }
+
+/** What a `level:` search term names: a level, or `unknown` (none yet).
+ * Mirrors the backend's feed.LEVEL_TERMS. */
+const LEVEL_TERMS = [...RATINGS, "unknown"] as const;
+export type LevelTerm = (typeof LEVEL_TERMS)[number];
+
+export function isLevelName(s: string): s is LevelTerm {
+  return (LEVEL_TERMS as readonly string[]).includes(s.toLowerCase());
+}
+
+/** The levels a `level:` term can find under the filter: those up to its
+ * maximum (unknown images are hidden while it is on), every one while it is
+ * off. No counts: the filter's are the whole server's, not the view's. Pure. */
+export function levelChoices(state: SensitivityState | undefined): LevelTerm[] {
+  const max = state?.max_level ?? null;
+  return max === null ? [...LEVEL_TERMS] : LEVEL_TERMS.slice(0, RATINGS.indexOf(max) + 1);
+}
+
+/** A level's name as a label: "Sensitive", "Unknown". */
+export const levelLabel = (level: string): string => level.charAt(0).toUpperCase() + level.slice(1).toLowerCase();

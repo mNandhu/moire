@@ -31,6 +31,7 @@ from . import (
     visibility as image_visibility,
 )
 from ..tags import index as tag_index, kinds as tag_kinds
+from ..tags import sensitivity as tag_sensitivity
 from ..metadata import workflow_family
 from ..characters.outfit_wear import wear_condition
 from ..tags.names import canonical_name
@@ -220,6 +221,20 @@ class FeedFilter:
             raise FeedFilterError("search query: untagged_has_tag")
 
 
+# What `level:` takes: a level's name, or `unknown` (no level yet).
+LEVEL_TERMS = (*tag_sensitivity.LEVELS, "unknown")
+
+
+def _level_cond(value: str):
+    """`level:value`: the image's level (the one the sensitivity filter
+    reads) is that one; `unknown`, it has none yet."""
+    level = image_visibility.image_level()
+    name = value.lower()
+    if name == "unknown":
+        return level.is_(None)
+    return level == tag_sensitivity.LEVEL_OF[name]
+
+
 def _parse_query(text: str) -> query_lang.Node | None:
     """``text`` parsed, every term checked as its kind needs."""
     try:
@@ -236,6 +251,8 @@ def _parse_query(text: str) -> query_lang.Node | None:
             raise FeedFilterError("search query: empty file name")
         if term.kind == "in_prompt" and not image_search.prompt_needle(term.value):
             raise FeedFilterError("search query: empty prompt text")
+        if term.kind == "level" and term.value.lower() not in LEVEL_TERMS:
+            raise FeedFilterError("search query: bad_level")
     return node
 
 
@@ -306,6 +323,8 @@ def _term_cond(f: FeedFilter, term: query_lang.Term):
         return image_search.name_matches(term.value)
     if kind == "in_prompt":
         return image_search.prompt_matches(term.value)
+    if kind == "level":
+        return _level_cond(term.value)
     raise FeedFilterError(f"search query: {kind} is not a search term")
 
 
