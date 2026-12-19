@@ -79,3 +79,35 @@ def test_bundle_only_replaces_with_a_valid_first_tag():
         {"before": "", "after": "stars"},
         {"before": "", "after": "moon"},
     ]
+
+
+def test_recommendations_use_distinct_library_ids_and_preserve_other_slots(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from moire.services.llm import recommend
+
+    rows = [{"tag": "first"}, {"tag": "second"}, {"tag": "third"}]
+    monkeypatch.setattr(recommend, "candidates", AsyncMock(return_value=rows))
+    monkeypatch.setattr(
+        recommend.client,
+        "chat_json",
+        AsyncMock(
+            return_value={
+                "picks": [
+                    {"id": i, "reason": "Matches the pose"} for i in [2, 2, 99, 1, 3]
+                ]
+            }
+        ),
+    )
+    original = ["keep", "replace"]
+    results = asyncio.run(recommend.recommend(Mock(), "scene", [], original, 2, 3, []))
+    assert [r["characters"] for r in results] == [
+        ["keep", "second"],
+        ["keep", "first"],
+        ["keep", "third"],
+    ]
+    assert all(r["reason"] and not r["changes"] for r in results)
+    assert original == ["keep", "replace"]
+    single = asyncio.run(recommend.recommend(Mock(), "scene", [], [], 1, 1, []))
+    assert len(single) == 1 and single[0]["characters"] == ["second"]

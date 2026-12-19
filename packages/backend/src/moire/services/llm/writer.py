@@ -17,6 +17,7 @@ from typing import Any
 
 
 from . import client
+from .recommend import recommend
 from .tools import SPECS as TOOL_SPECS, Session
 from ..characters import attire, pages
 from ..library import storage_fs
@@ -289,6 +290,7 @@ EDIT_SCHEMA = {
                 "additionalProperties": False,
             },
         },
+        "recommend_slot": {"type": "integer"},
         "swaps": {
             "type": "array",
             "items": {
@@ -299,7 +301,7 @@ EDIT_SCHEMA = {
             },
         },
     },
-    "required": ["changes", "swaps"],
+    "required": ["changes", "swaps", "recommend_slot"],
     "additionalProperties": False,
 }
 
@@ -321,6 +323,10 @@ async def edit(
         {
             "role": "system",
             "content": (
+                "If asked to suggest, choose or find a better character for the scene, set recommend_slot "
+                "to the 1-based slot to replace (1 for an empty cast or unspecified slot). Leave swaps empty "
+                "and changes empty unless the user also explicitly requests scene edits. For all other requests "
+                "including a named replacement, set recommend_slot to 0. "
                 "Make only the requested changes to the editable anime prompt. Return a minimal list of changes. "
                 "Each before is one exact editable tag, or empty for an addition. Each after is one real lowercase "
                 "Danbooru tag with underscores, or empty for removal. Use a single replacement for a swap. For additions use a separate change with empty before for each new tag. "
@@ -344,9 +350,15 @@ async def edit(
             messages,
             schema=EDIT_SCHEMA,
             name="edit_prompt",
-            hint='{"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}]}',
+            hint='{"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}],"recommend_slot":0}',
             temperature=0.2 if variants == 1 else 0.7,
         )
+        slot = out.get("recommend_slot", 0)
+        if type(slot) is int and slot > 0:
+            return {
+                "slot": slot,
+                "changes": validated_changes(out.get("changes", []), tags, g),
+            }
         cast = characters
         swaps = out.get("swaps")
         if swaps:
@@ -356,7 +368,19 @@ async def edit(
             "characters": cast,
         }
 
-    return {"variants": await asyncio.gather(*(proposal() for _ in range(variants)))}
+    proposals = await asyncio.gather(*(proposal() for _ in range(variants)))
+    request = next((p for p in proposals if "slot" in p), None)
+    if request:
+        proposals = await recommend(
+            cfg,
+            messages[1]["content"],
+            tags,
+            characters,
+            request["slot"],
+            variants,
+            request["changes"],
+        )
+    return {"variants": proposals}
 
 
 def validated_changes(

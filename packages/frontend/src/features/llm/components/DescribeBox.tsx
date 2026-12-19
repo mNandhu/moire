@@ -261,10 +261,10 @@ export function DescribeBox({
             {stale ? "Prompt or layers changed. Preview again." : "Review changes before applying."}
             <button type="button" aria-label="Dismiss" onClick={() => patch.reset()}><X size={14} /></button>
           </div>
-          {!stale && patch.data.variants.map(({ changes, characters }, i) => {
+          {!stale && patch.data.variants.map(({ changes, characters, reason }, i) => {
             const next = applyChanges(prompt, changes);
             const swaps = characters.flatMap((after, index) =>
-              after === form.characters[index] ? [] : [{ before: form.characters[index], after }],
+              after === form.characters[index] ? [] : [{ before: form.characters[index] ?? "", after }],
             );
             return (
               <div key={i} className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
@@ -273,10 +273,11 @@ export function DescribeBox({
                   {swaps.map(({ before, after }) => (
                     <div key={before} className="flex flex-wrap items-center gap-2">
                       <UserRound size={14} /> Character
-                      <del className="text-red-300">{formatTag(before)}</del> →
+                      {before ? <><del className="text-red-300">{formatTag(before)}</del> →</> : "+"}
                       <span className="text-emerald-300">{formatTag(after)}</span>
                     </div>
                   ))}
+                  {reason && <span className="text-muted">{reason}</span>}
                   {changes.map(({ before, after }, j) => (
                     <div key={j} className="flex min-w-0 flex-wrap items-center gap-1">
                       {before && <del className="text-red-300">− {formatTag(before)}</del>}

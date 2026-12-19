@@ -138,6 +138,6 @@ export function termsText(terms: readonly Term[]): string {
 export function useEditPrompt() {
   return useMutation({
     mutationFn: (body: { text: string; current: string; tags: string[]; layers: string; characters: string[]; variants: number }) =>
-      apiJson<{ variants: { changes: import("./promptChanges").Change[]; characters: string[] }[] }>("/api/v1/llm/edit", "POST", body),
+      apiJson<{ variants: { changes: import("./promptChanges").Change[]; characters: string[]; reason?: string }[] }>("/api/v1/llm/edit", "POST", body),
   });
 }
