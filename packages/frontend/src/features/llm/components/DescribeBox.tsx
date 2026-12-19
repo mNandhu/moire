@@ -252,35 +252,36 @@ export function DescribeBox({
               after === form.characters[index] ? [] : [{ before: form.characters[index], after }],
             );
             return (
-              <div key={i} className="space-y-2 border-t border-line pt-2">
-                {(patch.data?.variants.length ?? 0) > 1 && <div className="text-xs text-muted">Option {i + 1}</div>}
-                {swaps.map(({ before, after }) => (
-                  <div key={before} className="flex flex-wrap items-center gap-2">
-                    <UserRound size={14} /> Character
-                    <del className="text-red-300">{formatTag(before)}</del> →
-                    <span className="text-emerald-300">{formatTag(after)}</span>
-                  </div>
-                ))}
-                {changes.map(({ before, after }, j) => (
-                  <div key={j} className="flex flex-wrap gap-2">
-                    {before && <del className="text-red-300">− {formatTag(before)}</del>}
-                    {before && after && <span>→</span>}
-                    {after && <ins className="text-emerald-300 no-underline">+ {formatTag(after)}</ins>}
-                  </div>
-                ))}
-                {next === prompt && !swaps.length ? <span>No applicable changes.</span> : (
-                  <>
-                    {next !== prompt && <div className="whitespace-pre-wrap break-words text-xs text-faint">{next}</div>}
-                    <Button size="sm" variant="primary" onClick={() => {
-                      setForm((f) => {
-                        if (f.prompt !== prompt || JSON.stringify(f.characters) !== JSON.stringify(form.characters)) return f;
-                        const updated = { ...f, prompt: next };
-                        return swaps.length ? setCharacters(updated, characters) : updated;
-                      });
-                      patch.reset();
-                      setText("");
-                    }}><Check size={14} /> Apply changes</Button>
-                  </>
+              <div key={i} className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+                <div className="min-w-0 flex-[1_1_16rem] space-y-2 break-words">
+                  {(patch.data?.variants.length ?? 0) > 1 && <div className="text-xs text-muted">Option {i + 1}</div>}
+                  {swaps.map(({ before, after }) => (
+                    <div key={before} className="flex flex-wrap items-center gap-2">
+                      <UserRound size={14} /> Character
+                      <del className="text-red-300">{formatTag(before)}</del> →
+                      <span className="text-emerald-300">{formatTag(after)}</span>
+                    </div>
+                  ))}
+                  {changes.map(({ before, after }, j) => (
+                    <div key={j} className="flex flex-wrap gap-2">
+                      {before && <del className="text-red-300">− {formatTag(before)}</del>}
+                      {before && after && <span>→</span>}
+                      {after && <ins className="text-emerald-300 no-underline">+ {formatTag(after)}</ins>}
+                    </div>
+                  ))}
+                  {next !== prompt && <div className="whitespace-pre-wrap text-xs text-faint">{next}</div>}
+                  {next === prompt && !swaps.length && <span>No applicable changes.</span>}
+                </div>
+                {(next !== prompt || swaps.length > 0) && (
+                  <Button className="ml-auto shrink-0" size="sm" variant="primary" onClick={() => {
+                    setForm((f) => {
+                      if (f.prompt !== prompt || JSON.stringify(f.characters) !== JSON.stringify(form.characters)) return f;
+                      const updated = { ...f, prompt: next };
+                      return swaps.length ? setCharacters(updated, characters) : updated;
+                    });
+                    patch.reset();
+                    setText("");
+                  }}><Check size={14} /> Apply changes</Button>
                 )}
               </div>
             );
