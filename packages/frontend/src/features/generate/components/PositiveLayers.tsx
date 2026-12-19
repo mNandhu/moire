@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { AppliedEditContext, type AppliedEdit } from "../lib/appliedEdit";
+import { useEffect, useMemo, useState } from "react";
 import { DescribeBox } from "@/features/llm/components/DescribeBox";
 import { Link } from "react-router-dom";
 import { BookA, Eraser } from "lucide-react";
@@ -6,7 +7,8 @@ import { Badge, Button, Card, Tooltip } from "@/components/ui";
 import { CharacterLayer } from "./CharacterBlock";
 import { StyleLayer } from "./StyleLayer";
 import { PromptRepeats } from "./PromptRepeats";
-import { PromptInput } from "./PromptInput";
+import { promptTerms } from "../lib/prompt/promptOutline";
+import { PromptInput, type PromptFlash } from "./PromptInput";
 import { AddLayer, EmbeddingLayer, LayerRow, NegativeLayer, PresetControl, TextLayer } from "./Layers";
 import { PromptBoard, type BoardLayer } from "./PromptBoard";
 import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
@@ -38,6 +40,7 @@ export function PositiveLayers({
   rejected,
   rejectedLoras,
   promptEditor,
+  onFlash,
   boardLayers,
   boardGlow,
   setupLink,
@@ -56,6 +59,7 @@ export function PositiveLayers({
   rejected: NodeError[] | null;
   rejectedLoras: Set<string>;
   promptEditor: React.ReactNode;
+  onFlash: (flash: PromptFlash) => void;
   boardLayers: BoardLayer[];
   boardGlow: number | null;
   setupLink: { text: string; to: string } | undefined;
@@ -64,6 +68,12 @@ export function PositiveLayers({
   addingCharacter: boolean;
   setAddingCharacter: (adding: boolean) => void;
 }) {
+  const [applied, setApplied] = useState<AppliedEdit | null>(null);
+  useEffect(() => {
+    if (!applied) return;
+    const timer = setTimeout(() => setApplied(null), 2400);
+    return () => clearTimeout(timer);
+  }, [applied]);
   const set = <K extends keyof GenerateForm>(k: K, v: GenerateForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   const addCharacter = form.characters.length < MAX_CHARACTERS ? () => setAddingCharacter(true) : undefined;
   // Repeated tags and stray commas, taken out in one click (Ctrl+Z brings them back).
@@ -75,6 +85,7 @@ export function PositiveLayers({
   const aliases = useMemo(() => swapAliases(form.prompt, places), [form.prompt, places]);
   const aliasTitle = aliasSwapWords(aliases);
   return (
+    <AppliedEditContext.Provider value={applied}>
     <div className="flex flex-col" aria-label="Positive prompt">
       {form.blocks.map((blk, i) => (
         <div key={"id" in blk ? blk.id : blk.kind}>
@@ -145,7 +156,14 @@ export function PositiveLayers({
                   </Button>
                 )}
               </div>
-              <DescribeBox layers={boardLayers} form={form} setForm={setForm} />
+              <DescribeBox layers={boardLayers} form={form} setForm={setForm} onApply={(next, changes) => {
+                const key = Date.now();
+                const added = changes.map((c) => c.after).filter(Boolean);
+                const removed = changes.map((c) => c.before).filter(Boolean);
+                setApplied({ key, added, removed });
+                const ranges = promptTerms(next).filter((t) => !t.inEdit && t.kind === "tag" && added.includes(t.name));
+                onFlash({ key, ranges, added: true });
+              }} />
               {promptEditor}
               <PromptBoard
                 prompt={form.prompt}
@@ -234,5 +252,6 @@ export function PositiveLayers({
         />
       </NegativeLayer>
     </div>
+    </AppliedEditContext.Provider>
   );
 }

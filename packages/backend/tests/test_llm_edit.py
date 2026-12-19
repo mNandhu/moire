@@ -40,3 +40,42 @@ def test_swap_resolves_library_name_without_reordering_other_slots():
         "hestia_(danmachi)",
     ]
     assert original[1] == "nahida_(genshin_impact)"
+
+
+def test_bundled_additions_keep_source_and_filter_each_tag():
+    vocab = Mock()
+    vocab.boilerplate.side_effect = lambda tag: tag == "masterpiece"
+    vocab.status.side_effect = lambda tag: {
+        "tag": tag,
+        "status": "unknown" if tag == "invented" else "known",
+    }
+    changes = [
+        {
+            "before": "soft_lighting",
+            "after": "soft_lighting, smile, cinematic_lighting",
+        },
+        {"before": "forest", "after": "wind, forest, smile, invented, masterpiece"},
+        {"before": "", "after": "rain, wind, ,"},
+    ]
+    assert validated_changes(changes, ["soft_lighting", "forest"], vocab) == [
+        {"before": "", "after": tag}
+        for tag in ["smile", "cinematic_lighting", "wind", "rain"]
+    ]
+
+
+def test_bundle_only_replaces_with_a_valid_first_tag():
+    vocab = Mock()
+    vocab.boilerplate.return_value = False
+    vocab.status.side_effect = lambda tag: {
+        "tag": tag,
+        "status": "unknown" if tag == "invented" else "known",
+    }
+    changes = [
+        {"before": "daytime", "after": "night, stars"},
+        {"before": "forest", "after": "invented, moon"},
+    ]
+    assert validated_changes(changes, ["daytime", "forest"], vocab) == [
+        {"before": "daytime", "after": "night"},
+        {"before": "", "after": "stars"},
+        {"before": "", "after": "moon"},
+    ]

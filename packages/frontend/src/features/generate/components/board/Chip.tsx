@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
 import { Undo2, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Cover, Placed } from "@/features/generate/lib/promptBoard";
@@ -20,6 +22,7 @@ export function Chip({
   onRemove?: () => void;
   swap?: { label: string; run: () => void };
 }) {
+  const applied = useContext(AppliedEditContext);
   const label = term.kind === "lora" ? term.name.replace(/^<lora:|>$/g, "").split(":")[0] : term.written;
   const alias = !!term.place?.alias_of;
   return (
@@ -29,6 +32,7 @@ export function Chip({
         className={cn(
           "inline-flex cursor-default items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs outline-none",
           term.dropped ? "border-line/60 text-faint line-through" : TONE[term.box],
+          applied?.added.includes(term.name) && "edit-added",
           alias && "border-dashed border-amber-400/70",
           repeated && "ring-1 ring-amber-400/70",
         )}

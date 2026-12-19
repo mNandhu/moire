@@ -323,7 +323,7 @@ async def edit(
             "content": (
                 "Make only the requested changes to the editable anime prompt. Return a minimal list of changes. "
                 "Each before is one exact editable tag, or empty for an addition. Each after is one real lowercase "
-                "Danbooru tag with underscores, or empty for removal. Use a single replacement for a swap. "
+                "Danbooru tag with underscores, or empty for removal. Use a single replacement for a swap. For additions use a separate change with empty before for each new tag. "
                 "Omit unchanged tags. For an explicit character replacement use swaps only for the character: "
                 "give the selected slot number and the new name as written by the user. With one selected character, "
                 "'change to NAME' replaces slot 1. Never put character names in changes. Do not change identity or "
@@ -376,22 +376,33 @@ def validated_changes(
         before, after = before.strip(), after.strip()
         if before and (before in used or tags.count(before) != 1):
             continue
-        if after:
-            st = g.status(after)
-            after = st["tag"]
+        if not after:
+            if before:
+                used.add(before)
+                result.append({"before": before, "after": ""})
+            continue
+
+        # Gemma sometimes appends several tags to an existing one. A repeated
+        # source anywhere in the bundle means keep it (including its weight).
+        parts = [g.status(raw.strip()) for raw in after.split(",") if raw.strip()]
+        keep = any(part["tag"] == before for part in parts)
+        for index, part in enumerate(parts):
+            tag = part["tag"]
             if (
-                st["status"] == "unknown"
-                or "," in after
-                or after in present
-                or g.boilerplate(after)
-                or not sensitivity_filter.allowed(after)
+                part["status"] == "unknown"
+                or not tag
+                or "," in tag
+                or tag in present
+                or g.boilerplate(tag)
+                or not sensitivity_filter.allowed(tag)
             ):
                 continue
-            present.add(after)
-        elif not before:
-            continue
-        used.add(before)
-        result.append({"before": before, "after": after})
+            # Never promote an extra addition to a rejected replacement.
+            source = before if index == 0 and not keep else ""
+            if source:
+                used.add(source)
+            present.add(tag)
+            result.append({"before": source, "after": tag})
     return result
 
 

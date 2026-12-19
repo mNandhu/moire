@@ -183,3 +183,25 @@ body {
     opacity: 0.6;
   }
 }
+
+.edit-added {
+  box-shadow: 0 0 0 1px #34d399;
+  background-color: rgb(52 211 153 / 18%);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .edit-added { animation: edit-added 2.4s ease-out forwards; }
+  .edit-removed { animation: edit-removed 2.4s ease-in forwards; }
+}
+
+@keyframes edit-added {
+  55% { box-shadow: 0 0 0 1px #34d399; background-color: rgb(52 211 153 / 18%); }
+  to { box-shadow: 0 0 0 1px transparent; background-color: transparent; }
+}
+
+@keyframes edit-removed {
+  65% { opacity: 1; }
+  to { opacity: 0; }
+}

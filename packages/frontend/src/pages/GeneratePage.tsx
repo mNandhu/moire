@@ -501,6 +501,7 @@ export default function GeneratePage() {
               rejected={rejected}
               rejectedLoras={flagged.loras}
               promptEditor={promptEditor}
+              onFlash={setFlash}
               boardLayers={boardLayers}
               boardGlow={boardGlow}
               setupLink={setupLink}

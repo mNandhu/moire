@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
+import { useContext, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeftRight, ArrowUpRight, Ban, CircleAlert, Pencil, UserRound, X } from "lucide-react";
 import { Button, Card } from "@/components/ui";
@@ -75,6 +76,7 @@ function CharacterRow({
   const [editing, setEditing] = useState(false);
   const { data: everyone } = useCharacters();
   const entry = useMemo(() => everyone?.find((c) => c.tag === value) ?? null, [everyone, value]);
+  const applied = useContext(AppliedEditContext);
   const recipeState = useRecipe(value);
   const { data: recipe, error } = recipeState;
   const genderPatch = useRecipePatch(value ?? "");
@@ -111,7 +113,7 @@ function CharacterRow({
           align="left"
           taken={taken}
           trigger={() => (
-            <span className="group/pick -mx-1 inline-flex items-center gap-2.5 rounded-md px-1 py-0.5 hover:bg-line/60">
+            <span className={cn("group/pick -mx-1 inline-flex items-center gap-2.5 rounded-md px-1 py-0.5 hover:bg-line/60", value && applied?.added.includes(value) && "edit-added")}>
               {entry ? (
                 <CharacterAvatar
                   src={entry.thumb_url}

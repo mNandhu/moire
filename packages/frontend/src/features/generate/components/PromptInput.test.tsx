@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { PromptInput } from "./PromptInput";
@@ -42,4 +42,24 @@ describe("PromptInput weight keys", () => {
     fireEvent.keyDown(box, { key: "ArrowUp" });
     expect(onChange).toHaveBeenCalledTimes(2);
   });
+});
+
+it("briefly outlines just the applied tag without changing the prompt", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  try {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PromptInput label="Prompt" value="forest, night" onChange={vi.fn()} suggestions={[]} embeddings={[]}
+          flash={{ key: 1, added: true, ranges: [{ start: 8, end: 13 }] }} />
+      </QueryClientProvider>,
+    );
+    expect(container.querySelector(".edit-added")?.textContent).toBe("night");
+    act(() => vi.advanceTimersByTime(2400));
+    expect(container.querySelector(".edit-added")).toBeNull();
+    expect(container.querySelector("textarea")?.value).toBe("forest, night");
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

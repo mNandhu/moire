@@ -15,7 +15,7 @@ export type PromptMark = { start: number; end: number; reason: string };
 
 /** Words the app just wrote into the prompt: lit up and fading (a new `key`
  * replays it), with an optional note at the first of them for a while. */
-export type PromptFlash = { key: number; ranges: readonly { start: number; end: number }[]; note?: ReactNode };
+export type PromptFlash = { key: number; added?: boolean; ranges: readonly { start: number; end: number }[]; note?: ReactNode };
 
 // How long a flash's note stays up.
 const NOTE_MS = 5000;
@@ -222,7 +222,7 @@ export function usePromptMarks({
               <span
                 key={flashing?.key}
                 ref={i === firstLit ? flashRef : undefined}
-                className="rounded-sm animate-written-glow"
+                className={cn("rounded-sm", current?.added ? "edit-added" : "animate-written-glow")}
               >
                 {value.slice(m.start, m.end)}
               </span>

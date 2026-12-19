@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Check, Columns3, FilePenLine, GitCompareArrows, Loader2, Sparkles, UserRound, X } from "lucide-react";
+import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
+import { useContext, useState } from "react";
+import { Check, ChevronDown, Columns3, FilePenLine, GitCompareArrows, Loader2, Sparkles, UserRound, X } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
@@ -10,7 +11,7 @@ import type { GenerateForm } from "@/features/generate/lib/generateForm";
 import { setCharacters } from "@/features/generate/lib/composerEdits";
 import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
 import type { BoardLayer } from "@/features/generate/lib/promptBoard";
-import { applyChanges, editContext } from "../lib/promptChanges";
+import { applyChanges, editContext, type Change } from "../lib/promptChanges";
 import { useEditPrompt, termsText, useLlmStatus, useWritePrompt, type Term, type Written } from "../lib/llmApi";
 
 const STATUS_CLS: Record<Term["status"], string> = {
@@ -120,16 +121,20 @@ function RemixThumb({ image }: { image: string }) {
 export function DescribeBox({
   form,
   layers,
+  onApply,
   setForm,
 }: {
   form: GenerateForm;
   layers: BoardLayer[];
+  onApply: (next: string, changes: Change[]) => void;
   setForm: React.Dispatch<React.SetStateAction<GenerateForm>>;
 }) {
   const { data: status } = useLlmStatus();
+  const applied = useContext(AppliedEditContext);
   const patch = useEditPrompt();
   const write = useWritePrompt();
   const [text, setText] = useState("");
+  const [expanded, setExpanded] = useState<number | null>(null);
   const [edit, setEdit] = useState(false);
   if (!status || !status.configured || !status.ok) return null;
   const remix = form.remix?.image;
@@ -143,6 +148,7 @@ export function DescribeBox({
   const submit = (variants: number) => {
     if (!text.trim() || request.isPending) return;
     if (context) {
+      setExpanded(null);
       patch.mutate({ ...context, characters: form.characters, text: text.trim(), variants });
       return;
     }
@@ -161,6 +167,7 @@ export function DescribeBox({
       const cast = [...f.characters, ...characters.filter((c) => !f.characters.includes(c))].slice(0, MAX_CHARACTERS);
       return setCharacters({ ...f, prompt: next }, cast);
     });
+    if (!remix && (canEdit || words.trim() || characters.length)) setEdit(true);
     write.reset();
   };
   return (
@@ -239,6 +246,14 @@ export function DescribeBox({
           </Button>
         </div>
       </div>
+      {applied && applied.removed.length > 0 && !request.data && (
+        <div key={applied.key} role="status" className="edit-removed flex flex-wrap items-center gap-1.5 text-xs text-red-300">
+          Removed
+          {applied.removed.map((tag) => (
+            <del key={tag} className="rounded border border-red-400/50 bg-red-400/10 px-1.5 py-0.5">{formatTag(tag)}</del>
+          ))}
+        </div>
+      )}
       {request.error && <div className="text-xs text-red-300">{errorText(request.error)}</div>}
       {editing && patch.data && (
         <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
@@ -253,8 +268,8 @@ export function DescribeBox({
             );
             return (
               <div key={i} className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
-                <div className="min-w-0 flex-[1_1_16rem] space-y-2 break-words">
-                  {(patch.data?.variants.length ?? 0) > 1 && <div className="text-xs text-muted">Option {i + 1}</div>}
+                <div className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-3 gap-y-1 break-words text-xs">
+                  {(patch.data?.variants.length ?? 0) > 1 && <div className="whitespace-nowrap text-muted">Option {i + 1}</div>}
                   {swaps.map(({ before, after }) => (
                     <div key={before} className="flex flex-wrap items-center gap-2">
                       <UserRound size={14} /> Character
@@ -263,15 +278,25 @@ export function DescribeBox({
                     </div>
                   ))}
                   {changes.map(({ before, after }, j) => (
-                    <div key={j} className="flex flex-wrap gap-2">
+                    <div key={j} className="flex min-w-0 flex-wrap items-center gap-1">
                       {before && <del className="text-red-300">− {formatTag(before)}</del>}
                       {before && after && <span>→</span>}
                       {after && <ins className="text-emerald-300 no-underline">+ {formatTag(after)}</ins>}
                     </div>
                   ))}
-                  {next !== prompt && <div className="whitespace-pre-wrap text-xs text-faint">{next}</div>}
                   {next === prompt && !swaps.length && <span>No applicable changes.</span>}
                 </div>
+                {next !== prompt && (
+                  <Button
+                    size="iconSm"
+                    variant="ghost"
+                    aria-label={expanded === i ? "Hide full prompt" : "Show full prompt"}
+                    aria-expanded={expanded === i}
+                    onClick={() => setExpanded(expanded === i ? null : i)}
+                  >
+                    <ChevronDown size={15} className={cn(expanded === i && "rotate-180")} />
+                  </Button>
+                )}
                 {(next !== prompt || swaps.length > 0) && (
                   <Button className="ml-auto shrink-0" size="sm" variant="primary" onClick={() => {
                     setForm((f) => {
@@ -279,9 +304,13 @@ export function DescribeBox({
                       const updated = { ...f, prompt: next };
                       return swaps.length ? setCharacters(updated, characters) : updated;
                     });
+                    onApply(next, [...changes, ...swaps]);
                     patch.reset();
                     setText("");
-                  }}><Check size={14} /> Apply changes</Button>
+                  }}><Check size={14} /> Apply</Button>
+                )}
+                {expanded === i && next !== prompt && (
+                  <div className="min-w-0 basis-full whitespace-pre-wrap break-words text-xs text-muted">{next}</div>
                 )}
               </div>
             );
