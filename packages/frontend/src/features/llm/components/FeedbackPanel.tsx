@@ -1,0 +1,249 @@
+import React from "react";
+import { ArrowDown, ArrowUp, Minus, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { errorText } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { formatTag } from "@/features/tags/lib/tags";
+import { TabActions, TAB_ACTION } from "@/features/images/components/viewer/TabActions";
+import { useFeedback, useFeedbackReady, useFeedbackRun, type Feedback } from "../lib/llmApi";
+
+/** The adherence bar's parts, in reading order. */
+const PARTS = [
+  { id: "tagger", label: "seen by the tagger", bar: "bg-brand-400", dot: "bg-brand-400" },
+  { id: "llm", label: "tagger missed", bar: "bg-emerald-400", dot: "bg-emerald-400" },
+  { id: "partial", label: "partly there", bar: "bg-sky-400", dot: "bg-sky-400" },
+  { id: "absent", label: "missing", bar: "bg-amber-400", dot: "bg-amber-400" },
+] as const;
+
+// Style and mood words (cinematic, chiaroscuro) the LLM leaves unjudged stay
+// out of the count: nothing in a picture says yes or no to them.
+function counts(fb: Feedback): Record<(typeof PARTS)[number]["id"], number> {
+  const by = (v: string) => fb.missed.filter((m) => m.verdict === v).length;
+  return {
+    tagger: fb.matched.length,
+    llm: by("tagger_missed"),
+    partial: by("partial"),
+    absent: by("absent"),
+  };
+}
+
+/** How much of the prompt made it into the image: the tagger's own matches
+ * plus what the LLM found it missed. */
+function Adherence({ fb, model }: { fb: Feedback; model: string }) {
+  const c = counts(fb);
+  const total = Object.values(c).reduce((a, b) => a + b, 0);
+  const inImage = c.tagger + c.llm;
+  if (!total) return null;
+  return (
+    <div className="space-y-2">
+      <div className="text-sm text-neutral-200">
+        <span className="text-2xl font-semibold tabular-nums text-neutral-50">{inImage}</span>
+        <span className="text-muted"> of {total} prompted tags made it in</span>
+      </div>
+      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+        {PARTS.map((p) => (c[p.id] ? <div key={p.id} className={p.bar} style={{ flexGrow: c[p.id] }} /> : null))}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
+        {PARTS.map((p) =>
+          c[p.id] ? (
+            <span key={p.id} className="inline-flex items-center gap-1.5">
+              <span className={cn("h-2 w-2 rounded-full", p.dot)} />
+              <span className="tabular-nums text-neutral-200">{c[p.id]}</span>
+              {p.id === "llm" ? `found by ${model}` : p.label}
+            </span>
+          ) : null,
+        )}
+        {fb.unchecked.length > 0 && (
+          <Tooltip
+            bubble
+            side="up"
+            className="inline-flex"
+            content={<div className="max-w-64 text-xs">{fb.unchecked.map(formatTag).join(", ")}</div>}
+          >
+            <span className="tabular-nums text-faint">+{fb.unchecked.length} style words</span>
+          </Tooltip>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, dot, count, children }: { title: React.ReactNode; dot?: string; count?: number; children: React.ReactNode }) {
+  return (
+    <section className="space-y-1.5">
+      <h3 className="flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wide text-faint">
+        {dot && <span className={cn("h-1.5 w-1.5 rounded-full", dot)} />}
+        {title}
+        {count != null && <span className="tabular-nums text-line-strong">{count}</span>}
+      </h3>
+      <div className="divide-y divide-line/60 rounded-lg border border-line/70 bg-raised/20">{children}</div>
+    </section>
+  );
+}
+
+/** One finding: what (a tag) on the left, the model's note beside it. */
+function Row({ what, note, dotted, tip }: { what: React.ReactNode; note: string; dotted?: boolean; tip?: string }) {
+  const name = (
+    <span className={cn("text-neutral-100", dotted && "underline decoration-dotted decoration-line-strong underline-offset-4")}>
+      {what}
+    </span>
+  );
+  return (
+    <div className="grid grid-cols-[minmax(0,9.5rem)_1fr] gap-3 px-3 py-1.5 text-sm">
+      {tip ? (
+        <Tooltip bubble side="up" className="min-w-0 truncate" content={<div className="text-xs">{tip}</div>}>
+          {name}
+        </Tooltip>
+      ) : (
+        <span className="min-w-0 truncate">{name}</span>
+      )}
+      <span className="text-muted">{note}</span>
+    </div>
+  );
+}
+
+const FIX = {
+  add: { icon: <Plus size={12} />, label: "Add" },
+  remove: { icon: <Minus size={12} />, label: "Remove" },
+  weight_up: { icon: <ArrowUp size={12} />, label: "Stronger" },
+  weight_down: { icon: <ArrowDown size={12} />, label: "Weaker" },
+};
+
+function Results({ fb }: { fb: Feedback }) {
+  const model = fb.model.split("/").pop()?.split("-").slice(0, 2).join(" ") ?? "the LLM";
+  const of = (v: string) => fb.missed.filter((m) => m.verdict === v);
+  const absent = of("absent");
+  const partial = of("partial");
+  const found = of("tagger_missed");
+  return (
+    <div className="space-y-5">
+      <Adherence fb={fb} model={model} />
+      {fb.summary && <p className="text-sm leading-relaxed text-neutral-100">{fb.summary}</p>}
+      {absent.length > 0 && (
+        <Section title="Missing" dot="bg-amber-400" count={absent.length}>
+          {absent.map((m) => (
+            <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />
+          ))}
+        </Section>
+      )}
+      {partial.length > 0 && (
+        <Section title="Partly there" dot="bg-sky-400" count={partial.length}>
+          {partial.map((m) => (
+            <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />
+          ))}
+        </Section>
+      )}
+      {fb.unwanted.length > 0 && (
+        <Section title="Not asked for" count={fb.unwanted.length}>
+          {fb.unwanted.map((u, i) => (
+            <Row key={i} what={u.what} note={u.note} />
+          ))}
+        </Section>
+      )}
+      {fb.fixes.length > 0 && (
+        <Section title="Try in the prompt" count={fb.fixes.length}>
+          {fb.fixes.map((f, i) => (
+            <div key={i} className="grid grid-cols-[minmax(0,9.5rem)_1fr] gap-3 px-3 py-1.5 text-sm">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Tooltip bubble side="up" content={<div className="text-xs">{FIX[f.op].label}</div>}>
+                  <span className={f.op === "remove" ? "text-red-300" : "text-brand-300"} aria-label={FIX[f.op].label}>
+                    {FIX[f.op].icon}
+                  </span>
+                </Tooltip>
+                <span className={cn("truncate", f.status === "library" ? "text-amber-200" : "text-neutral-100")}>
+                  {formatTag(f.tag)}
+                </span>
+                {f.where === "negative" && (
+                  <span className="shrink-0 rounded bg-red-950/60 px-1 text-2xs text-red-300">negative</span>
+                )}
+              </span>
+              <span className="text-muted">{f.why}</span>
+            </div>
+          ))}
+        </Section>
+      )}
+      {found.length > 0 && (
+        <Section title="Tagger missed" dot="bg-emerald-400" count={found.length}>
+          {found.map((m) => (
+            <Row
+              key={m.tag}
+              what={formatTag(m.tag)}
+              note={m.note}
+              dotted={!m.taggable}
+              tip={m.taggable ? undefined : "Not a tag the tagger knows, so it can never see it"}
+            />
+          ))}
+        </Section>
+      )}
+      {fb.look_at.length > 0 && (
+        <Section
+          title={
+            <Tooltip bubble side="up" className="inline-flex" content={<div className="text-xs">Often flags hands that look fine</div>}>
+              <span className="inline-flex items-center gap-1">
+                <TriangleAlert size={11} /> Worth a look
+              </span>
+            </Tooltip>
+          }
+        >
+          {fb.look_at.map((d, i) => (
+            <Row key={i} what={d.where} note={d.note} />
+          ))}
+        </Section>
+      )}
+      <div className="text-2xs text-faint">
+        {fb.model.split("/").pop()} · {fb.secs}s
+      </div>
+    </div>
+  );
+}
+
+/** Stands in for the results while the model looks: same shape, no words. */
+function Pending() {
+  return (
+    <div className="animate-pulse space-y-5" aria-busy="true" aria-label="Checking the image">
+      <div className="space-y-2">
+        <div className="h-7 w-48 rounded bg-raised" />
+        <div className="h-2 rounded-full bg-raised" />
+      </div>
+      <div className="h-10 rounded bg-raised/70" />
+      {[0, 1].map((i) => (
+        <div key={i} className="space-y-1.5">
+          <div className="h-3 w-24 rounded bg-raised/70" />
+          <div className="h-24 rounded-lg bg-raised/40" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The image view's Feedback tab: the LLM looks at the image next to its
+ * prompt and the tagger's tags. The tab itself starts a check (it reads
+ * Check until there's a result), or Generate's outputs are checked in the
+ * background when that setting is on; the answer is kept for the image.
+ */
+export function FeedbackPanel({ imageId }: { imageId: string }) {
+  const ready = useFeedbackReady();
+  const { data: fb } = useFeedback(imageId, ready);
+  const { start, busy, error } = useFeedbackRun(imageId);
+  if (!ready) return null;
+  return (
+    <>
+      {(fb || error) && !busy && (
+        <TabActions>
+          <Tooltip content={fb ? "Check again" : "Try again"} bubble>
+            <button type="button" onClick={start} className={TAB_ACTION} aria-label={fb ? "Check again" : "Try again"}>
+              <RotateCcw size={15} />
+            </button>
+          </Tooltip>
+        </TabActions>
+      )}
+      {error && !busy && <div className="mb-3 text-xs text-red-300">{errorText(error)}</div>}
+      {busy ? (
+        <Pending />
+      ) : (
+        fb && <Results fb={fb} />
+      )}
+    </>
+  );
+}

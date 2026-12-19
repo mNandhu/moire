@@ -1,0 +1,432 @@
+"""The LLM writes a prompt from a plain description, in the user's style.
+
+Style comes from the library: tags over-represented in images rated 4-5
+against the whole library (taste, not habit), the artist tags used there, and
+the characters liked, kept apart so a favourite character is only used when
+asked for (otherwise every request turns into her). Quality words are left
+to the Generator's own base text. Every returned term is grounded
+(:mod:`.vocab`) and marked, never silently swapped.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+import time
+from typing import Any
+
+
+from . import client
+from .tools import SPECS as TOOL_SPECS, Session
+from ..characters import attire, pages
+from ..library import storage_fs
+from ..tags.image_tags import find_image
+from ..tags.kinds import is_manual, is_prompt
+from ..tags import sensitivity as tag_sensitivity, sensitivity_filter
+from .vocab import Grounding, grounding
+
+RULES = """You write Stable Diffusion prompts for anime checkpoints (Illustrious / Anima / Pony family) trained on Danbooru tags.
+- Only real Danbooru tags, lowercase with underscores (looking_back, rooftop, rain). Never invent compound tags like hair_shining_like_sun.
+- Moods must be things the model can draw: blush, tears, half-closed_eyes, light_smile, looking_to_the_side, backlighting. Not abstract words like melancholy, cozy, dreamlike, ethereal.
+- Order: subject count, character (only if asked), appearance, outfit, expression, pose, framing, setting, lighting, style.
+- 20 to 35 tags. No quality words (masterpiece, best_quality, score_9): they are added separately.
+- Adult requests are fine; write them as plainly as any other.
+- Characters: use search_characters to find one the request names or hints at, and character_look for their appearance. Select a character (select_characters, optional) ONLY when they should appear in the image; a selected character's name and identity tags then stay out of the prompt.
+- "In X's colours / palette / style" means borrowing colours, not drawing X: look X up, then turn their hair and eye colours into scene tags (green_theme, green_background, white_flower, green_light...). Don't select X and don't add X's name.
+- When you are done looking things up, reply with JSON only: {"title": "...", "prompt": "tag, tag, ...", "negative": "tag, tag, ..."}"""
+
+SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["title", "prompt", "negative"],
+    "properties": {
+        "title": {"type": "string", "maxLength": 60},
+        "prompt": {"type": "string", "maxLength": 1400},
+        "negative": {"type": "string", "maxLength": 400},
+    },
+}
+HINT = '{"title": "...", "prompt": "tag, tag, ...", "negative": "tag, tag, ..."}'
+
+
+def _taste(g: Grounding) -> dict[str, list[str]]:
+    """What sets the user's liked images apart, by facet: how they are shot
+    (framing, scene, light) is safe to apply to any request; who and what is
+    in them (look, outfit, pose) only fills in what a request leaves open;
+    adult tags only when the request is adult."""
+
+    def cat(tag: str) -> int | None:
+        hit = g.danbooru.tags.get(tag)
+        return hit[0] if hit else None
+
+    chars = [
+        t for t, _ in g.liked.most_common(400) if t in g.characters or cat(t) == 4
+    ][:12]
+    artists = [
+        t for t, _ in g.liked.most_common(800) if t.startswith("artist:") or cat(t) == 1
+    ][:8]
+    skip = set(chars) | set(artists)
+    n_l, n_a = max(1, g.liked_images), max(1, g.all_images)
+    lift = {
+        t: (c / n_l) / ((g.library[t] + 1) / n_a)
+        for t, c in g.liked.items()
+        if c >= 4
+        and t not in skip
+        and not g.boilerplate(t)
+        and ":" not in t
+        and "(" not in t
+    }
+    # A tag every image carries (1girl, solo) says nothing about taste.
+    ranked = sorted(
+        (t for t in lift if lift[t] >= 1.2),
+        key=lambda t: -math.log(g.liked[t]) * min(lift[t], 5),
+    )
+    out: dict[str, list[str]] = {
+        "shot": [],
+        "subject": [],
+        "adult": [],
+        "characters": chars,
+        "artists": artists,
+    }
+    for t in ranked:
+        if tag_sensitivity.level_of(t) >= 2:
+            out["adult"].append(t)
+        elif (facet := attire.facet_of(t)) in ("look", "outfit", "pose"):
+            out["subject"].append(t)
+        elif facet in ("framing", "scene") and tag_sensitivity.level_of(t) == 0:
+            out["shot"].append(t)
+    for k in out:
+        out[k] = [t for t in out[k] if sensitivity_filter.allowed(t)][:30]
+    return out
+
+
+def profile_text(taste: dict[str, list[str]]) -> str:
+    return (
+        "The user's taste, from images they rated 4-5 stars. Apply it lightly; the request comes first.\n"
+        f"- how they like images shot (framing, setting, light): {', '.join(taste['shot'])}\n"
+        f"- subjects they favour (only to fill in what the request leaves open): {', '.join(taste['subject'])}\n"
+        + (
+            f"- adult themes they like (ONLY when the request is sexual or suggestive): {', '.join(taste['adult'])}\n"
+            if taste["adult"]
+            else ""
+        )
+        + f"- artist tags they use: {', '.join(taste['artists'])}\n"
+        f"- characters they like (ONLY when the request names a character or asks for a favourite): {', '.join(taste['characters'])}"
+    )
+
+
+async def _reference(
+    image_id: str, vision: bool
+) -> tuple[list[dict[str, Any]], str] | None:
+    """The image a remix starts from: its picture (for a model that sees),
+    its prompt, else its tags."""
+    doc = await find_image(image_id, ["tags", "gen", "thumb_key"])
+    if doc is None:
+        return None
+    gen = doc.get("gen") or {}
+    tags = doc.get("tags") or []
+    prompt = gen.get("prompt") or ", ".join(
+        t for t in tags if not is_prompt(t) and not is_manual(t)
+    )
+    parts: list[dict[str, Any]] = []
+    path = (
+        storage_fs.thumb_path(doc["thumb_key"])
+        if vision and doc.get("thumb_key")
+        else None
+    )
+    if path is not None and path.exists():
+        parts.append(client.image_part(path.read_bytes(), "image/webp"))
+    return parts, prompt
+
+
+async def _identity(session: Session, keys: list[str]) -> set[str]:
+    """Names and identity tags the Character layer adds for ``keys``."""
+    out: set[str] = set()
+    for k in keys:
+        look = session.looks.get(k) or await session.look(k)
+        out.add(k)
+        out.update(look.get("identity", []))
+    return out
+
+
+async def _one(
+    cfg,
+    g: Grounding,
+    system: str,
+    user: list[dict[str, Any]],
+    temperature: float,
+    picked: list[str],
+) -> dict[str, Any]:
+    session = Session(selected=[*picked])
+    msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    msgs, text, took_tools = await client.run_tools(
+        cfg, msgs, tools=TOOL_SPECS, call=session.call, temperature=temperature
+    )
+    out = None
+    if text:
+        try:
+            out = client.parse_json(text)
+        except client.LlmError:
+            out = None
+    if out is None or "prompt" not in out:
+        follow = [*msgs]
+        if text:
+            follow.append({"role": "assistant", "content": text})
+        follow.append({"role": "user", "content": "Now the final answer."})
+        out = await client.chat_json(
+            cfg,
+            follow,
+            schema=SCHEMA,
+            hint=HINT,
+            name="prompt",
+            max_tokens=900,
+            temperature=temperature,
+        )
+    new = [k for k in session.selected if k not in picked]
+    drop = await _identity(session, session.selected)
+    terms, dropped, seen, hidden = [], [], set(), 0
+    for raw in str(out.get("prompt", "")).split(","):
+        raw = raw.strip()
+        if not raw:
+            continue
+        if g.boilerplate(raw):
+            dropped.append(raw)
+            continue
+        st = g.status(raw)
+        # Above the sensitivity filter: never shown, never sent on.
+        if not all(sensitivity_filter.allowed(x) for x in st["tag"].split(", ")):
+            hidden += 1
+            continue
+        # The Character layer adds a selected character's name and look.
+        if st["tag"] in drop:
+            continue
+        if st["tag"] in seen:
+            continue
+        seen.add(st["tag"])
+        terms.append(st)
+    negative = [s.strip() for s in str(out.get("negative", "")).split(",") if s.strip()]
+    return {
+        "title": out.get("title", ""),
+        "terms": terms,
+        "negative": negative,
+        "dropped": dropped,
+        "hidden": hidden,
+        "characters": new,
+        "looked_up": [c["name"] for c in session.calls],
+        "tools": took_tools,
+    }
+
+
+async def write(
+    text: str,
+    *,
+    current: str | None = None,
+    variants: int = 1,
+    use_taste: bool = True,
+    image_id: str | None = None,
+    characters: list[str] | None = None,
+) -> dict[str, Any]:
+    cfg = client.config()
+    if cfg is None:
+        raise client.LlmError("No LLM is set up")
+    g = await grounding()
+    cap = await client.probe(cfg)
+    taste = _taste(g)
+    system = RULES + ("\n\n" + profile_text(taste) if use_taste else "")
+    picked = list(characters or [])
+    lines: list[str] = []
+    content: list[dict[str, Any]] = []
+    if image_id:
+        ref = await _reference(image_id, cap["vision"])
+        if ref is None:
+            raise client.LlmError("That image isn't available")
+        parts, ref_prompt = ref
+        content.extend(parts)
+        lines.append(
+            ("This is the image to start from. " if parts else "")
+            + "Keep what it shows unless the request changes it: its characters (keep their name tags), outfit, pose, framing, and its style and artist tags."
+            + f"\nIts prompt:\n{ref_prompt}"
+        )
+    if picked:
+        lines.append(
+            "Already in the Character slot (they stay, unless the request swaps them): "
+            + ", ".join(picked)
+            + ". Leave their names and identity tags out."
+        )
+    if current and not image_id:
+        lines.append(
+            f"Current prompt:\n{current}\nChange it as asked and return the whole revised prompt."
+        )
+    elif current:
+        lines.append(f"The prompt as it is now:\n{current}")
+    lines.append(f"Request: {text}")
+    content.append({"type": "text", "text": "\n\n".join(lines)})
+    started = time.time()
+    n = max(1, min(4, variants))
+    temps = [0.7] if n == 1 else [0.9] * n
+    results = await asyncio.gather(
+        *(_one(cfg, g, system, content, t, picked) for t in temps)
+    )
+    return {
+        "model": cap["model"],
+        "secs": round(time.time() - started, 1),
+        "variants": results,
+        "taste": taste,
+    }
+
+
+EDIT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "changes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "before": {"type": "string"},
+                    "after": {"type": "string"},
+                },
+                "required": ["before", "after"],
+                "additionalProperties": False,
+            },
+        },
+        "swaps": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"slot": {"type": "integer"}, "name": {"type": "string"}},
+                "required": ["slot", "name"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["changes", "swaps"],
+    "additionalProperties": False,
+}
+
+
+async def edit(
+    text: str,
+    current: str,
+    tags: list[str],
+    layers: str,
+    variants: int,
+    characters: list[str],
+) -> dict[str, Any]:
+    cfg = client.config()
+    if cfg is None:
+        raise client.LlmError("No LLM is set up")
+    g = await grounding()
+    slots = dict(enumerate(characters, 1))
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "Make only the requested changes to the editable anime prompt. Return a minimal list of changes. "
+                "Each before is one exact editable tag, or empty for an addition. Each after is one real lowercase "
+                "Danbooru tag with underscores, or empty for removal. Use a single replacement for a swap. "
+                "Omit unchanged tags. For an explicit character replacement use swaps only for the character: "
+                "give the selected slot number and the new name as written by the user. With one selected character, "
+                "'change to NAME' replaces slot 1. Never put character names in changes. Do not change identity or "
+                "outfit tags to simulate a swap. Style references are not swaps. Use empty arrays for no changes."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\nPrompt: {current}\nEditable tags: {', '.join(tags)}\nRequest: {text}"
+            ),
+        },
+    ]
+
+    async def proposal() -> dict[str, Any]:
+        out = await client.chat_json(
+            cfg,
+            messages,
+            schema=EDIT_SCHEMA,
+            name="edit_prompt",
+            hint='{"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}]}',
+            temperature=0.2 if variants == 1 else 0.7,
+        )
+        cast = characters
+        swaps = out.get("swaps")
+        if swaps:
+            cast = resolve_swaps(characters, swaps, await pages.listing())
+        return {
+            "changes": validated_changes(out.get("changes"), tags, g),
+            "characters": cast,
+        }
+
+    return {"variants": await asyncio.gather(*(proposal() for _ in range(variants)))}
+
+
+def validated_changes(
+    changes: Any, tags: list[str], g: Grounding
+) -> list[dict[str, str]]:
+    if not isinstance(changes, list):
+        raise client.LlmError("Expected a list of prompt changes")
+    result = []
+    used: set[str] = set()
+    present = set(tags)
+    for change in changes:
+        if not isinstance(change, dict):
+            continue
+        before, after = change.get("before"), change.get("after")
+        if not isinstance(before, str) or not isinstance(after, str):
+            continue
+        before, after = before.strip(), after.strip()
+        if before and (before in used or tags.count(before) != 1):
+            continue
+        if after:
+            st = g.status(after)
+            after = st["tag"]
+            if (
+                st["status"] == "unknown"
+                or "," in after
+                or after in present
+                or g.boilerplate(after)
+                or not sensitivity_filter.allowed(after)
+            ):
+                continue
+            present.add(after)
+        elif not before:
+            continue
+        used.add(before)
+        result.append({"before": before, "after": after})
+    return result
+
+
+def resolve_swaps(
+    characters: list[str], swaps: list[dict], rows: list[dict]
+) -> list[str]:
+    """Match library names and aliases, keeping the original slot order."""
+
+    def key(name: str) -> str:
+        return "_".join(name.lower().split())
+
+    result = characters.copy()
+    for swap in swaps:
+        if not isinstance(swap, dict) or not isinstance(swap.get("name"), str):
+            raise client.LlmError(
+                "Invalid character change. Try naming both characters."
+            )
+        slot = swap.get("slot")
+        if type(slot) is not int or not 1 <= slot <= len(characters):
+            raise client.LlmError("Choose a character to replace first.")
+        target = key(swap["name"])
+        matches = set()
+        for row in rows:
+            names = [row["tag"], *row["aliases"], row.get("name") or ""]
+            if target and any(target in (key(n), key(n).split("_(")[0]) for n in names):
+                matches.add(row["tag"])
+        if not matches:
+            raise client.LlmError(
+                "Character not found. Use the name from the Character picker."
+            )
+        if len(matches) > 1:
+            raise client.LlmError(
+                "Several characters match. Include the series in parentheses."
+            )
+        result[slot - 1] = matches.pop()
+    if len(set(result)) != len(result):
+        raise client.LlmError("That character is already selected.")
+    return result

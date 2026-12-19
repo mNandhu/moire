@@ -1,0 +1,308 @@
+import { useState } from "react";
+import { Check, Columns3, FilePenLine, GitCompareArrows, Loader2, Sparkles, UserRound, X } from "lucide-react";
+import { errorText } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { formatTag } from "@/features/tags/lib/tags";
+import { useThumbUrl } from "@/features/images/lib/queries";
+import type { GenerateForm } from "@/features/generate/lib/generateForm";
+import { setCharacters } from "@/features/generate/lib/composerEdits";
+import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
+import type { BoardLayer } from "@/features/generate/lib/promptBoard";
+import { applyChanges, editContext } from "../lib/promptChanges";
+import { useEditPrompt, termsText, useLlmStatus, useWritePrompt, type Term, type Written } from "../lib/llmApi";
+
+const STATUS_CLS: Record<Term["status"], string> = {
+  known: "text-neutral-100",
+  library: "text-amber-200",
+  fixed: "text-sky-200",
+  unknown: "text-red-300 line-through decoration-red-400/60",
+};
+
+const STATUS_TIP: Record<Exclude<Term["status"], "known">, string> = {
+  library: "Only your prompts use this; the model may not know it",
+  fixed: "Read as a real tag",
+  unknown: "Not a tag the model knows; left out",
+};
+
+function TermChip({ t }: { t: Term }) {
+  const body = <span className={STATUS_CLS[t.status]}>{formatTag(t.tag)}</span>;
+  if (t.status === "known") return body;
+  return (
+    <Tooltip
+      bubble
+      side="up"
+      className="inline"
+      content={
+        <div className="text-xs">
+          {t.from && <div className="font-medium">{formatTag(t.from)}</div>}
+          {STATUS_TIP[t.status]}
+        </div>
+      }
+    >
+      {body}
+    </Tooltip>
+  );
+}
+
+/** A character name without its series: `nahida_(genshin_impact)` reads Nahida. */
+const shortName = (tag: string) => formatTag(tag.replace(/_\([^()]*\)$/, ""));
+
+function Proposal({ w, onUse }: { w: Written; onUse: (mode: "replace" | "append", characters: string[]) => void }) {
+  // The model's character picks are suggestions: each one can be left out.
+  const [skip, setSkip] = useState<string[]>([]);
+  const chosen = w.characters.filter((c) => !skip.includes(c));
+  return (
+    <div className="space-y-2 rounded-lg border border-line bg-raised/30 px-3 py-2">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-neutral-100">{w.title}</span>
+        <Button size="sm" variant="ghost" onClick={() => onUse("append", chosen)}>
+          Add
+        </Button>
+        <Button size="sm" onClick={() => onUse("replace", chosen)}>
+          Use prompt
+        </Button>
+      </div>
+      {w.characters.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {w.characters.map((c) => {
+            const on = !skip.includes(c);
+            return (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setSkip((s) => (on ? [...s, c] : s.filter((x) => x !== c)))}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors",
+                  on ? "border-brand-500/70 bg-brand-600/15 text-brand-100" : "border-line text-faint line-through",
+                )}
+              >
+                {on ? <Check size={11} /> : <UserRound size={11} />}
+                {shortName(c)}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div className="text-sm leading-relaxed">
+        {w.terms.map((t, i) => (
+          <span key={t.tag + i}>
+            <TermChip t={t} />
+            {i < w.terms.length - 1 && <span className="text-line-strong">, </span>}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RemixThumb({ image }: { image: string }) {
+  const thumb = useThumbUrl(image);
+  return (
+    <Tooltip bubble content={<div className="text-xs">Starts from the remixed image</div>}>
+      {thumb ? (
+        <img src={thumb} alt="Remixed image" className="h-8 w-6 shrink-0 rounded object-cover ring-1 ring-brand-500/60" />
+      ) : (
+        <span className="h-8 w-6 shrink-0 rounded bg-raised" />
+      )}
+    </Tooltip>
+  );
+}
+
+/**
+ * Generate's Prompt from a plain description: the LLM writes tags in the
+ * user's style, each checked against tags the model knows, and may look up
+ * and pick characters for the Character layer. While remixing, it starts
+ * from the remixed image (and sees it, with a vision model).
+ */
+export function DescribeBox({
+  form,
+  layers,
+  setForm,
+}: {
+  form: GenerateForm;
+  layers: BoardLayer[];
+  setForm: React.Dispatch<React.SetStateAction<GenerateForm>>;
+}) {
+  const { data: status } = useLlmStatus();
+  const patch = useEditPrompt();
+  const write = useWritePrompt();
+  const [text, setText] = useState("");
+  const [edit, setEdit] = useState(false);
+  if (!status || !status.configured || !status.ok) return null;
+  const remix = form.remix?.image;
+  const prompt = form.prompt;
+  const canEdit = !!prompt.trim() || form.characters.length > 0;
+  const editing = edit && !remix && canEdit;
+  const request = editing ? patch : write;
+  const context = editing ? editContext(prompt, layers) : null;
+  const stale = patch.variables?.current !== prompt || patch.variables?.layers !== context?.layers ||
+    JSON.stringify(patch.variables?.characters) !== JSON.stringify(form.characters);
+  const submit = (variants: number) => {
+    if (!text.trim() || request.isPending) return;
+    if (context) {
+      patch.mutate({ ...context, characters: form.characters, text: text.trim(), variants });
+      return;
+    }
+    write.mutate({
+      text: text.trim(),
+      current: remix && prompt.trim() ? prompt : undefined,
+      variants,
+      image_id: remix,
+      characters: form.characters,
+    });
+  };
+  const use = (w: Written, mode: "replace" | "append", characters: string[]) => {
+    const words = termsText(w.terms);
+    setForm((f) => {
+      const next = mode === "replace" || !f.prompt.trim() ? words : `${f.prompt.trim().replace(/,\s*$/, "")}, ${words}`;
+      const cast = [...f.characters, ...characters.filter((c) => !f.characters.includes(c))].slice(0, MAX_CHARACTERS);
+      return setCharacters({ ...f, prompt: next }, cast);
+    });
+    write.reset();
+  };
+  return (
+    <div className="mb-2 space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {remix ? (
+          <div className="flex items-center gap-2 text-xs font-medium text-brand-100">
+            <RemixThumb image={remix} /> Remix image
+          </div>
+        ) : (
+          <div role="group" aria-label="Prompt assistant" className="inline-flex shrink-0 items-center">
+            {([
+              [false, Sparkles, "Write new"],
+              [true, FilePenLine, "Edit prompt"],
+            ] as const).map(([isEdit, Icon, label]) => (
+              <Button
+                key={label}
+                className="px-2"
+                size="sm"
+                variant="ghost"
+                active={editing === isEdit}
+                aria-pressed={editing === isEdit}
+                disabled={isEdit && !canEdit}
+                onClick={() => {
+                  if (editing === isEdit) return;
+                  write.reset();
+                  patch.reset();
+                  setEdit(isEdit);
+                }}
+              >
+                <Icon size={14} /> {label}
+              </Button>
+            ))}
+          </div>
+        )}
+        <input
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (request.data || request.error || request.isPending) request.reset();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit(e.shiftKey ? 3 : 1);
+            }
+          }}
+          placeholder={
+            remix
+              ? "Same image, but with a sunset background"
+              : editing
+                ? "Change the dress to blue and keep the pose"
+                : "Rainy rooftop at night, looking back"
+          }
+          aria-label={editing ? "Describe changes to the current prompt" : "Describe the image"}
+          className="h-8 min-w-0 flex-[1_1_13rem] rounded-lg border border-line bg-surface px-3 text-sm text-neutral-100 placeholder:text-faint focus:border-brand-500 focus:outline-none"
+        />
+        <div className="ml-auto flex items-center gap-1">
+          <Tooltip
+            bubble
+            side="up"
+            content={
+              <span className="text-xs">
+                {editing ? "Compare three proposed edits" : "Compare three prompt drafts"} for the same request. Shift + Enter
+              </span>
+            }
+          >
+            <Button size="sm" className="px-2" variant="ghost" onClick={() => submit(3)} disabled={request.isPending || !text.trim()}>
+              <Columns3 size={14} /> {editing ? "Preview 3 edits" : "Write 3 drafts"}
+            </Button>
+          </Tooltip>
+          <Button size="sm" variant="primary" onClick={() => submit(1)} disabled={request.isPending || !text.trim()}>
+            {request.isPending ? <Loader2 size={14} className="animate-spin" /> :
+              editing ? <GitCompareArrows size={14} /> : <Sparkles size={14} />}
+            {editing ? "Preview" : "Write"}
+          </Button>
+        </div>
+      </div>
+      {request.error && <div className="text-xs text-red-300">{errorText(request.error)}</div>}
+      {editing && patch.data && (
+        <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
+          <div className="flex items-center justify-between text-xs text-faint">
+            {stale ? "Prompt or layers changed. Preview again." : "Review changes before applying."}
+            <button type="button" aria-label="Dismiss" onClick={() => patch.reset()}><X size={14} /></button>
+          </div>
+          {!stale && patch.data.variants.map(({ changes, characters }, i) => {
+            const next = applyChanges(prompt, changes);
+            const swaps = characters.flatMap((after, index) =>
+              after === form.characters[index] ? [] : [{ before: form.characters[index], after }],
+            );
+            return (
+              <div key={i} className="space-y-2 border-t border-line pt-2">
+                {(patch.data?.variants.length ?? 0) > 1 && <div className="text-xs text-muted">Option {i + 1}</div>}
+                {swaps.map(({ before, after }) => (
+                  <div key={before} className="flex flex-wrap items-center gap-2">
+                    <UserRound size={14} /> Character
+                    <del className="text-red-300">{formatTag(before)}</del> →
+                    <span className="text-emerald-300">{formatTag(after)}</span>
+                  </div>
+                ))}
+                {changes.map(({ before, after }, j) => (
+                  <div key={j} className="flex flex-wrap gap-2">
+                    {before && <del className="text-red-300">− {formatTag(before)}</del>}
+                    {before && after && <span>→</span>}
+                    {after && <ins className="text-emerald-300 no-underline">+ {formatTag(after)}</ins>}
+                  </div>
+                ))}
+                {next === prompt && !swaps.length ? <span>No applicable changes.</span> : (
+                  <>
+                    {next !== prompt && <div className="whitespace-pre-wrap break-words text-xs text-faint">{next}</div>}
+                    <Button size="sm" variant="primary" onClick={() => {
+                      setForm((f) => {
+                        if (f.prompt !== prompt || JSON.stringify(f.characters) !== JSON.stringify(form.characters)) return f;
+                        const updated = { ...f, prompt: next };
+                        return swaps.length ? setCharacters(updated, characters) : updated;
+                      });
+                      patch.reset();
+                      setText("");
+                    }}><Check size={14} /> Apply changes</Button>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {!editing && write.data && (
+        <div className="space-y-2">
+          {write.data.variants.map((w, i) => (
+            <Proposal key={i} w={w} onUse={(mode, chars) => use(w, mode, chars)} />
+          ))}
+          <div className="flex items-center gap-2 text-2xs text-faint">
+            <span>
+              {write.data.model.split("/").pop()} · {write.data.secs}s
+            </span>
+            <span className="flex-1" />
+            <button type="button" aria-label="Dismiss" onClick={() => write.reset()} className="hover:text-neutral-200">
+              <X size={12} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

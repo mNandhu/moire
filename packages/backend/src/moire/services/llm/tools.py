@@ -1,0 +1,182 @@
+"""Tools the prompt writer may call: Generate's character selector, as the
+model sees it.
+
+- ``search_characters``: the library's characters (and every name the
+  tagger knows) by any part of a name or series, most images first.
+- ``character_look``: a character's recipe: identity tags (hair, eyes, the
+  palette) and usual outfit. For "in Nahida's colours" without Nahida.
+- ``select_characters``: put characters in Generate's Character layer. Their
+  recipe then adds their look and LoRA, so the prompt leaves those out.
+  Optional: the model may as well write a character into the prompt.
+
+Characters hidden by the sensitivity filter never come back: the listing is
+the filtered one.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..characters import pages as characters
+from ..generate import recipes
+from ..tags import categories as tag_categories
+from ..tags.names import display_tag
+
+SPECS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "search_characters",
+            "description": "Find characters by name or series (e.g. 'nahida', 'genshin', 'blue archive'). Returns tag, name, series and how many images of them the user has.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "character_look",
+            "description": "A character's look: identity tags (hair, eyes, colours) and usual outfit tags, as the image model draws them. Use it for a character's palette or appearance.",
+            "parameters": {
+                "type": "object",
+                "properties": {"tag": {"type": "string"}},
+                "required": ["tag"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "select_characters",
+            "description": "Optional. Put characters who will be DRAWN in the image into the Character slot (it adds their look and LoRA itself, so leave their name and identity tags out of the prompt). Never for a character used only as a colour, palette or style reference.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": 3,
+                    },
+                    "role": {
+                        "type": "string",
+                        "enum": ["drawn_in_image", "colour_or_style_reference"],
+                        "description": "drawn_in_image: the character is in the picture. colour_or_style_reference: only their colours or look are borrowed.",
+                    },
+                },
+                "required": ["tags", "role"],
+            },
+        },
+    },
+]
+
+
+def _words(s: str) -> list[str]:
+    return [w for w in re.split(r"[^a-z0-9]+", s.lower()) if w]
+
+
+def _series(tag: str) -> str:
+    m = re.search(r"_\(([^()]*)\)$", tag)
+    return display_tag(m.group(1)) if m else ""
+
+
+@dataclass
+class Session:
+    """One writing run: what the model looked up and picked."""
+
+    selected: list[str] = field(default_factory=list)
+    looks: dict[str, dict[str, Any]] = field(default_factory=dict)
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+    async def call(self, name: str, args: dict[str, Any]) -> Any:
+        self.calls.append({"name": name, "args": args})
+        if name == "search_characters":
+            return await search(str(args.get("query", "")))
+        if name == "character_look":
+            return await self.look(str(args.get("tag", "")))
+        if name == "select_characters":
+            if args.get("role") != "drawn_in_image":
+                return {
+                    "in_character_slot": self.selected,
+                    "not_selected": "A reference isn't drawn: write their colours as scene tags instead.",
+                }
+            picked, missing = [], []
+            for tag in args.get("tags") or []:
+                found = await recipes.character_key(str(tag))
+                if not found:
+                    missing.append(str(tag))
+                    continue
+                if found[0] not in self.selected:
+                    self.selected.append(found[0])
+                picked.append(found[0])
+            out: dict[str, Any] = {"in_character_slot": self.selected}
+            if missing:
+                out["not_found"] = missing
+                out["hint"] = "Not in the library; search first."
+            return out
+        return {"error": f"Unknown tool {name}"}
+
+    async def look(self, tag: str) -> dict[str, Any]:
+        r = await recipes.recipe(tag)
+        if r is None:
+            return {"error": "Not a character in the library; search first."}
+        out = {
+            "tag": r["tag"],
+            "identity": [c["tag"] for c in r["identity"] if not c.get("dropped")],
+            "outfit": r["outfit"],
+            "gender": r["gender"],
+        }
+        self.looks[r["tag"]] = out
+        return out
+
+
+async def search(query: str, limit: int = 6) -> list[dict[str, Any]]:
+    q = _words(query)
+    if not q:
+        return []
+    rows = await characters.listing()
+    scored: list[tuple[float, dict[str, Any]]] = []
+    seen: set[str] = set()
+    for r in rows:
+        names = [r["tag"], *r["aliases"], r.get("name") or ""]
+        hay = set(w for n in names for w in _words(n))
+        hit = sum(1 for w in q if w in hay or any(h.startswith(w) for h in hay))
+        if hit:
+            seen.update(names)
+            scored.append(
+                (
+                    hit + min(r["count"], 1000) / 1000,
+                    {
+                        "tag": r["tag"],
+                        "name": r.get("name") or display_tag(r["tag"].split("_(")[0]),
+                        "series": _series(r["tag"]),
+                        "images": r["count"],
+                    },
+                )
+            )
+    # Names the tagger knows that the library has none of: the image model
+    # may still draw them, but there is no recipe to select.
+    if len(scored) < limit:
+        for name in (await tag_categories.load()).names:
+            if name in seen:
+                continue
+            hay = set(_words(name))
+            hit = sum(1 for w in q if w in hay)
+            if hit == len(q):
+                scored.append(
+                    (
+                        hit - 0.5,
+                        {
+                            "tag": name,
+                            "name": display_tag(name.split("_(")[0]),
+                            "series": _series(name),
+                            "images": 0,
+                        },
+                    )
+                )
+    scored.sort(key=lambda x: -x[0])
+    return [s for _, s in scored[:limit]]

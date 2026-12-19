@@ -51,6 +51,11 @@ def _env_files() -> tuple[Path, ...]:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_env_files(), extra="ignore")
 
+    llm_base_url: str = ""
+    llm_model: str = ""
+    llm_api_key: str = ""
+    llm_ca_bundle: str = ""
+
     # SQLite database file. Relative values resolve against MOIRE_HOME (NOT the
     # process cwd), mirroring `thumb_root`, so the DB lands at `<MOIRE_HOME>/data/moire.db`
     # regardless of where uvicorn is started.

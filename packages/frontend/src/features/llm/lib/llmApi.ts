@@ -1,0 +1,143 @@
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, apiJson, isNotFound } from "@/lib/api";
+import { toPromptText } from "@/features/tags/lib/tags";
+
+export type LlmStatus =
+  | { configured: false }
+  | { configured: true; ok: false; error: string }
+  | { configured: true; ok: true; model: string; vision: boolean };
+
+export type Verdict = "tagger_missed" | "partial" | "absent";
+
+export interface Feedback {
+  image_id: string;
+  model: string;
+  secs: number;
+  at: number;
+  summary: string;
+  missed: { tag: string; verdict: Verdict; note: string; taggable: boolean }[];
+  unwanted: { what: string; note: string }[];
+  look_at: { where: string; note: string }[];
+  fixes: { op: "add" | "remove" | "weight_up" | "weight_down"; tag: string; where: "positive" | "negative"; why: string; status: TermStatus }[];
+  unchecked: string[];
+  /** Prompted tags the tagger saw itself. */
+  matched: string[];
+}
+
+export type TermStatus = "known" | "library" | "fixed" | "unknown";
+export interface Term { tag: string; status: TermStatus; from?: string }
+export interface Written {
+  title: string;
+  terms: Term[];
+  negative: string[];
+  dropped: string[];
+  /** Characters the model picked for the Character layer. */
+  characters: string[];
+  hidden: number;
+}
+export interface WriteResult { model: string; secs: number; variants: Written[] }
+
+const enc = (id: string) => id.split("/").map(encodeURIComponent).join("/");
+
+export function useLlmStatus() {
+  return useQuery({
+    queryKey: ["llm", "status"],
+    queryFn: () => api<LlmStatus>("/api/v1/llm/status"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Feedback ready to use: configured, reachable and able to see images. */
+export function useFeedbackReady(): boolean {
+  const { data } = useLlmStatus();
+  return !!data && data.configured && data.ok && data.vision;
+}
+
+const feedbackKey = (id: string) => ["llm", "feedback", id];
+
+export function useFeedback(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: feedbackKey(id),
+    queryFn: async () => {
+      try {
+        return await api<Feedback>(`/api/v1/llm/feedback/${enc(id)}`);
+      } catch (e) {
+        if (isNotFound(e)) return null;
+        throw e;
+      }
+    },
+    enabled,
+    // A result never changes; none yet may mean a background check is on
+    // its way (Generate outputs), so look again now and then.
+    staleTime: (q) => (q.state.data ? Infinity : 15_000),
+  });
+}
+
+/** Starting a check, and the latest one's state for this image. Kept in
+ * the mutation cache by image id, so the tab and its panel see the same
+ * check, and paging to another image doesn't carry it along. */
+export function useFeedbackRun(id: string) {
+  const qc = useQueryClient();
+  const mutationKey = ["llm", "feedback-run", id];
+  const { mutate } = useMutation({
+    mutationKey,
+    mutationFn: () => apiJson<Feedback>(`/api/v1/llm/feedback/${enc(id)}`, "POST"),
+    onSuccess: (got) => qc.setQueryData(feedbackKey(id), got),
+  });
+  const states = useMutationState({ filters: { mutationKey, exact: true }, select: (m) => m.state });
+  const last = states[states.length - 1];
+  return {
+    start: () => mutate(),
+    busy: last?.status === "pending",
+    error: last?.status === "error" ? last.error : null,
+  };
+}
+
+/** The Feedback tab: whether there's anything to show for this image yet
+ * (a result, a check running or one that failed). Until then the tab is the
+ * button that starts one. */
+export function useFeedbackTab(id: string) {
+  const ready = useFeedbackReady();
+  const { data: fb } = useFeedback(id, ready && !!id);
+  const run = useFeedbackRun(id);
+  return { ready, open: !!fb || run.busy || !!run.error, start: run.start };
+}
+
+export interface LlmSettings {
+  /** Check each image a Generate run makes, once it's scanned and tagged. */
+  check_generated: boolean;
+}
+
+const SETTINGS_KEY = ["llm", "settings"];
+
+export function useLlmSettings() {
+  return useQuery({ queryKey: SETTINGS_KEY, queryFn: () => api<LlmSettings>("/api/v1/llm/settings") });
+}
+
+export function useSaveLlmSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: LlmSettings) => apiJson<LlmSettings>("/api/v1/llm/settings", "PUT", body),
+    onSuccess: (got) => qc.setQueryData(SETTINGS_KEY, got),
+  });
+}
+
+export function useWritePrompt() {
+  return useMutation({
+    mutationFn: (body: { text: string; current?: string; variants?: number; image_id?: string; characters?: string[] }) =>
+      apiJson<WriteResult>("/api/v1/llm/write", "POST", body),
+  });
+}
+
+/** A written prompt as text: known terms as they are, fixed ones by what
+ * they were read as, unknown ones left out. */
+export function termsText(terms: readonly Term[]): string {
+  return toPromptText(terms.filter((t) => t.status !== "unknown").flatMap((t) => t.tag.split(", ")));
+}
+
+export function useEditPrompt() {
+  return useMutation({
+    mutationFn: (body: { text: string; current: string; tags: string[]; layers: string; characters: string[]; variants: number }) =>
+      apiJson<{ variants: { changes: import("./promptChanges").Change[]; characters: string[] }[] }>("/api/v1/llm/edit", "POST", body),
+  });
+}

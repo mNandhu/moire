@@ -1,8 +1,9 @@
 import React, { useState } from "react";
+import { ScanSearch } from "lucide-react";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { TabActionsSlot } from "./TabActions";
 
-type DetailTab = "generation" | "tags";
+type DetailTab = "generation" | "tags" | "feedback";
 const DETAIL_TAB_KEY = "imageView:tab";
 
 /**
@@ -18,26 +19,49 @@ export function DetailTabs({
   tagCount,
   generation,
   tags,
+  feedback,
 }: {
   hasGen: boolean;
   tagCount: number;
   generation: React.ReactNode;
   tags: React.ReactNode;
+  /** POC: the LLM's feedback as a tab of its own. Until the image has some
+   * (`open`), the tab is the button that starts a check. */
+  feedback?: { panel: React.ReactNode; open: boolean; start: () => void };
 }) {
   const [picked, pick] = useLocalPref<DetailTab>(DETAIL_TAB_KEY, "generation", {
-    parse: (raw) => (raw === "tags" ? "tags" : "generation"),
+    parse: (raw) => (raw === "tags" ? "tags" : raw === "feedback" ? "feedback" : "generation"),
   });
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const tab: DetailTab = hasGen ? picked : "tags";
+  // Feedback picked on an earlier image doesn't open an empty one here.
+  const tab: DetailTab = !hasGen ? "tags" : picked === "feedback" && !feedback?.open ? "generation" : picked;
   if (!hasGen) return <>{tags}</>;
-  const tabs: { id: DetailTab; label: string; count?: number }[] = [
+  const tabs: { id: DetailTab; label: React.ReactNode; count?: number }[] = [
     { id: "generation", label: "Generation" },
     { id: "tags", label: "Tags", count: tagCount },
+    ...(feedback
+      ? [
+          {
+            id: "feedback" as const,
+            label: feedback.open ? (
+              "AI Insights"
+            ) : (
+              <>
+                <ScanSearch size={14} /> Check
+              </>
+            ),
+          },
+        ]
+      : []),
   ];
+  const open = (id: DetailTab) => {
+    if (id === "feedback" && feedback && !feedback.open) feedback.start();
+    pick(id);
+  };
   return (
     <>
       {/* Sticks under the panel header while its tab scrolls. */}
-      <div className="sticky top-0 z-10 flex items-center gap-1 pl-2 pr-3 border-b border-line bg-surface">
+      <div className="sticky top-0 z-10 flex items-center gap-1 pl-1 pr-3 border-b border-line bg-surface">
       <div role="tablist" aria-label="Image details" className="flex gap-1">
         {tabs.map((t) => {
           const on = t.id === tab;
@@ -47,8 +71,8 @@ export function DetailTabs({
               type="button"
               role="tab"
               aria-selected={on}
-              onClick={() => pick(t.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-sm border-b-2 -mb-px transition-colors ${
+              onClick={() => open(t.id)}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-2.5 text-sm border-b-2 -mb-px transition-colors ${
                 on ? "border-brand-400 text-neutral-50 font-medium" : "border-transparent text-muted hover:text-neutral-100"
               }`}
             >
@@ -68,6 +92,13 @@ export function DetailTabs({
       <TabActionsSlot.Provider value={tab === "tags" ? slot : null}>
         <div role="tabpanel" hidden={tab !== "tags"}>{tags}</div>
       </TabActionsSlot.Provider>
+      {feedback && (
+        <TabActionsSlot.Provider value={tab === "feedback" ? slot : null}>
+          <div role="tabpanel" hidden={tab !== "feedback"} className="px-4 py-4">
+            {tab === "feedback" && feedback.panel}
+          </div>
+        </TabActionsSlot.Provider>
+      )}
     </>
   );
 }

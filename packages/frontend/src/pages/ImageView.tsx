@@ -43,6 +43,8 @@ import { ScoreMark, ScorePicker } from "@/components/ui/ScoreMark";
 import { GenPanel, PanelFit } from "@/features/images/components/viewer/GenPanel";
 import { RatingEditor } from "@/features/images/components/viewer/RatingEditor";
 import { DetailTabs } from "@/features/images/components/viewer/DetailTabs";
+import { FeedbackPanel } from "@/features/llm/components/FeedbackPanel";
+import { useFeedbackTab } from "@/features/llm/lib/llmApi";
 import { CharacterHoverProvider } from "@/features/images/components/viewer/CharacterHover";
 import { TagsSection } from "@/features/images/components/viewer/TagsSection";
 import { ImagePath } from "@/features/images/components/viewer/ImagePath";
@@ -114,6 +116,8 @@ export default function ImageView() {
     // reuses the doc instead of refetching it.
     staleTime: IMAGE_DOC_STALE_MS,
   });
+  // POC: the Feedback tab, which starts the LLM's check until it has one.
+  const feedbackTab = useFeedbackTab(data?._id ?? "");
   // An image counts as opened once it has loaded and stayed a moment, so
   // stepping past it with the arrow keys doesn't. Fire and forget: nothing
   // on screen reads it.
@@ -746,6 +750,11 @@ export default function ImageView() {
 
                     <DetailTabs
                       hasGen={!!data.gen?.source}
+                      feedback={
+                        feedbackTab.ready
+                          ? { panel: <FeedbackPanel key={data._id} imageId={data._id} />, open: feedbackTab.open, start: feedbackTab.start }
+                          : undefined
+                      }
                       tagCount={shownTagCount}
                       generation={
                         <GenPanel
@@ -774,6 +783,7 @@ export default function ImageView() {
                         />
                       }
                     />
+
                   </div>
                 </CharacterHoverProvider>
               </PanelFit.Provider>

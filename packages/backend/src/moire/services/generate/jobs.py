@@ -62,6 +62,7 @@ from .inputs import (
     replay_body,
 )
 from .outputs import fetch_missing, place_outputs
+from ..llm import auto as llm_auto
 from .states import (
     CLEARED,
     FAILED,
@@ -440,6 +441,10 @@ class GenerationManager:
         self.started.pop(prompt_id, None)
         if fetch and lib and s.get("download_outputs", True):
             await fetch_missing(self.client, lib, fetch)
+        try:
+            await llm_auto.queue([i for i in ids if i])
+        except Exception:  # an LLM check never holds up Generate
+            log.warning("Couldn't queue LLM checks", exc_info=True)
 
     def running_for(self, prompt_id: str | None) -> float | None:
         """Seconds since ComfyUI started ``prompt_id``; None until it has."""

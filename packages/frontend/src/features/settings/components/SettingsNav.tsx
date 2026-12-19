@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./registry";
 
 // What Moiré reads from images; how it shows them; Generate; the app.
-const GROUPS: string[][] = [["tagging", "prompts"], ["appearance", "sensitivity"], ["comfyui"], ["about"]];
+const GROUPS: string[][] = [["tagging", "prompts"], ["appearance", "sensitivity"], ["comfyui", "llm"], ["about"]];
 
 export function SettingsNav({ active, onSelect }: { active: SettingsSection; onSelect: (id: string) => void }) {
   const navigate = useNavigate();

@@ -6,4 +6,5 @@ export { PromptsSection } from "./sections/PromptsSection";
 export { AppearanceSection } from "./sections/AppearanceSection";
 export { SensitivitySection } from "./sections/SensitivitySection";
 export { ComfySection } from "./sections/ComfySection";
+export { LlmSection } from "@/features/llm/components/LlmSection";
 export { AboutSection } from "@/features/update/components/AboutSection";

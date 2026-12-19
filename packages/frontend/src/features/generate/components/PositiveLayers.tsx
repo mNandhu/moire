@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { DescribeBox } from "@/features/llm/components/DescribeBox";
 import { Link } from "react-router-dom";
 import { BookA, Eraser } from "lucide-react";
 import { Badge, Button, Card, Tooltip } from "@/components/ui";
@@ -144,6 +145,7 @@ export function PositiveLayers({
                   </Button>
                 )}
               </div>
+              <DescribeBox layers={boardLayers} form={form} setForm={setForm} />
               {promptEditor}
               <PromptBoard
                 prompt={form.prompt}
