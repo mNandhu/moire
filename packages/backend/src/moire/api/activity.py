@@ -92,4 +92,4 @@ async def background_activity():
             }
         )
 
-    return {"items": items, "ended": activity.ended()}
+    return {"items": items, "ended": activity.ended(), "events": activity.events()}

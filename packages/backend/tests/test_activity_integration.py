@@ -12,7 +12,7 @@ from moire.services.ai import face_worker
 
 
 async def _items(client):
-    resp = await client.get("/activity")
+    resp = await client.get("/background")
     assert resp.status_code == 200, resp.text
     return resp.json()["items"]
 
@@ -24,10 +24,10 @@ async def test_idle_is_empty(client):
 
 @pytest.mark.asyncio
 async def test_counts_work_that_ended_between_polls(client):
-    before = (await client.get("/activity")).json()["ended"].get("delete", 0)
+    before = (await client.get("/background")).json()["ended"].get("delete", 0)
     with activity.track("delete", library_id="x"):
         pass
-    assert (await client.get("/activity")).json()["ended"]["delete"] == before + 1
+    assert (await client.get("/background")).json()["ended"]["delete"] == before + 1
 
 
 @pytest.mark.asyncio

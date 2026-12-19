@@ -886,3 +886,25 @@ async def test_stopping_the_worker_leaves_no_write_running(monkeypatch):
     await mgr.stop()
     assert not [t for t in asyncio.all_tasks() if t.get_name() == "ai-write-behind"]
     assert not any(e.startswith("write-end:") for e in events)
+
+
+def test_a_run_someone_waits_on_is_announced_when_it_ends():
+    """A run of several images (or the filter's unknown ones) that ended is
+    announced; auto-tag's, a cancelled one and an image's own re-tag aren't."""
+
+    def ended(**kw):
+        seq = activity.events()["seq"]
+        ai_jobs._note_end(AIJob(id="j", created_at=0.0, **kw))
+        return [e for e in activity.events()["items"] if e["seq"] > seq]
+
+    [event] = ended(total=3, done=2, failed=1, status="error")
+    assert (event["kind"], event["status"], event["done"], event["failed"]) == (
+        "ai_job",
+        "error",
+        2,
+        1,
+    )
+    assert ended(total=1, done=1, status="done", scope="unknown")
+    assert not ended(total=3, done=3, status="done", scope="auto")
+    assert not ended(total=3, status="cancelled")
+    assert not ended(total=1, done=1, status="done")

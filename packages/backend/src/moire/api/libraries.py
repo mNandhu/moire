@@ -63,7 +63,7 @@ async def rescan_library(library_id: str):
     path = await library_ops.path_of(library_id)
     if path is None:
         raise HTTPException(status_code=404, detail="Library not found")
-    scan_library_async(library_id, path)
+    scan_library_async(library_id, path, notify=True)
     return {"rescan": library_id, "started": True}
 
 

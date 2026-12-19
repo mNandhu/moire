@@ -3,7 +3,7 @@ import { etaLabel, formatDuration } from "@/lib/format";
 
 /**
  * Background work as the activity indicator shows it. The server lists what
- * is running (`/api/v1/activity`); this words each item and works out its
+ * is running (`/api/v1/background`); this words each item and works out its
  * progress. Pure.
  */
 

@@ -24,7 +24,7 @@ tput = time.perf_counter() - t0
 seen = end = None
 maxdone = None
 while time.perf_counter() - t0 < 600:
-    items = c.get(f"{A}/activity").json()
+    items = c.get(f"{A}/background").json()
     items = items.get("items", items) if isinstance(items, dict) else items
     rep = [i for i in items if i.get("kind") == "reproject"]
     now = time.perf_counter() - t0

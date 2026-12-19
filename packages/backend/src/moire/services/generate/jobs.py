@@ -46,6 +46,7 @@ from .comfy_history import (
     outputs_from_history,
     run_seconds,
 )
+from .. import activity
 from .compose import batch_name
 from .errors import (
     GraphInvalid,
@@ -473,10 +474,55 @@ class GenerationManager:
             .exists()
         )
         async with async_tx() as conn:
-            await conn.execute(
-                sa.update(b)
-                .where(b.c.state == "active", ~open_)
-                .values(state="finished")
+            closed = (
+                await conn.execute(
+                    sa.update(b)
+                    .where(b.c.state == "active", ~open_)
+                    .values(state="finished")
+                    .returning(
+                        b.c._id,
+                        b.c.name,
+                        sa.func.coalesce(
+                            sa.func.json_extract(b.c.inputs, "$.test"), 0
+                        ).label("test"),
+                    )
+                )
+            ).fetchall()
+            # A test run is a workflow's check, watched where it was started.
+            ids = [row._id for row in closed if not row.test]
+            if not ids:
+                return
+            o = t.generation_outputs
+            made = (
+                sa.select(sa.func.count())
+                .where(o.c.request_id == r.c._id)
+                .scalar_subquery()
+            )
+            counts = (
+                await conn.execute(
+                    sa.select(
+                        r.c.batch_id,
+                        sa.func.sum(sa.case((r.c.state == "done", 1), else_=0)),
+                        sa.func.sum(sa.case((r.c.state.in_(FAILED), 1), else_=0)),
+                        sa.func.sum(made),
+                        sa.func.sum(sa.case((r.c.state == "cancelled", 1), else_=0)),
+                    )
+                    .where(r.c.batch_id.in_(ids))
+                    .group_by(r.c.batch_id)
+                )
+            ).fetchall()
+        names = {row._id: row.name for row in closed}
+        for batch_id, done, failed, images, cancelled in counts:
+            # Cancelled (all of it or the rest): whoever cancelled it knows.
+            if cancelled or not (done or failed):
+                continue
+            activity.announce(
+                "generate",
+                status="error" if failed else "done",
+                batch_id=batch_id,
+                name=names[batch_id],
+                images=int(images or 0),
+                failed=int(failed or 0),
             )
 
     async def _submit_next(self) -> None:

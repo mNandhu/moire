@@ -59,6 +59,8 @@ export function PageHeader({
 
   return (
     <header
+      // Pinned, it is what notifications sit under (`Toasts`).
+      data-top-band={sticky || undefined}
       className={cn(
         sticky &&
           "sticky top-0 z-10 bg-canvas/40 backdrop-blur-md border-b border-line",

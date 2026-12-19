@@ -49,7 +49,7 @@ async def test_a_case_only_edit_is_not_a_move(client, temp_db, tmp_path, monkeyp
     from moire.services.library import ops as library_ops
 
     moved = []
-    monkeypatch.setattr(library_ops, "restart_scan", lambda *a: moved.append(a))
+    monkeypatch.setattr(library_ops, "restart_scan", lambda *a, **k: moved.append(a))
     (tmp_path / "images").mkdir()  # the PATCH checks the folder exists
     resp = await client.patch("/libraries/L", json={"path": str(tmp_path / "images")})
     assert resp.status_code == 200, resp.text

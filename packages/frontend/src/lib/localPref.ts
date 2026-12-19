@@ -27,6 +27,8 @@
  *   onboarding:set-up            RootRoutes: the server said setup is over ("1")
  *   ambient:palette              lib/ambient: last wash palette, JSON array
  *   update:dismissed             UpdateNotice: the release "Later" hid
+ *   moire.notify.toasts          useActivityNotifications: a toast when work finishes ("1"/"0")
+ *   moire.notify.system          useActivityNotifications: system notifications while hidden ("1"/"0")
  */
 
 const memory = new Map<string, string>();

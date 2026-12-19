@@ -410,6 +410,7 @@ export default function AllImagesPage() {
           filter chips or the filter panel folding out beneath it. */}
       <div
         ref={headerRef}
+        data-top-band
         className="sticky top-0 z-10 bg-canvas/85 backdrop-blur-md border-b border-line shadow-bar"
       >
       <PageHeader

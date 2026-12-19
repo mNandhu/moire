@@ -13,6 +13,7 @@ from PIL.PngImagePlugin import PngInfo
 
 from moire.database import db
 from moire.database import schema as t
+from moire.services import activity
 from moire.services.metadata import reproject
 from moire.services.library import scanner, thumbnailer
 
@@ -719,3 +720,97 @@ def test_cancel_drops_a_pending_move_restart(monkeypatch):
     assert "L" in scanner._rescan_after
     assert scanner.cancel_scan("L") is True
     assert "L" not in scanner._rescan_after
+
+
+def _scan_event(lib_id: str, after: int, timeout: float = 5.0) -> dict:
+    """The announcement of ``lib_id``'s scan made after ``after``: it lands
+    just after the library stops showing as scanning."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for e in activity.events()["items"]:
+            if e["seq"] > after and e["kind"] == "scan" and e["library_id"] == lib_id:
+                return e
+        time.sleep(0.02)
+    raise AssertionError("no scan announced")
+
+
+async def test_a_scan_someone_started_is_announced_with_what_it_added(client, tmp_path):
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    _write_png(lib_dir / "a.png")
+    _write_png(lib_dir / "b.png")
+    seq = activity.events()["seq"]
+    lib_id = await _scanned_library(client, lib_dir)
+    event = _scan_event(lib_id, seq)
+    assert (event["status"], event["images"], event["added"]) == ("done", 2, 2)
+
+    _write_png(lib_dir / "c.png")
+    seq = activity.events()["seq"]
+    await _rescan(client, lib_id)
+    event = _scan_event(lib_id, seq)
+    assert (event["images"], event["added"]) == (3, 1)
+
+
+async def test_a_rescan_asked_for_while_a_scan_runs_is_announced_by_that_scan(
+    client, tmp_path, monkeypatch
+):
+    """A watcher's scan announces nothing, but one someone asks for while it
+    runs (it is "already running") is told of its end, once."""
+    import threading
+
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    _write_png(lib_dir / "a.png")
+    added = activity.events()["seq"]
+    lib_id = await _scanned_library(client, lib_dir)
+    _scan_event(lib_id, added)  # adding it, announced
+
+    gate = threading.Event()
+    acquire = scanner._acquire_slot
+
+    def held(library_id):
+        gate.wait(5)
+        acquire(library_id)
+
+    monkeypatch.setattr(scanner, "_acquire_slot", held)
+    seq = activity.events()["seq"]
+    assert scanner.scan_library_async(lib_id, str(lib_dir))["started"]
+    asked = scanner.scan_library_async(lib_id, str(lib_dir), notify=True)
+    assert asked["status"] == "already_running"
+    gate.set()
+    event = _scan_event(lib_id, seq)
+    assert event["status"] == "done"
+    _wait_scan(lib_id)
+    time.sleep(0.2)
+    assert [e for e in activity.events()["items"] if e["seq"] > seq] == [event]
+
+
+async def test_a_watchers_scan_announces_nothing(client, tmp_path):
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    _write_png(lib_dir / "a.png")
+    added = activity.events()["seq"]
+    lib_id = await _scanned_library(client, lib_dir)
+    _scan_event(lib_id, added)  # adding it, announced
+    seq = activity.events()["seq"]
+    assert scanner.scan_library_async(lib_id, str(lib_dir))["started"]
+    _wait_scan(lib_id)
+    time.sleep(0.2)
+    assert [e for e in activity.events()["items"] if e["seq"] > seq] == []
+
+
+async def test_a_file_that_turns_unreadable_is_not_announced_as_gone(client, tmp_path):
+    """Its row stays (the scan couldn't read it, not lost it): what the
+    announcement counts as added comes from the rows, not the scan's tally."""
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    _write_png(lib_dir / "a.png")
+    _write_png(lib_dir / "b.png")
+    seq = activity.events()["seq"]
+    lib_id = await _scanned_library(client, lib_dir)
+    _scan_event(lib_id, seq)
+    (lib_dir / "b.png").write_bytes(b"not a png")
+    seq = activity.events()["seq"]
+    await _rescan(client, lib_id)
+    event = _scan_event(lib_id, seq)
+    assert (event["images"], event["added"]) == (2, 0)

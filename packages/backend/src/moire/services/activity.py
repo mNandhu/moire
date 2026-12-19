@@ -12,6 +12,8 @@ from __future__ import annotations
 import itertools
 import threading
 import time
+import uuid
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Iterator
@@ -22,6 +24,13 @@ _ids = itertools.count(1)
 # How many tasks of each kind have ended: work that started and ended
 # between two polls still shows up as ended.
 _ended: dict[str, int] = {}
+# Work someone waits on that has finished (a scan they started, an AI
+# tagging run, a generate batch), newest last, for the UI to notify of.
+# `seq` counts them; `_boot` tells a restarted server's count from the old.
+EVENTS_KEPT = 20
+_events: deque[dict[str, Any]] = deque(maxlen=EVENTS_KEPT)
+_seq = 0
+_boot = uuid.uuid4().hex[:12]
 
 
 @dataclass
@@ -95,3 +104,19 @@ def running(kind: str) -> set[str]:
             for task in _tasks.values()
             if task.kind == kind and task.library_id
         }
+
+
+def announce(kind: str, **fields: Any) -> None:
+    """Record that ``kind`` of work someone waits on has finished, with what
+    the notification says (``status`` "done" or "error", counts, ids)."""
+    global _seq
+    with _lock:
+        _seq += 1
+        _events.append({"seq": _seq, "kind": kind, "at": time.time(), **fields})
+
+
+def events() -> dict[str, Any]:
+    """The finished work kept, oldest first, with the newest's ``seq`` and
+    the server's ``boot`` (a new one restarts the count)."""
+    with _lock:
+        return {"boot": _boot, "seq": _seq, "items": list(_events)}

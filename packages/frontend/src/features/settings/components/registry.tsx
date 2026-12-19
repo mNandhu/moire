@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Tags, FileText, Plug, Palette, ShieldCheck, Info, ScanFace, Tag, Wand2, EyeOff, Highlighter, GalleryHorizontal } from "lucide-react";
+import { Tags, FileText, Plug, Palette, ShieldCheck, Info, ScanFace, Tag, Wand2, EyeOff, Highlighter, GalleryHorizontal, Bell } from "lucide-react";
 import type { ComponentType } from "react";
 import { lazyPage } from "@/lib/lazyPage";
 
@@ -63,11 +63,12 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "appearance",
     label: "Appearance",
     icon: Palette,
-    description: "How things look and move. Kept on this device, and applied the moment you change them.",
+    description: "How things look, move and tell you what finished. Kept on this device, and applied the moment you change them.",
     Component: panel("AppearanceSection"),
     parts: [
       { id: "tag-colours", label: "Tag colours", icon: Highlighter },
       { id: "image-view", label: "Image view", icon: GalleryHorizontal },
+      { id: "notifications", label: "Notifications", icon: Bell },
     ],
   },
   {

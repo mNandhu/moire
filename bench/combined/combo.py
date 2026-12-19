@@ -127,7 +127,7 @@ async def main():
         ]
         job_ids = []
         polls = [
-            ("activity", 1.5, lambda: f"{A}/activity"),
+            ("activity", 1.5, lambda: f"{A}/background"),
             ("ai_status", 2.0, lambda: f"{A}/ai/status"),
             ("ai_coverage", 3.0, lambda: f"{A}/ai/coverage"),
             ("ai_job", 1.5, lambda: f"{A}/ai/jobs/{job_ids[-1]}" if job_ids else None),

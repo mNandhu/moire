@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createElement, useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { AlertTriangle, FolderOpen, Sparkles, Wand2, type LucideIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorText } from "@/lib/api";
 import { useToast } from "@/components/ui/Toasts";
@@ -12,7 +14,18 @@ import { AI_COVERAGE_KEY } from "@/features/images/lib/queries";
 import { LIBRARIES_KEY, LIBRARY_SHOWN_KEY } from "@/features/library/lib/libraries";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
 import { AI_STATUS_KEY, cancelJobMessage, postAiJobCancel } from "@/features/ai/lib/ai";
-import { SENSITIVITY_KEY } from "@/features/tags/lib/sensitivityQueries";
+import { SENSITIVITY_KEY, useSensitivity } from "@/features/tags/lib/sensitivityQueries";
+import { useLibraries } from "@/features/library/lib/libraries";
+import { useLocalPref } from "@/hooks/useLocalPref";
+import {
+  newEvents,
+  noticeOf,
+  systemNotificationsSupported,
+  type ActivityEvent,
+  type ActivityEvents,
+  type EventMark,
+  type Notice,
+} from "@/features/activity/lib/notifications";
 import type { SensitivityState } from "@/features/tags/lib/sensitivity";
 import { TAG_SAMPLES_KEY } from "@/features/tags/lib/tagSamples";
 import { IMAGE_DOC_PREFIX, invalidateFeeds } from "@/features/images/lib/feedCache";
@@ -25,21 +38,24 @@ const IDLE_MS = 5000;
 // once more later for a slow rebuild.
 const TAG_REBUILD_MS = [6000, 20000];
 
-type Activity = { items: BackgroundTask[]; ended: EndedCounts };
+type Activity = { items: BackgroundTask[]; ended: EndedCounts; events?: ActivityEvents };
 
 // Defaults for a reply without them (an older backend).
 async function fetchActivity(signal?: AbortSignal): Promise<Activity> {
-  const r = await api<Partial<Activity>>("/api/v1/activity", { signal });
-  return { items: Array.isArray(r?.items) ? r.items : [], ended: r?.ended ?? {} };
+  const r = await api<Partial<Activity>>("/api/v1/background", { signal });
+  return { items: Array.isArray(r?.items) ? r.items : [], ended: r?.ended ?? {}, events: r?.events };
 }
 
 const pollMs = (q: { state: { data?: Activity } }) => (q.state.data?.items.length ? BUSY_MS : IDLE_MS);
 
-function useActivity<T>(select: (a: Activity) => T) {
+function useActivity<T>(select: (a: Activity) => T, { background = false }: { background?: boolean } = {}) {
   return useQuery({
     queryKey: BACKGROUND_TASKS_KEY,
     queryFn: ({ signal }) => fetchActivity(signal),
     refetchInterval: pollMs,
+    // Polls on in a hidden tab only for a reader that must (system
+    // notifications); the browser still slows its timers there.
+    refetchIntervalInBackground: background,
     // As fresh as the poll keeps it: a reader mounting (each image view
     // step mounts some) reuses the last answer instead of asking again.
     // Invalidations still refetch at once.
@@ -125,6 +141,82 @@ export function useRefreshOnFinish() {
       }
     }
   }, [data, qc]);
+}
+
+/** On this device: a toast when work someone waits on finishes, and a
+ * system notification for it while Moiré's tab is hidden (lib/localPref.ts). */
+export const NOTIFY_TOASTS_PREF = "moire.notify.toasts";
+export const NOTIFY_SYSTEM_PREF = "moire.notify.system";
+
+const selectEvents = (a: Activity) => a.events;
+
+/** `notice` as a system notification (`tag`: two open tabs show it once);
+ * false when the browser refuses (Chrome on Android allows them only through
+ * a service worker, and throws here), so the caller toasts instead. */
+function showSystem(notice: Notice, tag: string, navigate: (href: string) => void): boolean {
+  try {
+    const shown = new Notification(notice.title, { body: notice.systemBody, tag });
+    shown.onclick = () => {
+      window.focus();
+      navigate(notice.href);
+      shown.close();
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Mounted once (beside useRefreshOnFinish): when work someone waits on
+ * finishes (a scan they started, AI tagging, a generate batch), a toast says
+ * so while the tab is looked at, a system notification while it is hidden or
+ * its window unfocused (if turned on and allowed). Clicking either opens
+ * where the result is.
+ */
+export function useActivityNotifications() {
+  const navigate = useNavigate();
+  const { push } = useToast();
+  const [toasts] = useLocalPref(NOTIFY_TOASTS_PREF, true);
+  const [system] = useLocalPref(NOTIFY_SYSTEM_PREF, false);
+  const systemOn = system && systemNotificationsSupported() && Notification.permission === "granted";
+  const { data } = useActivity(selectEvents, { background: systemOn });
+  const { data: libraries } = useLibraries({ poll: false });
+  // Loaded here too: a page without the header (an image opened by link)
+  // may not have asked for it.
+  const { data: sensitivity } = useSensitivity();
+  const mark = useRef<EventMark | null>(null);
+  useEffect(() => {
+    const { mark: next, fresh } = newEvents(mark.current, data);
+    mark.current = next;
+    if (!next) return;
+    const libraryName = (id: string) => libraries?.find((l) => l._id === id)?.name;
+    // Under the sensitivity filter the toast leaves out what the system
+    // notification does (a batch's name can hold prompt words), and does so
+    // until the setting is known.
+    const filtered = sensitivity ? !!sensitivity.max_level : true;
+    // Not looked at: hidden, or a window behind another (the browser calls
+    // that visible on some desktops).
+    const away = document.visibilityState === "hidden" || !document.hasFocus();
+    for (const e of fresh) {
+      const notice = noticeOf(e, libraryName);
+      if (away && systemOn && showSystem(notice, `moire-${next.boot}-${e.seq}`, navigate)) continue;
+      if (toasts) {
+        push(filtered ? notice.systemBody : notice.body, {
+          title: notice.title,
+          icon: createElement(noticeIcon(e.kind, notice.type === "error"), { size: 15, "aria-hidden": true }),
+          type: notice.type,
+          action: { label: "Open", onClick: () => navigate(notice.href) },
+        });
+      }
+    }
+  }, [data, libraries, sensitivity, systemOn, toasts, push, navigate]);
+}
+
+/** A finished-work notification's icon: the section it comes from, as the
+ * sidebar draws it, or a warning when it went wrong. */
+function noticeIcon(kind: ActivityEvent["kind"], failed: boolean): LucideIcon {
+  return failed ? AlertTriangle : kind === "scan" ? FolderOpen : kind === "ai_job" ? Sparkles : Wand2;
 }
 
 /** Cancel an AI job from anywhere it shows (the activity list, a banner);

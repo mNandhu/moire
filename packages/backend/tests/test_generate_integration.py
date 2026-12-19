@@ -8,6 +8,7 @@ import asyncio
 import pytest
 import pytest_asyncio
 
+from moire.services import activity
 from moire.services.generate import (
     comfy_history,
     comfy_settings,
@@ -163,6 +164,14 @@ async def test_extra_images_are_kept_and_zero_is_reported(client, comfy, seed):
     reqs = (await client.get(f"/generate/batches/{b['_id']}")).json()["requests"]
     assert [len(q["outputs"]) for q in reqs] == [3, 0]
     assert [q["state"] for q in reqs] == ["done", "done"]
+    # Its end is announced once, with the images it made; the test run isn't.
+    finished = [e for e in activity.events()["items"] if e["kind"] == "generate"]
+    assert [(e["batch_id"], e["status"], e["images"]) for e in finished][-1:] == [
+        (b["_id"], "done", 3)
+    ]
+    await tick()
+    again = [e for e in activity.events()["items"] if e["kind"] == "generate"]
+    assert len(again) == len(finished)
 
 
 async def test_first_request_rejected_keeps_nothing(client, comfy, seed):
@@ -220,6 +229,7 @@ async def test_failure_retry_one_at_a_time(client, comfy, seed):
 
 async def test_cancel_pending_and_interrupt_running(client, comfy, seed):
     await make_ready(client, comfy, seed)
+    seq = activity.events()["seq"]
     b = (await client.post("/generate/batches", json={"base": "x", "count": 3})).json()
     pid = comfy.order[-1]
     comfy.start(pid)
@@ -240,6 +250,8 @@ async def test_cancel_pending_and_interrupt_running(client, comfy, seed):
     assert (await client.get(f"/generate/batches/{b['_id']}")).json()[
         "state"
     ] == "cancelled"
+    # Whoever cancelled it knows: no notification.
+    assert [e for e in activity.events()["items"] if e["seq"] > seq] == []
 
 
 async def test_lost_when_comfyui_forgets_the_prompt(client, comfy, seed):
@@ -885,7 +897,7 @@ async def test_estimate_learns_from_runs_and_counts_checkpoint_loads(
     assert ahead == pytest.approx(20, abs=1)
 
     await tick()
-    items = (await client.get("/activity")).json()["items"]
+    items = (await client.get("/background")).json()["items"]
     gen = next(i for i in items if i["kind"] == "generate")
     assert gen["eta_s"] == pytest.approx(20, abs=1)
 

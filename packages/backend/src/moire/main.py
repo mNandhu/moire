@@ -66,7 +66,9 @@ api.include_router(tags.router, prefix="/tags", tags=["tags"])
 api.include_router(ai.router, prefix="/ai", tags=["ai"])
 api.include_router(rules.router, prefix="/rules", tags=["rules"])
 api.include_router(generate.router, prefix="/generate", tags=["generate"])
-api.include_router(activity.router, prefix="/activity", tags=["activity"])
+# Not "/activity": ad blockers' tracker lists (uBlock Origin's) block any
+# URL holding it, and the background-work poll then never arrives.
+api.include_router(activity.router, prefix="/background", tags=["activity"])
 api.include_router(onboarding.router, prefix="/onboarding", tags=["onboarding"])
 api.include_router(sensitivity.router, prefix="/sensitivity", tags=["sensitivity"])
 api.include_router(version.router, prefix="/version", tags=["version"])

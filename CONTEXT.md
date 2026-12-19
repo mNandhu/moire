@@ -176,6 +176,17 @@ belongs in this file.
 - **Thumbnail**: a WebP render of an image stored on the local filesystem under
   `THUMB_ROOT`. (`services/library/storage_fs.py`)
 - **AI Job**: a queued, cancellable batch tagging unit. (`services/ai/jobs.py`)
+- **Notification**: finished work someone waits on, told to them: a scan
+  they started (a rescan, a new library, also one asked for while a
+  watcher's scan ran; not a watcher's own), an AI Job of more than one
+  image or of the filter's unknown images (not auto-tag's, not a cancelled
+  one) and a generate batch (not a test run, not one cancelled). The server
+  announces each (`services/activity.announce`, the activity poll's
+  `events`); the UI shows a toast while its tab is looked at, and a system
+  notification while it is hidden or its window unfocused, when turned on
+  in Settings > Appearance (`useActivityNotifications`). A system
+  notification, and a toast while the sensitivity filter is on, names a
+  batch by its number only: its name can hold prompt words.
 - **Tagger / Model**: the WD ONNX model. Load/idle-unload lifecycle and the pure
   inference step `select_tags` live in `services/ai/tagger.py`; model **download**
   (HuggingFace fetch, progress, cancel) is its own dependency-free module

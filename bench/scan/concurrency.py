@@ -110,7 +110,7 @@ async def main():
             if a.action in ("reproject", "reproject-noop"):
                 s = (await cli.get(f"{B}/__bench/stats")).json()
                 return s.get("last_reproject") not in (None, rep_before[0])
-            act = (await cli.get(f"{A}/activity")).json()
+            act = (await cli.get(f"{A}/background")).json()
             items = act.get("items", act) if isinstance(act, dict) else act
             libs = (await cli.get(f"{A}/libraries")).json()
             busy = any(lb.get("scanning") or lb.get("deleting") for lb in libs)

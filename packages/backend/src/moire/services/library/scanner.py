@@ -154,6 +154,9 @@ _cancel_scans: set[str] = set()
 _scan_threads: dict[str, threading.Thread] = {}
 # Libraries moved mid-scan: the scan is cancelled and started afresh on its way out.
 _rescan_after: set[str] = set()
+# Libraries someone asked to scan (notify=True) while a scan already ran: the
+# running one announces its end for them.
+_notify_scans: set[str] = set()
 
 
 def _is_cancel_requested(library_id: str) -> bool:
@@ -505,13 +508,32 @@ def _mostly_rewritten(library_id: str, written: int) -> bool:
     return written > total * _LIBRARY_REPROJECT_SHARE
 
 
-def scan_library_async(library_id: str, root: str) -> dict:
-    """Kick off a background multithreaded scan with progress. Returns status."""
+def _image_count(library_id: str) -> int:
+    """The library's image rows: what a scan's announcement compares (its
+    own counts leave out the files it couldn't read, whose rows stay)."""
+    with sync_conn() as conn:
+        n = conn.execute(
+            sa.select(sa.func.count())
+            .select_from(t.images)
+            .where(t.images.c.library_id == library_id)
+        ).scalar()
+    return int(n or 0)
+
+
+def scan_library_async(library_id: str, root: str, *, notify: bool = False) -> dict:
+    """Kick off a background multithreaded scan with progress. Returns status.
+    ``notify``: someone started it and waits on it (a rescan, a new library),
+    so its end is announced (:func:`activity.announce`); a watcher's or a
+    nested library's scan is not."""
     root_path = Path(root)
     with _scan_lock:
         if library_id in _current_scans:
+            if notify:
+                _notify_scans.add(library_id)
             return {"started": False, "status": "already_running"}
         _current_scans.add(library_id)
+        if notify:
+            _notify_scans.add(library_id)
         _cancel_scans.discard(library_id)
 
     # Initialize progress fields
@@ -538,9 +560,15 @@ def scan_library_async(library_id: str, root: str) -> dict:
         # Whether a batch committed: the views over images (tag lists, facet
         # counts, signatures) are invalidated once, when the scan ends.
         wrote = False
+        # What the announcement says: how it ended and the images it left.
+        outcome: dict | None = None
         try:
             _acquire_slot(library_id)
             has_slot = True
+            # Read whether or not this scan notifies (a rescan asked for while
+            # it runs makes it announce, _notify_scans), once it holds its
+            # slot: what a watcher wrote while it queued isn't its news.
+            before = _image_count(library_id)
             root_path = _current_root(library_id)
 
             # Leave out the folders of libraries inside this one: their files
@@ -645,12 +673,20 @@ def scan_library_async(library_id: str, root: str) -> dict:
                 },
             )
             _after_scan(library_id, written_raw_ids=written_raw_ids)
+            after = _image_count(library_id)
+            outcome = {
+                "status": "done",
+                "images": after,
+                "added": after - before,
+                "failed": failed,
+            }
         except _Cancelled:
             logger.info("Scan cancelled for library %s", library_id)
             _lib_set(library_id, {"scanning": False, "scan_error": "cancelled"})
         except Exception as e:
             logger.exception("Scan failed for library %s", library_id)
             _lib_set(library_id, {"scanning": False, "scan_error": str(e)})
+            outcome = {"status": "error"}
         finally:
             if wrote:
                 # After the last commit, cancelled or failed too. Strict: a
@@ -667,14 +703,21 @@ def scan_library_async(library_id: str, root: str) -> dict:
                 _scan_threads.pop(library_id, None)
                 again = library_id in _rescan_after
                 _rescan_after.discard(library_id)
+                # Under the lock: a rescan asked for after this either found
+                # this scan still running (and is in the set) or starts its own.
+                waited = library_id in _notify_scans
+                _notify_scans.discard(library_id)
+            if waited and outcome is not None:
+                activity.announce("scan", library_id=library_id, **outcome)
             # Truncate the WAL the scan grew (busy if a reprojection it
             # started is writing: that run checkpoints when it ends).
             checkpoint_wal()
             nudge_auto_tag()
             if again:
                 # The scan ended (cancelled) because the library moved; it
-                # reads the new path itself once it has a slot.
-                scan_library_async(library_id, str(root_path))
+                # reads the new path itself once it has a slot. Whoever waited
+                # on this one waits on that one.
+                scan_library_async(library_id, str(root_path), notify=waited)
 
     # Start background thread. NB: named `th` (not `t`): `t` is the schema-table
     # module alias used inside `_run`, and a local `t` here would shadow it.
@@ -685,16 +728,19 @@ def scan_library_async(library_id: str, root: str) -> dict:
     return {"started": True}
 
 
-def restart_scan(library_id: str, root: str) -> dict:
+def restart_scan(library_id: str, root: str, *, notify: bool = False) -> dict:
     """Scan `root` for a library: start a scan, or, when one is already running
-    (possibly on the old folder), cancel it and start a fresh one as it ends."""
+    (possibly on the old folder), cancel it and start a fresh one as it ends.
+    ``notify`` as for :func:`scan_library_async`: the fresh one announces."""
     while True:
         with _scan_lock:
             if library_id in _current_scans:
                 _rescan_after.add(library_id)
                 _cancel_scans.add(library_id)
+                if notify:
+                    _notify_scans.add(library_id)
                 return {"started": False, "status": "restarting"}
-        result = scan_library_async(library_id, root)
+        result = scan_library_async(library_id, root, notify=notify)
         if result.get("started"):
             return result
         # A scan began (or ended) between the check and the start: look again.

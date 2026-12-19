@@ -73,7 +73,7 @@ def _note_end(job: "AIJob") -> None:
     """Count ``job`` as ended. One that tagged more than one image, or the
     images the sensitivity filter hides, also counts as ``ai_job_bulk``: the
     galleries refetch for those (a level may have shown images), not for an
-    image's own re-tag.
+    image's own re-tag. Such a run, unless auto-tag queued it, is announced.
 
     Every way a job ends comes here (run, cancelled while queued, nothing to
     do), so this is where the soft writes of a re-tag's clear end if the job
@@ -84,6 +84,17 @@ def _note_end(job: "AIJob") -> None:
     activity.note_ended("ai_job")
     if job.total > 1 or job.scope == "unknown":
         activity.note_ended("ai_job_bulk")
+        # A run someone asked for and waits on: not auto-tag's (it follows
+        # every new file), not a cancel (they know), not an empty one.
+        if job.scope != "auto" and job.status in ("done", "error") and job.total:
+            activity.announce(
+                "ai_job",
+                status=job.status,
+                job_id=job.id,
+                done=job.done,
+                failed=job.failed,
+                total=job.total,
+            )
 
 
 @dataclass

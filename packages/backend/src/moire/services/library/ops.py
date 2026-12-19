@@ -158,7 +158,7 @@ async def create(path: str, name: str | None) -> dict[str, Any]:
     library_nesting.invalidate()
     # trigger initial scan in background; when it finishes, any library this
     # one sits inside hands over its copies of these files.
-    scan_library_async(lib_id, path)
+    scan_library_async(lib_id, path, notify=True)
     if watch_enabled:
         await anyio.to_thread.run_sync(library_watch.start_watch, lib_id, path)  # type: ignore[attr-defined]
     return {"_id": lib_id, "path": path, "name": name or path}
@@ -244,7 +244,7 @@ async def update(library_id: str, update_doc: dict[str, Any]) -> dict[str, Any] 
     ) != library_nesting.path_key(old._mapping.get("path") or "")
     if path_changed:
         library_nesting.invalidate()
-        restart_scan(library_id, new_path)
+        restart_scan(library_id, new_path, notify=True)
         # A library it was inside takes the old folder back.
         await rescan_around(old._mapping["path"], exclude=library_id)
     watch_enabled = update_doc.get("watch_enabled", old._mapping.get("watch_enabled"))

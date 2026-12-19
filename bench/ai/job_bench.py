@@ -86,7 +86,7 @@ async def main():
         polls = [
             ("ai_status", 2.0, lambda: f"{A}/ai/status"),
             ("ai_coverage", 3.0, lambda: f"{A}/ai/coverage"),
-            ("activity", 1.5, lambda: f"{A}/activity"),
+            ("activity", 1.5, lambda: f"{A}/background"),
             ("sensitivity", 5.0, lambda: f"{A}/sensitivity"),
             ("ai_job", 1.5, lambda: f"{A}/ai/jobs/{job_id[0]}" if job_id[0] else None),
             ("characters", 5.0, lambda: f"{A}/tags/characters"),

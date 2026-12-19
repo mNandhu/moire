@@ -5,7 +5,7 @@ import { OverlayOpenContext, getBackgroundLocation } from "@/lib/backgroundLocat
 import App from "./App";
 import AllImagesPage from "@/pages/AllImagesPage";
 import NotFoundPage from "@/pages/NotFoundPage";
-import { useRefreshOnFinish } from "@/features/activity/hooks/useBackgroundTasks";
+import { useRefreshOnFinish, useActivityNotifications } from "@/features/activity/hooks/useBackgroundTasks";
 import { useTrackHistory } from "@/app/hooks/useHistoryNav";
 import { ONBOARDING_KEY, SET_UP_KEY, fetchOnboarding } from "@/features/onboarding/lib/onboarding";
 import { readLocalPref, writeLocalPref } from "@/lib/localPref";
@@ -50,6 +50,7 @@ export default function RootRoutes() {
   // Here, not in App: an image opened by link or after a reload renders
   // without App, and its tags still refresh when its AI tagging ends.
   useRefreshOnFinish();
+  useActivityNotifications();
   useTrackHistory();
   useEffect(() => afterBoot(() => void preloadImageView().catch(() => {})), []);
   // A fresh install (no libraries, setup neither finished nor skipped) opens
