@@ -78,19 +78,33 @@ def shape(raw: dict[str, Any] | None) -> dict[str, Any]:
     ids = [p["id"] for p in profiles]
     active = raw.get("active") if raw.get("active") in ids else (ids[0] if ids else "")
     model = str(raw.get("model") or "").strip() if active == raw.get("active") else ""
-    return {"active": active, "model": model, "profiles": profiles}
+    row = {"active": active, "model": model, "profiles": profiles}
+    # A new profile not filled in yet leaves the one before it in use.
+    back = raw.get("fallback")
+    if back in ids and back != active:
+        row["fallback"] = back
+        row["fallback_model"] = str(raw.get("fallback_model") or "").strip()
+    return row
 
 
 def active_of(row: dict[str, Any]) -> dict[str, Any] | None:
     return next((p for p in row["profiles"] if p["id"] == row["active"]), None)
 
 
+def _usable(p: dict[str, Any] | None) -> bool:
+    return p is not None and bool(p["provider"]) and client.from_doc(p) is not None
+
+
 def in_use(row: dict[str, Any]) -> dict[str, Any] | None:
-    """The active profile with the run-time model over its default."""
+    """The active profile with the run-time model over its default; while
+    the active one is a new profile not set up yet, the one before it."""
     cur = active_of(row)
-    if cur is None or not cur["provider"]:
-        return None
-    return {**cur, "model": row["model"] or cur["model"]}
+    if _usable(cur):
+        return {**cur, "model": row["model"] or cur["model"]}
+    back = next((p for p in row["profiles"] if p["id"] == row.get("fallback")), None)
+    if _usable(back):
+        return {**back, "model": row.get("fallback_model") or back["model"]}
+    return None
 
 
 class Incomplete(ValueError):
@@ -109,12 +123,16 @@ def listing(row: dict[str, Any]) -> dict[str, Any]:
     """The row for the API: the active profile's fields (empty with none),
     its id and name, and every profile's name and model."""
     cur = active_of(row) or {}
+    using = in_use(row) or {}
     return {
         **public(cur),
         "id": cur.get("id", ""),
         "name": cur.get("name", ""),
         "active": row["active"],
         "current_model": row["model"],
+        # The profile and model the LLM features run on.
+        "in_use": using.get("id", ""),
+        "in_use_model": using.get("model", ""),
         "profiles": [
             {
                 "id": p["id"],
@@ -181,6 +199,8 @@ async def update(patch: dict[str, Any], name: str | None = None) -> dict[str, An
         **({"name": name.strip()[:60]} if name and name.strip() else {}),
     }
     row["model"] = ""  # saved from Settings: its default model again
+    row.pop("fallback", None)
+    row.pop("fallback_model", None)
     row["profiles"] = [nxt if p["id"] == cur["id"] else p for p in row["profiles"]]
     await _write(row)
     return nxt
@@ -192,8 +212,23 @@ async def add(name: str) -> dict[str, Any]:
     if len(row["profiles"]) >= MAX_PROFILES:
         raise Incomplete(f"At most {MAX_PROFILES} connections")
     p = _profile({"name": name}, len(row["profiles"]) + 1)
+    using = in_use(row)
     return await _write(
-        {"active": p["id"], "model": "", "profiles": [*row["profiles"], p]}
+        {
+            "active": p["id"],
+            "model": "",
+            "profiles": [*row["profiles"], p],
+            **(
+                {
+                    "fallback": using["id"],
+                    "fallback_model": row.get("fallback_model", "")
+                    if row.get("fallback") == using["id"]
+                    else row["model"],
+                }
+                if using
+                else {}
+            ),
+        }
     )
 
 
@@ -202,6 +237,7 @@ async def activate(pid: str, model: str = "") -> dict[str, Any]:
     row = await read()
     if not any(p["id"] == pid for p in row["profiles"]):
         raise KeyError(pid)
+    row = {k: v for k, v in row.items() if not k.startswith("fallback")}
     return await _write({**row, "active": pid, "model": model.strip()[:300]})
 
 

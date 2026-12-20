@@ -69,6 +69,7 @@ async def test_the_worker_carries_on_past_a_failing_image(monkeypatch):
     await auto._work()
     assert ran == ["bad", "good"]
     assert auto.waiting() == 0
+    assert auto.failed("bad") == "database is locked" and auto.failed("good") == ""
 
 
 async def test_auto_check_waits_for_library_scan(monkeypatch):
@@ -91,3 +92,16 @@ async def test_a_missing_row_is_waited_for_briefly(monkeypatch):
     # An image still waiting on its thumbnail or tags keeps the full wait.
     monkeypatch.setattr(auto, "_ready", AsyncMock(return_value=False))
     assert not await auto._step("tagging", until)
+
+
+async def test_an_asked_check_is_queued_with_the_setting_off(monkeypatch):
+    monkeypatch.setattr(auto, "_waiting", {})
+    monkeypatch.setattr(auto, "_failed", {})
+    monkeypatch.setattr(auto, "_work", AsyncMock())
+    monkeypatch.setattr(auto.client, "config", lambda: None)
+    await auto.ask("a")
+    assert not auto.pending("a") and auto.failed("a") == "No LLM is set up"
+    monkeypatch.setattr(auto.client, "config", lambda: object())
+    await auto.ask("a")
+    assert auto.pending("a") and auto.failed("a") == ""
+    await auto.stop()

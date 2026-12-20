@@ -178,7 +178,14 @@ async def run_feedback(image_id: str) -> dict:
 
 @router.get("/pending/{image_id:path}")
 async def pending(image_id: str) -> dict:
-    return {"pending": auto.pending(image_id)}
+    return {"pending": auto.pending(image_id), "failed": auto.failed(image_id)}
+
+
+@router.post("/pending/{image_id:path}")
+async def ask_check(image_id: str) -> dict:
+    """Queue the image's check, whatever the auto-check setting."""
+    await auto.ask(image_id)
+    return {"pending": auto.pending(image_id), "failed": auto.failed(image_id)}
 
 
 class WriteBody(BaseModel):

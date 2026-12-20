@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { AssistantContext } from "@/features/llm/components/AssistantProvider";
-import { useEditPrompt, useFeedback, useFeedbackRun, useLlmConnection, useLlmStatus, usePendingCheck, useWritePrompt, type Feedback } from "@/features/llm/lib/llmApi";
+import { feedbackOf, useAskCheck, useEditPrompt, useFeedback, useLlmConnection, useLlmStatus, usePendingCheck, useWritePrompt, type Feedback } from "@/features/llm/lib/llmApi";
 import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 import { editContext } from "@/features/llm/lib/promptChanges";
 import { type Batch, fetchRemix, remixKey, useConversationBatches, useGenerators } from "../lib/generate";
@@ -234,36 +234,51 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const checkOn = !!target && !!model?.vision;
   const targetFeedback = useFeedback(targetId, checkOn, true);
   const targetChecked = !!targetFeedback.data && !targetFeedback.data.outdated;
-  // The image up for review gets its check: from the background queue when
-  // the setting sends it there, else started here, so the wait is real.
+  // The image up for review gets its check: queued on the server, which
+  // waits for its thumbnail and tags and skips one already queued, so the
+  // wait shown is a real one. Asked again for each outdated result.
   const targetPending = usePendingCheck(targetId, checkOn && !targetChecked);
-  const targetRun = useFeedbackRun(targetId);
-  const checking = useRef<string>(undefined);
+  const askCheck = useAskCheck(targetId);
+  const checkFailed = targetPending.data?.failed || (askCheck.isError ? errorText(askCheck.error) : "");
+  const checkKey = `${targetId} ${targetFeedback.data?.at ?? ""}`;
+  const checkAsked = useRef<string>(undefined);
   useEffect(() => {
-    if (!checkOn || targetChecked || !targetFeedback.isFetched || targetPending.data?.pending !== false) return;
-    if (targetRun.busy || checking.current === targetId) return;
-    checking.current = targetId;
-    targetRun.start();
+    if (!checkOn || targetChecked || !targetFeedback.isFetched || !targetPending.isFetched) return;
+    if (targetPending.data?.pending || checkFailed || askCheck.isPending || checkAsked.current === checkKey) return;
+    checkAsked.current = checkKey;
+    askCheck.mutate();
   });
-  const review = visible && model && !busy && !pending && target
-    && targetFeedback.data && !targetFeedback.data.outdated ? target : undefined;
+  const review = visible && model && !busy && !pending && target && targetChecked ? target : undefined;
+  // The review turn is asked once per batch; one that failed waits for
+  // the user to ask again.
   const reviewing = useRef<number>(undefined);
+  const [reviewFailed, setReviewFailed] = useState<number>();
   useEffect(() => {
     if (!review || reviewing.current === review.run.id) return;
     reviewing.current = review.run.id;
-    void ask(`The check of image #${shots.indexOf(review) + 1} just came in. Say briefly how it turned out against the prompt, `
-      + "and suggest what to change next, if anything.", true, turns, { shot: review, feedback: targetFeedback.data ?? undefined });
+    void ask(reviewMessage(review), true, turns, { shot: review, feedback: targetFeedback.data ?? undefined })
+      .then(ok => { if (!ok) setReviewFailed(review.run.id); });
   });
+  function reviewMessage(shot: typeof shots[number]) {
+    return `The check of image #${shots.indexOf(shot) + 1} just came in. Say briefly how it turned out against the prompt, `
+      + "and suggest what to change next, if anything.";
+  }
+  function reviewAgain() {
+    reviewing.current = undefined;
+    setReviewFailed(undefined);
+  }
   /** Pick the newest batch's image for the model to review (and view it). */
   function pick(shot: typeof shots[number]) {
     update({ ...selection(shot), turns: turns.map((t, i) => i === turns.length - 1 ? { ...t, picked: shot.image._id } : t) });
   }
 
   /** One model turn: the user's message, or the model's own look at new
-   * Insights (`auto`: no message shown, the user's typing left alone). */
+   * Insights (`auto`: no message shown). The message box is cleared, and
+   * given back on failure, only for a message sent from it (`typed`).
+   * Resolves whether an answer came. */
   async function ask(message: string, auto = false, base: Turn[] = turns,
-    about?: { shot: typeof shots[number]; feedback?: Feedback }, replaces?: number) {
-    if (!model) return;
+    about?: { shot: typeof shots[number]; feedback?: Feedback }, replaces?: number, typed = !auto): Promise<boolean> {
+    if (!model) return false;
     // The image asked about: the one picked for review, else the one viewed.
     const fb = about ? about.feedback : feedback.data?.outdated ? undefined : feedback.data ?? undefined;
     const image = about ? about.shot.image._id : reference;
@@ -271,7 +286,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     setError("");
     // Shown at once: the message as sent, and the reply on its way.
     setAsking({ message: auto ? "" : message, thread: thread.id, replaces });
-    if (!auto) update({ text: "" });
+    if (typed) update({ text: "" });
     const common = {
       text: message, characters: form.characters, checkpoint: form.checkpoint, workflow: form.workflow,
       variants, reference_id: model.vision && attachIt ? image : undefined, chat: true,
@@ -304,21 +319,25 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
         ? options[0].title || message.split(/\s+/).slice(0, 6).join(" ") : thread.name;
       // A question answered with nothing to change is just a reply.
       const proposes = options.some(o => o.changes.length);
-      const before = auto ? base.map((t, i) => i === base.length - 1 && t.batch ? { ...t, reviewed: true } : t) : base;
+      // The newest batch is reviewed once its image up for review is.
+      const reviews = auto && !!about && about.shot.image._id === targetId;
+      const before = reviews ? base.map((t, i) => i === base.length - 1 && t.batch ? { ...t, reviewed: true } : t) : base;
       update({
         name, follow: undefined, seen: form,
         turns: [...before, ...editsTurn(), {
-          message, ...(auto ? { auto: true } : {}),
+          message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
           reply: proposes ? "" : options[0].reply || "I have nothing to change for that.",
           ...(!proposes && options[0].images.length ? { images: options[0].images } : {}),
           ...(!proposes && options[0].calls.length ? { calls: options[0].calls } : {}),
         }],
         pending: proposes ? { options, base: form, option: 0, skipped: [] } : undefined,
       });
+      return true;
     } catch (e) {
       setError(errorText(e));
       // The message goes back to the box, to send again.
-      if (!auto) update({ text: message });
+      if (typed) update({ text: message });
+      return false;
     } finally { setAsking(null); }
   }
 
@@ -333,11 +352,14 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
 
   /** Ask a turn's message again: the latest one is replaced (hidden at
    * once), an older one is asked again at the end. */
-  function retry(turn: Turn) {
+  async function retry(turn: Turn) {
     if (busy || !model) return;
     const i = turns.indexOf(turn);
-    if (i === turns.length - 1) void ask(turn.message, !!turn.auto, turns.slice(0, -1), undefined, i);
-    else void ask(turn.message, !!turn.auto);
+    // A review is asked about the same image, with its check.
+    const shot = turn.about ? shots.find(s => s.image._id === turn.about) : undefined;
+    const about = shot ? { shot, feedback: (await feedbackOf(qc, shot.image._id).catch(() => null)) ?? undefined } : undefined;
+    if (i === turns.length - 1) void ask(turn.message, !!turn.auto, turns.slice(0, -1), about, i, false);
+    else void ask(turn.message, !!turn.auto, turns, about, undefined, false);
   }
 
   const proposal = pending?.options[pending.option];
@@ -507,11 +529,18 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                   );
                 })}
                 {edits.length > 0 && <EditsNote edits={edits} live />}
-                {target && checkOn && !review && !asking && !targetChecked && (targetRun.error && !targetRun.busy ? (
+                {target && checkOn && !asking && targetChecked && reviewFailed === target.run.id && (
+                  <p className="flex items-center gap-2 text-sm text-muted">
+                    <Sparkles size={15} className="shrink-0 text-muted" />
+                    No word yet on how image #{shots.indexOf(target) + 1} went
+                    <Button variant="ghost" size="sm" disabled={busy} onClick={reviewAgain}>Ask again</Button>
+                  </p>
+                )}
+                {target && checkOn && !review && !asking && !targetChecked && (checkFailed && !askCheck.isPending ? (
                   <p className="flex items-center gap-2 text-sm text-muted" role="alert">
                     <Sparkles size={15} className="shrink-0 text-muted" />
                     Couldn't check image #{shots.indexOf(target) + 1}
-                    <Button variant="ghost" size="sm" onClick={() => targetRun.start()}>Check again</Button>
+                    <Button variant="ghost" size="sm" onClick={() => askCheck.mutate()}>Check again</Button>
                   </p>
                 ) : (
                   <p className="flex items-center gap-2 text-sm text-muted" role="status" aria-label="Waiting for the check">

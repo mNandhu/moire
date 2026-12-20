@@ -27,7 +27,7 @@ export function ModelSwitch({ className, disabled }: { className?: string; disab
   const { data } = useLlmConnection();
   const profiles = useLlmProfiles();
   const [wanted, setWanted] = useState(false);
-  const active = data?.profiles.find((p) => p.id === data.active && p.provider);
+  const active = data?.profiles.find((p) => p.id === data.in_use && p.provider);
   const models = useQuery({
     queryKey: ["llm", "models", "profile", active?.id],
     queryFn: () => apiJson<{ models: string[] }>("/api/v1/llm/models", "POST", { id: active?.id }),
@@ -41,7 +41,7 @@ export function ModelSwitch({ className, disabled }: { className?: string; disab
   const off = disabled || profiles.isPending;
   const use = (id: string, model = "") =>
     profiles.mutate({ op: "use", id, model }, { onError: (e) => toast.push(e.message, "error") });
-  const model = data.current_model || active?.model || "";
+  const model = data.in_use_model || active?.model || "";
   const listed = models.data?.models ?? [];
   const modelOptions = [
     { value: active?.model ?? "", label: active?.model || DEFAULT, hint: "Default" },
@@ -53,7 +53,7 @@ export function ModelSwitch({ className, disabled }: { className?: string; disab
     <div className={cn("flex min-w-0 items-center gap-2", className)}>
       <Picker aria-label="Provider" value={active?.id ?? ""} side="up" disabled={off}
         options={saved.map((p) => ({ value: p.id, label: p.name, hint: p.model || DEFAULT }))}
-        onChange={(id) => id !== data.active && use(id)}
+        onChange={(id) => id !== data.in_use && use(id)}
         trigger={({ open }) => <Trigger text={active?.name ?? "No provider"} open={open} dim />} />
       {active && (
         <div className="min-w-0" onPointerEnter={() => setWanted(true)} onFocus={() => setWanted(true)}>

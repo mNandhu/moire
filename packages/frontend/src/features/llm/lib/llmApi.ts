@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiJson, isNotFound } from "@/lib/api";
 import { escapeParens, formatTag, formatWeight } from "@/features/tags/lib/tags";
 
@@ -97,6 +97,10 @@ export type ConnectionInfo = LlmConnection & {
   name: string;
   active: string;
   current_model: string;
+  /** The profile and model the LLM features run on: the active one, or the
+   * one before it while a new profile isn't set up. */
+  in_use: string;
+  in_use_model: string;
   profiles: LlmProfile[];
   providers: LlmProvider[];
   env: boolean;
@@ -178,22 +182,30 @@ export function useFeedbackReady(): boolean {
 
 const feedbackKey = (id: string) => ["llm", "feedback", id];
 
+async function getFeedback(id: string): Promise<Feedback | null> {
+  try {
+    return await api<Feedback>(`/api/v1/llm/feedback/${enc(id)}`);
+  } catch (e) {
+    if (isNotFound(e)) return null;
+    throw e;
+  }
+}
+
+/** An image's check, from the cache when there. */
+export function feedbackOf(qc: QueryClient, id: string) {
+  return qc.ensureQueryData({ queryKey: feedbackKey(id), queryFn: () => getFeedback(id) });
+}
+
 export function useFeedback(id: string, enabled: boolean, live = false) {
   return useQuery({
     queryKey: feedbackKey(id),
-    queryFn: async () => {
-      try {
-        return await api<Feedback>(`/api/v1/llm/feedback/${enc(id)}`);
-      } catch (e) {
-        if (isNotFound(e)) return null;
-        throw e;
-      }
-    },
+    queryFn: () => getFeedback(id),
     enabled,
     // A result never changes; none yet may mean a background check is on
-    // its way (Generate outputs), so look again now and then.
-    staleTime: (q) => (q.state.data ? Infinity : live ? 0 : 15_000),
-    refetchInterval: (q) => (q.state.data ? false : live ? 3_000 : 15_000),
+    // its way (Generate outputs), so look again now and then. Live, an
+    // outdated one is looked at again too: its new check may be coming.
+    staleTime: (q) => (q.state.data && !(live && q.state.data.outdated) ? Infinity : live ? 0 : 15_000),
+    refetchInterval: (q) => (q.state.data && !(live && q.state.data.outdated) ? false : live ? 3_000 : 15_000),
   });
 }
 
@@ -303,12 +315,25 @@ export function useEditPrompt() {
   });
 }
 
+type PendingCheck = { pending: boolean; failed?: string };
+
 export function usePendingCheck(id: string, enabled: boolean) {
   return useQuery({
     queryKey: ["llm", "pending", id],
-    queryFn: () => api<{ pending: boolean }>(`/api/v1/llm/pending/${enc(id)}`),
+    queryFn: () => api<PendingCheck>(`/api/v1/llm/pending/${enc(id)}`),
     enabled,
-    refetchInterval: (query) => query.state.data?.pending || query.state.dataUpdateCount === 1 ? 3000 : false,
+    // While queued, and until a first answer comes (a failed look too).
+    refetchInterval: (query) => query.state.data?.pending || query.state.dataUpdateCount <= 1 ? 3000 : false,
     staleTime: 0,
+  });
+}
+
+/** Queue one image's check (whatever the auto-check setting): it waits
+ * for the image's thumbnail and tags like the background checks. */
+export function useAskCheck(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiJson<PendingCheck>(`/api/v1/llm/pending/${enc(id)}`, "POST"),
+    onSuccess: (got) => qc.setQueryData(["llm", "pending", id], got),
   });
 }

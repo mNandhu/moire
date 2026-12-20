@@ -41,6 +41,9 @@ POLL_SECONDS = 5
 EVERY_OUTPUT_MAX = 16
 
 _waiting: dict[str, float] = {}
+# Ids whose check failed or gave up waiting, with why: asked for again only
+# on request.
+_failed: dict[str, str] = {}
 _task: asyncio.Task | None = None
 
 
@@ -85,8 +88,22 @@ async def queue(ids: list[str], *, all_outputs: bool = False) -> None:
         return
     if not all_outputs and not settings["check_all"]:
         ids = ids[-1:]
+    _enqueue(ids)
+
+
+async def ask(image_id: str) -> None:
+    """One image's check, asked for (Conversation's review): queued whatever
+    the setting, so it waits for its thumbnail and tags like the rest."""
+    if client.config() is None:
+        _failed[image_id] = "No LLM is set up"
+        return
+    _enqueue([image_id])
+
+
+def _enqueue(ids: list[str]) -> None:
     until = time.time() + WAIT_SECONDS
     for i in ids:
+        _failed.pop(i, None)
         _waiting.setdefault(i, until)
     global _task
     if _task is None or _task.done():
@@ -118,7 +135,10 @@ async def _step(image_id: str, until: float) -> bool:
         return True
     if ready is None:  # placement can finish before the scan creates the row
         until -= WAIT_SECONDS - MISSING_SECONDS
-    return time.time() > until
+    if time.time() > until:
+        _failed[image_id] = "The image wasn't ready in time"
+        return True
+    return False
 
 
 async def _work() -> None:
@@ -130,6 +150,7 @@ async def _work() -> None:
                 raise
             except Exception as e:  # one bad image doesn't stop the rest
                 log.warning("LLM check of %s failed: %s", image_id, e)
+                _failed[image_id] = str(e) or "The check failed"
                 done = True
             if done:
                 _waiting.pop(image_id, None)
@@ -145,6 +166,7 @@ async def stop() -> None:
         await asyncio.gather(_task, return_exceptions=True)
         _task = None
     _waiting.clear()
+    _failed.clear()
 
 
 def waiting() -> int:
@@ -153,3 +175,8 @@ def waiting() -> int:
 
 def pending(image_id: str) -> bool:
     return image_id in _waiting
+
+
+def failed(image_id: str) -> str:
+    """Why the image's last queued check failed ("": it didn't)."""
+    return _failed.get(image_id, "")

@@ -2,7 +2,7 @@ import { ConversationReply } from "./ConversationReply";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Conversation } from "./Conversation";
 import { DEFAULT_FORM } from "../lib/generateForm";
@@ -355,5 +355,20 @@ it("starts the picked image's check when nothing else will", async () => {
   fireEvent.click(await screen.findByLabelText("Select image #1"));
   fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
   await waitFor(() => expect(fetch.mock.calls.some(([url, init]) =>
-    String(url).includes("/llm/feedback/") && (init as RequestInit | undefined)?.method === "POST")).toBe(true));
+    String(url).includes("/llm/pending/") && (init as RequestInit | undefined)?.method === "POST")).toBe(true));
+});
+
+it("offers to check again when the picked image's check failed", async () => {
+  mount(url => url.includes("/llm/pending/") ? { pending: false, failed: "The check failed" }
+    : url.includes("/feedback/") ? {
+      image_id: "first", model: "m", secs: 1, at: 1, summary: "", unchecked: [], matched: [],
+      missed: [], unwanted: [], fixes: [], outdated: true,
+    } : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  fireEvent.click(await screen.findByLabelText("Select image #1"));
+  fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
+  const line = (await screen.findByText("Couldn't check image #1")).closest("p")!;
+  expect(within(line).getByRole("button", { name: "Check again" })).toBeInTheDocument();
 });

@@ -392,12 +392,14 @@ async def test_profiles_switch_with_a_model_for_now(client):
     second = r.json()
     assert second["name"] == "work" and second["provider"] == ""
     assert [p["name"] for p in second["profiles"]] == ["home", "work"]
-    # An empty active connection: none in use.
-    assert llm.config() is None or llm.config().base_url != "http://a/v1"
+    # A new connection not set up yet leaves the one before it in use.
+    assert llm.config().base_url == "http://a/v1"
+    assert second["in_use"] == first["id"] and second["in_use_model"] == "one"
 
     other = {"provider": "openai_compatible", "base_url": "http://b/v1", "model": "two"}
     await client.put("/llm/connection", json=other)
     assert llm.config().model == "two"
+    assert (await client.get("/llm/connection")).json()["in_use"] == second["id"]
 
     # Back to the first, with another of its models for now: its default stays.
     r = await client.put(

@@ -740,8 +740,10 @@ async def edit(
                     {"role": "user", "content": follow},
                 ]
             )
-        shown = _shown({**out, "prompt": "x"}, found) or list(found)[:3]
         asked = _asked(out)
+        # Found images it didn't point at are shown only for an answer that
+        # changes nothing (a search was the answer).
+        shown = _shown({**out, "prompt": "x" if asked else ""}, found)
         first: list = []
         first_negative: list = []
         queries = [q for q in out.get("search") or [] if isinstance(q, str)]

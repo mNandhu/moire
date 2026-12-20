@@ -18,6 +18,8 @@ export type Turn = {
   /** The model's own turn on new Insights: `message` is what it was asked,
    * not shown. */
   auto?: boolean;
+  /** The image an `auto` turn looked at (id). */
+  about?: string;
   /** What the user changed in the recipe since the model's last turn, one
    * line per part, logged together when the next turn starts. */
   edits?: string[];
