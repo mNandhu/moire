@@ -27,3 +27,15 @@ it("gives the model the edits the user made", () => {
   const t = { ...newThread(1, DEFAULT_FORM), turns: [{ message: "", reply: "", edits: ["Prompt +hat", "Steps 20 → 30"] }] };
   expect(conversationContext(t, DEFAULT_FORM)).toContain("User edited the recipe: Prompt +hat; Steps 20 → 30");
 });
+
+it("tells the model which suggestions the user dismissed or turned down", () => {
+  const c = (after: string) => ({ field: "Prompt" as const, before: "", after });
+  const t = { ...newThread(1, DEFAULT_FORM), turns: [
+    { message: "a", reply: "Try a hat", changes: [c("hat")], dismissed: true },
+    { message: "b", reply: "Scarf and gloves", changes: [c("scarf")], declined: [c("gloves")], recipe: true },
+  ] };
+  const text = conversationContext(t, DEFAULT_FORM);
+  expect(text).toContain("User dismissed the suggestion, nothing applied: Prompt +hat");
+  expect(text).toContain("User applied: Prompt +scarf");
+  expect(text).toContain("User turned down: Prompt +gloves");
+});

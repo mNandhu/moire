@@ -12,6 +12,8 @@ export type Turn = {
   /** What the reply proposed: applied, or only suggested when `dismissed`. */
   changes?: Suggestion[];
   dismissed?: boolean;
+  /** Changes the user unticked before applying the rest. */
+  declined?: Suggestion[];
   /** The turn changed the recipe (applied changes, an output taken), so it
    * offers to Generate. */
   recipe?: boolean;
@@ -94,12 +96,15 @@ export function conversationContext(t: Thread, form: GenerateForm, feedback?: Fe
   let remaining = 16000 - header.length;
   for (let i = t.turns.length - 1; i >= 0; i--) {
     const turn = t.turns[i];
-    const changes = turn.changes?.map(c => c.field + " " + c.before + " → " + c.after).join(", ");
+    const list = (cs?: Suggestion[]) => cs?.map(c => c.field + " " + (!c.before ? "+" + c.after : !c.after ? "−" + c.before : c.before + " → " + c.after)).join(", ");
+    const changes = list(turn.changes);
+    const declined = list(turn.declined);
     const line = [turn.message && (turn.auto ? "(Insights arrived) " : "User: ") + turn.message,
       turn.reply && turn.reply !== "Dismissed" && "Assistant: " + turn.reply,
       turn.edits?.length && "User edited the recipe: " + turn.edits.join("; "),
       turn.images?.length && "Shown from the library: " + turn.images.join(", "),
-      changes && (turn.dismissed || turn.reply === "Dismissed" ? "Suggested, not taken: " : "Applied: ") + changes,
+      changes && (turn.dismissed || turn.reply === "Dismissed" ? "User dismissed the suggestion, nothing applied: " : "User applied: ") + changes,
+      declined && "User turned down: " + declined,
       turn.batch && "Rendered prompt: " + turn.batch.recipe.prompt].filter(Boolean).join("\n");
     remaining -= line.length + 1;
     if (remaining < 0) break;

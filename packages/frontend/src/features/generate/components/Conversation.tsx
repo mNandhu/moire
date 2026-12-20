@@ -380,6 +380,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
         ...(proposal.images.length ? { images: proposal.images } : {}),
         ...(proposal.calls.length ? { calls: proposal.calls } : {}),
         changes: apply ? selected : proposal.changes, dismissed: !apply || undefined, recipe: apply || undefined,
+        ...(apply && pending.skipped.length
+          ? { declined: proposal.changes.filter((_, i) => pending.skipped.includes(i)) } : {}),
       }),
     });
   }
