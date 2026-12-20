@@ -1,11 +1,16 @@
-"""The "llm_connection" settings row: which provider and model Moiré talks
-to, and how to reach it. The key stays server-side: the API returns it
-masked, and a masked value on update keeps the stored one (as ComfyUI's
-headers do). Saving makes it the connection :func:`.client.config` reads.
+"""The "llm_connection" settings row: the connections (profiles) Moiré
+can talk to, and which one is in use. Each profile is a provider and model
+and how to reach it. A key stays server-side: the API returns it masked,
+and a masked value on update keeps the stored one (as ComfyUI's headers
+do). A profile's model is its default: ``model`` on the row is the one
+picked at run time for the active profile ("": its default). Saving or
+switching makes the active profile, with that model, the connection
+:func:`.client.config` reads.
 """
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from .. import app_settings
@@ -13,13 +18,15 @@ from . import client
 
 ROW_ID = "llm_connection"
 MASK = "••••"
+#: ``ca_bundle``: a CA certificate to trust, as PEM text or a file's path.
 FIELDS = ("provider", "model", "base_url", "api_key", "ca_bundle")
+MAX_PROFILES = 20
 
 
 def clean(patch: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
-    """The row after ``patch``: known fields only, trimmed. The mask keeps the
-    stored key, but only for the same provider at the same address: the key
-    is never sent anywhere it wasn't saved for. Pure."""
+    """The profile's fields after ``patch``: known fields only, trimmed. The
+    mask keeps the stored key, but only for the same provider at the same
+    address: the key is never sent anywhere it wasn't saved for. Pure."""
     doc = {k: str(current.get(k) or "") for k in FIELDS}
     masked = False
     for k in FIELDS:
@@ -42,14 +49,81 @@ def clean(patch: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
     return doc
 
 
+def _profile(raw: dict[str, Any], n: int) -> dict[str, Any]:
+    return {
+        "id": str(raw.get("id") or "") or uuid.uuid4().hex[:8],
+        "name": str(raw.get("name") or "").strip()[:60] or f"Connection {n}",
+        **clean(raw, {}),
+    }
+
+
+def shape(raw: dict[str, Any] | None) -> dict[str, Any]:
+    """The row as ``{active, profiles}``. A row from before profiles (one
+    connection's fields) becomes its one profile. Pure."""
+    raw = raw or {}
+    if "profiles" not in raw:
+        raw = (
+            {
+                "active": "default",
+                "profiles": [{"id": "default", "name": "Default", **raw}],
+            }
+            if raw.get("provider")
+            else {}
+        )
+    profiles = [
+        _profile(p, i + 1)
+        for i, p in enumerate(raw.get("profiles") or [])
+        if isinstance(p, dict)
+    ][:MAX_PROFILES]
+    ids = [p["id"] for p in profiles]
+    active = raw.get("active") if raw.get("active") in ids else (ids[0] if ids else "")
+    model = str(raw.get("model") or "").strip() if active == raw.get("active") else ""
+    return {"active": active, "model": model, "profiles": profiles}
+
+
+def active_of(row: dict[str, Any]) -> dict[str, Any] | None:
+    return next((p for p in row["profiles"] if p["id"] == row["active"]), None)
+
+
+def in_use(row: dict[str, Any]) -> dict[str, Any] | None:
+    """The active profile with the run-time model over its default."""
+    cur = active_of(row)
+    if cur is None or not cur["provider"]:
+        return None
+    return {**cur, "model": row["model"] or cur["model"]}
+
+
 class Incomplete(ValueError):
     pass
 
 
 def public(doc: dict[str, Any]) -> dict[str, Any]:
+    """One profile's fields, the key masked."""
     return {
         **{k: doc.get(k) or "" for k in FIELDS},
         "api_key": MASK if doc.get("api_key") else "",
+    }
+
+
+def listing(row: dict[str, Any]) -> dict[str, Any]:
+    """The row for the API: the active profile's fields (empty with none),
+    its id and name, and every profile's name and model."""
+    cur = active_of(row) or {}
+    return {
+        **public(cur),
+        "id": cur.get("id", ""),
+        "name": cur.get("name", ""),
+        "active": row["active"],
+        "current_model": row["model"],
+        "profiles": [
+            {
+                "id": p["id"],
+                "name": p["name"],
+                "provider": p["provider"],
+                "model": p["model"],
+            }
+            for p in row["profiles"]
+        ],
     }
 
 
@@ -69,28 +143,94 @@ def providers() -> list[dict[str, Any]]:
     ]
 
 
+async def read() -> dict[str, Any]:
+    return shape(await app_settings.read(ROW_ID))
+
+
 async def get() -> dict[str, Any]:
-    return clean({}, await app_settings.read(ROW_ID) or {})
+    """The active profile's fields; all empty with none."""
+    return clean({}, active_of(await read()) or {})
+
+
+async def _write(row: dict[str, Any]) -> dict[str, Any]:
+    await app_settings.write(ROW_ID, row)
+    client.use(in_use(row))
+    return row
 
 
 async def load() -> None:
-    """At startup: the saved connection, if any, over the environment's."""
-    doc = await get()
-    client.use(doc if doc["provider"] else None)
+    """At startup: the active profile, if any, over the environment's."""
+    client.use(in_use(await read()))
 
 
-async def update(patch: dict[str, Any]) -> dict[str, Any]:
-    """Save the connection. One that names a provider must be usable: a
-    half-filled one would switch the environment's fallback off for nothing."""
-    doc = clean(patch, await get())
+async def update(patch: dict[str, Any], name: str | None = None) -> dict[str, Any]:
+    """Save the active profile (made first when there is none). One that
+    names a provider must be usable: a half-filled one would switch the
+    environment's fallback off for nothing."""
+    row = await read()
+    cur = active_of(row)
+    if cur is None:
+        cur = _profile({"name": name or "Default"}, 1)
+        row = {"active": cur["id"], "model": "", "profiles": [*row["profiles"], cur]}
+    doc = clean(patch, cur)
     if doc["provider"] and client.from_doc(doc) is None:
         raise Incomplete("The connection needs a model or an address")
-    await app_settings.write(ROW_ID, doc)
-    client.use(doc if doc["provider"] else None)
-    return doc
+    nxt = {
+        **cur,
+        **doc,
+        **({"name": name.strip()[:60]} if name and name.strip() else {}),
+    }
+    row["model"] = ""  # saved from Settings: its default model again
+    row["profiles"] = [nxt if p["id"] == cur["id"] else p for p in row["profiles"]]
+    await _write(row)
+    return nxt
 
 
-async def draft(patch: dict[str, Any]) -> client.LlmConfig | None:
+async def add(name: str) -> dict[str, Any]:
+    """A new, empty profile, made the one in use."""
+    row = await read()
+    if len(row["profiles"]) >= MAX_PROFILES:
+        raise Incomplete(f"At most {MAX_PROFILES} connections")
+    p = _profile({"name": name}, len(row["profiles"]) + 1)
+    return await _write(
+        {"active": p["id"], "model": "", "profiles": [*row["profiles"], p]}
+    )
+
+
+async def activate(pid: str, model: str = "") -> dict[str, Any]:
+    """Use profile ``pid``, with ``model`` for now ("": its default)."""
+    row = await read()
+    if not any(p["id"] == pid for p in row["profiles"]):
+        raise KeyError(pid)
+    return await _write({**row, "active": pid, "model": model.strip()[:300]})
+
+
+async def rename(pid: str, name: str) -> dict[str, Any]:
+    row = await read()
+    name = name.strip()[:60]
+    if not name or not any(p["id"] == pid for p in row["profiles"]):
+        raise KeyError(pid)
+    row["profiles"] = [
+        {**p, "name": name} if p["id"] == pid else p for p in row["profiles"]
+    ]
+    return await _write(row)
+
+
+async def remove(pid: str) -> dict[str, Any]:
+    """Drop a profile; removing the one in use switches to the first left."""
+    row = await read()
+    profiles = [p for p in row["profiles"] if p["id"] != pid]
+    if len(profiles) == len(row["profiles"]):
+        raise KeyError(pid)
+    if row["active"] != pid:
+        return await _write({**row, "profiles": profiles})
+    active = profiles[0]["id"] if profiles else ""
+    return await _write({"active": active, "model": "", "profiles": profiles})
+
+
+async def draft(patch: dict[str, Any], pid: str = "") -> client.LlmConfig | None:
     """The connection a form would save, without saving it: to list models
-    and test before Save."""
-    return client.from_doc(clean(patch, await get()))
+    and test before Save. ``pid``: over that saved profile, not the active."""
+    row = await read()
+    base = next((p for p in row["profiles"] if p["id"] == pid), None) if pid else None
+    return client.from_doc(clean(patch, base or active_of(row) or {}))

@@ -1,12 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { API } from "./helpers";
+import { API, resetLlm } from "./helpers";
 
 // Settings > LLM's connection form. The sandbox has no model server: the
 // models list and the status probe are answered here where a spec needs a
 // working one, and the saved connection is cleared after each test.
-test.afterEach(async ({ request }) => {
-  await request.put(`${API}/llm/connection`, { data: { provider: "" } });
-});
+test.beforeEach(async ({ request }) => resetLlm(request));
+test.afterEach(async ({ request }) => resetLlm(request));
 
 test("a self-hosted server is saved and tested, and stays saved", async ({ page }) => {
   await page.goto("/settings?section=llm");
@@ -64,4 +63,43 @@ test("a hosted provider lists its models and keeps the saved key", async ({ page
   await key.blur();
   await expect(page.getByText("Unsaved changes")).toHaveCount(0);
   expect(listed.map((l) => l.api_key)).toContain("sk-test");
+});
+
+test("connections are kept side by side, renamed and switched, with a certificate", async ({ page }) => {
+  await page.goto("/settings?section=llm");
+  const address = page.getByLabel("Address", { exact: true });
+  await page.getByRole("button", { name: "Provider" }).click();
+  await page.getByRole("option", { name: "OpenAI-compatible server" }).click();
+  await address.fill("http://127.0.0.1:9/v1");
+  await page.getByRole("textbox", { name: "Model" }).fill("home-model");
+  await page.getByRole("button", { name: "Save and test" }).click();
+  await expect(page.getByText(/^Saved\. Can't connect/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Rename connection" }).click();
+  await page.getByLabel("Connection name").fill("home");
+  await page.getByLabel("Connection name").press("Enter");
+  await expect(page.getByText("home", { exact: true })).toBeVisible();
+
+  // A second one starts empty and is the one in use.
+  await page.getByRole("button", { name: "New connection" }).click();
+  await expect(page.getByRole("button", { name: "Provider" })).toHaveText(/Not set/);
+  await page.getByRole("button", { name: "Provider" }).click();
+  await page.getByRole("option", { name: "OpenAI-compatible server" }).click();
+  await address.fill("https://127.0.0.1:9/v1");
+  // A server over TLS may need its own certificate trusted.
+  const cert = page.getByLabel("TLS certificate (optional)");
+  await cert.fill("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----");
+  await page.getByRole("textbox", { name: "Model" }).fill("work-model");
+  await page.getByRole("button", { name: "Save and test" }).click();
+  await expect(page.getByText(/^Saved\. Can't connect/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Switch connection" }).click();
+  await page.getByRole("option", { name: /^home/ }).click();
+  await expect(address).toHaveValue("http://127.0.0.1:9/v1");
+  await expect(page.getByRole("textbox", { name: "Model" })).toHaveValue("home-model");
+  await page.reload();
+  await expect(page.getByText("home", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Switch connection" }).click();
+  await page.getByRole("option", { name: /^Connection 2/ }).click();
+  await expect(page.getByLabel("TLS certificate (optional)")).toHaveValue(/BEGIN CERTIFICATE/);
 });

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { ChevronsUpDown, Ellipsis, FileUp, Plus, Trash2 } from "lucide-react";
 import { Section } from "@/components/ui/Card";
 import { Badge, Button, Input, Picker, Tooltip } from "@/components/ui";
+import { DropdownMenu } from "@/components/ui/DropdownMenu";
+import { InlineRename } from "@/components/ui/InlineRename";
 import { useToast } from "@/components/ui/Toasts";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useLocalPref } from "@/hooks/useLocalPref";
@@ -13,9 +16,11 @@ import {
   useConnectLlm,
   useLlmConnection,
   useLlmModels,
+  useLlmProfiles,
   useLlmSettings,
   useLlmStatus,
   useSaveLlmSettings,
+  type ConnectionInfo,
   type LlmConnection,
   type LlmProvider,
 } from "../lib/llmApi";
@@ -64,6 +69,104 @@ function StatusLine() {
   );
 }
 
+/** The saved connections: the one in use by name (renamed in place), a
+ * switch between them, a new one, and removing it. */
+function Profiles({ data, busy }: { data: ConnectionInfo; busy: boolean }) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const profiles = useLlmProfiles();
+  const providers = data.providers;
+  const off = busy || profiles.isPending;
+  const run = (o: Parameters<typeof profiles.mutate>[0]) =>
+    profiles.mutate(o, { onError: (e) => toast.push(e.message, "error") });
+  const remove = async () => {
+    const ok = await confirm({
+      title: `Delete ${data.name}?`,
+      message: "Its address, key and certificate go with it.",
+      confirmLabel: "Delete",
+      tone: "danger",
+    });
+    if (ok) run({ op: "delete", id: data.id });
+  };
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      {data.id ? (
+        <InlineRename className="min-w-0" textClassName="truncate font-medium" label="connection" value={data.name}
+          onCommit={(name) => name && name !== data.name && run({ op: "rename", id: data.id, name })} />
+      ) : (
+        <span className="text-sm text-muted">No saved connections</span>
+      )}
+      {data.profiles.length > 1 && (
+        <Picker aria-label="Switch connection" value={data.active} disabled={off}
+          options={data.profiles.map((x) => ({
+            value: x.id,
+            label: x.name,
+            hint: [providers.find((p) => p.id === x.provider)?.label, x.model].filter(Boolean).join(" · ") || "Not set up",
+          }))}
+          onChange={(id) => id !== data.active && run({ op: "use", id })}
+          trigger={() => (
+            <span className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-raised">
+              <ChevronsUpDown size={15} />
+            </span>
+          )} />
+      )}
+      <Button className="ml-auto shrink-0" size="sm" variant="ghost" disabled={off} onClick={() => run({ op: "add", name: "" })}>
+        <Plus size={14} /> New connection
+      </Button>
+      {data.id && (
+        <DropdownMenu aria-label="Connection options" size="sm" icon={<Ellipsis size={16} />} items={[
+          { label: "Delete connection", variant: "danger", icon: <Trash2 size={14} />, onClick: () => void remove() },
+        ]} />
+      )}
+    </div>
+  );
+}
+
+/** The certificate a self-signed server is checked against: pasted PEM
+ * text or a file's path, or read from a file. */
+function Certificate({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const toast = useToast();
+  const file = useRef<HTMLInputElement>(null);
+  const pem = value.includes("-----BEGIN");
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center gap-2">
+        <label htmlFor="llm-cert" className="text-xs font-medium text-muted">
+          <Tooltip content="For a self-signed server: the certificate to trust, as PEM text or a file's path on the machine running Moiré">
+            <span>TLS certificate (optional)</span>
+          </Tooltip>
+        </label>
+        <Button className="ml-auto" size="sm" variant="ghost" onClick={() => file.current?.click()}>
+          <FileUp size={14} /> From file
+        </Button>
+        {value && (
+          <Button size="sm" variant="ghost" onClick={() => onChange("")}>
+            Remove
+          </Button>
+        )}
+        <input ref={file} type="file" accept=".pem,.crt,.cer,.ca-bundle" className="hidden" aria-label="Certificate file"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            const text = (await f.text()).trim();
+            if (!text.includes("-----BEGIN")) return toast.push(`${f.name} isn't a PEM certificate`, "error");
+            onChange(text);
+          }} />
+      </div>
+      <textarea
+        id="llm-cert"
+        value={value}
+        rows={pem ? 4 : 1}
+        spellCheck={false}
+        placeholder="-----BEGIN CERTIFICATE-----"
+        onChange={(e) => onChange(e.target.value)}
+        className="block w-full resize-y rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-neutral-100 placeholder:text-faint focus:border-brand-400 focus:outline-none"
+      />
+    </div>
+  );
+}
+
 /** Which provider and model Moiré talks to, saved together by Save and test. */
 const HOSTED_OK = {
   parse: (raw: string) => {
@@ -85,10 +188,11 @@ function Connection() {
   const [form, setForm] = useState<LlmConnection>(EMPTY);
   // Follow the stored connection only when it changes (a save, a first load):
   // a refetch must not wipe what is being typed.
-  const synced = useRef<LlmConnection | null>(null);
+  // Another connection switched to is its own form, even with the same fields.
+  const synced = useRef<{ id: string; c: LlmConnection } | null>(null);
   useEffect(() => {
-    if (!data || (synced.current && same(synced.current, data))) return;
-    synced.current = pick(data);
+    if (!data || (synced.current && synced.current.id === data.id && same(synced.current.c, data))) return;
+    synced.current = { id: data.id, c: pick(data) };
     setForm(pick(data));
   }, [data]);
 
@@ -153,6 +257,7 @@ function Connection() {
         }
       >
         <div className="space-y-4">
+          {data && <Profiles data={data} busy={connect.isPending} />}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <div className="mb-1.5 text-xs font-medium text-muted">Provider</div>
@@ -180,7 +285,11 @@ function Connection() {
             </div>
             {p && p.installed && (
               <div>
-                <div className="mb-1.5 text-xs font-medium text-muted">Model</div>
+                <div className="mb-1.5 text-xs font-medium text-muted">
+                  <Tooltip content="The one used unless another is picked where you chat">
+                    <span>Default model</span>
+                  </Tooltip>
+                </div>
                 {listed.length || models.isFetching ? (
                   <Picker
                     aria-label="Model"
@@ -250,21 +359,8 @@ function Connection() {
               />
             </div>
           )}
-          {p?.address && https && (
-            <div>
-              <label htmlFor="llm-cert" className="mb-1.5 block text-xs font-medium text-muted">
-                <Tooltip content="For a self-signed certificate: the PEM file to trust for this server">
-                  <span>TLS certificate (optional)</span>
-                </Tooltip>
-              </label>
-              <Input
-                id="llm-cert"
-                value={form.ca_bundle}
-                placeholder="/path/to/server.crt"
-                onChange={(e) => set({ ca_bundle: e.target.value })}
-                className="font-mono"
-              />
-            </div>
+          {p?.address && (https || !!form.ca_bundle) && (
+            <Certificate value={form.ca_bundle} onChange={(ca_bundle) => set({ ca_bundle })} />
           )}
           <div className="flex justify-end gap-2">
             {dirty && data && (

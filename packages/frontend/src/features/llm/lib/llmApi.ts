@@ -3,6 +3,10 @@ import { useMutation, useMutationState, useQuery, useQueryClient } from "@tansta
 import { api, apiJson, isNotFound } from "@/lib/api";
 import { escapeParens, formatTag, formatWeight } from "@/features/tags/lib/tags";
 
+
+/** One lookup the model made, as the chat shows it. */
+export type ToolCall = { did: string; got: string };
+
 export type LlmStatus =
   | { configured: false }
   | { configured: true; ok: false; error: string }
@@ -35,6 +39,12 @@ export interface Term {
   weight?: number;
 }
 export interface Written {
+  /** In a chat: what the model says back. */
+  reply?: string;
+  /** Library images the answer means (conversation): ids. */
+  images?: string[];
+  /** What the model looked up on the way and what came back. */
+  calls?: ToolCall[];
   title: string;
   terms: Term[];
   dropped: string[];
@@ -72,9 +82,25 @@ export interface LlmConnection {
   api_key: string;
   ca_bundle: string;
 }
-/** The stored connection, the providers to pick from, and whether the
- * environment's connection is the one in use (nothing saved yet). */
-type ConnectionInfo = LlmConnection & { providers: LlmProvider[]; env: boolean };
+/** A saved connection, by name, with its default model. */
+interface LlmProfile {
+  id: string;
+  name: string;
+  provider: string;
+  model: string;
+}
+/** The active connection's settings (its model is its default), every saved
+ * one, the model picked for now ("": the default), the providers to pick
+ * from, and whether the environment's connection is the one in use. */
+export type ConnectionInfo = LlmConnection & {
+  id: string;
+  name: string;
+  active: string;
+  current_model: string;
+  profiles: LlmProfile[];
+  providers: LlmProvider[];
+  env: boolean;
+};
 
 export const KEY_MASK = "••••";
 const CONNECTION_KEY = ["llm", "connection"];
@@ -113,6 +139,34 @@ export function useLlmModels(form: LlmConnection, enabled: boolean) {
     enabled,
     retry: false,
     staleTime: 5 * 60_000,
+  });
+}
+
+type ProfileOp =
+  | { op: "add"; name: string }
+  | { op: "rename"; id: string; name: string }
+  | { op: "delete"; id: string }
+  | { op: "use"; id: string; model?: string };
+
+/** Adds, renames, removes or switches to a saved connection. Switching (and
+ * removing the one in use) changes the model every LLM feature talks to. */
+export function useLlmProfiles() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (o: ProfileOp) =>
+      o.op === "add"
+        ? apiJson<ConnectionInfo>("/api/v1/llm/connection/profiles", "POST", { name: o.name })
+        : o.op === "rename"
+          ? apiJson<ConnectionInfo>(`/api/v1/llm/connection/profiles/${o.id}`, "PATCH", { name: o.name })
+          : o.op === "delete"
+            ? apiJson<ConnectionInfo>(`/api/v1/llm/connection/profiles/${o.id}`, "DELETE")
+            : apiJson<ConnectionInfo>("/api/v1/llm/connection/active", "PUT", { id: o.id, model: o.model ?? "" }),
+    onSuccess: async (info, o) => {
+      qc.setQueryData(CONNECTION_KEY, info);
+      if (o.op === "rename") return;
+      await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+      await qc.invalidateQueries({ queryKey: ["llm", "status"] });
+    },
   });
 }
 
@@ -215,7 +269,8 @@ export function useSaveLlmSettings() {
 
 /** The draft's checkpoint, else its Generator (the server reads its default):
  * what the prompt is written for. */
-type Target = { conversation?: string; checkpoint?: string | null; workflow?: string };
+/** `chat`: Conversation, where the model also answers in its own words. */
+type Target = { chat?: boolean; conversation?: string; checkpoint?: string | null; workflow?: string };
 
 export function useWritePrompt() {
   return useMutation({
@@ -244,7 +299,7 @@ export function termsText(terms: readonly Term[]): string {
 export function useEditPrompt() {
   return useMutation({
     mutationFn: (body: Target & { text: string; reference_id?: string; current: string; tags: string[]; negative_tags: string[]; layers: string; characters: string[]; variants: number }) =>
-      apiJson<{ variants: { changes: import("./promptChanges").Change[]; negative?: import("./promptChanges").Change[]; characters: string[]; reason?: string; dropped?: string[] }[] }>("/api/v1/llm/edit", "POST", body),
+      apiJson<{ variants: { changes: import("./promptChanges").Change[]; negative?: import("./promptChanges").Change[]; characters: string[]; reason?: string; reply?: string; images?: string[]; calls?: ToolCall[]; dropped?: string[] }[] }>("/api/v1/llm/edit", "POST", body),
   });
 }
 

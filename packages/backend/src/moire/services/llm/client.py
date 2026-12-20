@@ -145,6 +145,7 @@ def use(doc: dict[str, Any] | None) -> None:
     _probe_cache.clear()
     _probe_until.clear()
     _chat_cache.clear()
+    _no_temperature.clear()
     # The old models' own HTTP clients: closed, not left to the collector.
     old, _http_clients[:] = [*_http_clients], []
     try:
@@ -208,23 +209,55 @@ def config() -> LlmConfig | None:
     return _from_env()
 
 
+def _verify(cfg: LlmConfig) -> ssl.SSLContext | bool:
+    """What to check the server's certificate against: ``ca_bundle`` when
+    one is set (a self-signed server), as PEM text or a file's path. A
+    missing file or a bad certificate raises here, where callers turn it
+    into an error the user reads."""
+    ca = cfg.ca_bundle
+    if not ca:
+        return True
+    if "-----BEGIN" in ca:
+        return ssl.create_default_context(cadata=ca)
+    return ssl.create_default_context(cafile=ca)
+
+
 def _http(cfg: LlmConfig, timeout: float) -> httpx.AsyncClient:
-    """A client trusting ``ca_bundle`` when one is set (a self-signed
-    server). A missing file raises here, where callers turn it into an
-    error the user reads."""
-    verify = ssl.create_default_context(cafile=cfg.ca_bundle) if cfg.ca_bundle else True
-    return httpx.AsyncClient(timeout=timeout, verify=verify)
+    return httpx.AsyncClient(timeout=timeout, verify=_verify(cfg))
 
 
 _chat_cache: dict[tuple, Any] = {}
+#: ``(cfg, model)`` that refused a temperature (a reasoning model behind an
+#: OpenAI-style API): asked without one from then on.
+_no_temperature: set[tuple] = set()
+
+
+class _NoTemperature(Exception):
+    """The model refused the temperature it was given: ask again without."""
+
+
+def _refuses_temperature(e: Exception) -> bool:
+    text = str(e).lower()
+    return "temperature" in text and (
+        "unsupported" in text or "not support" in text or "does not support" in text
+    )
+
+
+def _note_temperature(cfg: "LlmConfig", model: str, e: Exception) -> None:
+    """Raise :class:`_NoTemperature` the first time ``model`` refuses one."""
+    if _refuses_temperature(e) and (cfg, model) not in _no_temperature:
+        _no_temperature.add((cfg, model))
+        raise _NoTemperature from e
+
+
 #: HTTP clients made for cached models, closed by :func:`use`.
 _http_clients: list[httpx.AsyncClient] = []
 
 
-def _build(cfg: LlmConfig, model: str, temperature: float, max_tokens: int):
+def _build(cfg: LlmConfig, model: str, temperature: float | None, max_tokens: int):
     from langchain.chat_models import init_chat_model
 
-    kw: dict[str, Any] = {"temperature": temperature}
+    kw: dict[str, Any] = {} if temperature is None else {"temperature": temperature}
     lc = PROVIDERS[cfg.provider]["lc"]
     if lc == "openai":
         kw.update(max_tokens=max_tokens, timeout=120)
@@ -249,15 +282,16 @@ def _build(cfg: LlmConfig, model: str, temperature: float, max_tokens: int):
         kw.update(
             base_url=cfg.base_url,
             num_predict=max_tokens,
-            client_kwargs={"timeout": 120, "verify": cfg.ca_bundle or True},
+            client_kwargs={"timeout": 120, "verify": _verify(cfg)},
         )
     return init_chat_model(model, model_provider=lc, **kw)
 
 
 def chat_model(cfg: LlmConfig, model: str, *, temperature: float, max_tokens: int):
     """A LangChain chat model for ``cfg`` (kept: a model holds its HTTP
-    client)."""
-    key = (cfg, model, temperature, max_tokens)
+    client). No temperature for a model that refused one."""
+    temp = None if (cfg, model) in _no_temperature else temperature
+    key = (cfg, model, temp, max_tokens)
     if key in _chat_cache:
         return _chat_cache[key]
     if not installed(cfg.provider):
@@ -265,7 +299,7 @@ def chat_model(cfg: LlmConfig, model: str, *, temperature: float, max_tokens: in
             f"{PROVIDERS[cfg.provider]['label']} needs {missing(cfg.provider)} installed"
         )
     try:
-        m = _build(cfg, model, temperature, max_tokens)
+        m = _build(cfg, model, temp, max_tokens)
     except Exception as e:  # a bad certificate path, a missing key: no model to ask
         raise LlmUnreachable(str(_fail(e))) from e
     _chat_cache[key] = m
@@ -526,9 +560,16 @@ async def chat_json(
     """One structured reply. ``hint`` is the shape with placeholders only
     (``"..."``): an example with real values primes the model to repeat
     them."""
-    model = chat_model(
-        cfg, await model_id(cfg), temperature=temperature, max_tokens=max_tokens
-    )
+    mid = await model_id(cfg)
+    args = (cfg, mid, messages, schema, hint, name, max_tokens, temperature)
+    try:
+        return await _chat_json(*args)
+    except _NoTemperature:
+        return await _chat_json(*args)
+
+
+async def _chat_json(cfg, mid, messages, schema, hint, name, max_tokens, temperature):
+    model = chat_model(cfg, mid, temperature=temperature, max_tokens=max_tokens)
     msgs = _with_note(
         _messages(messages), f"\nReply with JSON only, in this shape: {hint}"
     )
@@ -547,6 +588,7 @@ async def chat_json(
         except asyncio.CancelledError:
             raise
         except Exception as e:
+            _note_temperature(cfg, mid, e)
             err = _fail(e)
             if _fatal(e):
                 raise LlmUnreachable(str(err)) from e
@@ -580,22 +622,30 @@ async def run_tools(
     ``call(name, args)`` runs one. Returns the conversation, the final text,
     and whether the server took tools at all: one that rejects them (400)
     gets the conversation back untouched, for the caller to go on without."""
-    model = chat_model(
-        cfg, await model_id(cfg), temperature=temperature, max_tokens=max_tokens
-    )
-    bound = model.bind_tools(tools, tool_choice="auto")
+    mid = await model_id(cfg)
     msgs = _messages(messages)
-    for _ in range(max_rounds):
+    bound = None
+    rounds = 0
+    while rounds < max_rounds:
+        if bound is None:
+            model = chat_model(cfg, mid, temperature=temperature, max_tokens=max_tokens)
+            bound = model.bind_tools(tools, tool_choice="auto")
         try:
             ai = await bound.ainvoke(msgs)
         except asyncio.CancelledError:
             raise
         except Exception as e:
+            try:
+                _note_temperature(cfg, mid, e)
+            except _NoTemperature:
+                bound = None  # the same round again, without one
+                continue
             # The server won't take tools (refused at once, or choked on the
             # tool results): the caller goes on without them.
             if _status(e) == 400:
                 return messages, None, False
             raise _fail(e) from e
+        rounds += 1
         if not ai.tool_calls:
             return msgs, _text(ai), True
         msgs.append(ai)

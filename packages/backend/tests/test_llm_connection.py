@@ -312,3 +312,122 @@ def test_without_langchain_the_extra_is_what_to_install(monkeypatch):
     cfg = llm.LlmConfig(provider="openai", model="m", base_url="", api_key="k")
     with pytest.raises(llm.LlmUnreachable, match=r"moire-gallery\[llm\]"):
         llm.chat_model(cfg, "m", temperature=0, max_tokens=10)
+
+
+async def test_a_model_that_refuses_a_temperature_is_asked_without(monkeypatch):
+    from langchain_core.messages import AIMessage
+
+    from moire.services.llm import client
+
+    built: list = []
+
+    class Fake:
+        def __init__(self, temperature, tools=False):
+            self.temperature = temperature
+            self.tools = tools
+
+        def with_structured_output(self, *a, **k):
+            return self
+
+        def bind_tools(self, *a, **k):
+            return Fake(self.temperature, tools=True)
+
+        async def ainvoke(self, msgs):
+            if self.temperature is not None:
+                raise RuntimeError(
+                    "Error code: 400 - {'error': {'message': "
+                    "'Unsupported parameter: temperature'}}"
+                )
+            if self.tools:
+                return AIMessage(content="done")
+            return {"raw": AIMessage(content='{"a": 1}'), "parsed": {"a": 1}}
+
+    def build(cfg, model, temperature, max_tokens):
+        built.append(temperature)
+        return Fake(temperature)
+
+    client.use(None)
+    monkeypatch.setattr(client, "_build", build)
+    monkeypatch.setattr(client, "installed", lambda p: True)
+    monkeypatch.setattr(client, "model_id", AsyncMock(return_value="luna"))
+    cfg = client.LlmConfig(provider="openai_compatible", model="luna", base_url="x")
+    out = await client.chat_json(
+        cfg, [{"role": "user", "content": "hi"}], schema={}, hint="{}"
+    )
+    assert out == {"a": 1}
+    assert built == [0.2, None]
+    # Remembered: the next call goes without at once.
+    await client.chat_json(
+        cfg, [{"role": "user", "content": "hi"}], schema={}, hint="{}"
+    )
+    assert built == [0.2, None]
+
+    client.use(None)
+    built.clear()
+    _, text, took = await client.run_tools(
+        cfg, [{"role": "user", "content": "hi"}], tools=[], call=AsyncMock()
+    )
+    assert (text, took) == ("done", True)
+    assert built == [0.7, None]
+    client.use(None)
+
+
+def test_a_row_from_before_profiles_is_its_one_profile():
+    row = connection.shape({"provider": "openai", "model": "m", "api_key": "k"})
+    assert row["active"] == "default" and row["model"] == ""
+    assert [(p["name"], p["model"], p["api_key"]) for p in row["profiles"]] == [
+        ("Default", "m", "k")
+    ]
+    assert connection.shape(None) == {"active": "", "model": "", "profiles": []}
+
+
+@pytest.mark.asyncio
+async def test_profiles_switch_with_a_model_for_now(client):
+    local = {"provider": "openai_compatible", "base_url": "http://a/v1", "model": "one"}
+    assert (
+        await client.put("/llm/connection", json={**local, "name": "home"})
+    ).status_code == 200
+    first = (await client.get("/llm/connection")).json()
+    r = await client.post("/llm/connection/profiles", json={"name": "work"})
+    second = r.json()
+    assert second["name"] == "work" and second["provider"] == ""
+    assert [p["name"] for p in second["profiles"]] == ["home", "work"]
+    # An empty active connection: none in use.
+    assert llm.config() is None or llm.config().base_url != "http://a/v1"
+
+    other = {"provider": "openai_compatible", "base_url": "http://b/v1", "model": "two"}
+    await client.put("/llm/connection", json=other)
+    assert llm.config().model == "two"
+
+    # Back to the first, with another of its models for now: its default stays.
+    r = await client.put(
+        "/llm/connection/active", json={"id": first["id"], "model": "three"}
+    )
+    assert r.json()["current_model"] == "three" and r.json()["model"] == "one"
+    assert (llm.config().base_url, llm.config().model) == ("http://a/v1", "three")
+    # Saving it from Settings brings its default back.
+    await client.put("/llm/connection", json=local)
+    assert llm.config().model == "one"
+
+    await client.patch(
+        f"/llm/connection/profiles/{first['id']}", json={"name": "codex"}
+    )
+    r = await client.delete(f"/llm/connection/profiles/{first['id']}")
+    assert [p["name"] for p in r.json()["profiles"]] == ["work"]
+    assert r.json()["active"] == second["id"] and llm.config().model == "two"
+    assert (
+        await client.put("/llm/connection/active", json={"id": "nope"})
+    ).status_code == 404
+
+
+def test_a_pasted_certificate_is_trusted_as_text(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        llm.ssl, "create_default_context", lambda **kw: seen.update(kw) or "ctx"
+    )
+    pem = "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----"
+    cfg = llm.LlmConfig(provider="openai_compatible", model="m", ca_bundle=pem)
+    assert llm._verify(cfg) == "ctx" and seen == {"cadata": pem}
+    seen.clear()
+    llm._verify(llm.LlmConfig(provider="ollama", model="m", ca_bundle="/x.pem"))
+    assert seen == {"cafile": "/x.pem"}

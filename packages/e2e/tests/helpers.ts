@@ -82,3 +82,9 @@ export async function viewOpened(page: Page) {
   await expect(page).toHaveURL(/\/image\//);
   await expect(page.getByRole("button", { name: "Back", exact: true })).toBeVisible();
 }
+
+/** No LLM connection saved: every profile removed, the environment's in use. */
+export async function resetLlm(request: APIRequestContext) {
+  const info = await (await request.get(`${API}/llm/connection`)).json();
+  for (const p of info.profiles ?? []) await request.delete(`${API}/llm/connection/profiles/${p.id}`);
+}

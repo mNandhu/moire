@@ -26,13 +26,19 @@ async def status(fresh: bool = False) -> dict:
     return {"configured": True, "ok": True, **cap}
 
 
+async def _listing() -> dict:
+    row = await connection.read()
+    return {
+        **connection.listing(row),
+        "providers": connection.providers(),
+        "env": client.config() is not None and connection.in_use(row) is None,
+    }
+
+
 @router.get("/connection")
 async def get_connection() -> dict:
-    return {
-        **connection.public(await connection.get()),
-        "providers": connection.providers(),
-        "env": client.config() is not None and not (await connection.get())["provider"],
-    }
+    """The active connection's settings, and every saved one by name."""
+    return await _listing()
 
 
 class ConnectionBody(BaseModel):
@@ -40,21 +46,82 @@ class ConnectionBody(BaseModel):
     model: str = Field(default="", max_length=300)
     base_url: str = Field(default="", max_length=500)
     api_key: str = Field(default="", max_length=500)
-    ca_bundle: str = Field(default="", max_length=1000)
+    #: A CA certificate: PEM text, or a file's path.
+    ca_bundle: str = Field(default="", max_length=20000)
+
+
+class SaveBody(ConnectionBody):
+    name: str | None = Field(default=None, max_length=60)
 
 
 @router.put("/connection")
-async def put_connection(body: ConnectionBody) -> dict:
+async def put_connection(body: SaveBody) -> dict:
+    """Save the active connection (its model is its default)."""
     try:
-        return connection.public(await connection.update(body.model_dump()))
+        doc = await connection.update(body.model_dump(exclude={"name"}), body.name)
     except connection.Incomplete as e:
         raise HTTPException(400, str(e)) from e
+    return connection.public(doc)
+
+
+class NameBody(BaseModel):
+    name: str = Field(default="", max_length=60)
+
+
+@router.post("/connection/profiles")
+async def add_profile(body: NameBody) -> dict:
+    """A new, empty connection, made the one in use."""
+    try:
+        await connection.add(body.name)
+    except connection.Incomplete as e:
+        raise HTTPException(400, str(e)) from e
+    return await _listing()
+
+
+@router.patch("/connection/profiles/{pid}")
+async def rename_profile(pid: str, body: NameBody) -> dict:
+    try:
+        await connection.rename(pid, body.name)
+    except KeyError as e:
+        raise HTTPException(404, "No such connection") from e
+    return await _listing()
+
+
+@router.delete("/connection/profiles/{pid}")
+async def delete_profile(pid: str) -> dict:
+    try:
+        await connection.remove(pid)
+    except KeyError as e:
+        raise HTTPException(404, "No such connection") from e
+    return await _listing()
+
+
+class ActiveBody(BaseModel):
+    id: str = Field(max_length=40)
+    #: For now, over the connection's default; "" is its default.
+    model: str = Field(default="", max_length=300)
+
+
+@router.put("/connection/active")
+async def set_active(body: ActiveBody) -> dict:
+    """Switch connection and model, leaving each one's default as saved."""
+    try:
+        await connection.activate(body.id, body.model)
+    except KeyError as e:
+        raise HTTPException(404, "No such connection") from e
+    return await _listing()
+
+
+class ModelsBody(ConnectionBody):
+    #: A saved connection to list for (its stored key), not the active one.
+    id: str = Field(default="", max_length=40)
 
 
 @router.post("/models")
-async def list_models(body: ConnectionBody) -> dict:
-    """What the form's (unsaved) provider offers, for the model picker."""
-    cfg = await connection.draft({**body.model_dump(), "model": body.model or "-"})
+async def list_models(body: ModelsBody) -> dict:
+    """What a form's (unsaved) provider, or a saved connection, offers."""
+    patch = body.model_dump(exclude={"id"}, exclude_unset=bool(body.id))
+    cfg = await connection.draft({**patch, "model": body.model or "-"}, body.id)
     if cfg is None:
         return {"models": []}
     try:
@@ -115,6 +182,7 @@ async def pending(image_id: str) -> dict:
 
 
 class WriteBody(BaseModel):
+    chat: bool = False
     conversation: str = Field(default="", max_length=16000)
     reference_id: str | None = None
     text: str = Field(min_length=1, max_length=1000)
@@ -145,6 +213,7 @@ async def write(body: WriteBody) -> dict:
             body.text,
             current=body.current,
             conversation=body.conversation,
+            chat=body.chat,
             variants=body.variants,
             use_taste=(
                 (await auto.get_settings())["use_taste"]
@@ -160,6 +229,7 @@ async def write(body: WriteBody) -> dict:
 
 
 class EditBody(BaseModel):
+    chat: bool = False
     conversation: str = Field(default="", max_length=16000)
     negative_tags: list[str] = Field(default_factory=list, max_length=1000)
     reference_id: str | None = None
