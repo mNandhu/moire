@@ -1,20 +1,25 @@
 """A fake OpenAI-compatible LLM server for the e2e suite.
 
 Never a real model: replies are canned, keyed on the JSON schema the app
-asks for (``response_format.json_schema.name``, else the schema's fields).
+asks for (``response_format.json_schema.name``; the vision probe by its
+fields).
 
 - The vision probe (a red square with a blue circle) is answered right
   unless vision is switched off.
 - ``feedback``: of the prompted tags the tagger missed, the first is there
   after all and the rest are not drawn; one fix weights the first absent
   tag up. Neutral words only.
+- ``edit_prompt``: a request with "outdoors" adds snow and lake on the
+  first answer and scenery on the next two (so three drafts are Option 1
+  and two alike); "frozen" adds snow and lake too.
+- ``read_back`` (the clash check): with "frozen" in the request, lake
+  clashes and goes, and so does garden, a tag already in the prompt.
 - Any other schema gets the smallest reply that fits it.
 
 ``POST /fake/mode`` switches behaviour for the specs that need it:
 ``vision`` (bool), ``fail`` (an HTTP status the next ``fail_count``
-requests get), ``runaway`` (how many next replies are cut off at the token
-limit). ``POST /fake/reset`` puts it back. ``GET /fake/calls`` lists the
-schema names asked for, newest last.
+requests get). ``POST /fake/reset`` puts it back. ``GET /fake/calls``
+lists the schema names asked for, newest last.
 """
 
 from __future__ import annotations
@@ -29,9 +34,11 @@ from fastapi.responses import JSONResponse
 
 MODEL = "fake-vision"
 app = FastAPI()
-DEFAULT = {"vision": True, "fail": 0, "fail_count": 0, "runaway": 0}
+DEFAULT = {"vision": True, "fail": 0, "fail_count": 0}
 MODE: dict[str, Any] = dict(DEFAULT)
 CALLS: list[str] = []
+# "outdoors" edits answered so far: the first of each three differs.
+OUTDOORS = [0]
 
 
 @app.post("/fake/mode")
@@ -45,6 +52,7 @@ def reset():
     MODE.clear()
     MODE.update(DEFAULT)
     CALLS.clear()
+    OUTDOORS[0] = 0
     return MODE
 
 
@@ -165,11 +173,21 @@ async def chat(request: Request):
             if MODE["vision"]
             else {"background": "unknown", "shape": "unknown"}
         )
-    elif name == "prompt" or {"title", "prompt"} <= props:
+    elif name == "prompt":
         reply = {"title": "Garden scene", "prompt": "garden, smile"}
         if "reply" in props:
             reply["reply"] = "A smiling figure in a garden."
-    elif name == "edit_prompt" or "changes" in props:
+    elif name == "read_back":
+        reply = (
+            {
+                "picture": "A frozen lake under snow",
+                "conflicts": ["a lake beside snow on frozen ground"],
+                "remove": ["lake", "garden"],
+            }
+            if "frozen" in text.lower()
+            else {"picture": "One plain picture", "conflicts": [], "remove": []}
+        )
+    elif name == "edit_prompt":
         # Conversation asks for a reply too; a question is just answered.
         asked = text.lower().rsplit("request:", 1)[-1]
         # A library request: search first, then show the first image found.
@@ -193,6 +211,19 @@ async def chat(request: Request):
                     "show": found[:1],
                 },
             )
+        added = _added(asked)
+        if added:
+            reply = {
+                "changes": [{"before": "", "after": t} for t in added],
+                "reason": "For the setting",
+                "negative_add": [],
+                "swaps": [],
+                "search": [],
+                "recommend_slot": 0,
+            }
+            if "reply" in props:
+                reply["reply"] = "Some " + " and ".join(added) + " would set the scene."
+            return _answer(body, reply)
         question = "how can we improve" in asked
         reply = {
             "changes": [] if question else [{"before": "smile", "after": ""}],
@@ -210,19 +241,25 @@ async def chat(request: Request):
                 if "just came in" in asked
                 else "I took out the smile, as asked."
             )
-    elif name == "feedback" or "MISSED (prompted" in text:
+    elif name == "feedback":
         reply = _feedback(text)
     else:
         reply = _minimal(schema) if schema else {}
     return _answer(body, reply)
 
 
+def _added(asked: str) -> list[str]:
+    """The tags an additive edit request gets, none for any other."""
+    if "frozen" in asked:
+        return ["snow", "lake"]
+    if "outdoors" not in asked:
+        return []
+    first = OUTDOORS[0] % 3 == 0
+    OUTDOORS[0] += 1
+    return ["snow", "lake"] if first else ["scenery"]
+
+
 def _answer(body: dict, reply: Any) -> dict:
-    finish = "stop"
-    content = json.dumps(reply)
-    if MODE["runaway"] > 0:
-        MODE["runaway"] -= 1
-        finish, content = "length", "{" + " " * 200
     return {
         "id": f"fake-{len(CALLS)}",
         "object": "chat.completion",
@@ -231,8 +268,8 @@ def _answer(body: dict, reply: Any) -> dict:
         "choices": [
             {
                 "index": 0,
-                "message": {"role": "assistant", "content": content},
-                "finish_reason": finish,
+                "message": {"role": "assistant", "content": json.dumps(reply)},
+                "finish_reason": "stop",
             }
         ],
         "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},

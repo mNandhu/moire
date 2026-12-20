@@ -1,0 +1,156 @@
+import { expect, test, type Page } from "@playwright/test";
+import { FAKE_LLM, connectFakeLlm, resetLlm } from "./helpers";
+
+// Generate's Conversation against the fake LLM server
+// (servers/fake_llm_server.py): a first message writes "garden, smile",
+// "Make it outdoors" adds snow and lake (the first draft) or scenery (the
+// others), and "Remove the smile" takes the smile out. Nothing is queued.
+
+test.beforeEach(async ({ request }) => {
+  await connectFakeLlm(request);
+});
+
+test.afterEach(async ({ request }) => {
+  await request.post(`${FAKE_LLM}/fake/reset`);
+  await resetLlm(request);
+});
+
+function conversation(page: Page) {
+  return {
+    message: page.getByLabel("Message", { exact: true }),
+    send: page.getByRole("button", { name: "Send", exact: true }),
+    apply: page.getByRole("button", { name: "Apply changes" }),
+    prompt: page.getByLabel("Prompt", { exact: true }),
+    recipe: page.getByRole("complementary", { name: "Generation recipe" }),
+  };
+}
+
+/** A fresh conversation's first turn: the written draft, applied. */
+async function writeFirst(page: Page) {
+  const { message, send, apply, prompt } = conversation(page);
+  await message.fill("A smiling person in a garden");
+  await send.click();
+  await expect(apply).toBeEnabled({ timeout: 30_000 });
+  await apply.click();
+  await expect(prompt).toHaveValue(/garden.*smile/);
+}
+
+async function drafts(page: Page, n: 1 | 3) {
+  await page.getByRole("button", { name: "Drafts" }).click();
+  await page.getByRole("option", { name: n === 1 ? "1 draft" : "3 drafts" }).click();
+}
+
+test("Conversation drafts: Option N, an unticked change left out, locks holding a change, a stale proposal", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/generate?mode=conversation");
+  const { message, send, apply, prompt, recipe } = conversation(page);
+  await writeFirst(page);
+
+  // Three drafts: Option 1 adds snow and lake, the other two scenery.
+  await drafts(page, 3);
+  await message.fill("Make it outdoors");
+  await send.click();
+  const option1 = page.getByRole("button", { name: "Option 1" });
+  await expect(option1).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Option 3" })).toBeVisible();
+  const snow = page.getByRole("button", { name: "+ snow" });
+  const lake = page.getByRole("button", { name: "+ lake" });
+  await expect(snow).toHaveAttribute("aria-pressed", "true");
+  await expect(lake).toHaveAttribute("aria-pressed", "true");
+  await lake.click();
+  await expect(lake).toHaveAttribute("aria-pressed", "false");
+  // Another option is its own draft, every change ticked; back on the
+  // first, its changes start ticked again.
+  await page.getByRole("button", { name: "Option 2" }).click();
+  await expect(page.getByRole("button", { name: "+ scenery" })).toHaveAttribute("aria-pressed", "true");
+  await expect(snow).toHaveCount(0);
+  await option1.click();
+  await expect(lake).toHaveAttribute("aria-pressed", "true");
+  // Unticked, a change stays out of what Apply takes.
+  await lake.click();
+  await apply.click();
+  await expect(prompt).toHaveValue(/snow/);
+  await expect(prompt).not.toHaveValue(/lake/);
+  await expect(option1).toHaveCount(0);
+  await expect(page.getByText("Recipe updated").last()).toBeVisible();
+
+  // A locked Prompt holds the change: nothing to apply.
+  await drafts(page, 1);
+  await recipe.getByRole("button", { name: "Lock Prompt" }).click();
+  await expect(recipe.getByRole("button", { name: "Unlock Prompt" })).toHaveAttribute("aria-pressed", "true");
+  await message.fill("Remove the smile");
+  await send.click();
+  const held = page.getByRole("button", { name: "Locked · smile" });
+  await expect(held).toBeDisabled({ timeout: 30_000 });
+  await expect(apply).toBeDisabled();
+  // Unlocked it can be applied; a lock on the one tag holds it again.
+  await recipe.getByRole("button", { name: "Unlock Prompt" }).click();
+  await expect(page.getByRole("button", { name: "smile", exact: true })).toBeEnabled();
+  await expect(apply).toBeEnabled();
+  await recipe.getByRole("button", { name: "Lock tags" }).click();
+  await recipe.getByRole("button", { name: "Lock smile" }).click();
+  await expect(held).toBeDisabled();
+  await expect(apply).toBeDisabled();
+  await recipe.getByRole("button", { name: "Unlock smile" }).click();
+  await recipe.getByRole("button", { name: "Done" }).click();
+  await expect(apply).toBeEnabled();
+
+  // The recipe changed under the proposal: Apply is off and says why.
+  await prompt.fill((await prompt.inputValue()) + ", hat");
+  await expect(apply).toBeDisabled();
+  // Off, the button takes no pointer: its tooltip's wrapper does.
+  await apply.locator("..").hover();
+  await expect(page.getByRole("tooltip")).toHaveText("The recipe changed. Dismiss and ask again to use the current recipe.");
+  await page.getByRole("region", { name: "Conversation history" }).getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByText("Suggested", { exact: true })).toBeVisible();
+  await expect(prompt).toHaveValue(/smile.*hat|hat.*smile/);
+});
+
+test("Conversation threads: new, renamed, switched with their own draft and locks, deleted", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/generate?mode=conversation");
+  const { prompt, recipe } = conversation(page);
+  await writeFirst(page);
+  // Named from its written draft, then renamed.
+  await expect(page.getByRole("button", { name: "Garden scene", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Rename conversation" }).click();
+  await page.getByLabel("Conversation name").fill("Garden walk");
+  await page.getByLabel("Conversation name").press("Enter");
+  const garden = page.getByRole("button", { name: "Garden walk", exact: true });
+  await expect(garden).toBeVisible();
+  await recipe.getByRole("button", { name: "Lock Prompt" }).click();
+  const kept = await prompt.inputValue();
+
+  // A new conversation starts empty, unlocked, with nothing said.
+  await page.getByRole("button", { name: "New conversation" }).first().click();
+  await expect(prompt).toHaveValue("");
+  await expect(recipe.getByRole("button", { name: "Lock Prompt" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("Recipe updated")).toHaveCount(0);
+  await prompt.fill("scenery, lake");
+  await page.getByRole("button", { name: "Rename conversation" }).click();
+  await page.getByLabel("Conversation name").fill("Lake view");
+  await page.getByLabel("Conversation name").press("Enter");
+  const lakeView = page.getByRole("button", { name: "Lake view", exact: true });
+  await expect(lakeView).toBeVisible();
+
+  // Each keeps its own draft, locks and turns.
+  await garden.click();
+  await expect(prompt).toHaveValue(kept);
+  await expect(recipe.getByRole("button", { name: "Unlock Prompt" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Recipe updated")).toBeVisible();
+  await lakeView.click();
+  await expect(prompt).toHaveValue("scenery, lake");
+  await expect(recipe.getByRole("button", { name: "Lock Prompt" })).toHaveAttribute("aria-pressed", "false");
+
+  // Deleted, the next one opens; still so after a reload.
+  await page.getByRole("button", { name: "Conversation options" }).click();
+  await page.getByRole("menuitem", { name: "Delete conversation" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(lakeView).toHaveCount(0);
+  await expect(prompt).toHaveValue(kept);
+  await expect(page.getByText("Recipe updated")).toBeVisible();
+  await page.reload();
+  await expect(garden).toBeVisible();
+  await expect(lakeView).toHaveCount(0);
+  await expect(prompt).toHaveValue(kept);
+});

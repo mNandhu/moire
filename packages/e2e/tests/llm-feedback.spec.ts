@@ -1,21 +1,17 @@
-import { expect, test } from "@playwright/test";
-import { API, LLM_PORT, imageByPath, resetLlm, viewerUrl } from "./helpers";
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+import { expect, test, type APIRequestContext } from "@playwright/test";
+import { API, FAKE_LLM, SANDBOX_DIR, connectFakeLlm, fakeLlmCalls, resetLlm, imageByPath, sandbox, viewerUrl } from "./helpers";
 
 // The image view's Feedback tab against the fake LLM server
 // (servers/fake_llm_server.py): of the prompted tags the tagger missed, it
 // calls the first there after all and the rest not drawn, and weights the
 // first absent one up.
-const FAKE = `http://127.0.0.1:${LLM_PORT}`;
+const FAKE = FAKE_LLM;
 
 test.beforeEach(async ({ request }) => {
-  await request.post(`${FAKE}/fake/reset`);
-  await resetLlm(request);
-  const saved = await request.put(`${API}/llm/connection`, {
-    data: { provider: "openai_compatible", base_url: `${FAKE}/v1`, model: "fake-vision", api_key: "" },
-  });
-  expect(saved.ok()).toBeTruthy();
-  const status = await (await request.get(`${API}/llm/status?fresh=true`)).json();
-  expect(status).toMatchObject({ ok: true, vision: true });
+  await connectFakeLlm(request);
 });
 
 test.afterEach(async ({ request }) => {
@@ -208,5 +204,80 @@ test("Conversation reviews a draft, queues it manually and reopens the output fo
     await expect(apply).toHaveCount(0);
   } finally {
     await request.put(`${API}/llm/settings`, { data: settings });
+  }
+});
+
+/** `png` with its A1111 `parameters` text replaced by `edit(text)`. */
+function withParameters(png: Buffer, edit: (text: string) => string): Buffer {
+  const out = [png.subarray(0, 8)];
+  for (let at = 8; at < png.length; ) {
+    const end = at + 12 + png.readUInt32BE(at);
+    const type = png.subarray(at + 4, at + 8).toString("latin1");
+    const data = png.subarray(at + 8, end - 4).toString("latin1");
+    if (type === "tEXt" && data.startsWith("parameters\0")) {
+      const body = Buffer.from("tEXt" + "parameters\0" + edit(data.slice("parameters\0".length)), "latin1");
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(body.length - 4);
+      const crc = Buffer.alloc(4);
+      crc.writeUInt32BE(zlib.crc32(body));
+      out.push(size, body, crc);
+    } else {
+      out.push(png.subarray(at, end));
+    }
+    at = end;
+  }
+  return Buffer.concat(out);
+}
+
+async function promptOf(request: APIRequestContext, id: string): Promise<string> {
+  const res = await request.get(`${API}/images/${encodeURIComponent(id)}`);
+  return res.ok() ? ((await res.json()).gen?.prompt ?? "") : "";
+}
+
+test("a check made before the prompt changed says it is outdated, and Check now checks it again", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  // A library of its own, removed after: the fixtures stay as other specs read them.
+  const dir = path.join(SANDBOX_DIR, "e2e-outdated");
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "outdated.png");
+  const original = fs.readFileSync(path.join(sandbox().dir, "weighted", "weighted.png"));
+  fs.writeFileSync(file, original);
+  const added = await request.post(`${API}/libraries`, { data: { path: dir, name: "e2e outdated" } });
+  expect(added.ok()).toBeTruthy();
+  const lib: { _id: string } = await added.json();
+  const id = `${lib._id}:outdated.png`;
+  try {
+    await expect.poll(() => promptOf(request, id), { timeout: 30_000 }).toContain("snow");
+    await page.goto(viewerUrl(id));
+    const tabs = page.getByRole("tablist", { name: "Image details" });
+    await tabs.getByRole("tab", { name: "Check" }).click();
+    await expect(page.getByText("A plain test picture.")).toBeVisible();
+    const outdated = page.getByRole("status").filter({ hasText: "Outdated check" });
+    await expect(outdated).toHaveCount(0);
+
+    // The prompt changes on disk: the check read the old one.
+    fs.writeFileSync(file, withParameters(original, (text) => text.replace(", snow\n", ", snow, lake\n")));
+    const later = new Date(Date.now() + 5_000);
+    fs.utimesSync(file, later, later);
+    expect((await request.post(`${API}/libraries/${encodeURIComponent(lib._id)}/rescan`)).ok()).toBeTruthy();
+    await expect.poll(() => promptOf(request, id), { timeout: 30_000 }).toContain("lake");
+
+    await page.reload();
+    await tabs.getByRole("tab", { name: "AI Insights" }).click();
+    await expect(outdated).toBeVisible();
+    // Still shown meanwhile, and checked again on asking.
+    await expect(page.getByText("A plain test picture.")).toBeVisible();
+    const asked = (await fakeLlmCalls(request)).filter((c) => c === "feedback").length;
+    await outdated.getByRole("button", { name: "Check now" }).click();
+    await expect(page.getByLabel("Checking the image")).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByText("A plain test picture.")).toBeVisible();
+    await expect(outdated).toHaveCount(0);
+    expect((await fakeLlmCalls(request)).filter((c) => c === "feedback")).toHaveLength(asked + 1);
+    const fresh = await (await request.get(`${API}/llm/feedback/${encodeURIComponent(id)}`)).json();
+    expect(fresh.outdated).toBeFalsy();
+  } finally {
+    await request.delete(`${API}/libraries/${encodeURIComponent(lib._id)}`);
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

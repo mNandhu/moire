@@ -88,3 +88,23 @@ export async function resetLlm(request: APIRequestContext) {
   const info = await (await request.get(`${API}/llm/connection`)).json();
   for (const p of info.profiles ?? []) await request.delete(`${API}/llm/connection/profiles/${p.id}`);
 }
+
+/** The fake LLM server (`servers/fake_llm_server.py`). */
+export const FAKE_LLM = `http://127.0.0.1:${LLM_PORT}`;
+
+/** The fake LLM put back to its defaults and saved as the one connection. */
+export async function connectFakeLlm(request: APIRequestContext) {
+  await request.post(`${FAKE_LLM}/fake/reset`);
+  await resetLlm(request);
+  const saved = await request.put(`${API}/llm/connection`, {
+    data: { provider: "openai_compatible", base_url: `${FAKE_LLM}/v1`, model: "fake-vision", api_key: "" },
+  });
+  expect(saved.ok()).toBeTruthy();
+  const status = await (await request.get(`${API}/llm/status?fresh=true`)).json();
+  expect(status).toMatchObject({ ok: true, vision: true });
+}
+
+/** The schema names the fake LLM was asked for, newest last. */
+export async function fakeLlmCalls(request: APIRequestContext): Promise<string[]> {
+  return (await request.get(`${FAKE_LLM}/fake/calls`)).json();
+}
