@@ -55,10 +55,15 @@ class Grounding:
         unknown."""
         tag = canonical_name(name)
         real = self.danbooru.resolve(tag)
-        if real in self.tagger or real in self.characters:
-            return {"tag": real, "status": "known"}
         hit = self.danbooru.tags.get(real)
-        if hit and (hit[1] >= MIN_POSTS or hit[0] == 4):
+        if (
+            real in self.tagger
+            or real in self.characters
+            or (hit and (hit[1] >= MIN_POSTS or hit[0] == 4))
+        ):
+            # An alias (tshirt) is read as its tag, and says so.
+            if real != tag.lower():
+                return {"tag": real, "status": "fixed", "from": tag}
             return {"tag": real, "status": "known"}
         if tag in self.library:
             return {"tag": tag, "status": "library"}

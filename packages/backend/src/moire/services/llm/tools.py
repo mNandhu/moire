@@ -105,7 +105,14 @@ class Session:
                     "not_selected": "A reference isn't drawn: write their colours as scene tags instead.",
                 }
             picked, missing = [], []
-            for tag in args.get("tags") or []:
+            tags = args.get("tags")
+            for tag in (
+                [tags]
+                if isinstance(tags, str)
+                else tags
+                if isinstance(tags, list)
+                else []
+            ):
                 found = await recipes.character_key(str(tag))
                 if not found:
                     missing.append(str(tag))

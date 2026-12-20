@@ -139,7 +139,8 @@ async def _reference(
         else None
     )
     if path is not None and path.exists():
-        parts.append(client.image_part(path.read_bytes(), "image/webp"))
+        data = await asyncio.to_thread(path.read_bytes)
+        parts.append(client.image_part(data, "image/webp"))
     return parts, prompt
 
 
@@ -284,7 +285,7 @@ async def write(
 ) -> dict[str, Any]:
     cfg = client.config()
     if cfg is None:
-        raise client.LlmError("No LLM is set up")
+        raise client.NotSetUp()
     g = await grounding()
     cap = await client.probe(cfg)
     taste = _taste(g)
@@ -428,7 +429,7 @@ async def edit(
 ) -> dict[str, Any]:
     cfg = client.config()
     if cfg is None:
-        raise client.LlmError("No LLM is set up")
+        raise client.NotSetUp()
     g = await grounding()
     negative_tags = negative_tags or []
     note, _ = await checkpoint_note(checkpoint)
@@ -510,7 +511,11 @@ async def edit(
             proposed = out.get("changes", [])
             if not validated_changes(proposed, tags, g):
                 words = " ".join(re.findall(r"[a-z0-9]+", text.lower()))
-                queries = [t for t in tags if t.replace("_", " ") in words]
+                queries = [
+                    t
+                    for t in tags
+                    if re.search(rf"\b{re.escape(t.replace('_', ' '))}\b", words)
+                ]
                 queries.extend(
                     c["after"]
                     for c in proposed

@@ -46,6 +46,13 @@ class LlmError(RuntimeError):
     pass
 
 
+class NotSetUp(LlmError):
+    """No LLM connection is saved: nothing to ask."""
+
+    def __init__(self) -> None:
+        super().__init__("No LLM is set up")
+
+
 class LlmUnreachable(LlmError):
     """No answer will come whatever is asked: a bad key or model, no server,
     a missing package."""
@@ -119,7 +126,16 @@ def use(doc: dict[str, Any] | None) -> None:
     _stored = doc
     _model_cache.clear()
     _probe_cache.clear()
+    _probe_until.clear()
     _chat_cache.clear()
+    # The old models' own HTTP clients: closed, not left to the collector.
+    old, _http_clients[:] = [*_http_clients], []
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    for c in old:
+        loop.create_task(c.aclose())
 
 
 def from_doc(doc: dict[str, Any]) -> LlmConfig | None:
@@ -174,6 +190,8 @@ def _http(cfg: LlmConfig, timeout: float) -> httpx.AsyncClient:
 
 
 _chat_cache: dict[tuple, Any] = {}
+#: HTTP clients made for cached models, closed by :func:`use`.
+_http_clients: list[httpx.AsyncClient] = []
 
 
 def _build(cfg: LlmConfig, model: str, temperature: float, max_tokens: int):
@@ -189,6 +207,7 @@ def _build(cfg: LlmConfig, model: str, temperature: float, max_tokens: int):
         kw["api_key"] = cfg.api_key or ("none" if cfg.base_url else None)
         if cfg.ca_bundle:
             kw["http_async_client"] = _http(cfg, 120)
+            _http_clients.append(kw["http_async_client"])
         if kw["api_key"] is None:
             del kw["api_key"]
     elif lc == "anthropic":
@@ -320,6 +339,9 @@ def _probe_image() -> bytes:
 
 
 _probe_cache: dict[tuple[LlmConfig, str], dict[str, Any]] = {}
+_probe_until: dict[tuple[LlmConfig, str], float] = {}
+#: How long a probe that failed without a clear answer counts as text only.
+_PROBE_RETRY_SECONDS = 600
 
 
 async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
@@ -328,8 +350,9 @@ async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
     red square with a blue circle: a rejected image or a wrong answer is
     text only."""
     model = await model_id(cfg)
+    until = float("inf")
     key = (cfg, model)
-    if not fresh and key in _probe_cache:
+    if not fresh and key in _probe_cache and time.time() < _probe_until.get(key, 0):
         return _probe_cache[key]
     profile = (
         getattr(chat_model(cfg, model, temperature=0, max_tokens=60), "profile", None)
@@ -362,7 +385,8 @@ async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
                     },
                 },
                 hint='{"background": "...", "shape": "..."}',
-                max_tokens=60,
+                # Room for a model that thinks before it answers.
+                max_tokens=400,
                 temperature=0,
             )
             vision = (
@@ -375,10 +399,13 @@ async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
             # Busy or failing (rate limit, 5xx): no verdict, and none cached.
             if re.match(r"(429|5\d\d):", str(e)):
                 raise
-            # It answered, but not about the image: text only.
+            # It answered, but not about the image: text only. Kept a while,
+            # not for good, as the reply may have failed for another reason.
             vision = False
+            until = time.time() + _PROBE_RETRY_SECONDS
     got = {"model": model, "provider": cfg.provider, "vision": vision}
     _probe_cache[key] = got
+    _probe_until[key] = until
     return got
 
 

@@ -25,6 +25,7 @@ only judges what the diff can't. Measured on a library sample (2026-12):
 from __future__ import annotations
 
 import ast
+import asyncio
 import hashlib
 import json
 import logging
@@ -371,7 +372,7 @@ def shaped(out: dict[str, Any], missed: list[str]) -> dict[str, Any]:
 async def run(image_id: str) -> dict[str, Any] | None:
     cfg = client.config()
     if cfg is None:
-        raise client.LlmError("No LLM is set up")
+        raise client.NotSetUp()
     cap = await client.probe(cfg)
     if not cap["vision"]:
         raise client.LlmError("The model can't see images")
@@ -392,7 +393,8 @@ async def run(image_id: str) -> dict[str, Any] | None:
         missed,
     )
     started = time.time()
-    out = shaped(await judge(cfg, path.read_bytes(), "image/webp", text), missed)
+    data = await asyncio.to_thread(path.read_bytes)
+    out = shaped(await judge(cfg, data, "image/webp", text), missed)
     taggable = g.tagger | g.characters
     verdicts = [{**m, "taggable": m["tag"] in taggable} for m in out["missed"]]
     fixes = []

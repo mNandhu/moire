@@ -82,7 +82,10 @@ async def put_settings(body: SettingsBody) -> dict:
 
 
 def _fail(e: Exception) -> HTTPException:
-    return HTTPException(502, f"LLM: {e}"[:400])
+    # Not set up is this app's state, not a bad answer from the LLM.
+    return HTTPException(
+        409 if isinstance(e, client.NotSetUp) else 502, f"LLM: {e}"[:400]
+    )
 
 
 @router.get("/feedback/{image_id:path}")
