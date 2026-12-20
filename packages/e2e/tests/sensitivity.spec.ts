@@ -78,7 +78,7 @@ test("the filter panel's Level buttons and a typed level: show only images of th
     await expect(tiles).toHaveCount(1);
     // A name that is no level is refused, and said why.
     await page.goto(`/?q=${encodeURIComponent("level:spicy")}`);
-    await expect(page.getByText(/A level is general, sensitive/)).toBeVisible();
+    await expect(page.locator("p", { hasText: /A level is general, sensitive/ })).toBeVisible();
   } finally {
     await rate(request, sensitive, "-");
     await rate(request, questionable, "-");
