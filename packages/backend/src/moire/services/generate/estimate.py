@@ -334,7 +334,8 @@ async def queue_plan(
     is through. Batches wait for the ones ahead, so a batch's own seconds
     aren't when it is done: ``starts`` / ``ends`` are seconds from now until its first
     request starts and its last one ends, in run order (None past a request
-    with no estimate)."""
+    with no estimate); ``over``, by how many seconds a batch's running
+    request has run past its estimate."""
     gens, runs = await _history()
     r, b = t.generation_requests, t.generation_batches
     async with async_conn() as conn:
@@ -383,6 +384,7 @@ async def queue_plan(
     expected: dict[int, float | None] = {}
     starts: dict[int, float | None] = {}
     ends: dict[int, float | None] = {}
+    over: dict[int, float] = {}
     total: float | None = 0.0
     for row, s in zip(rows, seconds):
         expected[row._id] = s
@@ -390,6 +392,10 @@ async def queue_plan(
         left = s
         if s is not None and row.state == "running" and row.prompt_id in started:
             left = max(0.0, s - (now - started[row.prompt_id]))
+            # Past its estimate: by how much, for "+0:12" on the clock.
+            late = (now - started[row.prompt_id]) - s
+            if late > 0:
+                over[row.batch_id] = max(over.get(row.batch_id, 0.0), late)
         if left is None:
             per_batch[row.batch_id] = None
             total = None
@@ -404,6 +410,7 @@ async def queue_plan(
         "requests": expected,
         "starts": starts,
         "ends": ends,
+        "over": over,
         "total": total,
         "last": loaded,
     }

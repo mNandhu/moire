@@ -103,4 +103,6 @@ async def status():
         # Seconds until it starts and is done, its turns among the others counted.
         a["starts_in"] = queue["starts"].get(a["_id"])
         a["done_in"] = queue["ends"].get(a["_id"])
+        # Seconds its running request is past its estimate.
+        a["over"] = queue["over"].get(a["_id"], 0.0)
     return {**m.status(), "active": active, "eta": queue["total"]}

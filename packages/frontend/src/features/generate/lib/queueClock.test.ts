@@ -74,8 +74,15 @@ describe("imagesLeft", () => {
 describe("legClock", () => {
   it("runs a leg's start and end down to zero", () => {
     const { legs } = queueLegs([b(1, 1, 0, 60), b(2, 1, 0, 30)]);
-    expect(legClock(legs[1], 20)).toEqual({ startsIn: 40, left: 70 });
-    expect(legClock(legs[1], 100)).toEqual({ startsIn: 0, left: 0 });
+    expect(legClock(legs[1], 20)).toEqual({ startsIn: 40, left: 70, late: 0 });
+    expect(legClock(legs[1], 100)).toEqual({ startsIn: 0, left: 0, late: 0 });
+  });
+
+  it("counts on past the estimate of the image being made", () => {
+    const { legs } = queueLegs([{ ...b(1, 1, 0, 60), running: true }]);
+    expect(legClock(legs[0], 70).late).toBe(10);
+    const late = queueLegs([{ ...b(1, 1, 0, 0), running: true, over: 12 }]).legs[0];
+    expect(legClock(late, 3)).toMatchObject({ left: 0, late: 15 });
   });
 });
 

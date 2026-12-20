@@ -48,6 +48,8 @@ export type ActiveBatch = {
    * among the other batches counted; null when some estimate is missing. */
   starts_in?: number | null;
   done_in?: number | null;
+  /** Seconds its running request is past its estimate. */
+  over?: number;
   width?: number | null;
   height?: number | null;
   /** One per image asked, in request order, with its thumbnail once in the library. */

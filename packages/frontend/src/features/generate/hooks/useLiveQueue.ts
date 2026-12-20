@@ -18,6 +18,8 @@ export type LiveLeg = Leg & {
   startsIn: number;
   /** Seconds until it is done. */
   left: number;
+  /** Seconds the image being made is past its estimate. */
+  late: number;
   /** Its images' shape, for frames drawn at it. */
   aspect: number;
 };

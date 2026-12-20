@@ -57,9 +57,12 @@ export function FrameRow({ leg, size, max, className, frameClass }: { leg: LiveL
   );
 }
 
-/** "0:47 left" on the batch being made, "in 1:32" on the rest. */
+/** "0:47 left" on the batch being made ("+0:12" once past its estimate),
+ * "in 1:32" on the rest. */
 export const legWhen = (l: LiveLeg, paused = false) =>
-  paused ? (l.running ? "Paused" : "Waiting") : l.running ? `${clockText(l.left, "round")} left` : `in ${clockText(l.startsIn, "round")}`;
+  paused ? (l.running ? "Paused" : "Waiting")
+    : l.running ? (l.left < 1 && l.late > 0 ? `+${clockText(l.late, "round")}` : `${clockText(l.left, "round")} left`)
+    : `in ${clockText(l.startsIn, "round")}`;
 
 /**
  * The queue on the Generations page: every image to make as an empty frame

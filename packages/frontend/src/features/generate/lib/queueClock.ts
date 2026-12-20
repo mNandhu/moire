@@ -16,6 +16,8 @@ export type Leg = {
    * Batches take turns, so the span holds the others' turns too. */
   start: number;
   end: number;
+  /** Seconds the image being made is past its estimate when the times were read. */
+  over: number;
   width: number | null;
   height: number | null;
   /** One per image asked. */
@@ -53,6 +55,7 @@ export function queueLegs(active: readonly ActiveBatch[]): { legs: Leg[]; total:
       guess: a.eta == null,
       start,
       end,
+      over: a.over ?? 0,
       width: a.width ?? null,
       height: a.height ?? null,
       frames: a.frames,
@@ -80,7 +83,9 @@ export function imagesLeft(legs: readonly Leg[]): number {
 
 /** Where a leg is `elapsed` seconds after the times were read: how long
  * until it starts (0 once going) and until it is done. Pure. */
-export function legClock(leg: Leg, elapsed: number): { startsIn: number; left: number } {
-  return { startsIn: Math.max(0, leg.start - elapsed), left: Math.max(0, leg.end - elapsed) };
+export function legClock(leg: Leg, elapsed: number): { startsIn: number; left: number; late: number } {
+  // Running late: by how much, counting on from the last read.
+  const late = leg.over > 0 ? leg.over + elapsed : leg.running ? Math.max(0, elapsed - leg.end) : 0;
+  return { startsIn: Math.max(0, leg.start - elapsed), left: Math.max(0, leg.end - elapsed), late };
 }
 

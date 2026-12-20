@@ -914,6 +914,7 @@ async def test_estimate_learns_from_runs_and_counts_checkpoint_loads(
     assert second["starts_in"] == pytest.approx(20, abs=1)
     assert second["done_in"] == pytest.approx(40, abs=1)
     assert first["running"] is False and second["running"] is False
+    assert first["over"] == 0 and second["over"] == 0
 
 
 async def test_a_failed_setup_at_startup_is_retried(temp_db, monkeypatch):
