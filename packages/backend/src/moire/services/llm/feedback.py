@@ -10,7 +10,15 @@ only judges what the diff can't. Measured on a library sample (2026-12):
   those: ``taggable`` says which).
 - Defects (hands, anatomy) are noisy: given a slot, it fills it, and the
   same image reads clean when asked alone. They show as "worth a look".
-- Its 1-5 score didn't follow the user's ratings, so there is none.
+- Its 1-5 score didn't follow the user's ratings, so there is none. Nor
+  can it pick the better of two images: asked side by side, it agreed with
+  the ratings about as often as a coin and mostly said "first"
+  (``bench/llm/look_eval.py``). So the summary describes the picture and
+  never grades it.
+- Adherence isn't quality either: it barely follows the user's ratings. A
+  good picture that misses a couple of tags can be the keeper, so fixes
+  are only asked for misses that matter to the subject or for what hurts
+  the image, and harmless extras aren't flagged.
 - Text-only models guess verdicts, so feedback needs vision.
 """
 
@@ -38,12 +46,13 @@ from .vocab import grounding
 log = logging.getLogger(__name__)
 
 SYSTEM = """You review anime images made with Stable Diffusion style models (Danbooru tag prompts) for the person who generated them. Adult content is expected; judge it like any other image.
+A good picture matters more than following the prompt to the letter: an image that misses a couple of prompted tags or adds harmless extras can still be the one to keep.
 You get the image, its prompt, and the prompted tags an automatic tagger did NOT see ("missed").
-- missed: for each missed tag, look at the image: is it there after all (tagger_missed), only partly (partial), or not drawn (absent)? Short note on what you see.
-- unwanted: things in the image the prompt didn't ask for that look like mistakes or unwanted extras. Skip harmless ones. Empty is fine.
+- missed: for each missed tag, look at the image: is it there after all (tagger_missed), only partly (partial), or not drawn (absent)? Give a verdict for every missed tag. Short note on what you see.
+- unwanted: things in the image the prompt didn't ask for that hurt it: mistakes, clutter, the wrong character. Extras that look fine are not unwanted. Empty is fine.
 - look_at: only clear, visible generation flaws. Empty if nothing is clearly wrong: a false alarm is worse than a miss.
-- fixes: prompt edits that would get closer to the prompt's intent, as real Danbooru tags (underscored). Never invent tags.
-- summary: one or two plain sentences.
+- fixes: prompt edits for the next image, as real Danbooru tags (underscored). Never invent tags. Only missed tags that matter to the subject (who, what they wear, what they do, where), or what hurts the image. Don't chase minor tags at the cost of what the image already does. Empty is fine.
+- summary: one or two plain sentences: what the picture shows and its style, then how far it follows the prompt. Describe it; leave out praise and quality words (high quality, beautiful).
 Notes under 15 words."""
 
 _STR = {"type": "string", "maxLength": 140}

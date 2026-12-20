@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowDown, ArrowUp, Minus, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Minus, Plus, RotateCcw, TriangleAlert } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -107,6 +107,25 @@ function Row({ what, note, dotted, tip }: { what: React.ReactNode; note: string;
   );
 }
 
+/** The prompted tags the tagger saw itself: the bar's first part, folded. */
+function SeenTags({ fb }: { fb: Feedback }) {
+  const tags = fb.matched.filter((t) => !suggestedRemoval(fb, t));
+  if (!tags.length) return null;
+  return (
+    <details className="group space-y-1.5">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-2xs font-medium uppercase tracking-wide text-faint hover:text-neutral-200">
+        <span className="h-1.5 w-1.5 rounded-full bg-brand-400" />
+        Seen by the tagger
+        <span className="tabular-nums text-line-strong">{tags.length}</span>
+        <ChevronDown size={11} className="transition-transform group-open:rotate-180" />
+      </summary>
+      <p className="rounded-lg border border-line/70 bg-raised/20 px-3 py-1.5 text-sm leading-relaxed text-neutral-100">
+        {tags.map(formatTag).join(", ")}
+      </p>
+    </details>
+  );
+}
+
 const FIX = {
   add: { icon: <Plus size={12} />, label: "Add" },
   remove: { icon: <Minus size={12} />, label: "Remove" },
@@ -186,6 +205,7 @@ export function Results({ fb, inline = false }: { fb: Feedback; inline?: boolean
           ))}
         </Section>
       )}
+      <SeenTags fb={fb} />
       {fb.look_at.length > 0 && (
         <Section
           title={

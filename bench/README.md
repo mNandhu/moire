@@ -50,7 +50,7 @@ Every script follows these rules. Keep to them when you add one.
 | `scan/` | First scan, rescans, watcher ingest, reprojection, read latency under writes |
 | `ai/` | Tagger stages, full AI jobs, face detection, auto-tag, re-tag |
 | `combined/` | Several writers at once, the write-lock timeline, memory over time |
-| `llm/` | LLM answer quality: feedback verdicts, learned checkpoint strengths, the prompt writer |
+| `llm/` | LLM answer quality: feedback verdicts, learned checkpoint strengths, the prompt writer, judging looks |
 
 Scratch and results go to `$BENCH_WORK/<suite>/` (default `local-setup/bench/<suite>/`, gitignored). Each suite writes `results/*.json`, and the web suite writes `out/*.json`.
 
@@ -214,12 +214,14 @@ $PY bench/data/snapshot.py data/moire.db $W/llm/moire.db && $PY bench/data/make_
 node scripts/uv-backend.mjs run python $PWD/bench/llm/strengths_eval.py                 # no LLM needed
 node scripts/uv-backend.mjs run python $PWD/bench/llm/feedback_eval.py --images 120 --ablate 40 --repeat 25
 node scripts/uv-backend.mjs run python $PWD/bench/llm/writer_eval.py --checkpoints 3 --runs 3
+node scripts/uv-backend.mjs run python $PWD/bench/llm/look_eval.py --pairs 80            # --no-llm for adherence only
 ```
 
 - The scripts read the `LLM_*` environment, not the connection saved in Settings (the snapshot has its own settings rows). `LLM_PROVIDER` is one of `client.PROVIDERS` (`openai`, `anthropic`, `ollama`, `openai_compatible`); with only `LLM_BASE_URL` set it is `openai_compatible`.
 - These grade answers, not speed. Findings are in `docs/dev/llm-integration-plan.md` (Evaluation).
 - **`strengths_eval.py`** splits each checkpoint's images into thirds by time. It picks the shrinkage prior on the first third against the second. It then trains `services/llm/strengths.py` on the first two thirds and scores the last against simpler predictors (log loss, rank order, the profile's lists).
 - **`feedback_eval.py`** plants tags with a known answer in the feedback check's "missed" list. Truth is a fresh tagger run at its extremes. It calls the app's own `feedback.judge`. Its ablations show what the image itself adds (`blind`: no image) and what the TAGGER SAW list gives away (`noseen`).
+- **`look_eval.py`** sets both possible quality judges against the user's ratings: the tagger's adherence (rank correlation, no LLM), and the LLM picking the better of two rated images from one checkpoint, asked in both orders.
 - **`writer_eval.py`** runs the prompt writer with and without the target checkpoint's strengths note: an A/B test of whether the LLM uses what Moiré learned.
 - Each script runs from the repo root through `uv-backend.mjs`, so pass it an absolute path. The LLM server must be one you may send library images to: results and calls hold tag names and thumbnails.
 - Results (JSONL as they come, then a summary) hold tag and checkpoint names. They stay under `$W/llm/results`.

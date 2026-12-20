@@ -62,6 +62,25 @@ Shares are of the tags given a verdict. On 8.6% of planted present tags (39 of 4
 - **Prompt fixes:** 99.5% of the suggested fix tags are grounded.
 - **Latency:** 3.5 s median per check, 4.6 s at the 95th percentile.
 
+### Adherence and looks (`look_eval.py`)
+
+The user's rule: a good-looking image that misses a couple of prompted tags or adds some arbitrary ones beats a faithful, mediocre one. Their ratings (1 to 5 stars) are the only ground truth for "better", so both judges were measured against them.
+
+- **Adherence barely follows the ratings.** On 190 rated images, the share of prompted tags the tagger saw (tags it knows, weights and quality words left out) has a rank correlation of 0.18 with the rating. The mean share climbs from about 0.5 at 1 to 2 stars to 0.62 at 4 stars and is no higher at 5 (19 images). The bar stays as a measure of the prompt, not of the picture.
+- **Gemma can't pick the better image.** 80 pairs from the same checkpoint, ratings at least 2 stars apart, shown side by side with no prompt, each asked in both orders. It agreed with the ratings 54% of the time (57% on the 7 pairs sharing a prompt), said "first" 81% of the time, and gave the same pick in both orders only 38% of the time. Its reasons are the same stock praise ("better composition, more natural lighting") whichever image it picks. For comparison, the image with the higher adherence was the higher rated one 59% of the time.
+- **So nothing grades the look.** No score, no pick, and the summary describes the picture without praising it. A stronger model should be measured the same way (`look_eval.py`) before any quality judgment ships.
+- **The feedback prompt was reframed to the rule** (2026-12-20). It says a good picture matters more than the letter of the prompt. Fixes cover only misses that matter to the subject (who, outfit, action, place) or what hurts the image. Unasked extras are flagged only when they hurt it. The summary describes the picture and leaves out quality words. The verdict wording is unchanged apart from "give a verdict for every missed tag": the first draft without it left 10% of planted tags unanswered (mostly present ones, which then read as style words), against 6% before. On the same 40 images as the previous wording:
+
+| Wording | Present tags recognised | Absent tags called there | Accuracy | Unanswered | Fixes |
+|---|---|---|---|---|---|
+| Previous | 96.5% | 19.1% | 88.3% | 6.2% | 135 |
+| Reframed, summary line without "no quality words" | 96.9% | 18.1% | 89.4% | 0% | 113 |
+| Reframed (shipped) | 96.1% | 20.6% | 87.5% | 2.2% | 117 |
+
+The two reframed runs differ only in the summary line, so their gap (about 3 of 160 absent tags) is run-to-run noise: the verdicts hold, fewer go unanswered, and fixes drop by about an eighth. The planted decoys are absent by design, so most fixes here are for them. The planted tags are all words the tagger knows, so "every missed tag" was also checked on 8 real rated images: it added 41 verdicts. Every new "not drawn" was a concrete tag (clothing, pose, place), all on one image where the old wording had answered 12 of 46. The style words it newly judged were all called there, so none counts against the image.
+
+Spot checks on rated images: the previous wording called a 2-star image "beautifully rendered", praised all four 5-star ones ("high quality", "excellent composition") and faulted hands or anatomy in three of them. The reframed one describes subject and style on both. Checks saved before the change keep their old summaries until the image is checked again.
+
 ### Checkpoint strengths (`strengths_eval.py`, no LLM)
 
 Each checkpoint's images were split into thirds by time. Every checkpoint with at least 60 images is reported.
@@ -135,10 +154,11 @@ Features follow the measured capability, and nothing pretends.
 - **The diff stays deterministic.** The backend computes "Prompted, not seen" (a backend port of `adherenceGroups`, kept in step by a mirrored fixture). The port reads the AI tags from `tags[]`, as the frontend does. The POC reads the `ai` blob instead, which skips renames and merges. It leaves out boilerplate, artists, embeddings, year tags and literal-bracket leftovers. The LLM only rules on those missed tags.
 - **Each verdict is one of three:** *There after all*, *Partly there*, *Not drawn*, each with a short note. Every missed tag also carries `taggable`, whether it's in the tagger's word list.
 - **Also returned:**
-  - **Unasked:** unwanted extras in the image.
-  - **Prompt fixes:** add, remove, weight up or weight down, in the positive or negative prompt. They are grounded as below, and unknown terms are dropped.
-  - **Summary:** one or two sentences.
-- **No score.** It doesn't follow the user's ratings.
+  - **Unasked:** extras in the image that hurt it. Harmless ones aren't listed.
+  - **Prompt fixes:** add, remove, weight up or weight down, in the positive or negative prompt, only for misses that matter or what hurts the image. They are grounded as below, and unknown terms are dropped.
+  - **Summary:** one or two sentences describing the picture, then how far it follows the prompt. No praise.
+- **No score, no look verdict.** Neither the score nor a side-by-side pick follows the user's ratings (Adherence and looks).
+- **The prompted tags the tagger saw** are listed in a fold after the other tag groups, so every prompted tag shows somewhere.
 - **Defects:** show as a quiet "Worth a look" with a caveat tooltip, or drop them. **Open**, decide from the mock.
 - **Pure win, no LLM needed:** mark "Prompted, not seen" tags that aren't in the tagger's word list as ones the tagger can't see. That's 68% of the group, and it ships on its own.
 
