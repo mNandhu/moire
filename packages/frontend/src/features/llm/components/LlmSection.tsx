@@ -277,12 +277,27 @@ export function LlmSection() {
           ["show_insights", "Show insights beneath generated images"],
           ["suggest_fixes", "Offer prompt corrections in insights"],
           ["attach_latest", "Include the latest output in assistant requests by default"],
-        ] as const).map(([key, label]) => (
-          <Checkbox key={key} id={`llm_${key}`} checked={settings[key]} label={label}
-            disabled={!vision || save.isPending || (key === "check_all" && !settings.check_generated)
-              || (key === "suggest_fixes" && !settings.show_insights)}
-            onChange={(v) => save.mutate({ ...settings, [key]: v })} />
-        ))}
+        ] as const).map(([key, label]) => {
+          const why = !status?.configured
+            ? "Set up a model above first"
+            : !vision
+              ? "Needs a model that can see images"
+              : key === "check_all" && !settings.check_generated
+                ? "Turn on analyzing the last image first"
+                : key === "suggest_fixes" && !settings.show_insights
+                  ? "Turn on showing insights first"
+                  : null;
+          const box = (
+            <Checkbox key={key} id={`llm_${key}`} checked={settings[key]} label={label}
+              disabled={!!why || save.isPending}
+              onChange={(v) => save.mutate({ ...settings, [key]: v })} />
+          );
+          return why ? (
+            <Tooltip key={key} content={why}>
+              <div>{box}</div>
+            </Tooltip>
+          ) : box;
+        })}
       </Section>
     </div>
   );

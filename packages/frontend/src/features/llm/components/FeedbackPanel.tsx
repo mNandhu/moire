@@ -156,7 +156,7 @@ function TryFixes({ fixes, onRemix }: { fixes: Fix[]; onRemix?: (fixes: Fix[]) =
                 />
               )}
               <Tooltip bubble side="up" content={<div className="text-xs">{FIX[f.op].label}</div>}>
-                <span className={f.op === "remove" ? "text-red-300" : "text-brand-300"} aria-label={FIX[f.op].label}>
+                <span role="img" className={f.op === "remove" ? "text-red-300" : "text-brand-300"} aria-label={FIX[f.op].label}>
                   {FIX[f.op].icon}
                 </span>
               </Tooltip>

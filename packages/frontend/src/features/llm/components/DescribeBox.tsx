@@ -2,6 +2,7 @@ import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import { AssistantContext } from "./AssistantProvider";
 import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
 import { useContext, useState } from "react";
+import { flushSync } from "react-dom";
 import { Check, ImagePlus, ChevronDown, Columns3, FilePenLine, GitCompareArrows, Loader2, Sparkles, UserRound, X } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -338,11 +339,18 @@ export function DescribeBox({
                 )}
                 {(changed || swaps.length > 0) && (
                   <Button className="ml-auto shrink-0" size="sm" variant="primary" onClick={() => {
-                    setForm((f) => {
-                      if (f.prompt !== prompt || f.negative !== form.negative || JSON.stringify(f.characters) !== JSON.stringify(form.characters)) return f;
-                      const updated = { ...f, prompt: next, negative: nextNegative };
-                      return swaps.length ? setCharacters(updated, characters) : updated;
-                    });
+                    // Only a draft still as proposed is changed, and only a
+                    // change made is reported (flushSync: the updater has run).
+                    let applied = false;
+                    flushSync(() =>
+                      setForm((f) => {
+                        if (f.prompt !== prompt || f.negative !== form.negative || JSON.stringify(f.characters) !== JSON.stringify(form.characters)) return f;
+                        applied = true;
+                        const updated = { ...f, prompt: next, negative: nextNegative };
+                        return swaps.length ? setCharacters(updated, characters) : updated;
+                      }),
+                    );
+                    if (!applied) return;
                     onApply(next, [...changes, ...swaps]);
                     patch.reset();
                     setText("");

@@ -12,7 +12,7 @@
  *   gallery_group_pref           useFilters: grouped gallery ("1"/"0")
  *   tags:marks                   useTagMarks: JSON {outlines, tints}
  *   moire.tags.view              TagsPage: "grid" | "list"
- *   imageView:tab                ImageView: "generation" | "tags"
+ *   imageView:tab                ImageView: "generation" | "tags" | "feedback"
  *   imageView:filmstrip          ImageView: filmstrip shown ("1"/"0")
  *   imageView:promptOpen         GenPanel: Prompt section open ("1"/"0")
  *   imageView:negativeOpen       GenPanel: Negative prompt section open ("1"/"0")

@@ -185,8 +185,8 @@ body {
 }
 
 .edit-added {
-  box-shadow: 0 0 0 1px #34d399;
-  background-color: rgb(52 211 153 / 18%);
+  box-shadow: 0 0 0 1px theme('colors.emerald.400');
+  background-color: theme('colors.emerald.400 / 18%');
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
@@ -197,7 +197,7 @@ body {
 }
 
 @keyframes edit-added {
-  55% { box-shadow: 0 0 0 1px #34d399; background-color: rgb(52 211 153 / 18%); }
+  55% { box-shadow: 0 0 0 1px theme('colors.emerald.400'); background-color: theme('colors.emerald.400 / 18%'); }
   to { box-shadow: 0 0 0 1px transparent; background-color: transparent; }
 }
 

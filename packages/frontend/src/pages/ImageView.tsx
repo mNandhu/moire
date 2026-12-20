@@ -116,7 +116,7 @@ export default function ImageView() {
     // reuses the doc instead of refetching it.
     staleTime: IMAGE_DOC_STALE_MS,
   });
-  // POC: the Feedback tab, which starts the LLM's check until it has one.
+  // The Feedback tab, which starts the LLM's check until it has one.
   const feedbackTab = useFeedbackTab(data?._id ?? "");
   // An image counts as opened once it has loaded and stayed a moment, so
   // stepping past it with the arrow keys doesn't. Fire and forget: nothing

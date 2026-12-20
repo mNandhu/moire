@@ -25,7 +25,7 @@ export function DetailTabs({
   tagCount: number;
   generation: React.ReactNode;
   tags: React.ReactNode;
-  /** POC: the LLM's feedback as a tab of its own. Until the image has some
+  /** The LLM's feedback as a tab of its own. Until the image has some
    * (`open`), the tab is the button that starts a check. */
   feedback?: { panel: React.ReactNode; open: boolean; start: () => void };
 }) {
