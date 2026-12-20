@@ -369,3 +369,32 @@ async def test_last_image_mode_checks_only_the_batch_last(
         await tick()
         # Nothing before the batch's last request ends.
         assert sorted(rows()) == ([] if n < 2 else [made[-1]])
+
+
+async def test_a_batch_cancelled_at_its_tail_checks_its_last_made_image(
+    client,
+    comfy,  # noqa: F811 (the fixture, imported)
+    seed,
+    monkeypatch,
+    quiet,
+):
+    await make_ready(client, comfy, seed)
+    await comfy_settings.update_settings({"builtin_per_request": 1})
+    monkeypatch.setattr(auto.client, "config", Mock(return_value=Mock()))
+    await auto.put_settings({"check_generated": True})
+    async with db.async_tx() as conn:  # the test run's own check
+        await conn.execute(sa.delete(t.llm_checks))
+    r = await client.post("/generate/batches", json={"base": "garden", "count": 3})
+    assert r.status_code == 200, r.text
+    batch = r.json()["_id"]
+    made = []
+    for _ in range(2):
+        paths = comfy.finish(comfy.order[-1])
+        scanned(seed, paths)
+        made += [f"{OUT}:{p}" for p in paths]
+        await tick()
+    assert sorted(rows()) == []
+    r = await client.post(f"/generate/batches/{batch}/cancel")
+    assert r.status_code == 200, r.text
+    await tick()
+    assert sorted(rows()) == [made[-1]]

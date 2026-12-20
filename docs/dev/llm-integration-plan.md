@@ -291,7 +291,7 @@ Generate's second mode (`?mode=conversation`): a chat that refines one recipe, i
 
 - **The model talks.** Write and Edit take `chat: true`, and then the model also returns `reply`: plain sentences that answer a question, or say what it changed and why and what it left out. A question can come back with no changes: it is just answered, with no Apply. The reply stays in the thread whether its changes were applied or dismissed (a dismissed one reads "Suggested · not applied").
 - **It reads the Insights.** The conversation context carries the selected image's full check (missed tags with verdicts and notes, unexpected things, suggested fixes), and the image itself when attached.
-- **It takes a turn on its own.** When the newest batch's selected output has its Insights, the model says how it came out and suggests what to change next, as a proposal to apply or dismiss. Once per batch, and only while the batch is the last thing in the thread.
+- **It takes a turn on its own.** When the output the user picked for review has its Insights, the model says how it came out and suggests what to change next, as a proposal to apply or dismiss. Once per batch, and only while the batch is the last thing in the thread.
 - **The user queues.** Generate (on the turn that changed the recipe) and Queue are the user's clicks: the model never queues, for the same reason as above.
 - **Outputs feed back in.** Use image takes an output's settings and seed, or its prompt as well, into the draft. Conversation checks every output of a batch of up to 16 images; a bigger one falls back to the user's own setting.
 - **Connections.** Settings > LLM keeps several named connections (profiles), each with a default model and an optional CA certificate (pasted PEM, a file, or a path). The composer picks provider, then model, for now: the row's `model` overrides the active profile's default until Settings saves it again. A model that refuses `temperature` is asked again without one.
@@ -309,10 +309,10 @@ In order. Tick when done.
 - [x] Library tools: `find_images` (tags, character, min score, best/newest/oldest/random) on the write path as a tool and on the edit path as a schema field; found images shown as thumbnails in the reply, Use image through Remix, ids carried in the context.
 - [x] User's recipe edits between model turns: one grouped "You changed …" note, logged once at the next model turn and given to the model.
 - [x] Tool calls shown in the chat (what the model looked up: characters, looks, library searches, tag lookups).
-- [x] Retry on each model turn (ask the same message again, replacing that reply).
+- [x] Retry on each model turn (ask the same message again: the latest reply is replaced in place, an older one gets the new reply appended after the thread).
 - [x] A finished batch in the conversation shows the time it took (as Manual does).
 - [x] Batch page's "← Generate" back link returns to Conversation, not Manual.
-- [x] A library image opened from the chat: leaving the image view goes to the gallery, not back to the conversation.
+- [x] A library image opened from the chat: leaving the image view returns to the conversation.
 - [x] Edit the last message (drops the model's turn after it); Retry under the response.
 - [x] Library search takes a query in the gallery's search language (levels, exclusions, prompt words, characters).
 - [x] The image up for review gets its check started when the background queue won't (setting off), so "Waiting for the check" is never a wait on nothing; a failed check offers Check again.
@@ -322,15 +322,15 @@ In order. Tick when done.
 
 0. **Settings** (connection done 2026-12-20, see Provider-agnostic connection):
    - Settings > LLM: provider, address, key, certificate, a model Picker fed by the provider, Save and test, "Sees images" or "Text only".
-   - Still to do: concurrency, and moving `scripts/build_tag_descriptions.py` onto the shared client.
+   - Done (2026-12-21): a per-connection limit (`max_parallel`, 1 local, 4 hosted by default), foreground calls ahead of background ones; `packages/backend/scripts/build_tag_descriptions.py` runs on the shared client.
 1. **Tests:**
-   - Done (2026-12-20): `packages/e2e/servers/fake_llm_server.py`, an OpenAI-compatible fake the e2e suite starts on :8192. It gives canned replies by schema name, can switch vision off, and can return a cut-off reply (`finish_reason: length`) and errors (`POST /fake/mode`). `llm-feedback.spec.ts` drives the Feedback tab with it.
+   - Done (2026-12-20): `packages/e2e/servers/fake_llm_server.py`, an OpenAI-compatible fake the e2e suite starts on :8192. It gives canned replies by schema name, can switch vision off, and can return a cut-off reply (`finish_reason: length`) and errors (`POST /fake/mode`). `llm-feedback.spec.ts` drives the Feedback tab with it, and the same fake's specs drive Conversation.
    - Unit tests for `parse_json`, the `chat_json` fallback chain, `Grounding.status` and the taste split.
    - Router integration tests on the `client`/`seed` fixtures.
 2. **Feedback storage** (done 2026-12-20):
    - Table `llm_feedback(image_id, model, at, result JSON)`, deleted with its image. A check of an image deleted mid-run is dropped.
    - `result.input` hashes the thumbnail version, the prompt and the AI tags. A check that no longer matches reads as none.
-   - Still to do: show such a stale result as outdated, with "Ask again", instead of hiding it.
+   - Done: such a stale result shows as outdated, with "Check now".
 3. **Adherence port and the "tagger can't see" mark:** the pure win above, with a mirrored fixture.
 4. **Feedback UI** in the chosen variant; drop the other variants and the chip. e2e tests against the fake (`packages/e2e`, `docs/dev/e2e-scenarios.md`).
 5. **Fixes into Generate** (done 2026-12-20; the user decides at each step, nothing generates on its own):
@@ -338,11 +338,8 @@ In order. Tick when done.
    - The remix strip lists the fixes tried. They ride in the batch's composer (`remix.fixes`), so each output knows them.
    - Each output then says per fix "Took", "Didn't take" or "Not known yet": an add or a stronger weight by the output's AI tags and its LLM check; a removal, a weaker weight or a negative tag by its AI tags alone (once unprompted, the check isn't asked about it). The user picks what to keep.
 6. **`drawn:` search** (done 2026-12-20): a tag in the picture, the AI tag or a prompted tag an LLM check called there after all (not "partly", not framing: `strengths.UNJUDGED`). Kept in `llm_seen`, rebuilt in the same transaction as the check it comes from; the `llm_seen` migration fills it from checks kept before. A bare search already finds a prompted tag through its prompt tag; `drawn:` narrows that to where it was drawn. Clothing and objects are where "there after all" is right about 94% of the time; poses and settings less (Evaluation). A redrawn file keeps its rows until it is checked again.
-7. **Describe box:**
-   - Use `Input` from the design system.
-   - Keep the last proposals per draft.
-   - Add a shortcut entry and e2e tests.
-8. **Auto-check of Generate outputs** (in the POC): move its waiting list into the `llm_feedback` table so a restart doesn't drop it; the LLM settings row also takes the connection (step 0).
+7. **Describe box** (done 2026-12-21): the design system's `Input`, the last proposals kept per draft (a Conversation thread is a draft), Enter and Shift+Enter in the shortcut list, `llm-describe.spec.ts`.
+8. **Auto-check of Generate outputs** (done 2026-12-21): the waiting list is the `llm_checks` table (waiting/failed, retries with backoff), so a restart resumes it; "check the last image" queues a batch's last output even when the batch ends on a cancel.
 
 Constraints that hold throughout:
 

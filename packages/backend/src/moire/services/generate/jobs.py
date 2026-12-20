@@ -354,6 +354,7 @@ class GenerationManager:
                 await self._set_state(row._id, "lost", finished=True)
                 self.progress.pop(pid, None)
                 self.started.pop(pid, None)
+                await self._check_batch_last(row._id)
                 continue
             await self._finalize(row._id, pid, entry)
         # Start times of prompts that are neither ours nor still in ComfyUI
@@ -1018,7 +1019,22 @@ class GenerationManager:
                             await self.client.interrupt(pid)
             except (ComfyUnreachable, ComfyError) as e:
                 self._down(str(e))
+        # A running request ends through /history and _finalize; one that
+        # never ran ends here, so the batch's last image is queued now.
+        if rows and not running:
+            await self._check_batch_last(rows[0]._id)
         await self._close_finished_batches()
+
+    async def _check_batch_last(self, request_id: int) -> None:
+        """The batch's last image, for "check the last image", when the
+        batch ended on a request that made none (cancelled, lost):
+        ``_finalize`` only queues for a request that finished."""
+        try:
+            last = await llm_auto.batch_last(request_id)
+            if last:
+                await llm_auto.queue([], last=last)
+        except Exception:  # an LLM check never holds up Generate
+            log.warning("Couldn't queue LLM checks", exc_info=True)
 
 
 _manager: GenerationManager | None = None
