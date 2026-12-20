@@ -110,7 +110,7 @@ function Proposal({ w, onUse }: { w: Written; onUse: (mode: "replace" | "append"
 function RemixThumb({ image }: { image: string }) {
   const thumb = useThumbUrl(image);
   return (
-    <Tooltip bubble content={<div className="text-xs">Starts from the remixed image</div>}>
+    <Tooltip bubble content={<div className="text-xs">Remixing this image</div>}>
       {thumb ? (
         <img src={thumb} alt="Remixed image" className="h-8 w-6 shrink-0 rounded object-cover ring-1 ring-brand-500/60" />
       ) : (
@@ -123,8 +123,9 @@ function RemixThumb({ image }: { image: string }) {
 /**
  * Generate's Prompt from a plain description: the LLM writes tags in the
  * user's style, each checked against tags the model knows, and may look up
- * and pick characters for the Character layer. While remixing, it starts
- * from the remixed image (and sees it, with a vision model).
+ * and pick characters for the Character layer. While remixing, Write new
+ * takes the remixed image as a reference for a new idea and Edit prompt
+ * refines it (both see it, with a vision model).
  */
 export function DescribeBox({
   form,
@@ -146,17 +147,20 @@ export function DescribeBox({
   const write = useWritePrompt();
   const [text, setText] = useState("");
   const [expanded, setExpanded] = useState<number | null>(null);
-  const [edit, setEdit] = useState(false);
+  // Unpicked, a remix opens on Edit: refining the image is the usual ask.
+  const [edit, setEdit] = useState<boolean | null>(null);
   if (!status || !status.configured || !status.ok) return null;
   const remix = form.remix?.image;
   const prompt = form.prompt;
   const canEdit = !!prompt.trim() || form.characters.length > 0;
-  const editing = edit && !remix && canEdit;
+  const editing = (edit ?? !!remix) && canEdit;
+  // A remix is its own reference (a model that can't see it reads its prompt).
+  const ref = remix ? (status.vision ? remix : undefined) : reference;
   const request = editing ? patch : write;
   const context = editing ? editContext(prompt, layers) : null;
   const negativeTags = editing ? promptTerms([form.negativePreset?.text, form.negative].filter(Boolean).join(", "))
     .filter((term) => term.kind === "tag").map((term) => term.name) : [];
-  const stale = JSON.stringify(negativeTags) !== JSON.stringify(patch.variables?.negative_tags) || patch.variables?.reference_id !== reference || patch.variables?.current !== prompt || patch.variables?.layers !== context?.layers ||
+  const stale = JSON.stringify(negativeTags) !== JSON.stringify(patch.variables?.negative_tags) || patch.variables?.reference_id !== ref || patch.variables?.current !== prompt || patch.variables?.layers !== context?.layers ||
     JSON.stringify(patch.variables?.characters) !== JSON.stringify(form.characters) ||
     patch.variables?.checkpoint !== form.checkpoint || patch.variables?.workflow !== form.workflow;
   const target = { checkpoint: form.checkpoint, workflow: form.workflow };
@@ -164,16 +168,16 @@ export function DescribeBox({
     if (!text.trim() || request.isPending) return;
     if (context) {
       setExpanded(null);
-      patch.mutate({ ...context, ...target, negative_tags: negativeTags, reference_id: reference, characters: form.characters, text: text.trim(), variants });
+      patch.mutate({ ...context, ...target, negative_tags: negativeTags, reference_id: ref, characters: form.characters, text: text.trim(), variants });
       return;
     }
     write.mutate({
       ...target,
       text: text.trim(),
-      current: (remix || reference) && prompt.trim() ? prompt : undefined,
-      reference_id: reference,
+      // A new idea: the remix's own prompt stays out, unless it's all the model can read.
+      current: prompt.trim() && (remix ? !ref : reference) ? prompt : undefined,
+      reference_id: ref,
       variants,
-      image_id: remix,
       characters: form.characters,
     });
   };
@@ -184,42 +188,37 @@ export function DescribeBox({
       const cast = [...f.characters, ...characters.filter((c) => !f.characters.includes(c))].slice(0, MAX_CHARACTERS);
       return setCharacters({ ...f, prompt: next }, cast);
     });
-    if (!remix && (canEdit || words.trim() || characters.length)) setEdit(true);
+    if (canEdit || words.trim() || characters.length) setEdit(true);
     write.reset();
   };
   return (
     <div className="mb-2 space-y-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        {remix ? (
-          <div className="flex items-center gap-2 text-xs font-medium text-brand-100">
-            <RemixThumb image={remix} /> Remix image
-          </div>
-        ) : (
-          <div role="group" aria-label="Prompt assistant" className="inline-flex shrink-0 items-center">
-            {([
-              [false, Sparkles, "Write new"],
-              [true, FilePenLine, "Edit prompt"],
-            ] as const).map(([isEdit, Icon, label]) => (
-              <Button
-                key={label}
-                className="px-2"
-                size="sm"
-                variant="ghost"
-                active={editing === isEdit}
-                aria-pressed={editing === isEdit}
-                disabled={isEdit && !canEdit}
-                onClick={() => {
-                  if (editing === isEdit) return;
-                  write.reset();
-                  patch.reset();
-                  setEdit(isEdit);
-                }}
-              >
-                <Icon size={14} /> {label}
-              </Button>
-            ))}
-          </div>
-        )}
+        {remix && <RemixThumb image={remix} />}
+        <div role="group" aria-label="Prompt assistant" className="inline-flex shrink-0 items-center">
+          {([
+            [false, Sparkles, "Write new"],
+            [true, FilePenLine, "Edit prompt"],
+          ] as const).map(([isEdit, Icon, label]) => (
+            <Button
+              key={label}
+              className="px-2"
+              size="sm"
+              variant="ghost"
+              active={editing === isEdit}
+              aria-pressed={editing === isEdit}
+              disabled={isEdit && !canEdit}
+              onClick={() => {
+                if (editing === isEdit) return;
+                write.reset();
+                patch.reset();
+                setEdit(isEdit);
+              }}
+            >
+              <Icon size={14} /> {label}
+            </Button>
+          ))}
+        </div>
         {!remix && assistant && (reference ? (
           <Tooltip bubble content="Remove attached image">
             <button type="button" className="relative shrink-0" aria-label="Remove attached image"
@@ -250,10 +249,10 @@ export function DescribeBox({
             }
           }}
           placeholder={
-            remix
-              ? "Same image, but with a sunset background"
-              : editing
-                ? "Change the dress to blue and keep the pose"
+            editing
+              ? "Change the dress to blue and keep the pose"
+              : remix
+                ? "Same style, a quiet library at night"
                 : "Rainy rooftop at night, looking back"
           }
           aria-label={editing ? "Describe changes to the current prompt" : "Describe the image"}

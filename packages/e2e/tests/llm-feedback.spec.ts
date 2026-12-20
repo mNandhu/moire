@@ -95,6 +95,9 @@ test("Remix with fixes takes the picked fixes to Generate and each output says w
 
   await expect(page).toHaveURL(/\/generate/);
   await expect(page.getByText("Remixing an image")).toBeVisible();
+  // A remix opens the assistant on Edit, and Write new stays a click away.
+  await expect(page.getByRole("button", { name: "Edit prompt" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Write new" })).toBeEnabled();
   const tried = page.getByRole("list", { name: "Fixes tried" });
   await expect(tried.getByRole("listitem")).toHaveCount(1);
   await expect(tried.getByRole("listitem")).toHaveAccessibleName(/^Stronger: /);

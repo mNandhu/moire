@@ -121,8 +121,6 @@ class WriteBody(BaseModel):
     variants: int = Field(default=1, ge=1, le=4)
     #: None: as Settings says for the connection in use.
     use_taste: bool | None = None
-    #: Remix: the image the prompt starts from.
-    image_id: str | None = None
     #: Characters already in Generate's Character layer.
     characters: list[str] = Field(default_factory=list, max_length=8)
     #: The draft's checkpoint, else its Generator (whose default it runs).
@@ -151,7 +149,6 @@ async def write(body: WriteBody) -> dict:
                 if body.use_taste is None
                 else body.use_taste
             ),
-            image_id=body.image_id,
             reference_id=body.reference_id,
             characters=body.characters,
             checkpoint=await _target(body.checkpoint, body.workflow),

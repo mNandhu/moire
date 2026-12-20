@@ -53,3 +53,36 @@ it("leaves Ctrl+Enter to Generate's Queue and writes on Enter", async () => {
   fireEvent.keyDown(box, { key: "Enter" });
   await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
 });
+
+it("opens a remix on Edit with the remixed image as its reference, and Write new takes it as a reference for a new idea", async () => {
+  const client = new QueryClient();
+  client.setQueryData(["llm", "status"], { configured: true, ok: true, vision: true });
+  const fetch = vi.fn(async (url: string) => Response.json(url.includes("/edit")
+    ? { variants: [{ changes: [{ before: "smile", after: "grin" }], characters: [], reason: "" }] }
+    : { model: "local", secs: 1, variants: [] }));
+  vi.stubGlobal("fetch", fetch);
+  const form = { ...DEFAULT_FORM, prompt: "smile, rain", remix: { image: "L1:a.png", seed: null } };
+  render(
+    <QueryClientProvider client={client}>
+      <DescribeBox form={form} setForm={vi.fn()} layers={[]} onApply={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole("button", { name: /Edit prompt/ }).getAttribute("aria-pressed")).toBe("true");
+  const box = screen.getByRole("textbox");
+  fireEvent.change(box, { target: { value: "a grin instead" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(await screen.findByText("+ grin")).toBeTruthy();
+  expect(screen.queryByText(/Preview again/)).toBeNull();
+  // The remix thumbnail fetches too: read only the assistant's requests.
+  const sent = () => (fetch.mock.calls as unknown as [string, RequestInit][]).filter(([url]) => url.includes("/llm/"));
+  const body = (i: number) => JSON.parse(sent()[i][1].body as string);
+  expect(body(0)).toMatchObject({ reference_id: "L1:a.png", current: "smile, rain" });
+
+  fireEvent.click(screen.getByRole("button", { name: /Write new/ }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "a library at night" } });
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+  await vi.waitFor(() => expect(sent()).toHaveLength(2));
+  expect(body(1)).toMatchObject({ reference_id: "L1:a.png" });
+  expect(body(1).current).toBeUndefined();
+  expect(body(1).image_id).toBeUndefined();
+});

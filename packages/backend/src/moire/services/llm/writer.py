@@ -125,7 +125,7 @@ def profile_text(taste: dict[str, list[str]]) -> str:
 async def _reference(
     image_id: str, vision: bool
 ) -> tuple[list[dict[str, Any]], str] | None:
-    """The image a remix starts from: its picture (for a model that sees),
+    """An attached image: its picture (for a model that sees),
     its prompt, else its tags."""
     doc = await find_image(image_id, ["tags", "gen", "thumb_key"])
     if doc is None:
@@ -347,7 +347,6 @@ async def write(
     current: str | None = None,
     variants: int = 1,
     use_taste: bool = True,
-    image_id: str | None = None,
     reference_id: str | None = None,
     characters: list[str] | None = None,
     checkpoint: str | None = None,
@@ -366,29 +365,15 @@ async def write(
     weights = _weights(current or "")
     lines: list[str] = []
     content: list[dict[str, Any]] = []
-    if reference_id and not image_id:
+    if reference_id:
         content.extend(await visual_context(reference_id, cap["vision"]))
-    if image_id:
-        ref = await _reference(image_id, cap["vision"])
-        if ref is None:
-            raise client.LlmError("That image isn't available")
-        parts, ref_prompt = ref
-        weights.update(_weights(ref_prompt))
-        content.extend(parts)
-        lines.append(
-            ("This is the image to start from. " if parts else "")
-            + "Keep what it shows unless the request changes it: its characters (keep their name tags), outfit, pose, framing, and its style and artist tags. "
-            "Keep tag weights as written, like (tag:0.7). When the request changes the setting, lighting or mood, "
-            "replace the tags it conflicts with instead of adding beside them (a nightclub drops pink_room and bedroom)."
-            + f"\nIts prompt:\n{ref_prompt}"
-        )
     if picked:
         lines.append(
             "Already in the Character slot (they stay, unless the request swaps them): "
             + ", ".join(picked)
             + ". Leave their names and identity tags out."
         )
-    if current and not image_id and not reference_id:
+    if current and not reference_id:
         lines.append(
             f"Current prompt:\n{current}\nChange it as asked and return the whole revised prompt."
         )

@@ -219,7 +219,7 @@ type Target = { checkpoint?: string | null; workflow?: string };
 
 export function useWritePrompt() {
   return useMutation({
-    mutationFn: (body: Target & { text: string; reference_id?: string; current?: string; variants?: number; image_id?: string; characters?: string[] }) =>
+    mutationFn: (body: Target & { text: string; reference_id?: string; current?: string; variants?: number; characters?: string[] }) =>
       apiJson<WriteResult>("/api/v1/llm/write", "POST", body),
   });
 }
