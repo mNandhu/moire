@@ -122,3 +122,41 @@ test("Use as reference opens Generate with the image attached for Write new", as
   await page.getByRole("button", { name: "Remove attached image" }).click();
   await expect(page.getByRole("img", { name: "Attached image" })).toHaveCount(0);
 });
+
+test("Conversation reviews a draft, queues it manually and reopens the output for editing", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const settings = (await (await request.get(`${API}/llm/settings`)).json());
+  try {
+    await request.put(`${API}/llm/settings`, { data: { ...settings, check_generated: true, check_all: false } });
+    await page.goto("/generate?mode=conversation");
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    const message = page.getByLabel("Message", { exact: true });
+    await message.fill("A smiling person in a garden");
+    await send.click();
+    const apply = page.getByRole("button", { name: "Apply changes" });
+    await expect(apply).toBeEnabled({ timeout: 30_000 });
+    await apply.click();
+    const prompt = page.getByLabel("Prompt", { exact: true });
+    await expect(prompt).toHaveValue(/smile/);
+    await page.getByRole("button", { name: "Queue", exact: true }).click();
+    await expect(page.getByText("Active image #1")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByLabel("Use image #4")).toBeVisible({ timeout: 60_000 });
+    await expect.poll(async () => {
+      const calls: string[] = await (await request.get(`${FAKE}/fake/calls`)).json();
+      return calls.filter(c => c === "feedback").length;
+    }, { timeout: 60_000 }).toBe(4);
+    await page.getByLabel("Use image #2").click();
+    await expect(page.getByText("A plain test picture.")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Active image #2")).toBeVisible();
+    await message.fill("Remove the smile");
+    await send.click();
+    await expect(apply).toBeEnabled({ timeout: 30_000 });
+    await apply.click();
+    await expect(prompt).not.toHaveValue(/smile/);
+    await page.getByRole("button", { name: "Restore recipe" }).click();
+    await expect(prompt).toHaveValue(/smile/);
+  } finally {
+    await request.put(`${API}/llm/settings`, { data: settings });
+  }
+});

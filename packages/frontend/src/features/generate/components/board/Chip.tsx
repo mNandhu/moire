@@ -1,6 +1,8 @@
 import { useContext } from "react";
 import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
-import { Undo2, X } from "lucide-react";
+import { TagLocks } from "../LayerFrame";
+import { tagKey } from "../conversationLocks";
+import { Lock, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Cover, Placed } from "@/features/generate/lib/promptBoard";
 import { formatWeight } from "@/features/tags/lib/tags";
@@ -24,7 +26,21 @@ export function Chip({
 }) {
   const applied = useContext(AppliedEditContext);
   const label = term.kind === "lora" ? term.name.replace(/^<lora:|>$/g, "").split(":")[0] : term.written;
+  const locks = useContext(TagLocks);
+  const key = "tag:" + tagKey(term.name);
+  const locked = locks?.locked.has(key);
   const alias = !!term.place?.alias_of;
+  if (locks?.selecting && !term.dropped) {
+    return (
+      <button type="button" aria-pressed={locked} aria-label={`${locked ? "Unlock" : "Lock"} ${label}`}
+        className={cn("inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs hover:brightness-125",
+          locked ? "border-brand-400 bg-brand-500/20 text-brand-100" : TONE[term.box])}
+        onClick={() => locks.toggle(key)}>
+        {locked && <Lock size={11} />}{label}
+        {term.weight != null && <span>{formatWeight(term.weight)}</span>}
+      </button>
+    );
+  }
   return (
     <Tooltip content={<TagPreview term={term} count={counts.get(term.place?.alias_of ?? term.name)} swap={swap} />}>
       <span
@@ -37,6 +53,7 @@ export function Chip({
           repeated && "ring-1 ring-amber-400/70",
         )}
       >
+        {locked && <Lock size={11} aria-label="Locked" />}
         {label}
         {term.weight != null && <span className="text-[10px] opacity-70">{formatWeight(term.weight)}</span>}
         {onRemove && (

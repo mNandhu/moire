@@ -165,6 +165,17 @@ async def chat(request: Request):
             if MODE["vision"]
             else {"background": "unknown", "shape": "unknown"}
         )
+    elif name == "prompt" or {"title", "prompt"} <= props:
+        reply = {"title": "Garden scene", "prompt": "garden, smile"}
+    elif name == "edit_prompt" or "changes" in props:
+        reply = {
+            "changes": [{"before": "smile", "after": ""}],
+            "reason": "Remove the smile",
+            "negative_add": [],
+            "swaps": [],
+            "search": [],
+            "recommend_slot": 0,
+        }
     elif name == "feedback" or "MISSED (prompted" in text:
         reply = _feedback(text)
     else:

@@ -20,18 +20,31 @@ async def test_reference_in_edit_and_write(monkeypatch):
     chat = AsyncMock(return_value={"changes": [], "swaps": []})
     monkeypatch.setattr(client, "chat_json", chat)
     await writer.edit(
-        "fix pose", "forest", ["forest"], "", 1, [], reference_id="sample"
+        "fix pose",
+        "forest",
+        ["forest"],
+        "",
+        1,
+        [],
+        reference_id="sample",
+        conversation="User: keep the sky",
     )
     edit = chat.call_args.args[1][1]["content"]
     write = AsyncMock(return_value={})
     monkeypatch.setattr(writer, "_one", write)
     await writer.write(
-        "fix pose", current="forest", reference_id="sample", use_taste=False
+        "fix pose",
+        current="forest",
+        reference_id="sample",
+        use_taste=False,
+        conversation="User: keep the sky",
     )
     for content in (edit, write.call_args.args[3]):
         assert content[0] == image
         assert "original scene" in content[1]["text"]
         assert "forest" in content[2]["text"]
+        text = content[2]["text"]
+        assert text.index("User: keep the sky") < text.index("Request: fix pose")
 
 
 @pytest.mark.asyncio
@@ -44,8 +57,10 @@ async def test_reference_never_silently_downgrades(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("all_images", [False, True])
-async def test_queue_tracks_active_checks(monkeypatch, all_images):
+@pytest.mark.parametrize(
+    "all_images, conversation", [(False, False), (True, False), (False, True)]
+)
+async def test_queue_tracks_active_checks(monkeypatch, all_images, conversation):
     monkeypatch.setattr(auto, "_waiting", {})
     monkeypatch.setattr(auto, "_task", None)
     monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
@@ -63,9 +78,9 @@ async def test_queue_tracks_active_checks(monkeypatch, all_images):
         seen.append(image_id)
 
     monkeypatch.setattr(auto.feedback, "run", run)
-    await auto.queue(["a", "b"])
+    await auto.queue(["a", "b"], all_outputs=conversation)
     await auto._task
-    assert seen == (["a", "b"] if all_images else ["b"])
+    assert seen == (["a", "b"] if all_images or conversation else ["b"])
     assert not auto.waiting()
 
 

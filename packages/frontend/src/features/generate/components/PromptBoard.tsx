@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FlatLayers } from "./LayerFrame";
+import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 import {
@@ -99,7 +100,9 @@ export function PromptBoard({
 
   const [opened, setOpened] = useState(false);
   const [phoneStart] = useState(phoneWidth);
-  const [folded, setFold] = useLocalPref(FOLD_KEY, phoneStart);
+  const flat = useContext(FlatLayers);
+  const [collapsed, setFold] = useLocalPref(FOLD_KEY, phoneStart);
+  const folded = !flat && collapsed;
   const { data: offers } = useBoardOffers({ enabled: opened, list: places?.list });
   const thumbOf = useTagCovers(opened);
   const present = useMemo(() => new Set(mine.flatMap((t) => [t.name, tagOf(t)])), [mine]);
@@ -178,7 +181,7 @@ export function PromptBoard({
   );
   return (
     <div className="mt-3" aria-label="Prompt board" data-part-board>
-      <button
+      {flat ? <h4 className="text-xs font-medium text-muted">Tags by part</h4> : <button
         type="button"
         aria-expanded={!folded}
         onClick={() => setFold(!folded)}
@@ -196,7 +199,7 @@ export function PromptBoard({
             {missing.length > 0 && <span className="truncate text-amber-300">Missing {missing.map((b) => b.label).join(", ")}</span>}
           </span>
         )}
-      </button>
+      </button>}
       {!folded && (
         <div className="mt-1.5 space-y-2">
           {unknown > 0 && box("unknown", `Not a known tag (${unknown})`, "border-red-500/40 bg-red-500/5")}

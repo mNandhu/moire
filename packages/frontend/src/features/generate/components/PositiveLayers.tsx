@@ -27,7 +27,10 @@ const NO_STRINGS: string[] = [];
 
 /** The positive prompt's layers in order, "+" between them, then the
  * Negative. */
+export type InspectorPart = "Prompt" | "Characters" | "Style" | "Negative" | "Extras";
+
 export function PositiveLayers({
+  part,
   form,
   setForm,
   gen,
@@ -47,6 +50,7 @@ export function PositiveLayers({
   addingCharacter,
   setAddingCharacter,
 }: {
+  part?: InspectorPart;
   form: GenerateForm;
   setForm: React.Dispatch<React.SetStateAction<GenerateForm>>;
   gen: Generator | undefined;
@@ -84,12 +88,16 @@ export function PositiveLayers({
   const [places, setPlaces] = useState<TagPlaces["names"]>();
   const aliases = useMemo(() => swapAliases(form.prompt, places), [form.prompt, places]);
   const aliasTitle = aliasSwapWords(aliases);
+  const sections: Record<GenerateForm["blocks"][number]["kind"], InspectorPart> = {
+    character: "Characters", prompt: "Prompt", style: "Style", prefix: "Style",
+    embedding: "Extras", preset: "Extras", text: "Extras",
+  };
   return (
     <AppliedEditContext.Provider value={applied}>
     <div className="flex flex-col" aria-label="Positive prompt">
-      {form.blocks.map((blk, i) => (
+      {form.blocks.map((blk, i) => part && sections[blk.kind] !== part ? null : (
         <div key={"id" in blk ? blk.id : blk.kind}>
-          {i > 0 && (
+          {!part && i > 0 && (
             <AddLayer onAdd={(k) => set("blocks", insertBlock(form.blocks, i, k))} onCharacter={addCharacter} />
           )}
           {blk.kind === "prefix" ? (
@@ -107,6 +115,7 @@ export function PositiveLayers({
             </LayerRow>
           ) : blk.kind === "character" ? (
             <CharacterLayer
+              flat={part === "Characters"}
               value={form.characters}
               onChange={(tags) => setForm((f) => setCharacters(f, tags))}
               outfits={form.outfits}
@@ -122,6 +131,13 @@ export function PositiveLayers({
               installedLoras={models?.loras ?? NO_STRINGS}
               rejectedLoras={rejectedLoras}
             />
+          ) : blk.kind === "prompt" && part ? (
+            <>
+              <div className="mt-3 [&_textarea]:block [&_textarea]:min-h-[2lh] [&_textarea]:max-h-[10lh] [&_textarea]:[field-sizing:content]">
+                {promptEditor}
+              </div>
+              <PromptBoard prompt={form.prompt} onPrompt={v => set("prompt", v)} layers={boardLayers} pool={pool} />
+            </>
           ) : blk.kind === "prompt" ? (
             <Card
               className={cn(
@@ -229,11 +245,11 @@ export function PositiveLayers({
           )}
         </div>
       ))}
-      <AddLayer
+      {!part && <AddLayer
         onAdd={(k) => set("blocks", insertBlock(form.blocks, form.blocks.length, k))}
         onCharacter={addCharacter}
-      />
-      <NegativeLayer
+      />}
+      {(!part || part === "Negative") && <NegativeLayer
         preset={form.negativePreset}
         onPreset={(v) => set("negativePreset", v)}
         presets={presets}
@@ -250,7 +266,7 @@ export function PositiveLayers({
           invalid={rejected?.some((e) => e.field === "negative")}
           className="text-sm"
         />
-      </NegativeLayer>
+      </NegativeLayer>}
     </div>
     </AppliedEditContext.Provider>
   );

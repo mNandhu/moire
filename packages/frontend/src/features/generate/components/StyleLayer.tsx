@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
-import { Button, Card } from "@/components/ui";
+import { FlatLayers, LayerFrame } from "./LayerFrame";
+import { Button } from "@/components/ui";
 import { Switch } from "@/components/ui/Switch";
 import { Picker, type PickerOption } from "@/components/ui/Picker";
 import { cn } from "@/lib/cn";
@@ -272,6 +273,7 @@ export function StyleLayer({
   invalid: ReadonlySet<string>;
   presets: readonly LoraPreset[] | undefined;
 }) {
+  const flat = useContext(FlatLayers);
   const [open, setOpen] = useState(true);
   const opts: PickerOption[] = useMemo(() => {
     const taken = new Set(value.map((l) => l.name));
@@ -300,9 +302,9 @@ export function StyleLayer({
     })
     .join(" · ");
   return (
-    <Card className="px-3.5 py-2">
+    <LayerFrame>
       <div className="flex min-h-[2.25rem] items-center gap-3">
-        <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Style</span>
+        {!flat && <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Style</span>}
         <span className="min-w-0 flex-1 truncate text-sm text-neutral-200">
           {open || !value.length ? (
             <span className="text-xs text-muted">
@@ -325,7 +327,7 @@ export function StyleLayer({
             </span>
           )}
         />
-        {value.length > 0 && <ExpandButton open={open} onToggle={() => setOpen((v) => !v)} />}
+        {!flat && value.length > 0 && <ExpandButton open={open} onToggle={() => setOpen((v) => !v)} />}
       </div>
       {open && value.length > 0 && (
         <div className="mt-1.5 border-t border-line pt-0.5">
@@ -341,6 +343,6 @@ export function StyleLayer({
           ))}
         </div>
       )}
-    </Card>
+    </LayerFrame>
   );
 }

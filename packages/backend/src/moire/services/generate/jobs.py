@@ -384,7 +384,7 @@ class GenerationManager:
         s = await comfy_settings.get_settings()
         lib = s.get("output_library_id") or ""
         ids, fetch = await place_outputs(self.client, files, s)
-        node = await self._checkpoint_node(request_id)
+        node, conversation = await self._output_context(request_id)
         async with async_tx() as conn:
             await conn.execute(
                 sa.delete(t.generation_outputs).where(
@@ -442,7 +442,7 @@ class GenerationManager:
         if fetch and lib and s.get("download_outputs", True):
             await fetch_missing(self.client, lib, fetch)
         try:
-            await llm_auto.queue([i for i in ids if i])
+            await llm_auto.queue([i for i in ids if i], all_outputs=conversation)
         except Exception:  # an LLM check never holds up Generate
             log.warning("Couldn't queue LLM checks", exc_info=True)
 
@@ -451,12 +451,17 @@ class GenerationManager:
         at = self.started.get(prompt_id) if prompt_id else None
         return max(0.0, time.time() - at) if at is not None else None
 
-    async def _checkpoint_node(self, request_id: int) -> str | None:
-        """The node id of the checkpoint loader in the request's Generator."""
+    async def _output_context(self, request_id: int) -> tuple[str | None, bool]:
+        """Checkpoint loader node and whether the batch came from Conversation."""
         async with async_conn() as conn:
-            gen_id = (
+            row = (
                 await conn.execute(
-                    sa.select(t.generation_batches.c.generator_id)
+                    sa.select(
+                        t.generation_batches.c.generator_id,
+                        sa.func.json_extract(
+                            t.generation_batches.c.inputs, "$.composer.conversation"
+                        ),
+                    )
                     .select_from(
                         t.generation_requests.join(
                             t.generation_batches,
@@ -466,10 +471,11 @@ class GenerationManager:
                     )
                     .where(t.generation_requests.c._id == request_id)
                 )
-            ).scalar()
+            ).first()
+        gen_id = row[0] if row else None
         gen = await load_generator(gen_id) if gen_id else None
         slot = (gen or {}).get("slots", {}).get("checkpoint")
-        return str(slot[0]) if slot else None
+        return (str(slot[0]) if slot else None), bool(row and row[1])
 
     async def _close_finished_batches(self) -> None:
         b, r = t.generation_batches, t.generation_requests

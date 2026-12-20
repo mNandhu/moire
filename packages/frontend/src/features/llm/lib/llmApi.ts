@@ -215,7 +215,7 @@ export function useSaveLlmSettings() {
 
 /** The draft's checkpoint, else its Generator (the server reads its default):
  * what the prompt is written for. */
-type Target = { checkpoint?: string | null; workflow?: string };
+type Target = { conversation?: string; checkpoint?: string | null; workflow?: string };
 
 export function useWritePrompt() {
   return useMutation({

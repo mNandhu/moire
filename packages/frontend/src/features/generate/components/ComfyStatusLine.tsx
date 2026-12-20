@@ -32,13 +32,15 @@ export function ComfyStatusLine({ withActions = true, ready }: { withActions?: b
   return (
     <div role={down ? "alert" : undefined} className="flex min-w-0 items-center gap-2 text-sm">
       <span className={cn("h-2 w-2 shrink-0 rounded-full", tone)} />
-      <Tooltip content={down ? status.error : undefined} className="shrink-0">
-        <span className={down ? "text-red-200" : "text-neutral-100"}>{label}</span>
-      </Tooltip>
-      {/* A long address gives way, not the page's width. */}
-      <span className="hidden min-w-0 truncate text-faint sm:inline">
-        ComfyUI <span className="font-mono">{address}</span>
-      </span>
+      <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+        <Tooltip content={down ? status.error : undefined} className="shrink-0">
+          <span className={down ? "text-red-200" : "text-neutral-100"}>{label}</span>
+        </Tooltip>
+        {/* A long address gives way, not the page's width. */}
+        <span className="hidden min-w-0 truncate text-faint sm:inline">
+          ComfyUI <span className="font-mono">{address}</span>
+        </span>
+      </div>
       {down && withActions && (
         <>
           <button

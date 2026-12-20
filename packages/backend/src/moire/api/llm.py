@@ -115,6 +115,7 @@ async def pending(image_id: str) -> dict:
 
 
 class WriteBody(BaseModel):
+    conversation: str = Field(default="", max_length=16000)
     reference_id: str | None = None
     text: str = Field(min_length=1, max_length=1000)
     current: str | None = Field(default=None, max_length=4000)
@@ -143,6 +144,7 @@ async def write(body: WriteBody) -> dict:
         return await writer.write(
             body.text,
             current=body.current,
+            conversation=body.conversation,
             variants=body.variants,
             use_taste=(
                 (await auto.get_settings())["use_taste"]
@@ -158,6 +160,7 @@ async def write(body: WriteBody) -> dict:
 
 
 class EditBody(BaseModel):
+    conversation: str = Field(default="", max_length=16000)
     negative_tags: list[str] = Field(default_factory=list, max_length=1000)
     reference_id: str | None = None
     text: str = Field(min_length=1, max_length=1000)

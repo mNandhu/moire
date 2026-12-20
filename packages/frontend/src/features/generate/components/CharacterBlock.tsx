@@ -38,6 +38,7 @@ const WARN_BADGE =
  * just the recipe. With no character, just the picker.
  */
 function CharacterRow({
+  flat = false,
   value,
   onChange,
   installedLoras,
@@ -52,6 +53,7 @@ function CharacterRow({
   off,
   loraSwitch,
 }: {
+  flat?: boolean;
   value: string | null;
   onChange: (tag: string | null) => void;
   /** Identity tags struck for this batch, and the toggle. */
@@ -72,7 +74,7 @@ function CharacterRow({
   open?: boolean;
   onPickerClose?: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(flat);
   const [editing, setEditing] = useState(false);
   const { data: everyone } = useCharacters();
   const entry = useMemo(() => everyone?.find((c) => c.tag === value) ?? null, [everyone, value]);
@@ -80,29 +82,30 @@ function CharacterRow({
   const recipeState = useRecipe(value);
   const { data: recipe, error } = recipeState;
   const genderPatch = useRecipePatch(value ?? "");
-  const label = <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Character</span>;
+  const Frame = flat ? "div" : Card;
+  const label = !flat && <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Character</span>;
 
   if (!value) {
     return (
-      <Card className="flex min-h-[3.25rem] items-center gap-3 px-3.5 py-2">
+      <Frame className={flat ? "py-1" : "flex min-h-[3.25rem] items-center gap-3 px-3.5 py-2"}>
         {label}
         <div className="w-72 max-w-full">
           <CharacterPicker value={null} onChange={onChange} defaultOpen={open} onClose={onPickerClose} taken={taken} />
         </div>
-      </Card>
+      </Frame>
     );
   }
   const { name } = displayName(entry ?? { tag: value });
   const kept = recipe?.identity.filter((c) => !c.dropped && !off?.tags.includes(c.tag)).map((c) => displayWord(c.tag)) ?? [];
   const lora = recipe?.lora;
   return (
-    <Card className="px-3.5 py-2 hover:border-line-strong">
+    <Frame className={flat ? "py-2" : "px-3.5 py-2 hover:border-line-strong"}>
       {/* The same row open or folded, so the chevron stays under the mouse. A
           click on it toggles; its own buttons and the picker keep theirs. */}
       <div
-        className="flex min-h-[2.25rem] cursor-pointer items-center gap-3"
+        className={cn("flex min-h-[2.25rem] items-center gap-3", !flat && "cursor-pointer")}
         onClick={(e) => {
-          if (!(e.target as HTMLElement).closest("button, a, input, [role=listbox], [role=dialog]")) setExpanded((x) => !x);
+          if (!flat && !(e.target as HTMLElement).closest("button, a, input, [role=listbox], [role=dialog]")) setExpanded((x) => !x);
         }}
       >
       {label}
@@ -196,7 +199,7 @@ function CharacterRow({
       >
         <Pencil size={14} />
       </button>
-      <ExpandButton open={expanded} onToggle={() => setExpanded((x) => !x)} />
+      {!flat && <ExpandButton open={expanded} onToggle={() => setExpanded((x) => !x)} />}
       <button
         type="button"
         onClick={() => onChange(null)}
@@ -240,7 +243,7 @@ function CharacterRow({
           </div>
         </Dialog>
       )}
-    </Card>
+    </Frame>
   );
 }
 
@@ -386,6 +389,7 @@ function SaveStarter({
  * open; `onAdded` is called when it closes, picked or not.
  */
 export function CharacterLayer({
+  flat = false,
   value,
   onChange,
   installedLoras,
@@ -401,6 +405,7 @@ export function CharacterLayer({
   loraOff,
   onLoraOff,
 }: {
+  flat?: boolean;
   value: readonly string[];
   onChange: (tags: string[]) => void;
   /** Characters whose LoRA is off for this batch; and the toggle. */
@@ -423,7 +428,7 @@ export function CharacterLayer({
   };
   if (!value.length) {
     return (
-      <CharacterRow
+      <CharacterRow flat={flat}
         value={null}
         onChange={(t) => t && add(t)}
         installedLoras={installedLoras}
@@ -434,9 +439,9 @@ export function CharacterLayer({
     );
   }
   return (
-    <div className="space-y-1.5">
+    <div className={flat ? "divide-y divide-line" : "space-y-1.5"}>
       {value.map((tag, i) => (
-        <CharacterRow
+        <CharacterRow flat={flat}
           key={tag}
           value={tag}
           onChange={(t) => onChange(replaceCharacter(value, i, t))}
@@ -451,13 +456,13 @@ export function CharacterLayer({
           loraSwitch={onLoraOff && { off: !!loraOff?.includes(tag), toggle: () => onLoraOff(tag) }}
         />
       ))}
-      {adding && value.length < MAX_CHARACTERS && (
-        <CharacterRow
+      {(adding || flat) && value.length < MAX_CHARACTERS && (
+        <CharacterRow flat={flat}
           value={null}
           onChange={(t) => t && add(t)}
           installedLoras={installedLoras}
           rejectedLoras={rejectedLoras}
-          open
+          open={adding}
           onPickerClose={onAdded}
           taken={value}
         />

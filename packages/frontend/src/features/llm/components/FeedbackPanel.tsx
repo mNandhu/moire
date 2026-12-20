@@ -27,7 +27,7 @@ export function suggestedRemoval(fb: Feedback, tag: string) {
 
 // Style and mood words (cinematic, chiaroscuro) the LLM leaves unjudged stay
 // out of the count: nothing in a picture says yes or no to them.
-function counts(fb: Feedback): Record<(typeof PARTS)[number]["id"], number> {
+export function feedbackCounts(fb: Feedback): Record<(typeof PARTS)[number]["id"], number> {
   const by = (v: string) => fb.missed.filter((m) => m.verdict === v && !suggestedRemoval(fb, m.tag)).length;
   return {
     tagger: fb.matched.filter((t) => !suggestedRemoval(fb, t)).length,
@@ -40,7 +40,7 @@ function counts(fb: Feedback): Record<(typeof PARTS)[number]["id"], number> {
 /** How much of the prompt made it into the image: the tagger's own matches
  * plus what the LLM found it missed. */
 function Adherence({ fb, model }: { fb: Feedback; model: string }) {
-  const c = counts(fb);
+  const c = feedbackCounts(fb);
   const total = Object.values(c).reduce((a, b) => a + b, 0);
   const inImage = c.tagger + c.llm;
   if (!total) return null;
@@ -189,7 +189,7 @@ const FIX = {
 
 /** The adherence count, small: a thin bar and one line, the legend on hover. */
 function MiniMeter({ fb, model }: { fb: Feedback; model: string }) {
-  const c = counts(fb);
+  const c = feedbackCounts(fb);
   const total = Object.values(c).reduce((a, b) => a + b, 0);
   if (!total) return null;
   return (

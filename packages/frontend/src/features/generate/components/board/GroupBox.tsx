@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { FlatLayers } from "../LayerFrame";
+import { useContext, useMemo, useRef, useState } from "react";
 import { Eraser } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { fuzzyRank } from "@/lib/fuzzy";
@@ -89,14 +90,17 @@ export function GroupBox({
     setActive(-1);
   };
   // A character's own tag is filed under Subject but doesn't say how many.
+  const flat = useContext(FlatLayers);
   const gap = terms.length === 0 && !covers.some((c) => c.terms.some((t) => !t.dropped && !t.self));
   const missing = gap && BOXES.find((b) => b.key === box)?.expected;
   return (
     <div
       ref={boxRef}
       className={cn(
-        "group/box relative rounded-lg border px-3 py-2 transition-colors",
+        "group/box relative py-2 transition-colors",
+        flat ? "border-b last:border-b-0" : "rounded-lg border px-3",
         addable && "cursor-text hover:border-line-strong",
+        flat ? (open ? "border-brand-400" : tone || missing ? "border-amber-500/40" : "border-line") :
         open ? "border-brand-600/70 bg-canvas/80" : (tone ?? (missing ? "border-dashed border-amber-500/40 bg-amber-500/5" : "border-line bg-canvas/60")),
       )}
       onMouseDown={(e) => {

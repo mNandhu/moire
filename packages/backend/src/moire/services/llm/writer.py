@@ -341,6 +341,14 @@ async def checkpoint_note(checkpoint: str | None):
     return note, (lambda tag: s.rate(key, tag))
 
 
+def _history(conversation: str) -> str:
+    return (
+        "Conversation background only. Use it to resolve references, never repeat "
+        "old requests. The current recipe and latest request take precedence. "
+        "Leave locked tags and sections unchanged.\n" + conversation + "\n"
+    )
+
+
 async def write(
     text: str,
     *,
@@ -349,6 +357,7 @@ async def write(
     use_taste: bool = True,
     reference_id: str | None = None,
     characters: list[str] | None = None,
+    conversation: str = "",
     checkpoint: str | None = None,
 ) -> dict[str, Any]:
     cfg = client.config()
@@ -364,6 +373,8 @@ async def write(
     picked = list(characters or [])
     weights = _weights(current or "")
     lines: list[str] = []
+    if conversation:
+        lines.append(_history(conversation))
     content: list[dict[str, Any]] = []
     if reference_id:
         content.extend(await visual_context(reference_id, cap["vision"]))
@@ -530,6 +541,7 @@ async def edit(
     characters: list[str],
     reference_id: str | None = None,
     negative_tags: list[str] | None = None,
+    conversation: str = "",
     checkpoint: str | None = None,
 ) -> dict[str, Any]:
     cfg = client.config()
@@ -560,6 +572,10 @@ async def edit(
                 "When the complaint is about something a read-only layer already asks for (a hair colour the Character layer sets came out wrong), "
                 "put the wrong result in negative_add (red_hair) and say so in reason. For straightforward edits leave search and reason empty. "
                 "Make only the requested changes to the editable anime prompt. Return a minimal list of changes. "
+                "Check each part of a multi-part request against your proposed edits. BG means background. "
+                "For an open-ended background change, choose a concrete setting consistent with the scene "
+                "and replace conflicting editable background tags. If any part cannot be addressed, "
+                "name it and briefly explain why in reason. "
                 "Each before is one exact editable tag, or empty for an addition. Each after is one real lowercase "
                 "Danbooru tag with underscores, or empty for removal. Use a single replacement for a swap. For additions use a separate change with empty before for each new tag. "
                 "Omit unchanged tags. For an explicit character replacement use swaps only for the character: "
@@ -572,7 +588,8 @@ async def edit(
         {
             "role": "user",
             "content": (
-                f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\nPrompt: {current}\nEditable tags: {', '.join(tags)}\nExisting negative tags: {negative_tags}\nRequest: {text}"
+                (_history(conversation) if conversation else "")
+                + f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\nPrompt: {current}\nEditable tags: {', '.join(tags)}\nExisting negative tags: {negative_tags}\nRequest: {text}"
             ),
         },
     ]

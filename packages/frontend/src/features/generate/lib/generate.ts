@@ -897,15 +897,23 @@ export function useBatchList(ids: readonly number[]): (Batch | undefined)[] {
 }
 
 /** One batch; polls while it runs or its images are still being scanned. */
+export function useConversationBatches(ids: number[]) {
+  return useQueries({ queries: ids.map(id => ({
+    ...batchQuery(id),
+    refetchInterval: (q: { state: { data?: Batch } }) => batchInterval(q.state.data),
+  })) });
+}
+
+function batchInterval(b?: Batch) {
+  if (!b) return false;
+  if (b.state === "running" || b.state === "paused") return 1000;
+  return waitingForScan(b) ? 2000 : false;
+}
+
 export function useBatch(id: number) {
   return useQuery({
     ...batchQuery(id),
-    refetchInterval: (q) => {
-      const b = q.state.data;
-      if (!b) return false;
-      if (b.state === "running" || b.state === "paused") return 1000;
-      return waitingForScan(b) ? 2000 : false;
-    },
+    refetchInterval: q => batchInterval(q.state.data),
     refetchIntervalInBackground: true,
   });
 }

@@ -3,7 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles, Wand2 } from "lucide-react";
-import { ButtonLink, EmptyState } from "@/components/ui";
+import { Conversation } from "@/features/generate/components/Conversation";
+import { Button, ButtonLink, EmptyState } from "@/components/ui";
 import { PageBody, PageHeader } from "@/app/components/PageHeader";
 import { bareTagPool } from "@/features/tags/lib/tags";
 import { stemOf } from "@/features/metadata/lib/modelNames";
@@ -274,8 +275,11 @@ export default function GeneratePage() {
     return () => clearTimeout(t);
   }, [queuedTick]);
   const queue = useMutation({
-    mutationFn: () =>
-      queueBatch(forWorkflow(toQueueBody(form, gen?._id ?? "builtin", characters ?? [], presets, loraPresets), bar)),
+    mutationFn: () => {
+      const body = forWorkflow(toQueueBody(form, gen?._id ?? "builtin", characters ?? [], presets, loraPresets), bar);
+      if (conversation) body.composer = { ...body.composer, conversation: true };
+      return queueBatch(body);
+    },
     onMutate: () => setRejected(null),
     // No toast: the button says so and the batch glows where it lands in the deck.
     onSuccess: () => {
@@ -399,10 +403,26 @@ export default function GeneratePage() {
     busy: !!status?.active.length,
   });
 
-  if (status && !status.configured) {
+  const conversation = params.get("mode") === "conversation";
+  const setConversation = (enabled: boolean) => {
+    const next = new URLSearchParams(window.location.search);
+    if (enabled) next.set("mode", "conversation");
+    else next.delete("mode");
+    setParams(next, { replace: true });
+  };
+  const modes = (
+    <div className="flex shrink-0 rounded-xl border border-line bg-surface p-0.5">
+      {["Manual", "Conversation"].map((label, i) => (
+        <Button key={label} size="sm" variant="ghost" active={conversation === !!i}
+          aria-pressed={conversation === !!i} onClick={() => setConversation(!!i)}>{label}</Button>
+      ))}
+    </div>
+  );
+
+  if (!conversation && status && !status.configured) {
     return (
       <>
-        <PageHeader title="Generate" />
+        <PageHeader title="Generate">{modes}</PageHeader>
         <PageBody>
           <EmptyState
             icon={Wand2}
@@ -433,7 +453,7 @@ export default function GeneratePage() {
       onChange={(v) => set("prompt", v)}
       suggestions={pool}
       embeddings={models?.embeddings ?? NO_STRINGS}
-      rows={6}
+      rows={conversation ? 3 : 6}
       placeholder="Scene, pose, lighting"
       // The card is already outlined; no focus ring inside it.
       className="text-[15px] leading-relaxed focus-visible:shadow-none"
@@ -458,18 +478,72 @@ export default function GeneratePage() {
     failed: failed.length,
   });
   queueKey.current = () => {
-    if (!blocked && !queue.isPending) queue.mutate();
+    if (!conversation && !blocked && !queue.isPending) queue.mutate();
   };
+
+  const sentPreview = (
+    <div className="mt-2 space-y-2 font-mono text-xs text-neutral-300 break-words">
+      <p>{positive || "(empty)"}</p>
+      <p className="text-faint">{negative || "(no negative)"}</p>
+      {sentLoras.length > 0 && (
+        <p className="text-muted">
+          {sentLoras.map((l) => `<lora:${stemOf(l.name)}:${l.strength}>`).join(" ")}
+        </p>
+      )}
+    </div>
+  );
+  const hasExtras = form.blocks.some(block => "id" in block);
+  const layers = (part?: import("@/features/generate/components/PositiveLayers").InspectorPart) => (
+    <>
+      {(!part || part === "Prompt") && form.remix && <RemixStrip remix={form.remix} seed={form.seed} onClear={() => set("remix", null)} />}
+      {(part !== "Extras" || hasExtras) && <PositiveLayers
+        part={part}
+        form={form}
+        setForm={setForm}
+        gen={gen}
+        bar={bar}
+        presets={presets}
+        loraPresets={loraPresets}
+        models={models}
+        usage={usage}
+        pool={pool}
+        rejected={rejected}
+        rejectedLoras={flagged.loras}
+        promptEditor={promptEditor}
+        onFlash={setFlash}
+        boardLayers={boardLayers}
+        boardGlow={boardGlow}
+        setupLink={setupLink}
+        addingCharacter={addingCharacter}
+        setAddingCharacter={setAddingCharacter}
+      />}
+      {!part && (
+        <details className="rounded-lg border border-line bg-neutral-950/40 px-4 py-2.5 text-sm">
+          <summary className="cursor-pointer text-muted">Prompt as sent</summary>
+          {sentPreview}
+        </details>
+      )}
+      {part === "Extras" && (
+        <section className={hasExtras ? "border-t border-line py-3 text-sm" : "text-sm"}>
+          <h4 className="font-medium">Prompt as sent</h4>
+          {sentPreview}
+        </section>
+      )}
+    </>
+  );
 
   return (
     <AssistantProvider form={form} setForm={setForm} layers={boardLayers}>
+      <div className={conversation ? "flex flex-col md:h-full" : "contents"}>
       {/* On the right: which Generator this page runs, then one status, with
           ComfyUI's state and the Generator's test run folded into a word. */}
-      <PageHeader title="Generate" width="wide">
+      <PageHeader title="Generate" width={conversation ? "full" : "wide"}>
         {/* The toolbar slot, not actions: on a phone it is a row of its own,
             the workflow at its start (the name cut short if it must), the
             status at its end. */}
-        <div className="flex min-w-0 items-center justify-end gap-x-4 text-sm max-md:justify-between">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+          {modes}
+          <div className="flex-1" />
           {generators && generators.length > 0 ? (
             <WorkflowPicker generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
           ) : (
@@ -480,7 +554,18 @@ export default function GeneratePage() {
           <ComfyStatusLine ready={gen ? ready : undefined} />
         </div>
       </PageHeader>
-      <PageBody width="wide" className="pb-0">
+      <Conversation board={boardLayers} blocked={blocked} queuePending={queue.isPending}
+        enqueue={() => queue.mutateAsync()}
+        switchDraft={draft => {
+          history.quietly();
+          history.reset();
+          timeline.current = emptyTimeline();
+          setRejected(null);
+          setForm(draft);
+        }}
+        visible={conversation} layers={layers} form={form} setForm={setForm}
+        gen={gen} models={models} autoName={autoName} defaultPerRequest={defaultPerRequest} />
+      {!conversation && <PageBody width="wide" className="pb-0">
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_30rem] lg:items-start">
           {/* From lg the run bar pins to the bottom of the view; long layers scroll above it. A phone has no room to spare for it. */}
           <div
@@ -488,39 +573,7 @@ export default function GeneratePage() {
             onFocus={(e) => setWriting((e.target as HTMLElement).matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]"))}
             onBlur={() => setWriting(false)}
           >
-            {form.remix && <RemixStrip remix={form.remix} seed={form.seed} onClear={() => set("remix", null)} />}
-            <PositiveLayers
-              form={form}
-              setForm={setForm}
-              gen={gen}
-              bar={bar}
-              presets={presets}
-              loraPresets={loraPresets}
-              models={models}
-              usage={usage}
-              pool={pool}
-              rejected={rejected}
-              rejectedLoras={flagged.loras}
-              promptEditor={promptEditor}
-              onFlash={setFlash}
-              boardLayers={boardLayers}
-              boardGlow={boardGlow}
-              setupLink={setupLink}
-              addingCharacter={addingCharacter}
-              setAddingCharacter={setAddingCharacter}
-            />
-            <details className="rounded-lg border border-line bg-neutral-950/40 px-4 py-2.5 text-sm">
-              <summary className="cursor-pointer text-muted">Prompt as sent</summary>
-              <div className="mt-2 space-y-2 font-mono text-xs text-neutral-300 break-words">
-                <p>{positive || "(empty)"}</p>
-                <p className="text-faint">{negative || "(no negative)"}</p>
-                {sentLoras.length > 0 && (
-                  <p className="text-muted">
-                    {sentLoras.map((l) => `<lora:${stemOf(l.name)}:${l.strength}>`).join(" ")}
-                  </p>
-                )}
-              </div>
-            </details>
+            {layers()}
             <div className="flex-1" />
             <RunBar
               gen={gen}
@@ -561,7 +614,8 @@ export default function GeneratePage() {
             </UndoActionContext.Provider>
           </aside>
         </div>
-      </PageBody>
+      </PageBody>}
+      </div>
     </AssistantProvider>
   );
 }

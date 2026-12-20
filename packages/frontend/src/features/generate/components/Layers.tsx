@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, Sparkles, TextCursorInput, UserRound, X, Bookmark } from "lucide-react";
-import { Button, Card } from "@/components/ui";
+import { FlatLayers, LayerFrame } from "./LayerFrame";
+import { Button } from "@/components/ui";
 import { DropdownMenu, type DropdownItem } from "@/components/ui/DropdownMenu";
 import { Picker } from "@/components/ui/Picker";
 import { cn } from "@/lib/cn";
@@ -48,10 +49,10 @@ export function LayerRow({
     </>
   );
   return (
-    <Card className={cn("px-3.5 py-2", className)}>
+    <LayerFrame className={className}>
       <div className="flex min-h-[2.25rem] items-center gap-3">{row}</div>
       {footer}
-    </Card>
+    </LayerFrame>
   );
 }
 
@@ -78,9 +79,11 @@ export function ExpandButton({ open, onToggle }: { open: boolean; onToggle: () =
 
 /** The "+" between two layers: adds a Text, Preset or Embedding layer there. */
 export function AddLayer({
+  header = false,
   onAdd,
   onCharacter,
 }: {
+  header?: boolean;
   onAdd: (kind: AddedKind) => void;
   /** Adds a character to the Character layer; absent at the limit. */
   onCharacter?: () => void;
@@ -92,6 +95,9 @@ export function AddLayer({
       : []),
     ...ADD.map((a) => ({ label: a.label, icon: a.icon, onClick: () => onAdd(a.kind) })),
   ];
+  if (header) {
+    return <DropdownMenu variant="link" label={<><Plus size={14} />Add layer</>} items={items} />;
+  }
   return (
     <div className="flex h-7 items-center gap-2.5 pl-6">
       <span className="h-full w-px bg-line-strong" aria-hidden />
@@ -303,7 +309,8 @@ export function NegativeLayer({
   children: React.ReactNode;
   text: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const flat = useContext(FlatLayers);
+  const [open, setOpen] = useState(flat);
   const bodyRef = useRef<HTMLDivElement>(null);
   // Clicking the line is asking to write: land in the text.
   const openToWrite = () => {
@@ -311,9 +318,9 @@ export function NegativeLayer({
     requestAnimationFrame(() => bodyRef.current?.querySelector("textarea")?.focus());
   };
   return (
-    <Card className="px-3.5 py-2">
+    <LayerFrame>
       <div className="flex min-h-[2.25rem] items-center gap-3">
-        <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Negative</span>
+        {!flat && <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Negative</span>}
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <PresetControl
             kind="negative"
@@ -325,13 +332,13 @@ export function NegativeLayer({
             onPreview={open ? undefined : openToWrite}
           />
         </div>
-        <ExpandButton open={open} onToggle={() => setOpen((v) => !v)} />
+        {!flat && <ExpandButton open={open} onToggle={() => setOpen((v) => !v)} />}
       </div>
       {open && (
         <div ref={bodyRef} className="mt-2 border-t border-line pt-2">
           {children}
         </div>
       )}
-    </Card>
+    </LayerFrame>
   );
 }

@@ -68,7 +68,7 @@ async def put_settings(body: dict[str, Any]) -> dict[str, Any]:
     return await get_settings()
 
 
-async def queue(ids: list[str]) -> None:
+async def queue(ids: list[str], *, all_outputs: bool = False) -> None:
     """Called by Generate when a run's images are placed."""
     ids = [i for i in ids if i]
     if not ids or client.config() is None:
@@ -76,7 +76,7 @@ async def queue(ids: list[str]) -> None:
     settings = await get_settings()
     if not settings["check_generated"]:
         return
-    if not settings["check_all"]:
+    if not all_outputs and not settings["check_all"]:
         ids = ids[-1:]
     until = time.time() + WAIT_SECONDS
     for i in ids:
@@ -89,7 +89,7 @@ async def queue(ids: list[str]) -> None:
 async def _ready(image_id: str) -> bool | None:
     """True once the image has a thumbnail, and its AI tags too when
     auto-tagging will bring them (the check reads them); ``None`` when it is
-    gone (deleted, or hidden by the sensitivity filter): stop waiting."""
+    unavailable (not scanned yet, deleted, or hidden by the sensitivity filter)."""
     doc = await find_image(image_id, ["ai", "thumb_key"])
     if doc is None:
         return None
@@ -109,7 +109,8 @@ async def _step(image_id: str, until: float) -> bool:
     if ready:
         await feedback.run(image_id)
         return True
-    return ready is None or time.time() > until
+    # Placement can finish before the library scan creates the row.
+    return time.time() > until
 
 
 async def _work() -> None:
