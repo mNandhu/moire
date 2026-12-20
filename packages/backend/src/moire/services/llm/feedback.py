@@ -46,7 +46,7 @@ from ..tags.kinds import is_prompt
 from ..tags.names import canonical_name
 from . import client
 from .strengths import UNJUDGED
-from .vocab import grounding
+from .vocab import grounding, prompt_pieces
 
 log = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ SYSTEM = """You review anime images made with Stable Diffusion style models (Dan
 A good picture matters more than following the prompt to the letter: an image that misses a couple of prompted tags or adds harmless extras can still be the one to keep.
 You get the image, its prompt, and the prompted tags an automatic tagger did NOT see ("missed").
 - missed: for each missed tag, look at the image: is it there after all (tagger_missed), only partly (partial), or not drawn (absent)? Give a verdict for every missed tag. Short note on what you see.
-- unwanted: things in the image the prompt didn't ask for that hurt it: mistakes, clutter, the wrong character. Extras that look fine are not unwanted. Empty is fine.
+- unwanted: things in the image the prompt didn't ask for that hurt it: mistakes, clutter, the wrong character. Extras that look fine are not unwanted. Look at the corners and edges too: any text, letters or numbers the prompt didn't ask for (a signature, an artist's name, a watermark, a logo, a web address) is always unwanted, however small, and its fix puts signature, artist_name, watermark or text in the negative. Empty is fine.
 - fixes: prompt edits for the next image, as real Danbooru tags (underscored). Never invent tags. Only missed tags that matter to the subject (who, what they wear, what they do, where), or what hurts the image. Don't chase minor tags at the cost of what the image already does. Empty is fine.
 - summary: one or two plain sentences: what the picture shows and its style, then how far it follows the prompt. Describe it; leave out praise and quality words (high quality, beautiful).
 Notes under 15 words."""
@@ -337,6 +337,44 @@ def _rows(v: Any, fields: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
+#: Tagger tags for text drawn into an image: unwanted unless prompted.
+TEXT_TAGS = ("signature", "artist_name", "watermark", "web_address", "logo", "text")
+
+
+def text_marks(
+    out: dict[str, Any], seen: list[str], prompt: str, negative: str
+) -> dict[str, Any]:
+    """``out`` (a :func:`shaped` reply) with the text the tagger saw in the
+    image and the prompt didn't ask for (a signature, an artist's name) as
+    unwanted, each with its negative fix, where the model left it out: it
+    often misses small text in a corner. Pure."""
+    asked = {canonical_name(n) for n, _k, _w in prompt_pieces(prompt)}
+    banned = {canonical_name(n) for n, _k, _w in prompt_pieces(negative)}
+    said = " ".join(
+        u["what"].lower() + " " + u["note"].lower() for u in out["unwanted"]
+    )
+    fixed = {f["tag"] for f in out["fixes"]}
+    unwanted, fixes = [*out["unwanted"]], [*out["fixes"]]
+    for tag in TEXT_TAGS:
+        if tag not in seen or tag in asked:
+            continue
+        name = tag.replace("_", " ")
+        if name not in said and tag not in said:
+            unwanted.append(
+                {"what": name, "note": "Text drawn into the image, not asked for"}
+            )
+        if tag not in banned and tag not in fixed:
+            fixes.append(
+                {
+                    "op": "add",
+                    "tag": tag,
+                    "where": "negative",
+                    "why": f"Keeps the {name} out",
+                }
+            )
+    return {**out, "unwanted": unwanted[:8], "fixes": fixes}
+
+
 def shaped(out: dict[str, Any], missed: list[str]) -> dict[str, Any]:
     """The reply held to :data:`SCHEMA`: not every fallback enforces it
     (JSON mode, a plain reply), so a ``null`` list or an off-list verdict
@@ -397,7 +435,12 @@ async def run(image_id: str) -> dict[str, Any] | None:
     )
     started = time.time()
     data = await asyncio.to_thread(path.read_bytes)
-    out = shaped(await judge(cfg, data, "image/webp", text), missed)
+    out = text_marks(
+        shaped(await judge(cfg, data, "image/webp", text), missed),
+        [t for t, _c in seen],
+        gen.get("prompt") or "",
+        gen.get("negative") or "",
+    )
     taggable = g.tagger | g.characters
     verdicts = [{**m, "taggable": m["tag"] in taggable} for m in out["missed"]]
     fixes = []
