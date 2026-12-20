@@ -14,7 +14,7 @@ Run from repo root unless noted.
 pnpm install                 # install frontend deps (backend uses uv, see below)
 pnpm dev                     # backend (uvicorn :8000, --reload) + frontend (vite :5173) together
 # Benchmarks (API/DB, browser, scan, AI, combined load): bench/README.md
-pnpm e2e                     # build the UI, then Playwright e2e (packages/e2e; sandbox backend :8020, fake ComfyUI :8191)
+pnpm e2e                     # build the UI, then Playwright e2e (packages/e2e; sandbox backend :8020, fake ComfyUI :8191, fake LLM :8192)
 
 # Backend (Python via uv; never call `python` directly). With the GPU tagger
 # installed, a plain `uv run` reinstalls the CPU onnxruntime over it: use

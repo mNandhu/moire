@@ -9,7 +9,7 @@ only judges what the diff can't. Measured on a library sample (2026-12):
   threshold, the rest are names outside its word list (it can never see
   those: ``taggable`` says which).
 - Defects (hands, anatomy) are noisy: given a slot, it fills it, and the
-  same image reads clean when asked alone. They show as "worth a look".
+  same image reads clean when asked alone. So none are asked for.
 - Its 1-5 score didn't follow the user's ratings, so there is none. Nor
   can it pick the better of two images: asked side by side, it agreed with
   the ratings about as often as a coin and mostly said "first"
@@ -50,7 +50,6 @@ A good picture matters more than following the prompt to the letter: an image th
 You get the image, its prompt, and the prompted tags an automatic tagger did NOT see ("missed").
 - missed: for each missed tag, look at the image: is it there after all (tagger_missed), only partly (partial), or not drawn (absent)? Give a verdict for every missed tag. Short note on what you see.
 - unwanted: things in the image the prompt didn't ask for that hurt it: mistakes, clutter, the wrong character. Extras that look fine are not unwanted. Empty is fine.
-- look_at: only clear, visible generation flaws. Empty if nothing is clearly wrong: a false alarm is worse than a miss.
 - fixes: prompt edits for the next image, as real Danbooru tags (underscored). Never invent tags. Only missed tags that matter to the subject (who, what they wear, what they do, where), or what hurts the image. Don't chase minor tags at the cost of what the image already does. Empty is fine.
 - summary: one or two plain sentences: what the picture shows and its style, then how far it follows the prompt. Describe it; leave out praise and quality words (high quality, beautiful).
 Notes under 15 words."""
@@ -59,7 +58,7 @@ _STR = {"type": "string", "maxLength": 140}
 SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["missed", "unwanted", "look_at", "fixes", "summary"],
+    "required": ["missed", "unwanted", "fixes", "summary"],
     "properties": {
         "missed": {
             "type": "array",
@@ -85,16 +84,6 @@ SCHEMA: dict[str, Any] = {
                 "properties": {"what": _STR, "note": _STR},
             },
         },
-        "look_at": {
-            "type": "array",
-            "maxItems": 4,
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["where", "note"],
-                "properties": {"where": _STR, "note": _STR},
-            },
-        },
         "fixes": {
             "type": "array",
             "maxItems": 8,
@@ -115,7 +104,7 @@ SCHEMA: dict[str, Any] = {
 }
 HINT = (
     '{"missed": [{"tag": "...", "verdict": "tagger_missed|partial|absent", "note": "..."}], '
-    '"unwanted": [{"what": "...", "note": "..."}], "look_at": [{"where": "...", "note": "..."}], '
+    '"unwanted": [{"what": "...", "note": "..."}], '
     '"fixes": [{"op": "add|remove|weight_up|weight_down", "tag": "...", "where": "positive|negative", "why": "..."}], '
     '"summary": "..."}'
 )
@@ -304,7 +293,6 @@ async def run(image_id: str) -> dict[str, Any] | None:
         "summary": out.get("summary", ""),
         "missed": verdicts,
         "unwanted": out.get("unwanted", []),
-        "look_at": out.get("look_at", []),
         "fixes": fixes,
         "unchecked": [t for t in missed if t not in {v["tag"] for v in verdicts}],
         # Prompted tags the tagger saw itself: the rest of the adherence bar.

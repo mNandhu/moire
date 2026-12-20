@@ -17,7 +17,6 @@ export interface Feedback {
   summary: string;
   missed: { tag: string; verdict: Verdict; note: string; taggable: boolean }[];
   unwanted: { what: string; note: string }[];
-  look_at: { where: string; note: string }[];
   fixes: { op: "add" | "remove" | "weight_up" | "weight_down"; tag: string; where: "positive" | "negative"; why: string; status: TermStatus }[];
   unchecked: string[];
   /** Prompted tags the tagger saw itself. */

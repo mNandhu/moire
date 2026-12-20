@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowDown, ArrowUp, ChevronDown, Minus, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Minus, Plus, RotateCcw } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -206,21 +206,6 @@ export function Results({ fb, inline = false }: { fb: Feedback; inline?: boolean
         </Section>
       )}
       <SeenTags fb={fb} />
-      {fb.look_at.length > 0 && (
-        <Section
-          title={
-            <Tooltip bubble side="up" className="inline-flex" content={<div className="text-xs">Often flags hands that look fine</div>}>
-              <span className="inline-flex items-center gap-1">
-                <TriangleAlert size={11} /> Worth a look
-              </span>
-            </Tooltip>
-          }
-        >
-          {fb.look_at.map((d, i) => (
-            <Row key={i} what={d.where} note={d.note} />
-          ))}
-        </Section>
-      )}
       <div className="text-2xs text-faint">
         {fb.model.split("/").pop()} · {fb.secs}s
       </div>

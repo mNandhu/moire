@@ -6,7 +6,7 @@ import { Results } from "./FeedbackPanel";
 it("lists the prompted tags the tagger saw, leaving out suggested removals", () => {
   const fb = {
     image_id: "x", model: "local", secs: 1, summary: "", matched: ["blue_eyes", "long_hair", "smile"],
-    missed: [], unwanted: [], look_at: [], unchecked: [],
+    missed: [], unwanted: [], unchecked: [],
     fixes: [{ tag: "smile", op: "remove", where: "positive", status: "known", why: "Conflicts" }],
   } as unknown as Feedback;
   render(<Results fb={fb} />);

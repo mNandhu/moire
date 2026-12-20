@@ -159,7 +159,7 @@ Features follow the measured capability, and nothing pretends.
   - **Summary:** one or two sentences describing the picture, then how far it follows the prompt. No praise.
 - **No score, no look verdict.** Neither the score nor a side-by-side pick follows the user's ratings (Adherence and looks).
 - **The prompted tags the tagger saw** are listed in a fold after the other tag groups, so every prompted tag shows somewhere.
-- **Defects:** show as a quiet "Worth a look" with a caveat tooltip, or drop them. **Open**, decide from the mock.
+- **No defects** (decided 2026-12-20: dropped). Given a slot, the model fills it: it faulted hands on most images, three of four 5-star ones included. The "Worth a look" section and its field are gone.
 - **Pure win, no LLM needed:** mark "Prompted, not seen" tags that aren't in the tagger's word list as ones the tagger can't see. That's 68% of the group, and it ships on its own.
 
 ### Grounding written tags
@@ -232,7 +232,7 @@ Feedback has its own tab in the image view, beside Generation and Tags. The user
   - Not asked for
   - Try in the prompt (add, remove, stronger or weaker, marked when it belongs in the negative prompt)
   - Tagger missed (a dotted underline marks tags the tagger can never see)
-  - Worth a look
+  - Seen by the tagger (folded)
 
 ### Characters as tools (decided 2026-12-19)
 
@@ -273,7 +273,7 @@ A Describe line at the top of Generate's Prompt card.
    - Settings > LLM: provider, address, key, certificate, a model Picker fed by the provider, Save and test, "Sees images" or "Text only".
    - Still to do: concurrency, and moving `scripts/build_tag_descriptions.py` onto the shared client.
 1. **Tests:**
-   - `tests/fake_llm.py`, an OpenAI-compatible fake. It gives canned replies by schema name, can switch vision off, and can return a whitespace runaway (`finish_reason: length`) and errors.
+   - Done (2026-12-20): `packages/e2e/servers/fake_llm_server.py`, an OpenAI-compatible fake the e2e suite starts on :8192. It gives canned replies by schema name, can switch vision off, and can return a cut-off reply (`finish_reason: length`) and errors (`POST /fake/mode`). `llm-feedback.spec.ts` drives the Feedback tab with it.
    - Unit tests for `parse_json`, the `chat_json` fallback chain, `Grounding.status` and the taste split.
    - Router integration tests on the `client`/`seed` fixtures.
 2. **Feedback storage** (done 2026-12-20):

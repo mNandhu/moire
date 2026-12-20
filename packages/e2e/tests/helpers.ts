@@ -6,10 +6,11 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 // Ports away from `pnpm dev` (8000/5173) and the dev-tools sandbox (8010/8190/5180).
-// E2E_BACKEND_PORT / E2E_COMFY_PORT move them, so a second checkout's run
+// E2E_BACKEND_PORT / E2E_COMFY_PORT / E2E_LLM_PORT move them, so a second checkout's run
 // (a worktree) can go at the same time as this one.
 export const BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT) || 8020;
 export const COMFY_PORT = Number(process.env.E2E_COMFY_PORT) || 8191;
+export const LLM_PORT = Number(process.env.E2E_LLM_PORT) || 8192;
 /** Seconds the fake ComfyUI takes per prompt; a spec that slows it puts this back. */
 export const FAKE_COMFY_RUN = 0.3;
 

@@ -12,7 +12,7 @@ it("attaches a selected output without remixing and applies only the reviewed fi
     model: "local", summary: "Unexpected glasses", matched: [], missed: [
       { tag: "very_long_hair", verdict: "absent", note: "Bob cut" },
       { tag: "smile", verdict: "absent", note: "Neutral expression" },
-    ], unwanted: [], look_at: [], unchecked: [],
+    ], unwanted: [], unchecked: [],
     fixes: [{ tag: "glasses", op: "add", where: "negative", status: "known", why: "Not requested" },
       { tag: "very_long_hair", op: "remove", where: "positive", status: "known", why: "Conflicts with bob cut" }],
   });
