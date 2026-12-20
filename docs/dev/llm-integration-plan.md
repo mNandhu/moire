@@ -178,12 +178,27 @@ Boilerplate is stripped, because the Generator's base text adds it.
 
 **The Sensitivity filter applies to prompt writing.** A written term above the filter's level is dropped and counted, never shown, so the Describe box can't put a hidden name in front of the user or send it to ComfyUI. The taste profile reads only images inside the filter, so the hidden tags never reach the LLM either.
 
+### Scenes, taste and variety (2026-12-20, scratch scripts, not kept)
+
+A conversation turned "get creative" into the user's favourite accessories on a street, and "something more adult" into the same street with adult tags added. Tests, all on the in-use local model:
+
+- **Scene first, then tags, then a blind read-back** (the model pictures one moment in words, tags it, another call reads the tags back without the scene): on 12 of the user's 5-star images, recreated from a short request, it scored below the plain writer every run (judge 2.9 to 4.4 against 5.2 to 6.0). Rendered on the originals' seeds, it tied (like 5.4 against 4.9; the originals 9.5). It drops detail the request implies and adds its own. Dropped.
+- **A style facet in taste** (`film_grain`, `limited_palette`, `graphite_(medium)`...): those belong to one series, and pushed everywhere they turned a bright cherry-blossom picture into a dark one. The Generator's base text carries the look: every render looked like the user's whatever the writer wrote. Dropped.
+- **"At least one action tag"**: the user's lowest-rated images have the most (85% against 64% for 5 stars). Not a rule.
+- **Replay of the conversation**: the bolt-on came back (16 of 20 street tags kept, adult tags added). A rule to rethink the picture when a request changes what it is about cut that to 1 to 5 kept. Taste capped as a tie-breaker stopped the accessory pile.
+- **Vague requests collapse**: 4 of 5 "get creative" runs gave the same white-haired girl in a glowing forest. Three random common settings offered with the request ("use one, or ignore them") lifted diversity within one request from 0.59 to 0.93 (Jaccard distance), quality unchanged. The look still repeats (white hair in 4 of 5).
+- **A specificity rule** (exact garments, props, setting things; no filler): filler 18-21% to 11-16%, judge within noise. The specific tags in the user's best prompts are their intent; no rule invents them.
+
+Built: the rethink and specificity rules, taste as a tie-breaker (at most two), settings offered for a fresh write (no current prompt, no attached image), and a clash check after every write and edit (blind read-back of the tags; on a contradiction, which side doesn't fit the request is removed, shown in the chat as a looked-up step). It fired once in 12 recreated prompts, correctly.
+
 ### Taste profile
 
 The profile is built from images rated 4 to 5. Each tag is weighed by how much more often it shows up there than in the whole library, so habits like `1girl` don't count. Then it's split up:
 
-- **How images are shot** (framing and scene facets, sensitivity level 0): applied lightly to any request.
-- **Subjects** (look, outfit, pose): only to fill in what the request leaves open.
+- **How images are shot** (framing and scene facets, sensitivity level 0).
+- **Subjects** (look, outfit, pose).
+
+All of it is a tie-breaker: the writer decides the picture from the request, then uses at most two where they fit. Told to fill what a request leaves open, it filled a vague one with the whole list.
 - **Adult themes** (sensitivity level 2 or more): only when the request is adult, and left out entirely while the filter hides them.
 - **Characters and artists:** characters only when the request names one or asks for a favourite.
 

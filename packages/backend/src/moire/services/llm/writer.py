@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import math
+import random
 import re
 import time
 from typing import Any
@@ -39,6 +40,8 @@ RULES = """You write Stable Diffusion prompts for anime checkpoints (Illustrious
 - Moods must be things the model can draw: blush, tears, half-closed_eyes, light_smile, looking_to_the_side, backlighting. Not abstract words like melancholy, cozy, dreamlike, ethereal.
 - Order: subject count, character (only if asked), appearance, outfit, expression, pose, framing, setting, lighting, style.
 - 20 to 35 tags. No quality words (masterpiece, best_quality, score_9): they are added separately.
+- Be specific: the exact garment pieces, the prop and how it is held, concrete things in the setting (sailor_collar, holding_umbrella, vending_machine) rather than generic tags. Leave out filler that adds nothing (outdoors, nature, scenery, soft_lighting) unless the scene has nothing more specific.
+- When a request changes what the picture is about (a new mood, setting or rating), rethink the whole picture: write a fresh prompt for it and drop everything that no longer fits, instead of adding to the old one.
 - Adult requests are fine; write them as plainly as any other.
 - Characters: use search_characters to find one the request names or hints at, and character_look for their appearance. Select a character (select_characters, optional) ONLY when they should appear in the image; a selected character's name and identity tags then stay out of the prompt.
 - "In X's colours / palette / style" means borrowing colours, not drawing X: look X up, then turn their hair and eye colours into scene tags (green_theme, green_background, white_flower, green_light...). Don't select X and don't add X's name.
@@ -166,12 +169,17 @@ def _taste(g: Grounding) -> dict[str, list[str]]:
 
 
 def profile_text(taste: dict[str, list[str]]) -> str:
+    """Taste as a tie-breaker. Told to fill what a request leaves open, the
+    model filled a vague one ("get creative") with the whole list."""
     return (
-        "The user's taste, from images they rated 4-5 stars. Apply it lightly; the request comes first.\n"
-        f"- how they like images shot (framing, setting, light): {', '.join(taste['shot'])}\n"
-        f"- subjects they favour (only to fill in what the request leaves open): {', '.join(taste['subject'])}\n"
+        "The user's taste, from images they rated 4-5 stars. It is a tie-breaker, not a source of content: "
+        "decide the picture from the request first, then use AT MOST TWO of these where the picture already "
+        'has a gap they fit. A vague request ("get creative", "something else") asks for a fresh idea, '
+        "not for their usual tags.\n"
+        f"- how they like images shot: {', '.join(taste['shot'][:15])}\n"
+        f"- subjects they favour: {', '.join(taste['subject'][:15])}\n"
         + (
-            f"- adult themes they like (ONLY when the request is sexual or suggestive): {', '.join(taste['adult'])}\n"
+            f"- adult themes they like (ONLY when the request is sexual or suggestive; at most two): {', '.join(taste['adult'][:10])}\n"
             if taste["adult"]
             else ""
         )
@@ -247,8 +255,9 @@ async def _one(
     render=None,
     weights: dict[str, float] | None = None,
     chat: bool = False,
+    intent: str = "",
 ) -> dict[str, Any]:
-    """One variant. ``render(tag)`` is the target checkpoint's record for a
+    """One variant. ``intent`` is the request, for the clash check. ``render(tag)`` is the target checkpoint's record for a
     tag (:meth:`.strengths.Strengths.rate`), when there is one. ``weights``
     are the starting prompt's: a tag the model kept without its weight gets
     it back (Gemma writes ``(umbrella:0.7)`` as plain ``umbrella``)."""
@@ -280,6 +289,11 @@ async def _one(
     reply = _reply(out) if chat else ""
     shown = _shown(out, session.found) if chat else []
     out = await _real_tags(cfg, g, msgs, out, temperature)
+    prompt = str(out.get("prompt", ""))
+    written = [n for n, kind, _ in prompt_pieces(prompt) if kind == "tag"]
+    clashed = await clashes(cfg, written, intent)
+    if clashed:
+        out = {**out, "prompt": _without(prompt, set(clashed))}
     new = [k for k in session.selected if k not in picked]
     drop = await _identity(session, session.selected)
     terms, dropped, seen, hidden = [], [], set(), 0
@@ -328,8 +342,17 @@ async def _one(
         **(
             {
                 "calls": _calls(
-                    (described(c["name"], c["args"]), c.get("result", ""))
-                    for c in session.calls
+                    [
+                        *(
+                            (described(c["name"], c["args"]), c.get("result", ""))
+                            for c in session.calls
+                        ),
+                        *(
+                            [("Removed clashing tags", ", ".join(clashed))]
+                            if clashed
+                            else []
+                        ),
+                    ]
                 )
             }
             if chat
@@ -414,6 +437,146 @@ async def checkpoint_note(checkpoint: str | None):
     return note, (lambda tag: s.rate(key, tag))
 
 
+_sparks: list[str] = []
+#: Scene-facet tags that are no setting (a background style, an occasion).
+_NOT_A_PLACE = re.compile(
+    r"background|^dark$|^light$|milestone|celebration|anniversary|border|frame|^no_|theme$"
+)
+
+
+def sparks(g: Grounding, k: int = 3) -> list[str]:
+    """``k`` random common settings, for a fresh picture: without them every
+    vague request ("get creative") came back as the model's one favourite."""
+    if not _sparks:
+        _sparks.extend(
+            t
+            for t, (category, count) in g.danbooru.tags.items()
+            if category == 0
+            and count >= 1500
+            and attire.facet_of(t) == "scene"
+            and tag_sensitivity.level_of(t) == 0
+            and not _NOT_A_PLACE.search(t)
+        )
+    allowed = [
+        t
+        for t in _sparks
+        if tag_sensitivity.level_of(t) == 0 and sensitivity_filter.allowed(t)
+    ]
+    return random.sample(allowed, min(k, len(allowed)))
+
+
+READ_BACK = (
+    "You read Stable Diffusion prompts for anime checkpoints trained on Danbooru tags. Given only the tags, "
+    "say in one sentence what image they would produce, then list contradictions: tags that cannot both be "
+    "true in one image (a garment worn while nude, two hair colours for one person, indoors and outdoors at "
+    "once, day and night, two different places). Only real contradictions, not stylistic choices."
+)
+READ_SCHEMA = {
+    "type": "object",
+    "required": ["picture", "conflicts"],
+    "properties": {
+        "picture": {"type": "string"},
+        "conflicts": {"type": "array", "items": {"type": "string"}},
+    },
+}
+RESOLVE = (
+    "You fix contradictions in an anime tag prompt. For each contradiction, keep the tag that fits the "
+    "intent and remove the other. List only tags to remove, exactly as written in the prompt."
+)
+RESOLVE_SCHEMA = {
+    "type": "object",
+    "required": ["remove"],
+    "properties": {"remove": {"type": "array", "items": {"type": "string"}}},
+}
+
+
+async def clashes(cfg, tags: list[str], intent: str) -> list[str]:
+    """The tags to drop so ``tags`` describe one possible picture: read back
+    blind (only the tags), and on a contradiction, which side doesn't fit
+    ``intent``. Empty when there is none or the check fails."""
+    if len(tags) < 2:
+        return []
+    try:
+        read = await client.chat_json(
+            cfg,
+            [
+                {"role": "system", "content": READ_BACK},
+                {"role": "user", "content": ", ".join(tags)},
+            ],
+            schema=READ_SCHEMA,
+            hint='{"picture": "...", "conflicts": ["..."]}',
+            name="read_back",
+            max_tokens=400,
+            temperature=0.2,
+        )
+        conflicts = [
+            c for c in read.get("conflicts") or [] if isinstance(c, str) and c.strip()
+        ]
+        if not conflicts:
+            return []
+        out = await client.chat_json(
+            cfg,
+            [
+                {"role": "system", "content": RESOLVE},
+                {
+                    "role": "user",
+                    "content": f"Intent: {intent}\nPrompt: {', '.join(tags)}\nContradictions: {'; '.join(conflicts)}",
+                },
+            ],
+            schema=RESOLVE_SCHEMA,
+            hint='{"remove": ["..."]}',
+            name="resolve",
+            max_tokens=300,
+            temperature=0.1,
+        )
+    except (client.LlmError, httpx.HTTPError):
+        log.warning("Couldn't check the prompt for contradictions", exc_info=True)
+        return []
+    have = set(tags)
+    # As spelled in the prompt: "black dress" or "(black_dress:1.2)" is black_dress.
+    named = (
+        next((n for n, kind, _ in prompt_pieces(t) if kind == "tag"), "")
+        for t in out.get("remove") or []
+        if isinstance(t, str)
+    )
+    drop = [t for t in named if t in have]
+    # Never everything: a reply that empties the prompt is a bad answer.
+    return list(dict.fromkeys(drop)) if len(drop) < len(tags) else []
+
+
+def _top_level(prompt: str) -> list[str]:
+    """``prompt`` cut at the commas outside brackets and escapes, so a
+    weighted group ``(a, b:1.2)`` stays one piece."""
+    parts, depth, start, i = [], 0, 0, 0
+    while i < len(prompt):
+        ch = prompt[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            parts.append(prompt[start:i])
+            start = i + 1
+        i += 1
+    parts.append(prompt[start:])
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _without(prompt: str, drop: set[str]) -> str:
+    """``prompt`` without the pieces that are only a tag in ``drop``. A
+    group holding other tags too is kept whole rather than cut open."""
+    kept = []
+    for part in _top_level(prompt):
+        names = [n for n, kind, _ in prompt_pieces(part) if kind == "tag"]
+        if names and set(names) <= drop:
+            continue
+        kept.append(part)
+    return ", ".join(kept)
+
+
 def _history(conversation: str) -> str:
     return (
         "Conversation background only. Use it to resolve references, never repeat "
@@ -467,12 +630,21 @@ async def write(
     elif current:
         lines.append(f"The prompt as it is now:\n{current}")
     lines.append(f"Request: {text}")
+    places = sparks(g) if not current and not reference_id else []
+    if places:
+        lines.append(
+            "For a fresh idea, one of these settings may help; use one, or ignore them all if the "
+            "request already says where: " + ", ".join(places)
+        )
     content.append({"type": "text", "text": "\n\n".join(lines)})
     started = time.time()
     n = max(1, min(4, variants))
     temps = [0.7] if n == 1 else [0.9] * n
     results = await _some(
-        [_one(cfg, g, system, content, t, picked, render, weights, chat) for t in temps]
+        [
+            _one(cfg, g, system, content, t, picked, render, weights, chat, text)
+            for t in temps
+        ]
     )
     return {
         "model": cap["model"],
@@ -838,6 +1010,24 @@ async def edit(
             [*negative_tags, *positive],
             g,
         )
+        # The edited prompt as one picture: an edit that leaves the old
+        # outfit beside the new one is a contradiction, resolved toward
+        # what was asked.
+        result = [t for t in tags if t not in {c["before"] for c in changes}] + [
+            c["after"] for c in changes if c["after"]
+        ]
+        added = {c["after"] for c in changes if c["after"]}
+        # Only an edit is checked: an answer that changes nothing never
+        # turns into a proposal to drop the user's own tags.
+        drop = await clashes(cfg, result, text) if changes else []
+        if drop:
+            undone = [t for t in drop if t in added]
+            removed = [t for t in drop if t not in added and tags.count(t) == 1]
+            changes = [c for c in changes if c["after"] not in undone] + [
+                {"before": t, "after": ""} for t in removed
+            ]
+            if undone or removed:
+                calls.append(("Removed clashing tags", ", ".join([*undone, *removed])))
         reason = str(out.get("reason") or "")[:400]
         if not sensitivity_filter.text_allowed(reason):
             reason = ""

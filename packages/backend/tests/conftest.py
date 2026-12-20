@@ -90,6 +90,22 @@ def fresh_tag_index():
     ai_estimate._rates = None
 
 
+@pytest.fixture(autouse=True)
+def plain_writer(monkeypatch):
+    """The writer's extra model calls (the clash check) and random settings
+    left out, so a test's scripted replies line up with the calls it means.
+    ``test_llm_clashes`` calls the real ones."""
+    from moire.services.llm import writer
+
+    async def no_clashes(*_args, **_kwargs):
+        return []
+
+    monkeypatch.setattr(writer, "clashes", no_clashes)
+    monkeypatch.setattr(
+        writer, "sparks", lambda *_a, **_k: ["park", "library", "beach"]
+    )
+
+
 @pytest_asyncio.fixture
 async def temp_db(tmp_path: Path):
     """Point the engines at a fresh temp-file DB holding the schema.
