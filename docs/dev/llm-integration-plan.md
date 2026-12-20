@@ -75,9 +75,12 @@ The user's rule: a good-looking image that misses a couple of prompted tags or a
 |---|---|---|---|---|---|
 | Previous | 96.5% | 19.1% | 88.3% | 6.2% | 135 |
 | Reframed, summary line without "no quality words" | 96.9% | 18.1% | 89.4% | 0% | 113 |
-| Reframed (shipped) | 96.1% | 20.6% | 87.5% | 2.2% | 117 |
+| Reframed, with the defect slot | 96.1% | 20.6% | 87.5% | 2.2% | 117 |
+| Reframed, defect slot dropped (shipped) | 95.5% | 16.4% | 89.5% | 1.6% | 138 |
 
-The two reframed runs differ only in the summary line, so their gap (about 3 of 160 absent tags) is run-to-run noise: the verdicts hold, fewer go unanswered, and fixes drop by about an eighth. The planted decoys are absent by design, so most fixes here are for them. The planted tags are all words the tagger knows, so "every missed tag" was also checked on 8 real rated images: it added 41 verdicts. Every new "not drawn" was a concrete tag (clothing, pose, place), all on one image where the old wording had answered 12 of 46. The style words it newly judged were all called there, so none counts against the image.
+The first two reframed runs differ only in the summary line, so their gap (about 3 of 160 absent tags) is run-to-run noise: the verdicts hold, fewer go unanswered, and fixes drop by about an eighth. The planted decoys are absent by design, so most fixes here are for them. The planted tags are all words the tagger knows, so "every missed tag" was also checked on 8 real rated images: it added 41 verdicts. Every new "not drawn" was a concrete tag (clothing, pose, place), all on one image where the old wording had answered 12 of 46. The style words it newly judged were all called there, so none counts against the image.
+
+Dropping the defect slot (the "Worth a look" field) left the verdicts where they were: fewer absent tags called there (16.4% against 20.6%, about 7 of 160, within run-to-run noise) and about a sixth more fixes, which go mostly to the planted decoys.
 
 Spot checks on rated images: the previous wording called a 2-star image "beautifully rendered", praised all four 5-star ones ("high quality", "excellent composition") and faulted hands or anatomy in three of them. The reframed one describes subject and style on both. Checks saved before the change keep their old summaries until the image is checked again.
 
