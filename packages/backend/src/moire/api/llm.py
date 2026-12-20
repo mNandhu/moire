@@ -48,6 +48,9 @@ class ConnectionBody(BaseModel):
     api_key: str = Field(default="", max_length=500)
     #: A CA certificate: PEM text, or a file's path.
     ca_bundle: str = Field(default="", max_length=20000)
+    #: Model calls at once (no UI): None keeps the saved value, 0 drops it
+    #: for the default (one for a local server, a few for a hosted API).
+    max_parallel: int | None = Field(default=None, ge=0, le=8)
 
 
 class SaveBody(ConnectionBody):
@@ -121,7 +124,7 @@ class ModelsBody(ConnectionBody):
 async def list_models(body: ModelsBody) -> dict:
     """What a form's (unsaved) provider, or a saved connection, offers."""
     patch = body.model_dump(exclude={"id"}, exclude_unset=bool(body.id))
-    cfg = await connection.draft({**patch, "model": body.model or "-"}, body.id)
+    cfg = await connection.draft(patch, body.id, need_model=False)
     if cfg is None:
         return {"models": []}
     try:

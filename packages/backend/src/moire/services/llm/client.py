@@ -16,6 +16,12 @@ with whitespace until the token limit, so every call also spells the shape
 out in the prompt (``hint``), falls back through the provider's other
 structured-output methods to plain text, and parses tolerantly (code
 fences, text around the object).
+
+Model calls go through one limiter per connection (:class:`_Slots`): a
+local server answers one at a time, and a request waiting its turn there
+would spend its timeout in the queue. Each request starts (and its timeout
+with it) once it has a slot; foreground calls go ahead of :func:`background`
+ones.
 """
 
 from __future__ import annotations
@@ -28,6 +34,10 @@ import json
 import re
 import ssl
 import time
+from collections import deque
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -135,29 +145,188 @@ class LlmConfig:
 #: The stored connection (Settings), set by :func:`use`; None: none saved.
 _stored: dict[str, Any] | None = None
 
+#: Model calls at once without a ``max_parallel`` on the connection: a local
+#: server usually runs one; a hosted API takes a few.
+LOCAL_PARALLEL = 1
+HOSTED_PARALLEL = 4
+#: How long a replaced connection's HTTP clients may stay open for the calls
+#: still running on them: a little past the request timeout.
+_CLOSE_GRACE_SECONDS = 130
+
+_background: ContextVar[bool] = ContextVar("llm_background", default=False)
+
+
+@contextmanager
+def background() -> Iterator[None]:
+    """Model calls made inside are background work (the auto checks): they
+    wait while any foreground call holds or waits for a slot. Tasks started
+    inside inherit it."""
+    token = _background.set(True)
+    try:
+        yield
+    finally:
+        _background.reset(token)
+
+
+class _Slots:
+    """The model calls one connection runs at once, foreground first, and
+    the HTTP clients its models hold. Replaced by :func:`use`: the old one
+    closes its clients once its calls are done, so none closes mid-request.
+
+    Waiters are futures made on the running loop when they wait, not an
+    ``asyncio.Condition``, which binds to the first loop it waits on."""
+
+    def __init__(self, size: int) -> None:
+        self.size = max(1, size)
+        self.active = 0
+        self.fg_active = 0
+        self.users = 0
+        self.fg_waiting: deque[asyncio.Future] = deque()
+        self.bg_waiting: deque[asyncio.Future] = deque()
+        self.clients: list[httpx.AsyncClient] = []
+        self.retired = False
+        self._timer: asyncio.TimerHandle | None = None
+
+    def _fg_queued(self) -> bool:
+        return any(not f.done() for f in self.fg_waiting)
+
+    def _grant(self, fut: asyncio.Future, bg: bool) -> None:
+        self.active += 1
+        self.fg_active += not bg
+        if self.retired and self._timer is not None:
+            # Calls still queued here: the grace counts from the last start.
+            self._arm()
+        fut.set_result(None)
+
+    def _arm(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+        self._timer = asyncio.get_running_loop().call_later(
+            _CLOSE_GRACE_SECONDS, self._close
+        )
+
+    def _wake(self) -> None:
+        while self.fg_waiting and self.active < self.size:
+            fut = self.fg_waiting.popleft()
+            if not fut.done():
+                self._grant(fut, False)
+        while (
+            self.bg_waiting
+            and self.active < self.size
+            and not self.fg_active
+            and not self._fg_queued()
+        ):
+            fut = self.bg_waiting.popleft()
+            if not fut.done():
+                self._grant(fut, True)
+
+    def _release(self, bg: bool) -> None:
+        self.active -= 1
+        self.fg_active -= not bg
+        self._wake()
+        self._close_if_idle()
+
+    @asynccontextmanager
+    async def slot(self) -> AsyncIterator[None]:
+        """One model call's turn."""
+        bg = _background.get()
+        fut = asyncio.get_running_loop().create_future()
+        (self.bg_waiting if bg else self.fg_waiting).append(fut)
+        self._wake()
+        try:
+            await fut
+        except asyncio.CancelledError:
+            # Granted just before the cancel landed: give the slot back.
+            if fut.done() and not fut.cancelled():
+                self._release(bg)
+            else:
+                self._wake()  # a background call may have waited on this one
+            raise
+        try:
+            yield
+        finally:
+            self._release(bg)
+
+    @contextmanager
+    def pinned(self) -> Iterator[_Slots]:
+        """A call from its first model to its last: the clients stay open."""
+        self.users += 1
+        try:
+            yield self
+        finally:
+            self.users -= 1
+            self._close_if_idle()
+
+    def retire(self) -> None:
+        self.retired = True
+        try:
+            self._arm()
+        except RuntimeError:
+            return  # no loop to close on (a sync caller): left to the collector
+        self._close_if_idle()
+
+    def _close_if_idle(self) -> None:
+        if (
+            self.retired
+            and not self.users
+            and not self.active
+            and not self._fg_queued()
+            and not any(not f.done() for f in self.bg_waiting)
+        ):
+            self._close()
+
+    def _close(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        old, self.clients = self.clients, []
+        if not old:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        for c in old:
+            task = loop.create_task(c.aclose())
+            _closing.add(task)
+            task.add_done_callback(_closing.discard)
+
+
+#: Close tasks in flight: kept, as the loop holds only weak references.
+_closing: set[asyncio.Task] = set()
+
+
+def _parallel(doc: dict[str, Any] | None) -> int:
+    """Model calls at once for the connection ``doc`` (else the env's)."""
+    n = (doc or {}).get("max_parallel")
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        return n
+    cfg = config()
+    return HOSTED_PARALLEL if cfg and hosted(cfg.provider) else LOCAL_PARALLEL
+
+
+_slots = _Slots(LOCAL_PARALLEL)
+
 
 def use(doc: dict[str, Any] | None) -> None:
     """Make ``doc`` (the connection row) the one :func:`config` reads, and
     forget what was learned about the previous one."""
-    global _stored
+    global _stored, _slots
     _stored = doc
     _model_cache.clear()
     _probe_cache.clear()
     _probe_until.clear()
+    _probe_at.clear()
+    _probe_locks.clear()
     _chat_cache.clear()
     _no_temperature.clear()
-    # The old models' own HTTP clients: closed, not left to the collector.
-    old, _http_clients[:] = [*_http_clients], []
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return
-    for c in old:
-        loop.create_task(c.aclose())
+    old, _slots = _slots, _Slots(_parallel(doc))
+    old.retire()
 
 
-def from_doc(doc: dict[str, Any]) -> LlmConfig | None:
-    """A complete connection, or None. Pure."""
+def from_doc(doc: dict[str, Any], *, need_model: bool = True) -> LlmConfig | None:
+    """A complete connection, or None. ``need_model=False``: enough to ask
+    a hosted provider what models it offers. Pure."""
     provider = str(doc.get("provider") or "").strip()
     if provider not in PROVIDERS:
         return None
@@ -167,7 +336,7 @@ def from_doc(doc: dict[str, Any]) -> LlmConfig | None:
     model = str(doc.get("model") or "").strip()
     if spec["address"] and not (base or spec.get("default_address")):
         return None
-    if not spec["address"] and not model:
+    if need_model and not spec["address"] and not model:
         return None
     return LlmConfig(
         provider=provider,
@@ -250,10 +419,6 @@ def _note_temperature(cfg: "LlmConfig", model: str, e: Exception) -> None:
         raise _NoTemperature from e
 
 
-#: HTTP clients made for cached models, closed by :func:`use`.
-_http_clients: list[httpx.AsyncClient] = []
-
-
 def _build(cfg: LlmConfig, model: str, temperature: float | None, max_tokens: int):
     from langchain.chat_models import init_chat_model
 
@@ -267,7 +432,7 @@ def _build(cfg: LlmConfig, model: str, temperature: float | None, max_tokens: in
         kw["api_key"] = cfg.api_key or ("none" if cfg.base_url else None)
         if cfg.ca_bundle:
             kw["http_async_client"] = _http(cfg, 120)
-            _http_clients.append(kw["http_async_client"])
+            _slots.clients.append(kw["http_async_client"])
         if kw["api_key"] is None:
             del kw["api_key"]
     elif lc == "anthropic":
@@ -401,6 +566,12 @@ def _probe_image() -> bytes:
 
 _probe_cache: dict[tuple[LlmConfig, str], dict[str, Any]] = {}
 _probe_until: dict[tuple[LlmConfig, str], float] = {}
+#: When each verdict was reached: a ``fresh`` ask that waited on another's
+#: probe takes its answer.
+_probe_at: dict[tuple[LlmConfig, str], float] = {}
+#: One probe at a time per connection and model: a cold cache under several
+#: requests sends one image, not one each.
+_probe_locks: dict[tuple[LlmConfig, str], asyncio.Lock] = {}
 #: How long a probe that failed without a clear answer counts as text only.
 _PROBE_RETRY_SECONDS = 600
 
@@ -411,10 +582,31 @@ async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
     red square with a blue circle: a rejected image or a wrong answer is
     text only."""
     model = await model_id(cfg)
-    until = float("inf")
     key = (cfg, model)
-    if not fresh and key in _probe_cache and time.time() < _probe_until.get(key, 0):
-        return _probe_cache[key]
+    asked = time.monotonic()
+
+    def hit() -> dict[str, Any] | None:
+        if key in _probe_cache and time.time() < _probe_until.get(key, 0):
+            if not fresh or _probe_at.get(key, 0) >= asked:
+                return _probe_cache[key]
+        return None
+
+    if (got := hit()) is not None:
+        return got
+    lock = _probe_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        if (got := hit()) is not None:
+            return got
+        # Shared by whoever waits on the lock, foreground callers too.
+        token = _background.set(False)
+        try:
+            return await _probe(cfg, model, key)
+        finally:
+            _background.reset(token)
+
+
+async def _probe(cfg: LlmConfig, model: str, key: tuple) -> dict[str, Any]:
+    until = float("inf")
     profile = (
         getattr(chat_model(cfg, model, temperature=0, max_tokens=60), "profile", None)
         or {}
@@ -467,6 +659,7 @@ async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
     got = {"model": model, "provider": cfg.provider, "vision": vision}
     _probe_cache[key] = got
     _probe_until[key] = until
+    _probe_at[key] = time.monotonic()
     return got
 
 
@@ -569,6 +762,15 @@ async def chat_json(
 
 
 async def _chat_json(cfg, mid, messages, schema, hint, name, max_tokens, temperature):
+    with _slots.pinned() as slots:
+        return await _chat_json_on(
+            slots, cfg, mid, messages, schema, hint, name, max_tokens, temperature
+        )
+
+
+async def _chat_json_on(
+    slots, cfg, mid, messages, schema, hint, name, max_tokens, temperature
+):
     model = chat_model(cfg, mid, temperature=temperature, max_tokens=max_tokens)
     msgs = _with_note(
         _messages(messages), f"\nReply with JSON only, in this shape: {hint}"
@@ -577,14 +779,15 @@ async def _chat_json(cfg, mid, messages, schema, hint, name, max_tokens, tempera
     err: Exception | None = None
     for method in _METHODS[cfg.provider]:
         try:
-            if method is None:
-                raw = await model.ainvoke(msgs)
-                parsed = None
-            else:
-                got = await model.with_structured_output(
-                    titled, method=method, include_raw=True
-                ).ainvoke(msgs)
-                raw, parsed = got.get("raw"), got.get("parsed")
+            async with slots.slot():
+                if method is None:
+                    raw = await model.ainvoke(msgs)
+                    parsed = None
+                else:
+                    got = await model.with_structured_output(
+                        titled, method=method, include_raw=True
+                    ).ainvoke(msgs)
+                    raw, parsed = got.get("raw"), got.get("parsed")
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -623,6 +826,15 @@ async def run_tools(
     and whether the server took tools at all: one that rejects them (400)
     gets the conversation back untouched, for the caller to go on without."""
     mid = await model_id(cfg)
+    with _slots.pinned() as slots:
+        return await _run_tools_on(
+            slots, cfg, mid, messages, tools, call, max_rounds, max_tokens, temperature
+        )
+
+
+async def _run_tools_on(
+    slots, cfg, mid, messages, tools, call, max_rounds, max_tokens, temperature
+):
     msgs = _messages(messages)
     bound = None
     rounds = 0
@@ -631,7 +843,8 @@ async def run_tools(
             model = chat_model(cfg, mid, temperature=temperature, max_tokens=max_tokens)
             bound = model.bind_tools(tools, tool_choice="auto")
         try:
-            ai = await bound.ainvoke(msgs)
+            async with slots.slot():
+                ai = await bound.ainvoke(msgs)
         except asyncio.CancelledError:
             raise
         except Exception as e:

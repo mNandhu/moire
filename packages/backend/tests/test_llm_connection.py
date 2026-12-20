@@ -372,13 +372,51 @@ async def test_a_model_that_refuses_a_temperature_is_asked_without(monkeypatch):
     client.use(None)
 
 
-def test_a_row_from_before_profiles_is_its_one_profile():
-    row = connection.shape({"provider": "openai", "model": "m", "api_key": "k"})
-    assert row["active"] == "default" and row["model"] == ""
-    assert [(p["name"], p["model"], p["api_key"]) for p in row["profiles"]] == [
-        ("Default", "m", "k")
-    ]
+def test_no_row_is_no_profiles():
     assert connection.shape(None) == {"active": "", "model": "", "profiles": []}
+
+
+@pytest.mark.asyncio
+async def test_removing_a_new_profile_goes_back_to_the_one_in_use(client):
+    home = {"provider": "openai_compatible", "base_url": "http://a/v1", "model": "one"}
+    await client.put("/llm/connection", json={**home, "name": "home"})
+    first = (await client.get("/llm/connection")).json()
+    await client.put("/llm/connection/active", json={"id": first["id"], "model": "two"})
+    work = (await client.post("/llm/connection/profiles", json={"name": "w"})).json()
+    assert work["in_use"] == first["id"] and work["in_use_model"] == "two"
+    r = (await client.delete(f"/llm/connection/profiles/{work['active']}")).json()
+    assert r["active"] == first["id"] and r["in_use"] == first["id"]
+    assert r["current_model"] == "two" and llm.config().model == "two"
+
+
+@pytest.mark.asyncio
+async def test_removing_the_fallback_leaves_nothing_in_use(client):
+    home = {"provider": "openai_compatible", "base_url": "http://a/v1", "model": "one"}
+    await client.put("/llm/connection", json={**home, "name": "home"})
+    first = (await client.get("/llm/connection")).json()
+    await client.post("/llm/connection/profiles", json={"name": "w"})
+    r = (await client.delete(f"/llm/connection/profiles/{first['id']}")).json()
+    assert r["in_use"] == "" and "fallback" not in await connection.read()
+
+
+@pytest.mark.asyncio
+async def test_max_parallel_is_kept_until_dropped(client):
+    body = {"provider": "openai_compatible", "base_url": "http://a/v1", "model": "m"}
+    saved = (
+        await client.put("/llm/connection", json={**body, "max_parallel": 3})
+    ).json()
+    assert saved["max_parallel"] == 3 and llm._slots.size == 3
+    # The Settings form doesn't send it: a save keeps it.
+    saved = (await client.put("/llm/connection", json=body)).json()
+    assert saved["max_parallel"] == 3 and llm._slots.size == 3
+    saved = (
+        await client.put("/llm/connection", json={**body, "max_parallel": 0})
+    ).json()
+    assert saved["max_parallel"] is None and llm._slots.size == llm.LOCAL_PARALLEL
+    r = await client.put("/llm/connection", json={**body, "max_parallel": 9})
+    assert r.status_code == 422
+    assert connection.clean({"max_parallel": 50}, {})["max_parallel"] == 8
+    assert "max_parallel" not in connection.clean({"max_parallel": "4"}, {})
 
 
 @pytest.mark.asyncio

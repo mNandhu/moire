@@ -21,12 +21,22 @@ MASK = "••••"
 #: ``ca_bundle``: a CA certificate to trust, as PEM text or a file's path.
 FIELDS = ("provider", "model", "base_url", "api_key", "ca_bundle")
 MAX_PROFILES = 20
+#: Bounds on a profile's ``max_parallel`` (model calls at once; unset: the
+#: client's default for a local server or a hosted API).
+MAX_PARALLEL = 8
+
+
+def _parallel(v: Any) -> int | None:
+    if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
+        return None
+    return min(v, MAX_PARALLEL)
 
 
 def clean(patch: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
     """The profile's fields after ``patch``: known fields only, trimmed. The
     mask keeps the stored key, but only for the same provider at the same
-    address: the key is never sent anywhere it wasn't saved for. Pure."""
+    address: the key is never sent anywhere it wasn't saved for.
+    ``max_parallel``: None keeps the stored one, 0 drops it. Pure."""
     doc = {k: str(current.get(k) or "") for k in FIELDS}
     masked = False
     for k in FIELDS:
@@ -46,6 +56,9 @@ def clean(patch: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
         doc["api_key"] = ""
     if doc["provider"] and doc["provider"] not in client.PROVIDERS:
         doc["provider"] = ""
+    given = patch.get("max_parallel")
+    if n := _parallel(current.get("max_parallel") if given is None else given):
+        doc["max_parallel"] = n
     return doc
 
 
@@ -58,18 +71,9 @@ def _profile(raw: dict[str, Any], n: int) -> dict[str, Any]:
 
 
 def shape(raw: dict[str, Any] | None) -> dict[str, Any]:
-    """The row as ``{active, profiles}``. A row from before profiles (one
-    connection's fields) becomes its one profile. Pure."""
+    """The row as ``{active, model, profiles}`` (and the fallback, while
+    there is one). Pure."""
     raw = raw or {}
-    if "profiles" not in raw:
-        raw = (
-            {
-                "active": "default",
-                "profiles": [{"id": "default", "name": "Default", **raw}],
-            }
-            if raw.get("provider")
-            else {}
-        )
     profiles = [
         _profile(p, i + 1)
         for i, p in enumerate(raw.get("profiles") or [])
@@ -116,6 +120,7 @@ def public(doc: dict[str, Any]) -> dict[str, Any]:
     return {
         **{k: doc.get(k) or "" for k in FIELDS},
         "api_key": MASK if doc.get("api_key") else "",
+        "max_parallel": doc.get("max_parallel"),
     }
 
 
@@ -165,11 +170,6 @@ async def read() -> dict[str, Any]:
     return shape(await app_settings.read(ROW_ID))
 
 
-async def get() -> dict[str, Any]:
-    """The active profile's fields; all empty with none."""
-    return clean({}, active_of(await read()) or {})
-
-
 async def _write(row: dict[str, Any]) -> dict[str, Any]:
     await app_settings.write(ROW_ID, row)
     client.use(in_use(row))
@@ -194,7 +194,8 @@ async def update(patch: dict[str, Any], name: str | None = None) -> dict[str, An
     if doc["provider"] and client.from_doc(doc) is None:
         raise Incomplete("The connection needs a model or an address")
     nxt = {
-        **cur,
+        # ``doc`` has the profile's ``max_parallel`` already, or none.
+        **{k: v for k, v in cur.items() if k != "max_parallel"},
         **doc,
         **({"name": name.strip()[:60]} if name and name.strip() else {}),
     }
@@ -253,20 +254,37 @@ async def rename(pid: str, name: str) -> dict[str, Any]:
 
 
 async def remove(pid: str) -> dict[str, Any]:
-    """Drop a profile; removing the one in use switches to the first left."""
+    """Drop a profile. Removing the active one switches to its fallback
+    when that is the one in use (with the model it ran), else to the first
+    left."""
     row = await read()
     profiles = [p for p in row["profiles"] if p["id"] != pid]
     if len(profiles) == len(row["profiles"]):
         raise KeyError(pid)
     if row["active"] != pid:
+        if row.get("fallback") == pid:
+            row = {k: v for k, v in row.items() if not k.startswith("fallback")}
         return await _write({**row, "profiles": profiles})
+    if row.get("fallback"):
+        return await _write(
+            {
+                "active": row["fallback"],
+                "model": row.get("fallback_model", ""),
+                "profiles": profiles,
+            }
+        )
     active = profiles[0]["id"] if profiles else ""
     return await _write({"active": active, "model": "", "profiles": profiles})
 
 
-async def draft(patch: dict[str, Any], pid: str = "") -> client.LlmConfig | None:
+async def draft(
+    patch: dict[str, Any], pid: str = "", *, need_model: bool = True
+) -> client.LlmConfig | None:
     """The connection a form would save, without saving it: to list models
-    and test before Save. ``pid``: over that saved profile, not the active."""
+    and test before Save. ``pid``: over that saved profile, not the active.
+    ``need_model=False``: enough to list a provider's models."""
     row = await read()
     base = next((p for p in row["profiles"] if p["id"] == pid), None) if pid else None
-    return client.from_doc(clean(patch, base or active_of(row) or {}))
+    return client.from_doc(
+        clean(patch, base or active_of(row) or {}), need_model=need_model
+    )

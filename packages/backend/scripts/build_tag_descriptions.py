@@ -19,7 +19,7 @@ Every row records its ``source``:
 The wiki dump is the HF dataset ``dartags/danbooru-wiki-2609`` (one parquet
 file), read with pyarrow, which the app doesn't need, hence ``--with``::
 
-    export LLM_BASE_URL=https://example.com/v1   # optional: LLM_API_KEY, LLM_MODEL
+    export LLM_BASE_URL=https://example.com/v1   # or LLM_PROVIDER, LLM_MODEL, LLM_API_KEY
     uv --directory packages/backend run --with pyarrow \\
         python scripts/build_tag_descriptions.py \\
         --db ../../data/moire.db \\
@@ -29,10 +29,11 @@ file), read with pyarrow, which the app doesn't need, hence ``--with``::
 
     ... build_tag_descriptions.py --report   # confidence per source, samples
 
-Any OpenAI-compatible chat completions server works if it honours
-``response_format: json_schema`` (structured output). Its address and key
-come from the environment only; ``LLM_MODEL`` defaults to the first model the
-server lists.
+The model is asked through the app's own LLM client
+(:mod:`moire.services.llm.client`), so any provider it supports works. The
+connection comes from the environment (``LLM_PROVIDER``, ``LLM_MODEL``,
+``LLM_BASE_URL``, ``LLM_API_KEY``, ``LLM_CA_BUNDLE``, or the same keys in
+``.env``); without ``LLM_MODEL`` a server's first listed model is used.
 
 Results append to ``--out`` (JSONL, gitignored cache dir), one row per tag, so
 a re-run only asks for what is missing.
@@ -44,8 +45,8 @@ import argparse
 import ast
 import asyncio
 import csv
+import dataclasses
 import json
-import os
 import random
 import re
 import sqlite3
@@ -53,14 +54,13 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import httpx
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from moire.services.tags import (
+from moire.services.llm import client as llm  # noqa: E402
+from moire.services.tags import (  # noqa: E402
     danbooru as danbooru_tags,
     descriptions as tag_descriptions,
-)  # noqa: E402
+)
 
 CACHE = Path(__file__).resolve().parents[1] / ".tag-desc-cache"
 EXPORT = Path(__file__).resolve().parents[1] / "src/moire/data/tag_descriptions.json"
@@ -70,7 +70,7 @@ WIKI_CHARS = 600
 WIKI_BATCH = 20
 NAME_BATCH = 30
 # Requests in flight. A server that batches requests gets faster with more,
-# up to where its KV cache fills; raise it with --concurrency to suit.
+# up to where its KV cache fills; change it with --concurrency to suit.
 CONCURRENCY = 8
 CONTROLS = 20
 
@@ -140,6 +140,10 @@ SCHEMA = {
     "required": ["items"],
     "additionalProperties": False,
 }
+HINT = (
+    '{"items": [{"tag": "...", "known": true, "confidence": 1, '
+    '"description": "...", "kind": "..."}]}'
+)
 
 
 # --- wiki -------------------------------------------------------------------
@@ -304,24 +308,23 @@ def row_key(row: dict) -> str:
 
 
 class Endpoint:
-    def __init__(self) -> None:
-        url = os.environ.get("LLM_BASE_URL", "").rstrip("/")
-        if not url:
+    """The configured connection, through the app's LLM client."""
+
+    def __init__(self, concurrency: int) -> None:
+        cfg = llm.config()
+        if cfg is None:
             raise SystemExit(
-                "set LLM_BASE_URL to the server's OpenAI-compatible base URL (…/v1)"
+                "set LLM_BASE_URL (an OpenAI-compatible server's base URL, .../v1) "
+                "or LLM_PROVIDER and LLM_MODEL"
             )
-        headers = {}
-        if key := os.environ.get("LLM_API_KEY"):
-            headers["Authorization"] = f"Bearer {key}"
-        self.url = url
-        self.client = httpx.AsyncClient(headers=headers, timeout=180)
-        self.model = os.environ.get("LLM_MODEL", "")
+        # The client runs one call at a time on a local server; a server
+        # that batches requests gets faster with more.
+        llm.use({**dataclasses.asdict(cfg), "max_parallel": concurrency})
+        self.cfg = cfg
+        self.model = cfg.model
 
     async def resolve_model(self) -> str:
-        if not self.model:
-            r = await self.client.get(f"{self.url}/models")
-            r.raise_for_status()
-            self.model = r.json()["data"][0]["id"]
+        self.model = await llm.model_id(self.cfg)
         return self.model
 
     async def describe(self, batch: list[dict]) -> list[dict] | None:
@@ -332,35 +335,46 @@ class Endpoint:
             if j["wiki"]:
                 item["wiki"] = j["wiki"]
             lines.append(item)
-        body = {
-            "model": self.model,
-            "temperature": 0,
-            "max_tokens": 90 * len(batch) + 200,
-            "messages": [
-                {"role": "system", "content": SYSTEM},
-                {"role": "user", "content": json.dumps(lines, ensure_ascii=False)},
-            ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "tag_descriptions",
-                    "schema": SCHEMA,
-                    "strict": True,
-                },
-            },
-        }
+        messages = [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": json.dumps(lines, ensure_ascii=False)},
+        ]
         for attempt in range(3):
             try:
-                r = await self.client.post(f"{self.url}/chat/completions", json=body)
-                r.raise_for_status()
-                content = r.json()["choices"][0]["message"]["content"]
-                return json.loads(content)["items"]
-            except (httpx.HTTPError, KeyError, ValueError) as e:
+                got = await llm.chat_json(
+                    self.cfg,
+                    messages,
+                    schema=SCHEMA,
+                    hint=HINT,
+                    name="tag_descriptions",
+                    max_tokens=90 * len(batch) + 200,
+                    temperature=0,
+                )
+                items = got.get("items")
+                if not isinstance(items, list):
+                    raise llm.LlmError("The reply has no items")
+                return items
+            except llm.LlmError as e:
                 if attempt == 2:
-                    print(f"  batch of {len(batch)} failed: {e!r}", file=sys.stderr)
+                    print(f"  batch of {len(batch)} failed: {e}", file=sys.stderr)
                     return None
                 await asyncio.sleep(2 * (attempt + 1))
         return None
+
+
+def _item(i: object) -> dict | None:
+    """A reply item in the schema's shape, else None (a plain-text reply
+    isn't held to the schema)."""
+    if not isinstance(i, dict):
+        return None
+    ok = (
+        isinstance(i.get("tag"), str)
+        and isinstance(i.get("known"), bool)
+        and isinstance(i.get("confidence"), int)
+        and isinstance(i.get("description"), str)
+        and i.get("kind") in KINDS
+    )
+    return i if ok else None
 
 
 _DASH = re.compile(r"\s*[\u2014\u2013]\s*")
@@ -377,7 +391,7 @@ async def run_batch(ep: Endpoint, batch: list[dict], sink) -> None:
         # The server failed, not the answer: splitting would only multiply the
         # requests. A re-run asks for these again.
         return
-    by_tag = {i.get("tag"): i for i in items if isinstance(i, dict)}
+    by_tag = {i["tag"]: i for i in map(_item, items) if i is not None}
     missed = []
     for j in batch:
         i = by_tag.get(j["tag"])
@@ -429,7 +443,7 @@ async def generate(jobs: list[dict], out: Path, concurrency: int) -> None:
     print(f"{len(jobs)} tags, {len(done)} done, {len(todo)} to ask")
     if not todo:
         return
-    ep = Endpoint()
+    ep = Endpoint(concurrency)
     print(f"model: {await ep.resolve_model()}")
 
     batches = []
@@ -456,7 +470,6 @@ async def generate(jobs: list[dict], out: Path, concurrency: int) -> None:
                 print(f"  {count}/{len(todo)}", end="\r", flush=True)
 
         await asyncio.gather(*(one(b) for b in batches))
-    await ep.client.aclose()
     print(f"\nwrote {count} rows to {out}")
 
 
