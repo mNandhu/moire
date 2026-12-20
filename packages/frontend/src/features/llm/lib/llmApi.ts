@@ -7,7 +7,7 @@ export type LlmStatus =
   | { configured: true; ok: false; error: string }
   | { configured: true; ok: true; model: string; vision: boolean };
 
-export type Verdict = "tagger_missed" | "partial" | "absent";
+type Verdict = "tagger_missed" | "partial" | "absent";
 
 export interface Feedback {
   image_id: string;
@@ -24,7 +24,7 @@ export interface Feedback {
   matched: string[];
 }
 
-export type TermStatus = "known" | "library" | "fixed" | "unknown";
+type TermStatus = "known" | "library" | "fixed" | "unknown";
 export interface Term { tag: string; status: TermStatus; from?: string }
 export interface Written {
   title: string;
@@ -43,6 +43,66 @@ export function useLlmStatus() {
   return useQuery({
     queryKey: ["llm", "status"],
     queryFn: () => api<LlmStatus>("/api/v1/llm/status"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export interface LlmProvider {
+  id: string;
+  label: string;
+  key: "required" | "optional" | "none";
+  /** Asks for a server address (a self-hosted server). */
+  address: boolean;
+  default_address: string;
+  installed: boolean;
+  package: string;
+}
+export interface LlmConnection {
+  provider: string;
+  model: string;
+  base_url: string;
+  /** Masked (KEY_MASK) when one is stored: sending the mask back keeps it. */
+  api_key: string;
+  ca_bundle: string;
+}
+/** The stored connection, the providers to pick from, and whether the
+ * environment's connection is the one in use (nothing saved yet). */
+type ConnectionInfo = LlmConnection & { providers: LlmProvider[]; env: boolean };
+
+export const KEY_MASK = "••••";
+const CONNECTION_KEY = ["llm", "connection"];
+
+export function useLlmConnection() {
+  return useQuery({ queryKey: CONNECTION_KEY, queryFn: () => api<ConnectionInfo>("/api/v1/llm/connection") });
+}
+
+/** Saves the connection (when given), then tests it with a fresh probe.
+ * Resolves to what was saved, if anything, and the status. */
+export function useConnectLlm() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: LlmConnection | null) => {
+      let saved: LlmConnection | null = null;
+      if (body) {
+        saved = await apiJson<LlmConnection>("/api/v1/llm/connection", "PUT", body);
+        await qc.invalidateQueries({ queryKey: CONNECTION_KEY });
+      }
+      const status = await api<LlmStatus>("/api/v1/llm/status?fresh=true");
+      qc.setQueryData(["llm", "status"], status);
+      return { saved, status };
+    },
+  });
+}
+
+/** The models the form's (unsaved) provider offers. */
+export function useLlmModels(form: LlmConnection, enabled: boolean) {
+  const { provider, base_url, api_key, ca_bundle } = form;
+  return useQuery({
+    queryKey: ["llm", "models", provider, base_url, api_key, ca_bundle],
+    queryFn: () =>
+      apiJson<{ models: string[] }>("/api/v1/llm/models", "POST", { provider, base_url, api_key, ca_bundle }),
+    enabled,
+    retry: false,
     staleTime: 5 * 60_000,
   });
 }
@@ -126,9 +186,13 @@ export function useSaveLlmSettings() {
   });
 }
 
+/** The draft's checkpoint, else its Generator (the server reads its default):
+ * what the prompt is written for. */
+type Target = { checkpoint?: string | null; workflow?: string };
+
 export function useWritePrompt() {
   return useMutation({
-    mutationFn: (body: { text: string; reference_id?: string; current?: string; variants?: number; image_id?: string; characters?: string[] }) =>
+    mutationFn: (body: Target & { text: string; reference_id?: string; current?: string; variants?: number; image_id?: string; characters?: string[] }) =>
       apiJson<WriteResult>("/api/v1/llm/write", "POST", body),
   });
 }
@@ -141,7 +205,7 @@ export function termsText(terms: readonly Term[]): string {
 
 export function useEditPrompt() {
   return useMutation({
-    mutationFn: (body: { text: string; reference_id?: string; current: string; tags: string[]; negative_tags: string[]; layers: string; characters: string[]; variants: number }) =>
+    mutationFn: (body: Target & { text: string; reference_id?: string; current: string; tags: string[]; negative_tags: string[]; layers: string; characters: string[]; variants: number }) =>
       apiJson<{ variants: { changes: import("./promptChanges").Change[]; negative?: import("./promptChanges").Change[]; characters: string[]; reason?: string }[] }>("/api/v1/llm/edit", "POST", body),
   });
 }

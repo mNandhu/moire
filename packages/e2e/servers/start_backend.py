@@ -161,6 +161,11 @@ def main() -> None:
         "MODEL_CACHE_DIR": str(model_cache()),
         "WATCH_ENABLED_DEFAULT": "false",
         "LOG_TO_FILE": "false",
+        # No model server in the sandbox, whatever the shell has set.
+        **{
+            f"LLM_{k}": ""
+            for k in ("PROVIDER", "BASE_URL", "MODEL", "API_KEY", "CA_BUNDLE")
+        },
     }
     args = [sys.executable, "-m", "uvicorn", "moire.main:app"]
     args += ["--host", "127.0.0.1", "--port", PORT]

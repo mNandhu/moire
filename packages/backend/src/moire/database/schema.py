@@ -574,6 +574,23 @@ generation_outputs = sa.Table(
     sa.Column("image_id", _BINARY, nullable=False),
 )
 
+# The LLM's last check of an image (services/llm/feedback.py): the result as the
+# API returns it. Its per-tag verdicts also teach services/llm/strengths.py
+# what a checkpoint draws that the tagger can't see.
+llm_feedback = sa.Table(
+    "llm_feedback",
+    metadata,
+    sa.Column(
+        "image_id",
+        _BINARY,
+        sa.ForeignKey("images._id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("model", sa.Text, nullable=False),
+    sa.Column("at", sa.Float, nullable=False),
+    sa.Column("result", sa.JSON, nullable=False),
+)
+
 
 # --- Indexes ------------------------------------------------------------------
 # Feed orders (services/images/feed.SORTS). Each expression must match the

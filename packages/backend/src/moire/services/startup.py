@@ -27,6 +27,7 @@ from .generate.jobs import get_generation_manager
 from .metadata import derive_worker
 from .library.storage_fs import ensure_thumb_root
 from .update_check import checker as update_checker
+from .llm import connection as llm_connection
 
 logger = logging.getLogger("moire")
 
@@ -59,6 +60,11 @@ async def start() -> None:
     await anyio.to_thread.run_sync(tag_sensitivity.sync_levels)  # type: ignore[attr-defined]
     # Ensure the thumbnail root dir exists (run off the event loop)
     await anyio.to_thread.run_sync(ensure_thumb_root)  # type: ignore[attr-defined]
+    # The saved LLM connection (Settings > LLM), over the environment's.
+    try:
+        await llm_connection.load()
+    except Exception:
+        logger.exception("Failed to load the LLM connection")
     await _start_ai()
     await _start_watchers()
     # ComfyUI generation: reconnects and reconciles unfinished requests in the

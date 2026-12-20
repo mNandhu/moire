@@ -151,15 +151,18 @@ export function DescribeBox({
   const negativeTags = editing ? promptTerms([form.negativePreset?.text, form.negative].filter(Boolean).join(", "))
     .filter((term) => term.kind === "tag").map((term) => term.name) : [];
   const stale = JSON.stringify(negativeTags) !== JSON.stringify(patch.variables?.negative_tags) || patch.variables?.reference_id !== reference || patch.variables?.current !== prompt || patch.variables?.layers !== context?.layers ||
-    JSON.stringify(patch.variables?.characters) !== JSON.stringify(form.characters);
+    JSON.stringify(patch.variables?.characters) !== JSON.stringify(form.characters) ||
+    patch.variables?.checkpoint !== form.checkpoint || patch.variables?.workflow !== form.workflow;
+  const target = { checkpoint: form.checkpoint, workflow: form.workflow };
   const submit = (variants: number) => {
     if (!text.trim() || request.isPending) return;
     if (context) {
       setExpanded(null);
-      patch.mutate({ ...context, negative_tags: negativeTags, reference_id: reference, characters: form.characters, text: text.trim(), variants });
+      patch.mutate({ ...context, ...target, negative_tags: negativeTags, reference_id: reference, characters: form.characters, text: text.trim(), variants });
       return;
     }
     write.mutate({
+      ...target,
       text: text.trim(),
       current: (remix || reference) && prompt.trim() ? prompt : undefined,
       reference_id: reference,

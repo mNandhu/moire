@@ -1,6 +1,6 @@
 # LLM integration plan
 
-Status: POC built on `feat/llm-poc` (2026-12-19), feedback tab, character tools and remix by description added the same day. Measured against a real library and a local OpenAI-compatible server running a vision model. Decisions marked **open** wait for the user. The rest is decided by the POC numbers below.
+Status: POC built on `feat/llm-poc` (2026-12-19), feedback tab, character tools and remix by description added the same day. Evaluated and given per-checkpoint learning on `feature/llm` (2026-12-20, see Evaluation and Checkpoint strengths). Measured against a real library and a self-hosted Gemma 4 vision model (see Evaluation). Decisions marked **open** wait for the user. The rest is decided by the POC numbers below.
 
 ## Goal
 
@@ -26,19 +26,101 @@ Status: POC built on `feat/llm-poc` (2026-12-19), feedback tab, character tools 
 
 Side finding, unrelated to the LLM: 785 images from Moiré's own runs carry prompt text like `\(shallow depth of field:1.4\)`. The composer escaped a weighted term, so ComfyUI read the brackets as literal text instead of a weight.
 
+## Evaluation (2026-12-20)
+
+Three bench scripts grade the LLM's answers on a snapshot of the library (`bench/llm/`, usage in `bench/README.md`). All three call the app's own code, so they measure what the app asks. Raw results hold tag and checkpoint names and stay under `local-setup/`. Numbers below are from one local vision model. Checkpoints are named by size rank only.
+
+**Which model.** Every number below is from Gemma 4 reading images through its own vision encoder, self-hosted. It is free and local, so it is the floor for what Moiré can expect, not a measure of what current hosted models do with images. The weak spots below (framing, pose and scene verdicts, decoys called present) are this model's, and the scripts are there to measure a stronger one the same way: point the connection at it and rerun them.
+
+### Feedback verdicts (`feedback_eval.py`)
+
+Each check plants 8 tags in the "missed" list with a known answer:
+- 4 the tagger scores at least 0.85 (present);
+- 2 sibling decoys sharing a suffix with a present tag (`red_hair` beside `blonde_hair`);
+- 2 plausible decoys common in the library's prompts.
+
+Both kinds of decoy score at most 0.01. All 8 are appended to the prompt, as a prompted tag would be. 114 images were checked across the 6 biggest checkpoints.
+
+Ablations ran on the first 40 images and repeats on the first 25, so each is set against the app's own run on the same images:
+
+| Images | Condition | Present tags recognised | Absent tags called there | Accuracy |
+|---|---|---|---|---|
+| All 114 | As the app asks | 96% | 20% | 88% |
+| First 40 | As the app asks | 97% | 18.5% | 89% |
+| First 40 | No image (`blind`) | 94% | 32.5% | 81% |
+| First 40 | No TAGGER SAW list (`noseen`) | 96% | 17% | 89% |
+| First 25 | As the app asks | 99% | 14% | 92% |
+| First 25 | Same check again (`repeat`) | 99% | 15% | 92%, with 95.5% of verdicts identical |
+
+Shares are of the tags given a verdict. On 8.6% of planted present tags (39 of 456) the model gave no verdict at all. The feedback result lists those as unchecked.
+
+- **"Not drawn" is trustworthy:** only 3.5% of present tags got it.
+- **"There after all" leans on the prompt.** On the same 40 images, the image cuts false "there" from 32.5% to 18.5%, so vision does the work only in part.
+- **The TAGGER SAW list doesn't help here:** without it, false "there" was 17%, against 18.5% with it. The earlier POC result (0 of 60 decoys called present) used absurd decoys that weren't in the prompt; plausible prompted decoys are the real case.
+- **By facet** (absent tags called there): clothing 6%, looks 21%, poses 23%, settings 28%, framing 54%. Framing (`close-up`, `upper_body`) and shades of hair or age are judgment calls where the tagger's 0.01 is debatable as truth, so part of the 20% is the yardstick. Clothing and objects are where verdicts can be taken at their word.
+- **A stricter wording** ("the prompt is not evidence; use partial for matters of degree") made it worse on the same 60 images: 23% against 18%. The shipped wording stays.
+- **Prompt fixes:** 99.5% of the suggested fix tags are grounded.
+- **Latency:** 3.5 s median per check, 4.6 s at the 95th percentile.
+
+### Checkpoint strengths (`strengths_eval.py`, no LLM)
+
+Each checkpoint's images were split into thirds by time. Every checkpoint with at least 60 images is reported.
+- **Choosing the shrinkage prior:** train on the first third, score on the second. The grid was 2 to 20 trials, toward the tag's library-wide rate or toward halfway between it and 0.5.
+- **Everything below:** train on the first two thirds, score on the last. The choice never saw it.
+- **Score:** log loss on whether the tagger sees each prompted tag. Lower is better.
+
+| Checkpoint (images) | One rate | Tag's rate everywhere | Checkpoint's raw rate | App (`Strengths.rate`) | Rank order kept (Spearman, tags) |
+|---|---|---|---|---|---|
+| 1, anime (952) | 0.746 | 0.337 | 0.334 | 0.339 | 0.87 (143) |
+| 2, anime (321) | 0.571 | 0.433 | 0.431 | 0.419 | 0.27 (125) |
+| 3, older anime base (317) | 0.777 | 0.820 | 0.732 | **0.674** | 0.74 (76) |
+| 4, photo (173) | 0.657 | 0.463 | 0.386 | 0.386 | 0.74 (34) |
+| 5, anime (172) | 0.591 | 0.533 | 0.556 | **0.515** | 0.08 (60) |
+| 6, anime (109) | 0.582 | 0.462 | 0.483 | 0.470 | 0.62 (36) |
+| 7, anime (66) | 1.023 | 0.317 | 0.306 | 0.304 | (8 tags) |
+| **All, per trial** | 0.687 | 0.465 | 0.448 | **0.434** | |
+
+- **Which prior:**
+  - The validation split picked 5 trials toward the halfway point.
+  - The app uses 10 trials toward the halfway point, which was chosen earlier on an older two-way split.
+  - On the unseen last third they differ by 0.003 (0.434 for the app, 0.437 for the pick), so `PRIOR` stays at 10.
+  - Pulling all the way to the tag's library-wide rate was worse on validation at every strength. That rate is mostly the biggest checkpoint's.
+- **Where per-checkpoint learning pays:** checkpoints unlike the rest, an older base (0.67 against 0.82 for the tag-only rate) and a photo model (0.39 against 0.46). For anime checkpoints like the biggest one, the tag's library-wide rate is about as good. Most of what the counts know is which tags show at all.
+- **Rank order doesn't always hold:** two smaller anime checkpoints keep almost none of their tag order from one period to the next (Spearman 0.27 and 0.08). Their prompts changed over time, so their lists are the least trustworthy.
+- **How the profile's lists held up on the last third:**
+  - **Reliable tags:** seen in 74 to 93% of their trials on checkpoints 1 to 6, over 10 to 68 tested tags each. On checkpoint 7, its one tested reliable tag was seen in 1 of 22.
+  - **Often-left-out tags:** seen in 25% (5 tags, 65 trials), 35% (4 tags, 46), 7% (2 tags, 62) and 21% (3 tags, 19) where they were tested.
+  - On checkpoint 2 they were seen in 60% (4 tags, 25 trials): the list there is wrong as often as right.
+
+### Writer A/B (`writer_eval.py`)
+
+10 neutral requests, 3 checkpoints, 3 runs each, with and without the checkpoint's note (180 prompts). What this measures: whether the LLM follows the note, judged by the same counts the note is made from. No images were generated, by design. It shows that Moiré's learning reaches the prompt. It does not show better pictures.
+
+| | Without note | With note |
+|---|---|---|
+| Mean learned rate of the tags written (how often the tagger found them in past images) | 0.63 to 0.74 | 0.68 to 0.77 (+0.036 to +0.050) |
+| Share from the reliable list | 13 to 24% | 19 to 31% |
+| Grounded terms | 90 to 92% | 93 to 95% |
+| Requested concepts kept | 95 to 97% | 97% |
+
+- Paired by request and run, the note won 65 of 90.
+- Every run's mean with the note beat every run's mean without, on all three checkpoints.
+- The tags listed as often left out barely appear either way (1 to 3%): they show up only where a request asks for them, and the note says to keep those.
+
 ## Decisions
 
-### Provider-agnostic connection
+### Provider-agnostic connection (LangChain, 2026-12-20)
 
-- **OpenAI-compatible only.** That covers vLLM, llama.cpp's server, Ollama's `/v1`, LM Studio, and hosted gateways. A server is just a base URL, an optional key, an optional model id, and an optional CA bundle for a self-signed certificate.
-- **Picking the model.** Use `GET /models`. With no model set, take the first entry, which is the usual case for a single-model local server. With several, Settings offers a Picker.
-- **What the model can do is measured, not looked up.** `/models` has no standard capability field. OpenRouter adds `architecture.input_modalities`, Ollama has `/api/show` capabilities, and LM Studio has a `vlm` type, but none of these is portable. So Moiré sends the tiny test image on save and records `vision: true/false`, keyed by server and model.
-- **JSON recipe** (`services/llm/client.py` `chat_json`):
-  1. Send a strict `json_schema` and also write the shape out in the prompt, with placeholder values only. Real-looking example values get copied: a hand-defect example produced hand defects on every image.
-  2. If the reply is cut off or won't parse, retry with `json_object`.
-  3. Then retry with no format constraint.
-  4. Parse tolerantly: strip code fences, cut the outer `{...}`.
-  5. Never use server-specific knobs.
+The POC spoke the OpenAI API to everything. That made a hosted provider a workaround (OpenAI-compatible gateways, hand-typed base URLs) and left Settings with nothing to offer but an address box. The connection now goes through LangChain (`services/llm/client.py`):
+
+- **Providers** (`client.PROVIDERS`): OpenAI, Anthropic, Ollama and an OpenAI-compatible server (vLLM, llama.cpp, LM Studio) ship with Moiré. Google Gemini is listed but needs `langchain-google-genai` installed by hand (Settings shows it as not installed): its dependency chain (`cryptography` → `cffi`) carries a Python ≥ 3.15 marker, which forks the uv lock at 3.15, where `onnxruntime-gpu` has no Windows wheels. Limiting the lock's environments to Python < 3.15 would let it ship; left for later (2026-12-20).
+- **The chat model** comes from `init_chat_model(model, model_provider=...)`, kept per connection. A self-signed certificate goes in as the HTTP client's `verify`.
+- **The connection** is an `app_settings` row `llm_connection` (`services/llm/connection.py`): provider, model, address, key, certificate. The key is never sent back: the API returns a mask, and the mask sent back keeps the stored key. Saved, it replaces the `LLM_*` env settings, which stay as the fallback for scripts and the bench (`LLM_PROVIDER`, default `openai_compatible` when `LLM_BASE_URL` is set).
+- **Picking the model.** Settings lists what the provider offers the form's key or server (`POST /llm/models`, before saving): each SDK's model list, Ollama's `/api/tags`. A local server keeps its own order and offers "Server's default" (its first model, the usual single-model case).
+- **What the model can do.** LangChain's model profile answers `image_inputs` for known hosted models. A self-hosted model has no profile, so Moiré sends the tiny test image, as before, and records `vision: true/false` per connection.
+- **JSON recipe** (`chat_json`): `with_structured_output(..., include_raw=True)`, trying the methods each provider takes best first (`json_schema`, then `json_mode`, then none for OpenAI-style servers; tool calling for Anthropic). The shape is still also written out in the prompt with placeholder values only: real-looking example values get copied (a hand-defect example produced hand defects on every image). A cut-off or unparsable reply moves to the next method; the plain reply is parsed tolerantly (code fences stripped, outer `{...}` cut). A bad key, a missing model or no server stops at once.
+- **Tools** (`run_tools`): `bind_tools` with the OpenAI-style specs; a server that refuses tools (400 on the first round) gets the conversation back to go on without.
+- Checked against the POC's server after the move: the feedback eval on 40 images gave the same numbers (false-present 19%, accuracy 88%, no errors), and the writer and character tools ran unchanged.
 
 ### Vision or text only (answers question 4)
 
@@ -88,6 +170,26 @@ The split is still loose:
 - A favourite character's look (hair colour, ponytail) still reaches requests that don't name her.
 
 Productionizing tightens it: shot tags come only from framing and scene facets with a known level 0, and character identity tags (`character_names`) are left out of the subject tags.
+
+### Checkpoint strengths (learned, 2026-12-20)
+
+The LLM keeps nothing between calls, so it can't learn an image model's strengths. Moiré counts them and puts them in the prompt (`services/llm/strengths.py`):
+
+- **Trials:** every generated image the tagger has read, per checkpoint (`gen_model`, keyed without folder or extension). A prompted tag the tagger knows either shows up in the AI tags or doesn't.
+  - Weighted occurrences (`(tag:1.3)`) are left out.
+  - The counts are a tag view (`tag_index.cached`), rebuilt behind tag writes. Building them takes about 0.6 s on the author's library.
+- **Rate:** the checkpoint's share, shrunk 10 trials toward halfway between the tag's rate on every checkpoint and 0.5 (Evaluation).
+- **The LLM's checks feed it:** feedback results are kept (`llm_feedback`). Once a tag has 3 checks on a checkpoint, "there after all" verdicts turn tagger misses into draws (partly there counts half), giving `drawn`.
+  - Framing verdicts are skipped: about half of absent ones were called there.
+  - Also skipped: verdicts on weighted occurrences, and verdicts on tags the tagger has since seen (after a re-tag), to match the trials.
+- **Profile:**
+  - **Reliable:** drawn at least 80% of the time, over at least 8 trials. Tags every checkpoint always draws (`1girl`, `solo`) are left off.
+  - **Often left out:** at most 35%, and only when the checkpoint is to blame. Either other checkpoints draw the tag at least 30 points more often, or the LLM's checks confirm it.
+- **Where it goes:**
+  - Write and Edit take the draft's checkpoint, else its Generator's default, and add a note to the system prompt.
+  - Written terms carry `render` (rate and trials). The UI doesn't show it yet.
+  - `GET /llm/strengths?checkpoint=` returns the profile.
+- **Gap:** most ComfyUI images loaded through `LoadDiskWorkflowJSON` (about 1,900 in the author's library) record no checkpoint, so they teach nothing. Reading the loaded file's checkpoint needs an extraction change and a reprojection.
 
 ### When feedback runs (decided 2026-12-19: by hand, plus an opt-in for Generate)
 
@@ -147,21 +249,17 @@ A Describe line at the top of Generate's Prompt card.
 
 ## Productionizing
 
-0. **Settings** (`services/llm/settings.py`, an `app_settings` row `llm`):
-   - Fields: URL, key (masked by `public()`), model, CA bundle path, concurrency.
-   - The env vars stay as a fallback for scripts.
-   - Routes: `GET/PATCH /llm/settings` and `POST /llm/test`.
-   - An LLM section in the Settings registry, shaped like the ComfyUI one: Test button, model Picker, "Reads images" or "Text only".
-   - Move `scripts/build_tag_descriptions.py` onto the shared client.
+0. **Settings** (connection done 2026-12-20, see Provider-agnostic connection):
+   - Settings > LLM: provider, address, key, certificate, a model Picker fed by the provider, Save and test, "Sees images" or "Text only".
+   - Still to do: concurrency, and moving `scripts/build_tag_descriptions.py` onto the shared client.
 1. **Tests:**
    - `tests/fake_llm.py`, an OpenAI-compatible fake. It gives canned replies by schema name, can switch vision off, and can return a whitespace runaway (`finish_reason: length`) and errors.
    - Unit tests for `parse_json`, the `chat_json` fallback chain, `Grounding.status` and the taste split.
    - Router integration tests on the `client`/`seed` fixtures.
-2. **Feedback storage:**
-   - Table `llm_feedback(image_id COLLATE BINARY, input_key, model, created_at, result JSON)`.
-   - `input_key` hashes the thumbnail version, the prompt, the AI tags and `feedback.VERSION`. A changed input shows the old result as outdated, with "Ask again".
-   - Deleting an image deletes its rows.
-   - The in-memory cache goes.
+2. **Feedback storage** (done 2026-12-20):
+   - Table `llm_feedback(image_id, model, at, result JSON)`, deleted with its image. A check of an image deleted mid-run is dropped.
+   - `result.input` hashes the thumbnail version, the prompt and the AI tags. A check that no longer matches reads as none.
+   - Still to do: show such a stale result as outdated, with "Ask again", instead of hiding it.
 3. **Adherence port and the "tagger can't see" mark:** the pure win above, with a mirrored fixture.
 4. **Feedback UI** in the chosen variant; drop the other variants and the chip. e2e tests against the fake (`packages/e2e`, `docs/dev/e2e-scenarios.md`).
 5. **Fixes into Generate:** "Remix with fixes" applies the add, remove and weight edits to the remix document (`promptEdit.bumpWeight` for weights) and lists them in the "Remixing an image" strip.

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+
 import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ..services.llm import auto, client, feedback, writer
+from ..services.llm import auto, client, connection, feedback, strengths, writer
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 
 @router.get("/status")
@@ -21,6 +24,40 @@ async def status(fresh: bool = False) -> dict:
     except (client.LlmError, httpx.HTTPError) as e:
         return {"configured": True, "ok": False, "error": str(e)[:300]}
     return {"configured": True, "ok": True, **cap}
+
+
+@router.get("/connection")
+async def get_connection() -> dict:
+    return {
+        **connection.public(await connection.get()),
+        "providers": connection.providers(),
+        "env": client.config() is not None and not (await connection.get())["provider"],
+    }
+
+
+class ConnectionBody(BaseModel):
+    provider: str = Field(default="", max_length=40)
+    model: str = Field(default="", max_length=300)
+    base_url: str = Field(default="", max_length=500)
+    api_key: str = Field(default="", max_length=500)
+    ca_bundle: str = Field(default="", max_length=1000)
+
+
+@router.put("/connection")
+async def put_connection(body: ConnectionBody) -> dict:
+    return connection.public(await connection.update(body.model_dump()))
+
+
+@router.post("/models")
+async def list_models(body: ConnectionBody) -> dict:
+    """What the form's (unsaved) provider offers, for the model picker."""
+    cfg = await connection.draft({**body.model_dump(), "model": body.model or "-"})
+    if cfg is None:
+        return {"models": []}
+    try:
+        return {"models": await client.list_models(cfg)}
+    except (client.LlmError, httpx.HTTPError) as e:
+        raise _fail(e) from e
 
 
 @router.get("/settings")
@@ -47,7 +84,7 @@ def _fail(e: Exception) -> HTTPException:
 
 @router.get("/feedback/{image_id:path}")
 async def get_feedback(image_id: str) -> dict:
-    got = feedback.cached(image_id)
+    got = await feedback.cached(image_id)
     if got is None:
         raise HTTPException(404, "No feedback yet")
     return got
@@ -79,6 +116,18 @@ class WriteBody(BaseModel):
     image_id: str | None = None
     #: Characters already in Generate's Character layer.
     characters: list[str] = Field(default_factory=list, max_length=8)
+    #: The draft's checkpoint, else its Generator (whose default it runs).
+    checkpoint: str | None = Field(default=None, max_length=400)
+    workflow: str | None = Field(default=None, max_length=200)
+
+
+async def _target(checkpoint: str | None, workflow: str | None) -> str | None:
+    """The draft's checkpoint, or none: it only adds an optional note."""
+    try:
+        return await strengths.target(checkpoint, workflow)
+    except Exception:
+        log.warning("Couldn't resolve the draft's checkpoint", exc_info=True)
+        return checkpoint
 
 
 @router.post("/write")
@@ -92,6 +141,7 @@ async def write(body: WriteBody) -> dict:
             image_id=body.image_id,
             reference_id=body.reference_id,
             characters=body.characters,
+            checkpoint=await _target(body.checkpoint, body.workflow),
         )
     except (client.LlmError, httpx.HTTPError) as e:
         raise _fail(e) from e
@@ -106,11 +156,26 @@ class EditBody(BaseModel):
     tags: list[str] = Field(max_length=1000)
     layers: str = Field(max_length=16000)
     variants: int = Field(default=1, ge=1, le=3)
+    checkpoint: str | None = Field(default=None, max_length=400)
+    workflow: str | None = Field(default=None, max_length=200)
 
 
 @router.post("/edit")
 async def edit(body: EditBody) -> dict:
+    args = body.model_dump(exclude={"workflow"})
+    args["checkpoint"] = await _target(body.checkpoint, body.workflow)
     try:
-        return await writer.edit(**body.model_dump())
+        return await writer.edit(**args)
     except (client.LlmError, httpx.HTTPError) as e:
         raise _fail(e) from e
+
+
+@router.get("/strengths")
+async def checkpoint_strengths(
+    checkpoint: str | None = None, workflow: str | None = None
+) -> dict:
+    """What a checkpoint is known to draw: the profile the writer gets."""
+    name = await strengths.target(checkpoint, workflow)
+    if not name:
+        raise HTTPException(404, "No checkpoint")
+    return (await strengths.strengths()).profile(name)

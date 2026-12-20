@@ -11,13 +11,14 @@ to the Generator's own base text. Every returned term is grounded
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import re
 import time
 from typing import Any
 
 
-from . import client
+from . import client, strengths
 from .recommend import recommend
 from .creative import alternatives, open_facet
 from .tools import SPECS as TOOL_SPECS, Session
@@ -27,6 +28,8 @@ from ..tags.image_tags import find_image
 from ..tags.kinds import is_manual, is_prompt
 from ..tags import sensitivity as tag_sensitivity, sensitivity_filter
 from .vocab import MIN_POSTS, Grounding, grounding
+
+log = logging.getLogger(__name__)
 
 RULES = """You write Stable Diffusion prompts for anime checkpoints (Illustrious / Anima / Pony family) trained on Danbooru tags.
 - Only real Danbooru tags, lowercase with underscores (looking_back, rooftop, rain). Never invent compound tags like hair_shining_like_sun.
@@ -180,7 +183,10 @@ async def _one(
     user: list[dict[str, Any]],
     temperature: float,
     picked: list[str],
+    render=None,
 ) -> dict[str, Any]:
+    """One variant. ``render(tag)`` is the target checkpoint's record for a
+    tag (:meth:`.strengths.Strengths.rate`), when there is one."""
     session = Session(selected=[*picked])
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     msgs, text, took_tools = await client.run_tools(
@@ -227,6 +233,15 @@ async def _one(
         if st["tag"] in seen:
             continue
         seen.add(st["tag"])
+        r = render(st["tag"]) if render else None
+        if r:
+            st = {
+                **st,
+                "render": {
+                    "rate": r["drawn"] if r["drawn"] is not None else r["rate"],
+                    "n": r["n"],
+                },
+            }
         terms.append(st)
     negative = [s.strip() for s in str(out.get("negative", "")).split(",") if s.strip()]
     return {
@@ -241,6 +256,21 @@ async def _one(
     }
 
 
+async def checkpoint_note(checkpoint: str | None):
+    """What the target checkpoint is known to draw, for the system prompt,
+    and its per-tag lookup; ``("", None)`` without a checkpoint or data."""
+    if not checkpoint:
+        return "", None
+    try:
+        s = await strengths.strengths()
+    except Exception:  # an optional note never stops the writer
+        log.warning("Couldn't read checkpoint strengths", exc_info=True)
+        return "", None
+    key = strengths.ckpt_key(checkpoint)
+    note = strengths.profile_text(s.profile(key), key)
+    return note, (lambda tag: s.rate(key, tag))
+
+
 async def write(
     text: str,
     *,
@@ -250,6 +280,7 @@ async def write(
     image_id: str | None = None,
     reference_id: str | None = None,
     characters: list[str] | None = None,
+    checkpoint: str | None = None,
 ) -> dict[str, Any]:
     cfg = client.config()
     if cfg is None:
@@ -258,6 +289,9 @@ async def write(
     cap = await client.probe(cfg)
     taste = _taste(g)
     system = RULES + ("\n\n" + profile_text(taste) if use_taste else "")
+    note, render = await checkpoint_note(checkpoint)
+    if note:
+        system += "\n\n" + note
     picked = list(characters or [])
     lines: list[str] = []
     content: list[dict[str, Any]] = []
@@ -292,10 +326,11 @@ async def write(
     n = max(1, min(4, variants))
     temps = [0.7] if n == 1 else [0.9] * n
     results = await asyncio.gather(
-        *(_one(cfg, g, system, content, t, picked) for t in temps)
+        *(_one(cfg, g, system, content, t, picked, render) for t in temps)
     )
     return {
         "model": cap["model"],
+        "checkpoint": strengths.ckpt_key(checkpoint) or None,
         "secs": round(time.time() - started, 1),
         "variants": results,
         "taste": taste,
@@ -374,12 +409,14 @@ async def edit(
     characters: list[str],
     reference_id: str | None = None,
     negative_tags: list[str] | None = None,
+    checkpoint: str | None = None,
 ) -> dict[str, Any]:
     cfg = client.config()
     if cfg is None:
         raise client.LlmError("No LLM is set up")
     g = await grounding()
     negative_tags = negative_tags or []
+    note, _ = await checkpoint_note(checkpoint)
     slots = dict(enumerate(characters, 1))
     messages = [
         {
@@ -406,6 +443,7 @@ async def edit(
                 "give the selected slot number and the new name as written by the user. With one selected character, "
                 "'change to NAME' replaces slot 1. Never put character names in changes. Do not change identity or "
                 "outfit tags to simulate a swap. Style references are not swaps. Use empty arrays for no changes."
+                + ("\n\n" + note if note else "")
             ),
         },
         {

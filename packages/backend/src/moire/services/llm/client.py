@@ -1,23 +1,28 @@
-"""An OpenAI-compatible chat client: vLLM, llama.cpp's server, Ollama's
-``/v1``, LM Studio and hosted APIs all speak ``/models`` and
-``/chat/completions``.
+"""The chat client behind every LLM feature, on LangChain's
+``init_chat_model``: one interface over OpenAI, Anthropic, Google Gemini,
+Ollama and any OpenAI-compatible server (vLLM, llama.cpp's server, LM Studio).
 
-POC: the connection comes from the environment only (``LLM_BASE_URL``,
-``LLM_API_KEY``, ``LLM_MODEL``, ``LLM_CA_BUNDLE`` for a self-signed server).
-Unset ``LLM_BASE_URL`` and every LLM feature is off.
+The connection is the Settings > LLM row (:mod:`.connection`), else the
+environment (``LLM_PROVIDER``, ``LLM_MODEL``, ``LLM_BASE_URL``,
+``LLM_API_KEY``, ``LLM_CA_BUNDLE`` for a self-signed server). With neither,
+every LLM feature is off.
 
-What a model can do is measured, not guessed from its name: :func:`probe`
-sends a tiny picture whose answer can't come from the text alone.
+What a model can do comes from LangChain's model profile when it knows the
+model, else it is measured: :func:`probe` sends a tiny picture whose answer
+can't come from the text alone (a self-hosted model has no profile).
 
-JSON replies: a strict ``json_schema`` alone lets some models pad with
-whitespace until the token limit, so every call also spells the shape out in
-the prompt (``hint``), falls back to ``json_object`` mode, and parses
-tolerantly (code fences, text around the object).
+JSON replies: a strict ``json_schema`` alone let a self-hosted model pad
+with whitespace until the token limit, so every call also spells the shape
+out in the prompt (``hint``), falls back through the provider's other
+structured-output methods to plain text, and parses tolerantly (code
+fences, text around the object).
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import importlib.util
 import io
 import json
 import re
@@ -26,6 +31,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    ToolMessage,
+    convert_to_messages,
+)
 
 from moire.core.config import settings
 
@@ -34,65 +45,262 @@ class LlmError(RuntimeError):
     pass
 
 
+class LlmUnreachable(LlmError):
+    """No answer will come whatever is asked: a bad key or model, no server,
+    a missing package."""
+
+
+#: The providers Settings offers: LangChain's provider name, the package
+#: that brings it, and what the connection form asks for.
+PROVIDERS: dict[str, dict[str, Any]] = {
+    "openai": {
+        "label": "OpenAI",
+        "lc": "openai",
+        "package": "langchain_openai",
+        "key": "required",
+        "address": False,
+    },
+    "anthropic": {
+        "label": "Anthropic",
+        "lc": "anthropic",
+        "package": "langchain_anthropic",
+        "key": "required",
+        "address": False,
+    },
+    "google_genai": {
+        "label": "Google Gemini",
+        "lc": "google_genai",
+        "package": "langchain_google_genai",
+        "key": "required",
+        "address": False,
+    },
+    "ollama": {
+        "label": "Ollama",
+        "lc": "ollama",
+        "package": "langchain_ollama",
+        "key": "none",
+        "address": True,
+        "default_address": "http://127.0.0.1:11434",
+    },
+    "openai_compatible": {
+        "label": "OpenAI-compatible server",
+        "lc": "openai",
+        "package": "langchain_openai",
+        "key": "optional",
+        "address": True,
+        "default_address": "",
+    },
+}
+
+
+def installed(provider: str) -> bool:
+    spec = PROVIDERS.get(provider)
+    return bool(spec) and importlib.util.find_spec(spec["package"]) is not None
+
+
 @dataclass(frozen=True)
 class LlmConfig:
-    base_url: str
-    api_key: str
+    provider: str
     model: str
-    ca_bundle: str
+    base_url: str = ""
+    api_key: str = ""
+    ca_bundle: str = ""
+
+
+#: The stored connection (Settings), set by :func:`use`; None: none saved.
+_stored: dict[str, Any] | None = None
+
+
+def use(doc: dict[str, Any] | None) -> None:
+    """Make ``doc`` (the connection row) the one :func:`config` reads, and
+    forget what was learned about the previous one."""
+    global _stored
+    _stored = doc
+    _model_cache.clear()
+    _probe_cache.clear()
+    _chat_cache.clear()
+
+
+def from_doc(doc: dict[str, Any]) -> LlmConfig | None:
+    """A complete connection, or None. Pure."""
+    provider = str(doc.get("provider") or "").strip()
+    if provider not in PROVIDERS:
+        return None
+    spec = PROVIDERS[provider]
+    base = str(doc.get("base_url") or "").strip().rstrip("/")
+    key = str(doc.get("api_key") or "").strip()
+    model = str(doc.get("model") or "").strip()
+    if spec["address"] and not (base or spec.get("default_address")):
+        return None
+    if not spec["address"] and not model:
+        return None
+    return LlmConfig(
+        provider=provider,
+        model=model,
+        base_url=base or spec.get("default_address", "") if spec["address"] else base,
+        api_key=key,
+        ca_bundle=str(doc.get("ca_bundle") or "").strip(),
+    )
+
+
+def _from_env() -> LlmConfig | None:
+    base = settings.llm_base_url.strip()
+    provider = settings.llm_provider.strip() or ("openai_compatible" if base else "")
+    return from_doc(
+        {
+            "provider": provider,
+            "model": settings.llm_model,
+            "base_url": base,
+            "api_key": settings.llm_api_key,
+            "ca_bundle": settings.llm_ca_bundle,
+        }
+    )
 
 
 def config() -> LlmConfig | None:
-    base = settings.llm_base_url.strip().rstrip("/")
-    if not base:
-        return None
-    return LlmConfig(
-        base_url=base,
-        api_key=settings.llm_api_key.strip(),
-        model=settings.llm_model.strip(),
-        ca_bundle=settings.llm_ca_bundle.strip(),
-    )
+    """The connection in use: Settings' when one is saved, else the env's."""
+    if _stored and _stored.get("provider"):
+        return from_doc(_stored)
+    return _from_env()
 
 
-def _client(cfg: LlmConfig, timeout: float = 120) -> httpx.AsyncClient:
-    headers = {"Authorization": f"Bearer {cfg.api_key}"} if cfg.api_key else {}
-    return httpx.AsyncClient(
-        base_url=cfg.base_url,
-        headers=headers,
-        timeout=timeout,
-        verify=cfg.ca_bundle or True,
-    )
+def _http(cfg: LlmConfig, timeout: float) -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=timeout, verify=cfg.ca_bundle or True)
 
 
-async def models(cfg: LlmConfig) -> list[str]:
-    async with _client(cfg, timeout=15) as c:
-        r = await c.get("/models")
-    r.raise_for_status()
-    return [m["id"] for m in r.json().get("data", []) if m.get("id")]
+_chat_cache: dict[tuple, Any] = {}
 
 
-_model_cache: dict[str, tuple[float, str]] = {}
+def _build(cfg: LlmConfig, model: str, temperature: float, max_tokens: int):
+    from langchain.chat_models import init_chat_model
+
+    kw: dict[str, Any] = {"temperature": temperature}
+    lc = PROVIDERS[cfg.provider]["lc"]
+    if lc == "openai":
+        kw.update(max_tokens=max_tokens, timeout=120)
+        if cfg.base_url:
+            kw["base_url"] = cfg.base_url
+        # A local server takes any key; the SDK insists on one.
+        kw["api_key"] = cfg.api_key or ("none" if cfg.base_url else None)
+        if cfg.ca_bundle:
+            kw["http_async_client"] = _http(cfg, 120)
+        if kw["api_key"] is None:
+            del kw["api_key"]
+    elif lc == "anthropic":
+        kw.update(max_tokens=max_tokens, default_request_timeout=120)
+        if cfg.api_key:
+            kw["api_key"] = cfg.api_key
+    elif lc == "google_genai":
+        kw.update(max_tokens=max_tokens, timeout=120)
+        if cfg.api_key:
+            kw["api_key"] = cfg.api_key
+    elif lc == "ollama":
+        kw.update(
+            base_url=cfg.base_url,
+            num_predict=max_tokens,
+            client_kwargs={"timeout": 120, "verify": cfg.ca_bundle or True},
+        )
+    return init_chat_model(model, model_provider=lc, **kw)
+
+
+def chat_model(cfg: LlmConfig, model: str, *, temperature: float, max_tokens: int):
+    """A LangChain chat model for ``cfg`` (kept: a model holds its HTTP
+    client)."""
+    key = (cfg, model, temperature, max_tokens)
+    if key in _chat_cache:
+        return _chat_cache[key]
+    if not installed(cfg.provider):
+        raise LlmUnreachable(
+            f"{PROVIDERS[cfg.provider]['label']} needs the {PROVIDERS[cfg.provider]['package'].replace('_', '-')} package"
+        )
+    try:
+        m = _build(cfg, model, temperature, max_tokens)
+    except Exception as e:  # a bad certificate path, a missing key: no model to ask
+        raise LlmUnreachable(str(_fail(e))) from e
+    _chat_cache[key] = m
+    return m
+
+
+def _fail(e: Exception) -> LlmError:
+    if isinstance(e, LlmError):
+        return e
+    status = getattr(e, "status_code", None)
+    text = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+    return LlmError(f"{status}: {text}"[:300] if status else text[:300])
+
+
+def _status(e: Exception) -> int | None:
+    s = getattr(e, "status_code", None)
+    if s is None and isinstance(getattr(e, "response", None), httpx.Response):
+        s = e.response.status_code
+    return s if isinstance(s, int) else None
+
+
+async def list_models(cfg: LlmConfig) -> list[str]:
+    """What the provider offers this key or server, for the model picker."""
+    try:
+        if cfg.provider in ("openai", "openai_compatible"):
+            from openai import AsyncOpenAI
+
+            api = AsyncOpenAI(
+                base_url=cfg.base_url or None,
+                api_key=cfg.api_key or ("none" if cfg.base_url else None),
+                http_client=_http(cfg, 15),
+            )
+            ids = [m.id async for m in api.models.list()]
+        elif cfg.provider == "anthropic":
+            from anthropic import AsyncAnthropic
+
+            api = AsyncAnthropic(api_key=cfg.api_key or None, timeout=15)
+            ids = [m.id async for m in api.models.list()]
+        elif cfg.provider == "ollama":
+            async with _http(cfg, 15) as c:
+                r = await c.get(f"{cfg.base_url}/api/tags")
+            r.raise_for_status()
+            ids = [m["name"] for m in r.json().get("models", []) if m.get("name")]
+        elif cfg.provider == "google_genai":
+            if not installed("google_genai"):
+                raise LlmError("Google Gemini needs the langchain-google-genai package")
+            from google import genai
+
+            api = genai.Client(api_key=cfg.api_key or None)
+            ids = [
+                m.name.removeprefix("models/")
+                async for m in await api.aio.models.list()
+            ]
+        else:
+            return []
+    except Exception as e:  # any SDK's error reads the same in Settings
+        raise _fail(e) from e
+    # The configured server's own order first (a local server lists its
+    # loaded model first); a hosted catalogue alphabetically.
+    return ids if cfg.provider in ("openai_compatible", "ollama") else sorted(ids)
+
+
+_model_cache: dict[LlmConfig, tuple[float, str]] = {}
 
 
 async def model_id(cfg: LlmConfig) -> str:
     """The configured model, else the server's first one (a single-model
-    server, the common local case)."""
+    local server, the common case)."""
     if cfg.model:
         return cfg.model
-    hit = _model_cache.get(cfg.base_url)
+    hit = _model_cache.get(cfg)
     if hit and time.time() - hit[0] < 300:
         return hit[1]
-    ids = await models(cfg)
+    ids = await list_models(cfg)
     if not ids:
         raise LlmError("The server lists no models")
-    _model_cache[cfg.base_url] = (time.time(), ids[0])
+    _model_cache[cfg] = (time.time(), ids[0])
     return ids[0]
 
 
 def image_part(data: bytes, mime: str) -> dict[str, Any]:
+    """An image in LangChain's standard block: every provider reads it."""
     return {
-        "type": "image_url",
-        "image_url": {"url": f"data:{mime};base64," + base64.b64encode(data).decode()},
+        "type": "image",
+        "base64": base64.b64encode(data).decode(),
+        "mime_type": mime,
     }
 
 
@@ -106,55 +314,76 @@ def _probe_image() -> bytes:
     return buf.getvalue()
 
 
-_probe_cache: dict[tuple[str, str], dict[str, Any]] = {}
+_probe_cache: dict[tuple[LlmConfig, str], dict[str, Any]] = {}
 
 
 async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
-    """``{model, vision}``: whether the model read a red square with a blue
-    circle. A server that rejects image parts, or a wrong answer, is text
-    only."""
+    """``{model, provider, vision}``. Vision is the model profile's
+    ``image_inputs`` when LangChain knows the model, else whether it read a
+    red square with a blue circle: a rejected image or a wrong answer is
+    text only."""
     model = await model_id(cfg)
-    key = (cfg.base_url, model)
+    key = (cfg, model)
     if not fresh and key in _probe_cache:
         return _probe_cache[key]
-    vision = False
-    try:
-        out = await chat_json(
-            cfg,
-            [
-                {
-                    "role": "user",
-                    "content": [
-                        image_part(_probe_image(), "image/png"),
-                        {
-                            "type": "text",
-                            "text": "The background colour and the shape's colour, one word each.",
-                        },
-                    ],
-                }
-            ],
-            schema={
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["background", "shape"],
-                "properties": {
-                    "background": {"type": "string"},
-                    "shape": {"type": "string"},
+    profile = (
+        getattr(chat_model(cfg, model, temperature=0, max_tokens=60), "profile", None)
+        or {}
+    )
+    vision = profile.get("image_inputs")
+    if not isinstance(vision, bool):
+        try:
+            out = await chat_json(
+                cfg,
+                [
+                    {
+                        "role": "user",
+                        "content": [
+                            image_part(_probe_image(), "image/png"),
+                            {
+                                "type": "text",
+                                "text": "The background colour and the shape's colour, one word each.",
+                            },
+                        ],
+                    }
+                ],
+                schema={
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["background", "shape"],
+                    "properties": {
+                        "background": {"type": "string"},
+                        "shape": {"type": "string"},
+                    },
                 },
-            },
-            hint='{"background": "...", "shape": "..."}',
-            max_tokens=60,
-            temperature=0,
-        )
-        vision = (
-            "red" in str(out.get("background", "")).lower()
-            and "blue" in str(out.get("shape", "")).lower()
-        )
-    except (LlmError, httpx.HTTPError):
-        vision = False
-    got = {"model": model, "vision": vision}
+                hint='{"background": "...", "shape": "..."}',
+                max_tokens=60,
+                temperature=0,
+            )
+            vision = (
+                "red" in str(out.get("background", "")).lower()
+                and "blue" in str(out.get("shape", "")).lower()
+            )
+        except LlmUnreachable:
+            raise
+        except LlmError:
+            # It answered, but not about the image: text only.
+            vision = False
+    got = {"model": model, "provider": cfg.provider, "vision": vision}
     _probe_cache[key] = got
     return got
+
+
+def _fatal(e: Exception) -> bool:
+    """No other method will do better: a bad key or model, no server, or a
+    missing package."""
+    name = type(e).__name__
+    return (
+        isinstance(e, LlmError)
+        or _status(e) in (401, 403, 404)
+        or "Connect" in name
+        or "Timeout" in name
+    )
 
 
 def parse_json(text: str) -> dict[str, Any]:
@@ -175,9 +404,54 @@ def parse_json(text: str) -> dict[str, Any]:
     return out
 
 
+def _messages(messages: list[Any]) -> list[BaseMessage]:
+    """OpenAI-style dicts (and LangChain messages, as they are) to LangChain
+    messages."""
+    return [
+        m if isinstance(m, BaseMessage) else convert_to_messages([m])[0]
+        for m in messages
+    ]
+
+
+def _with_note(messages: list[BaseMessage], note: str) -> list[BaseMessage]:
+    msgs = [*messages]
+    last = msgs[-1]
+    if isinstance(last.content, str):
+        msgs[-1] = last.model_copy(update={"content": last.content + note})
+    else:
+        msgs[-1] = last.model_copy(
+            update={"content": [*last.content, {"type": "text", "text": note}]}
+        )
+    return msgs
+
+
+def _text(msg: AIMessage) -> str:
+    return msg.text if isinstance(msg.text, str) else str(msg.content or "")
+
+
+def _truncated(msg: AIMessage | None) -> bool:
+    meta = getattr(msg, "response_metadata", None) or {}
+    return (
+        meta.get("finish_reason") == "length"
+        or meta.get("stop_reason") == "max_tokens"
+        or meta.get("done_reason") == "length"
+        or meta.get("finish_reason") == "MAX_TOKENS"
+    )
+
+
+#: Structured-output methods to try, best first, per provider.
+_METHODS = {
+    "openai": ("json_schema", "json_mode", None),
+    "openai_compatible": ("json_schema", "json_mode", None),
+    "ollama": ("json_schema", "json_mode", None),
+    "anthropic": ("function_calling", None),
+    "google_genai": ("json_schema", "function_calling", None),
+}
+
+
 async def chat_json(
     cfg: LlmConfig,
-    messages: list[dict[str, Any]],
+    messages: list[Any],
     *,
     schema: dict[str, Any],
     hint: str,
@@ -188,118 +462,83 @@ async def chat_json(
     """One structured reply. ``hint`` is the shape with placeholders only
     (``"..."``): an example with real values primes the model to repeat
     them."""
-    model = await model_id(cfg)
-    msgs = [*messages]
-    last = msgs[-1]
-    note = f"\nReply with JSON only, in this shape: {hint}"
-    if isinstance(last.get("content"), str):
-        msgs[-1] = {**last, "content": last["content"] + note}
-    else:
-        msgs[-1] = {
-            **last,
-            "content": [*last["content"], {"type": "text", "text": note}],
-        }
-    modes: list[dict[str, Any] | None] = [
-        {
-            "type": "json_schema",
-            "json_schema": {"name": name, "schema": schema, "strict": True},
-        },
-        {"type": "json_object"},
-        None,
-    ]
+    model = chat_model(
+        cfg, await model_id(cfg), temperature=temperature, max_tokens=max_tokens
+    )
+    msgs = _with_note(
+        _messages(messages), f"\nReply with JSON only, in this shape: {hint}"
+    )
+    titled = {"title": name, **schema}
     err: Exception | None = None
-    async with _client(cfg) as c:
-        for fmt in modes:
-            body: dict[str, Any] = {
-                "model": model,
-                "messages": msgs,
-                "max_tokens": max_tokens,
-                "temperature": temperature,
-            }
-            if fmt:
-                body["response_format"] = fmt
-            r = await c.post("/chat/completions", json=body)
-            if r.status_code == 400 and fmt:
-                # The server doesn't take this response_format: try the next.
-                err = LlmError(r.text[:300])
-                continue
-            if r.status_code != 200:
-                raise LlmError(f"{r.status_code}: {r.text[:300]}")
-            choice = r.json()["choices"][0]
-            text = (choice.get("message") or {}).get("content") or ""
-            if choice.get("finish_reason") == "length":
-                err = LlmError("The reply ran past its token limit")
-                continue
-            try:
-                return parse_json(text)
-            except LlmError as e:
-                err = e
-                continue
+    for method in _METHODS[cfg.provider]:
+        try:
+            if method is None:
+                raw = await model.ainvoke(msgs)
+                parsed = None
+            else:
+                got = await model.with_structured_output(
+                    titled, method=method, include_raw=True
+                ).ainvoke(msgs)
+                raw, parsed = got.get("raw"), got.get("parsed")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            err = _fail(e)
+            if _fatal(e):
+                raise LlmUnreachable(str(err)) from e
+            # The server doesn't take this method (or choked on it): next.
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+        if _truncated(raw):
+            err = LlmError("The reply ran past its token limit")
+            continue
+        try:
+            return parse_json(_text(raw)) if raw is not None else {}
+        except LlmError as e:
+            err = e
+            continue
     raise err or LlmError("No reply")
 
 
 async def run_tools(
     cfg: LlmConfig,
-    messages: list[dict[str, Any]],
+    messages: list[Any],
     *,
     tools: list[dict[str, Any]],
     call,
     max_rounds: int = 5,
     max_tokens: int = 1200,
     temperature: float = 0.7,
-) -> tuple[list[dict[str, Any]], str | None, bool]:
-    """Let the model call ``tools`` (OpenAI ``tools`` / ``tool_calls``)
-    until it answers in text. ``call(name, args)`` runs one. Returns the
-    conversation, the final text, and whether the server took tools at all:
-    one that rejects them (400) gets the conversation back untouched, for
-    the caller to go on without."""
-    model = await model_id(cfg)
-    msgs = [*messages]
-    async with _client(cfg) as c:
-        for _ in range(max_rounds):
-            r = await c.post(
-                "/chat/completions",
-                json={
-                    "model": model,
-                    "messages": msgs,
-                    "tools": tools,
-                    "tool_choice": "auto",
-                    "max_tokens": max_tokens,
-                    "temperature": temperature,
-                },
-            )
-            if r.status_code == 400:
+) -> tuple[list[Any], str | None, bool]:
+    """Let the model call ``tools`` (OpenAI-style function specs, which
+    LangChain turns into each provider's own) until it answers in text.
+    ``call(name, args)`` runs one. Returns the conversation, the final text,
+    and whether the server took tools at all: one that rejects them (400)
+    gets the conversation back untouched, for the caller to go on without."""
+    model = chat_model(
+        cfg, await model_id(cfg), temperature=temperature, max_tokens=max_tokens
+    )
+    bound = model.bind_tools(tools, tool_choice="auto")
+    msgs = _messages(messages)
+    for _ in range(max_rounds):
+        try:
+            ai = await bound.ainvoke(msgs)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            if _status(e) == 400 and len(msgs) == len(messages):
                 return messages, None, False
-            if r.status_code != 200:
-                raise LlmError(f"{r.status_code}: {r.text[:300]}")
-            msg = r.json()["choices"][0]["message"]
-            calls = msg.get("tool_calls") or []
-            if not calls:
-                return msgs, msg.get("content") or "", True
+            raise _fail(e) from e
+        if not ai.tool_calls:
+            return msgs, _text(ai), True
+        msgs.append(ai)
+        for tc in ai.tool_calls:
+            try:
+                out = await call(tc.get("name", ""), tc.get("args") or {})
+            except Exception as e:  # a tool's failure is the model's to read
+                out = {"error": str(e)[:200]}
             msgs.append(
-                {
-                    "role": "assistant",
-                    "content": msg.get("content") or "",
-                    "tool_calls": calls,
-                }
+                ToolMessage(content=json.dumps(out), tool_call_id=tc.get("id") or "")
             )
-            for tc in calls:
-                fn = tc.get("function") or {}
-                try:
-                    args = json.loads(fn.get("arguments") or "{}")
-                except json.JSONDecodeError:
-                    args = {}
-                try:
-                    out = await call(
-                        fn.get("name", ""), args if isinstance(args, dict) else {}
-                    )
-                except Exception as e:  # a tool's failure is the model's to read
-                    out = {"error": str(e)[:200]}
-                msgs.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tc.get("id", ""),
-                        "content": json.dumps(out),
-                    }
-                )
     return msgs, None, True

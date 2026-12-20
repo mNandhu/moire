@@ -55,7 +55,7 @@ async def test_queue_tracks_active_checks(monkeypatch, all_images):
         AsyncMock(return_value={"check_generated": True, "check_all": all_images}),
     )
     monkeypatch.setattr(auto, "_ready", AsyncMock(return_value=True))
-    monkeypatch.setattr(auto.feedback, "cached", lambda _: None)
+    monkeypatch.setattr(auto.feedback, "cached", AsyncMock(return_value=None))
     seen = []
 
     async def run(image_id):

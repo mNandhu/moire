@@ -6,6 +6,7 @@ Scripts that measure Moiré's performance:
 - scanning and reprojection
 - AI tagging and face detection
 - all of the writers running at once
+- the LLM features: how far its answers can be trusted (`llm/`)
 
 They only measure and change no app code. Findings and numbers are in `docs/dev/perf-benchmark-2026-11.md` (latest round) and `docs/dev/perf-findings.md` (Oct 2026).
 
@@ -49,6 +50,7 @@ Every script follows these rules. Keep to them when you add one.
 | `scan/` | First scan, rescans, watcher ingest, reprojection, read latency under writes |
 | `ai/` | Tagger stages, full AI jobs, face detection, auto-tag, re-tag |
 | `combined/` | Several writers at once, the write-lock timeline, memory over time |
+| `llm/` | LLM answer quality: feedback verdicts, learned checkpoint strengths, the prompt writer |
 
 Scratch and results go to `$BENCH_WORK/<suite>/` (default `local-setup/bench/<suite>/`, gitignored). Each suite writes `results/*.json`, and the web suite writes `out/*.json`.
 
@@ -79,6 +81,7 @@ $PY bench/data/make_synth.py $W/real/moire.db $W/real/thumbs $W/api/syn/moire.db
   - **scan:** `$W/scan/db/{real,syn}.db`
   - **ai:** `$W/ai/db/real.base.db`, `$W/ai/db/syn.base.db` and `$W/ai/db/syn-thumbs`, plus `$W/ai/db/thumbs` for the real base
   - **combined:** reuses `$W/ai/db/syn.base.db` and `$W/scan/lib`
+  - **llm:** `$W/llm/moire.db` (a safe snapshot of `real`). Its thumbnails are copied into `$W/llm/thumbs` as the scripts sample them.
 
   Always copy with `snapshot.py`, then run `make_safe.py`.
 - **Tag names in `api/bench_http.py`:** the `FIX` tables pick mid and dense tags for a typical SD prompt library (`prompt:absurdres`, `prompt:masterpiece`). Edit them for yours; `api/direct.py` picks mid/dense by count itself.
@@ -202,6 +205,24 @@ $PY bench/combined/table.py c-solo-ai c-scan-ai
   - RSS, CPU and WAL every second
 - **`BENCH_JSL`** sets `PRAGMA journal_size_limit`.
 - **`combo.py`** labels every request with the writers active at the time and reports each window separately.
+
+### llm: LLM answer quality
+
+```bash
+source <your env with LLM_PROVIDER, LLM_MODEL, LLM_API_KEY or LLM_BASE_URL, ...>   # the app's own LLM_* variables
+$PY bench/data/snapshot.py data/moire.db $W/llm/moire.db && $PY bench/data/make_safe.py $W/llm/moire.db
+node scripts/uv-backend.mjs run python $PWD/bench/llm/strengths_eval.py                 # no LLM needed
+node scripts/uv-backend.mjs run python $PWD/bench/llm/feedback_eval.py --images 120 --ablate 40 --repeat 25
+node scripts/uv-backend.mjs run python $PWD/bench/llm/writer_eval.py --checkpoints 3 --runs 3
+```
+
+- The scripts read the `LLM_*` environment, not the connection saved in Settings (the snapshot has its own settings rows). `LLM_PROVIDER` is one of `client.PROVIDERS` (`openai`, `anthropic`, `ollama`, `openai_compatible`); with only `LLM_BASE_URL` set it is `openai_compatible`.
+- These grade answers, not speed. Findings are in `docs/dev/llm-integration-plan.md` (Evaluation).
+- **`strengths_eval.py`** splits each checkpoint's images into thirds by time. It picks the shrinkage prior on the first third against the second. It then trains `services/llm/strengths.py` on the first two thirds and scores the last against simpler predictors (log loss, rank order, the profile's lists).
+- **`feedback_eval.py`** plants tags with a known answer in the feedback check's "missed" list. Truth is a fresh tagger run at its extremes. It calls the app's own `feedback.judge`. Its ablations show what the image itself adds (`blind`: no image) and what the TAGGER SAW list gives away (`noseen`).
+- **`writer_eval.py`** runs the prompt writer with and without the target checkpoint's strengths note: an A/B test of whether the LLM uses what Moiré learned.
+- Each script runs from the repo root through `uv-backend.mjs`, so pass it an absolute path. The LLM server must be one you may send library images to: results and calls hold tag names and thumbnails.
+- Results (JSONL as they come, then a summary) hold tag and checkpoint names. They stay under `$W/llm/results`.
 
 ## Adding a benchmark
 

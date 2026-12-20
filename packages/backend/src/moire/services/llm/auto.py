@@ -76,7 +76,7 @@ async def _work() -> None:
     while _waiting:
         now = time.time()
         for image_id, until in list(_waiting.items()):
-            if feedback.cached(image_id) is not None:
+            if await feedback.cached(image_id) is not None:
                 _waiting.pop(image_id, None)
             elif await _ready(image_id):
                 try:

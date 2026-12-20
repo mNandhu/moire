@@ -17,15 +17,25 @@ only judges what the diff can't. Measured on a library sample (2026-12):
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
+import logging
 import time
 from typing import Any
 
-from ..library import storage_fs
+import sqlalchemy as sa
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.exc import IntegrityError
+
+from ...database import schema as t
+from ...database.db import async_conn, async_tx
+from ..library import storage_fs, thumb_version
 from ..tags.image_tags import find_image
 from ..tags.kinds import is_prompt
 from . import client
 from .vocab import grounding
+
+log = logging.getLogger(__name__)
 
 SYSTEM = """You review anime images made with Stable Diffusion style models (Danbooru tag prompts) for the person who generated them. Adult content is expected; judge it like any other image.
 You get the image, its prompt, and the prompted tags an automatic tagger did NOT see ("missed").
@@ -101,8 +111,6 @@ HINT = (
     '"summary": "..."}'
 )
 
-_cache: dict[str, dict[str, Any]] = {}
-
 
 def _pairs(raw: Any) -> list[tuple[str, float]]:
     if isinstance(raw, str):
@@ -142,8 +150,100 @@ def _split(
     return seen, [t for t in asked if t in names], [t for t in asked if t not in names]
 
 
-def cached(image_id: str) -> dict[str, Any] | None:
-    return _cache.get(image_id)
+_FIELDS = ["tags", "ai", "gen", "thumb_key"]
+
+
+def fingerprint(doc: dict[str, Any]) -> str:
+    """What a check read: the thumbnail's version, the prompt and the AI
+    tags. A re-tag, a new prompt or a redrawn file makes the check stale."""
+    ai = doc.get("ai") or {}
+    if isinstance(ai, str):
+        ai = json.loads(ai)
+    seen = sorted(
+        t for t, _ in _pairs(ai.get("character_tags")) + _pairs(ai.get("general_tags"))
+    )
+    raw = json.dumps(
+        [
+            thumb_version.version(doc.get("thumb_key")),
+            (doc.get("gen") or {}).get("prompt") or "",
+            seen,
+        ]
+    )
+    return hashlib.blake2s(raw.encode(), digest_size=8).hexdigest()
+
+
+async def cached(image_id: str) -> dict[str, Any] | None:
+    """The image's last check, kept across restarts, while it still matches
+    the image."""
+    doc = await find_image(image_id, _FIELDS)
+    if doc is None:
+        return None
+    async with async_conn() as conn:
+        row = (
+            await conn.execute(
+                sa.select(t.llm_feedback.c.result).where(
+                    t.llm_feedback.c.image_id == doc["_id"]
+                )
+            )
+        ).first()
+    if row is None or row[0].get("input") != fingerprint(doc):
+        return None
+    return row[0]
+
+
+async def _save(result: dict[str, Any]) -> None:
+    row = {
+        "image_id": result["image_id"],
+        "model": result["model"],
+        "at": result["at"],
+        "result": result,
+    }
+    stmt = insert(t.llm_feedback).values(row)
+    try:
+        async with async_tx() as conn:
+            await conn.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[t.llm_feedback.c.image_id],
+                    set_={k: stmt.excluded[k] for k in ("model", "at", "result")},
+                )
+            )
+    except IntegrityError:
+        # The image went while the model was looking: nothing to keep.
+        log.info("Not keeping the check of %s: the image is gone", result["image_id"])
+
+
+def prompt_text(
+    prompt: str, negative: str, seen: list[tuple[str, float]], missed: list[str]
+) -> str:
+    return (
+        f"PROMPT:\n{prompt}\n\nNEGATIVE:\n{negative}\n\n"
+        f"TAGGER SAW: {', '.join(f'{t} {c:.2f}' for t, c in seen)}\n\n"
+        f"MISSED (prompted, tagger didn't see): {', '.join(missed) or 'none'}"
+    )
+
+
+async def judge(
+    cfg: client.LlmConfig, image: bytes, mime: str, text: str
+) -> dict[str, Any]:
+    """The model's raw reply for one image and its :func:`prompt_text`. The
+    bench (``bench/llm/feedback_eval.py``) calls this too, so what it measures
+    is what the app asks."""
+    return await client.chat_json(
+        cfg,
+        [
+            {"role": "system", "content": SYSTEM},
+            {
+                "role": "user",
+                "content": [
+                    client.image_part(image, mime),
+                    {"type": "text", "text": text},
+                ],
+            },
+        ],
+        schema=SCHEMA,
+        hint=HINT,
+        name="feedback",
+    )
 
 
 async def run(image_id: str) -> dict[str, Any] | None:
@@ -153,7 +253,7 @@ async def run(image_id: str) -> dict[str, Any] | None:
     cap = await client.probe(cfg)
     if not cap["vision"]:
         raise client.LlmError("The model can't see images")
-    doc = await find_image(image_id, ["tags", "ai", "gen", "thumb_key"])
+    doc = await find_image(image_id, _FIELDS)
     if doc is None:
         return None
     g = await grounding()
@@ -163,28 +263,14 @@ async def run(image_id: str) -> dict[str, Any] | None:
     path = storage_fs.thumb_path(key) if key else None
     if path is None or not path.exists():
         raise client.LlmError("This image has no thumbnail yet")
-    text = (
-        f"PROMPT:\n{gen.get('prompt') or ''}\n\nNEGATIVE:\n{gen.get('negative') or ''}\n\n"
-        f"TAGGER SAW: {', '.join(f'{t} {c:.2f}' for t, c in seen if not g.boilerplate(t))}\n\n"
-        f"MISSED (prompted, tagger didn't see): {', '.join(missed) or 'none'}"
+    text = prompt_text(
+        gen.get("prompt") or "",
+        gen.get("negative") or "",
+        [(t, c) for t, c in seen if not g.boilerplate(t)],
+        missed,
     )
     started = time.time()
-    out = await client.chat_json(
-        cfg,
-        [
-            {"role": "system", "content": SYSTEM},
-            {
-                "role": "user",
-                "content": [
-                    client.image_part(path.read_bytes(), "image/webp"),
-                    {"type": "text", "text": text},
-                ],
-            },
-        ],
-        schema=SCHEMA,
-        hint=HINT,
-        name="feedback",
-    )
+    out = await judge(cfg, path.read_bytes(), "image/webp", text)
     taggable = g.tagger | g.characters
     want = set(missed)
     verdicts = [
@@ -202,6 +288,7 @@ async def run(image_id: str) -> dict[str, Any] | None:
         fixes.append({**f, "tag": st["tag"], "status": st["status"]})
     result = {
         "image_id": doc["_id"],
+        "input": fingerprint(doc),
         "model": cap["model"],
         "secs": round(time.time() - started, 1),
         "at": time.time(),
@@ -214,5 +301,5 @@ async def run(image_id: str) -> dict[str, Any] | None:
         # Prompted tags the tagger saw itself: the rest of the adherence bar.
         "matched": matched,
     }
-    _cache[doc["_id"]] = result
+    await _save(result)
     return result

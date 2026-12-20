@@ -51,6 +51,8 @@ def _env_files() -> tuple[Path, ...]:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_env_files(), extra="ignore")
 
+    # The LLM connection when Settings > LLM has none saved (services/llm/client.py).
+    llm_provider: str = ""
     llm_base_url: str = ""
     llm_model: str = ""
     llm_api_key: str = ""
