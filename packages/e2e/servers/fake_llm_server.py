@@ -167,19 +167,57 @@ async def chat(request: Request):
         )
     elif name == "prompt" or {"title", "prompt"} <= props:
         reply = {"title": "Garden scene", "prompt": "garden, smile"}
+        if "reply" in props:
+            reply["reply"] = "A smiling figure in a garden."
     elif name == "edit_prompt" or "changes" in props:
+        # Conversation asks for a reply too; a question is just answered.
+        asked = text.lower().rsplit("request:", 1)[-1]
+        # A library request: search first, then show the first image found.
+        if "my best" in asked and "find_images" in props:
+            found = re.findall(
+                r'"id": "([^"]+)"', text.rsplit("Library search results", 1)[-1]
+            )
+            searched = "Library search results" in text
+            return _answer(
+                body,
+                {
+                    "reply": "Here is your best one." if searched else "",
+                    "changes": [],
+                    "negative_add": [],
+                    "swaps": [],
+                    "search": [],
+                    "recommend_slot": 0,
+                    "reason": "",
+                    # Newest: an image this run made, so it has generation data to take.
+                    "find_images": None if searched else {"sort": "newest"},
+                    "show": found[:1],
+                },
+            )
+        question = "how can we improve" in asked
         reply = {
-            "changes": [{"before": "smile", "after": ""}],
-            "reason": "Remove the smile",
+            "changes": [] if question else [{"before": "smile", "after": ""}],
+            "reason": "" if question else "Remove the smile",
             "negative_add": [],
             "swaps": [],
             "search": [],
             "recommend_slot": 0,
         }
+        if "reply" in props:
+            reply["reply"] = (
+                "Softer light would help the face read better."
+                if question
+                else "It came out close to the prompt. The smile could go."
+                if "just came in" in asked
+                else "I took out the smile, as asked."
+            )
     elif name == "feedback" or "MISSED (prompted" in text:
         reply = _feedback(text)
     else:
         reply = _minimal(schema) if schema else {}
+    return _answer(body, reply)
+
+
+def _answer(body: dict, reply: Any) -> dict:
     finish = "stop"
     content = json.dumps(reply)
     if MODE["runaway"] > 0:

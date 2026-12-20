@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, LLM_PORT, imageByPath, viewerUrl } from "./helpers";
+import { API, LLM_PORT, imageByPath, resetLlm, viewerUrl } from "./helpers";
 
 // The image view's Feedback tab against the fake LLM server
 // (servers/fake_llm_server.py): of the prompted tags the tagger missed, it
@@ -9,6 +9,7 @@ const FAKE = `http://127.0.0.1:${LLM_PORT}`;
 
 test.beforeEach(async ({ request }) => {
   await request.post(`${FAKE}/fake/reset`);
+  await resetLlm(request);
   const saved = await request.put(`${API}/llm/connection`, {
     data: { provider: "openai_compatible", base_url: `${FAKE}/v1`, model: "fake-vision", api_key: "" },
   });
@@ -19,7 +20,7 @@ test.beforeEach(async ({ request }) => {
 
 test.afterEach(async ({ request }) => {
   await request.post(`${FAKE}/fake/reset`);
-  await request.put(`${API}/llm/connection`, { data: { provider: "" } });
+  await resetLlm(request);
 });
 
 test("Check asks the model about the image and keeps its answer", async ({ page, request }) => {
@@ -138,24 +139,73 @@ test("Conversation reviews a draft, queues it manually and reopens the output fo
     await apply.click();
     const prompt = page.getByLabel("Prompt", { exact: true });
     await expect(prompt).toHaveValue(/smile/);
-    await page.getByRole("button", { name: "Queue", exact: true }).click();
+    // The applied turn offers to render it.
+    await page.getByRole("button", { name: "Generate", exact: true }).click();
     await expect(page.getByText("Active image #1")).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByLabel("Use image #4")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByLabel("Select image #4")).toBeVisible({ timeout: 60_000 });
     await expect.poll(async () => {
       const calls: string[] = await (await request.get(`${FAKE}/fake/calls`)).json();
       return calls.filter(c => c === "feedback").length;
     }, { timeout: 60_000 }).toBe(4);
-    await page.getByLabel("Use image #2").click();
+    // Viewing asks nothing; with one picked for review and its Insights in,
+    // the model takes a turn of its own.
+    await page.getByRole("button", { name: "Review this one" }).click();
+    await expect(page.getByText("It came out close to the prompt. The smile could go.")).toBeVisible({ timeout: 30_000 });
+    const history = page.getByRole("region", { name: "Conversation history" });
+    await history.getByRole("button", { name: "Dismiss" }).click();
+    await expect(page.getByText("It came out close to the prompt. The smile could go.")).toBeVisible();
+    await expect(page.getByText("Suggested", { exact: true })).toBeVisible();
+    await page.getByLabel("Select image #2").click();
     await expect(page.getByText("A plain test picture.")).toBeVisible();
     await page.reload();
     await expect(page.getByText("Active image #2")).toBeVisible();
+    // The user's own edits wait as one note, logged at the next turn.
+    await prompt.fill((await prompt.inputValue()) + ", hat");
+    await expect(page.getByLabel("Your changes so far")).toContainText("Prompt +hat");
+    // A question is answered, with nothing to apply; the message shows at once.
+    await message.fill("How can we improve this?");
+    await send.click();
+    await expect(page.getByText("How can we improve this?", { exact: true })).toBeVisible();
+    await expect(page.getByText("Softer light would help the face read better.")).toBeVisible({ timeout: 30_000 });
+    await expect(apply).toHaveCount(0);
+    await expect(page.getByLabel("Your changes", { exact: true })).toContainText("Prompt +hat");
+    await expect(page.getByLabel("Your changes so far")).toHaveCount(0);
+    // Retry asks the same again, in place of the reply it replaces.
+    await page.getByRole("button", { name: "Retry" }).last().click();
+    await expect(page.getByLabel("Waiting for the reply")).toBeVisible();
+    await expect(page.getByText("Softer light would help the face read better.")).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.getByLabel("Waiting for the reply")).toHaveCount(0);
     await message.fill("Remove the smile");
     await send.click();
     await expect(apply).toBeEnabled({ timeout: 30_000 });
     await apply.click();
     await expect(prompt).not.toHaveValue(/smile/);
-    await page.getByRole("button", { name: "Restore recipe" }).click();
+    // Its words stay once applied.
+    await expect(page.getByText("I took out the smile, as asked.")).toBeVisible();
+    await page.getByRole("button", { name: "Use image", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Settings, seed and prompt" }).click();
     await expect(prompt).toHaveValue(/smile/);
+    // The model can look in the library and show what it found.
+    await message.fill("Show me my best image");
+    await send.click();
+    await expect(page.getByText("Here is your best one.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("list", { name: "Looked up" }).last()).toContainText("Searched your library · newest");
+    // It opens over the conversation; Back comes back to it.
+    await page.getByRole("link", { name: "Open library image 1" }).click();
+    await expect(page).toHaveURL(/\/image\//);
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page).toHaveURL(/\/generate\?mode=conversation/);
+    await expect(page.getByText("Here is your best one.")).toBeVisible();
+    await page.getByRole("button", { name: "Use library image 1" }).click();
+    await page.getByRole("menuitem", { name: "Settings and seed" }).click();
+    await expect(page.getByText("Using the settings and seed of this image")).toBeVisible();
+    // The last message can be taken back to edit; its answer goes with it.
+    await message.fill("Remove the smil");
+    await send.click();
+    await expect(apply).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Edit message" }).click();
+    await expect(message).toHaveValue("Remove the smil");
+    await expect(apply).toHaveCount(0);
   } finally {
     await request.put(`${API}/llm/settings`, { data: settings });
   }

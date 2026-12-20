@@ -384,3 +384,83 @@ async def test_write_keeps_its_draft_when_the_retry_fails(monkeypatch):
         ("smile", "known"),
         ("lifting_leg", "unknown"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_chat_question_is_answered_without_a_lookup(monkeypatch):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(client, "probe", AsyncMock(return_value={"vision": False}))
+    g = _grounding()
+    g.status.side_effect = lambda t: {"tag": t, "status": "unknown"}
+    g.danbooru.tags = {}
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    ask = AsyncMock(return_value={"reply": "Try a softer light.", "changes": []})
+    monkeypatch.setattr(client, "chat_json", ask)
+    looked = Mock(return_value="")
+    monkeypatch.setattr(writer, "tag_options", looked)
+    out = await writer.edit(
+        "how can we improve the hat?", "hat", ["hat"], "", 1, [], chat=True
+    )
+    looked.assert_not_called()
+    assert ask.await_count == 1
+    assert "reply" in ask.call_args.kwargs["schema"]["required"]
+    (v,) = out["variants"]
+    assert v["reply"] == "Try a softer light."
+    assert v["changes"] == [] and v["reason"] == ""
+    # Outside a chat the same empty answer is a cue to look closer.
+    await writer.edit("how can we improve the hat?", "hat", ["hat"], "", 1, [])
+    looked.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_a_chat_write_says_something_back(monkeypatch):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(
+        client, "probe", AsyncMock(return_value={"vision": False, "model": "m"})
+    )
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=_grounding()))
+    monkeypatch.setattr(writer, "_taste", Mock(return_value={}))
+    run = AsyncMock(
+        return_value=(
+            [],
+            '{"reply": "A quiet garden it is.", "title": "Garden", "prompt": ""}',
+            False,
+        )
+    )
+    monkeypatch.setattr(client, "run_tools", run)
+    out = await writer.write("a garden", use_taste=False, chat=True)
+    assert out["variants"][0]["reply"] == "A quiet garden it is."
+    assert "reply" in run.call_args.args[1][0]["content"]
+    out = await writer.write("a garden", use_taste=False)
+    assert "reply" not in out["variants"][0]
+
+
+@pytest.mark.asyncio
+async def test_a_character_pick_keeps_the_answer_to_the_rest(monkeypatch):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    g = _grounding()
+    g.danbooru.tags = {}
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(
+        client,
+        "chat_json",
+        AsyncMock(
+            return_value={
+                "reply": "Both are there because the first draft kept them.",
+                "changes": [],
+                "recommend_slot": 1,
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        writer,
+        "recommend",
+        AsyncMock(
+            return_value=[{"changes": [], "characters": ["x"], "reason": "Fits."}]
+        ),
+    )
+    out = await writer.edit(
+        "pick someone. why both?", "hat", ["hat"], "", 1, [], chat=True
+    )
+    (v,) = out["variants"]
+    assert v["reply"] == "Both are there because the first draft kept them. Fits."

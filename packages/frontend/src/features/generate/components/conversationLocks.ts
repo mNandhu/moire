@@ -1,4 +1,4 @@
-import { termsText, type Written } from "@/features/llm/lib/llmApi";
+import { termsText, type ToolCall, type Written } from "@/features/llm/lib/llmApi";
 import { applyChanges, type Change } from "@/features/llm/lib/promptChanges";
 import { setCharacters } from "../lib/composerEdits";
 import { MAX_CHARACTERS } from "../lib/generationLimits";
@@ -12,10 +12,17 @@ export const lockable: readonly Section[] = ["Prompt", "Characters", "Negative"]
 export const tagKey = (s: string) => s.toLowerCase().replace(/_/g, " ").trim();
 
 export type Suggestion = Change & { field: "Prompt" | "Negative" | "Characters"; slot?: number; literal?: boolean };
-export type Proposal = { title: string; changes: Suggestion[]; dropped: string[] };
+/** One answer from the model: what it says, what it would change, and what
+ * it asked for that no tag list knows. `title` names a written prompt. */
+/** `images`: library images the model found and means (ids); `calls`, what
+ * it looked up on the way. */
+export type Proposal = { reply: string; title: string; changes: Suggestion[]; dropped: string[]; images: string[]; calls: ToolCall[] };
 
 export function writtenProposal(w: Written): Proposal {
   return {
+    reply: w.reply || "",
+    images: w.images ?? [],
+    calls: w.calls ?? [],
     title: w.title,
     changes: [
       ...w.terms.filter(t => t.status !== "unknown").map(t => ({

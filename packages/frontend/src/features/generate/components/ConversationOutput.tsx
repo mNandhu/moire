@@ -1,5 +1,8 @@
+import type { ReactNode } from "react";
+import { Sparkles } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui";
+import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { errorText } from "@/lib/api";
 import { imageFileUrl, resolveMediaUrl } from "@/lib/media";
 import type { StepItem } from "@/lib/stepList";
@@ -15,9 +18,16 @@ export function useOutputUrl(id?: string) {
   }).data;
 }
 
-export function ConversationOutput({ image, number, active, select, vision, fix }: {
+export function ConversationOutput({ image, number, active, select, vision, fix, take, strip, pick }: {
   image: StepItem; number: number; active: boolean; select: () => void;
   vision: boolean; fix: (message: string) => void;
+  /** Takes the output's settings and seed into the draft, its prompt too when asked. */
+  take?: (withPrompt: boolean) => void;
+  /** The batch's other outputs, under the image. */
+  strip?: ReactNode;
+  /** Ask the model to review this one once its check is in; `picked`, it is
+   * the one asked about. */
+  pick?: { picked: boolean; onPick: () => void };
 }) {
   const { data: feedback } = useFeedback(image._id, vision, active);
   const run = useFeedbackRun(image._id);
@@ -29,16 +39,28 @@ export function ConversationOutput({ image, number, active, select, vision, fix 
   const misses = feedback?.missed.filter(m => m.verdict !== "tagger_missed" && !suggestedRemoval(feedback, m.tag)) ?? [];
   return (
     <div className="flex items-start gap-3 py-1">
-      <button aria-label={`Select output #${number}`} aria-pressed={active} onClick={select}
-        className="min-w-0 max-w-[54%] overflow-hidden rounded-xl aria-pressed:ring-2 aria-pressed:ring-brand-400">
-        <img loading="lazy" className="max-h-[54dvh] max-w-full object-contain"
-          src={image.thumb_url ?? original} alt={`Output #${number}`} />
-      </button>
+      <div className="min-w-0 max-w-[54%] space-y-2">
+        <button aria-label={`Select output #${number}`} aria-pressed={active} onClick={select}
+          className="block max-w-full overflow-hidden rounded-xl aria-pressed:ring-2 aria-pressed:ring-brand-400">
+          <img loading="lazy" className="max-h-[54dvh] max-w-full object-contain"
+            src={image.thumb_url ?? original} alt={`Output #${number}`} />
+        </button>
+        {strip}
+      </div>
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere] space-y-2 pt-1 text-xs text-muted">
-        <div>
-          <span className="font-medium text-neutral-100">#{number}</span>
-          {active && <span className="ml-2 text-brand-300">Active</span>}
-          <p className="text-faint">{image.width} × {image.height}</p>
+        <div className="flex items-start gap-2">
+          <div className="mr-auto">
+            <span className="font-medium text-neutral-100">#{number}</span>
+            {active && <span className="ml-2 text-brand-300">Active</span>}
+            <p className="text-faint">{image.width} × {image.height}</p>
+          </div>
+          {pick && (pick.picked
+            ? <span className="flex shrink-0 items-center gap-1 text-brand-300"><Sparkles size={12} />Up for review</span>
+            : <Button size="sm" variant="ghost" className="shrink-0" onClick={pick.onPick}><Sparkles size={13} />Review this one</Button>)}
+          {take && <DropdownMenu variant="link" size="sm" label="Use image" items={[
+            { label: "Settings and seed", onClick: () => take(false) },
+            { label: "Settings, seed and prompt", onClick: () => take(true) },
+          ]} />}
         </div>
         {feedback?.outdated && <p>Outdated check</p>}
         {feedback && counts && <>

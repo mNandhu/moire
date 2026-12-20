@@ -23,13 +23,17 @@ export type RemixState = { remixForm: GenerateForm };
  * queued, the workflow its batch ran. `exact`: that workflow is the very
  * version that made the image, so the same seed can repeat it (one set up
  * from another version of the family only shares the name). */
-function useRemixWorkflow(info: RemixInfo) {
-  const { data: generators } = useGenerators();
+export function remixWorkflow(generators: Generator[] | undefined, info: RemixInfo) {
   const w = info.workflow;
   const ran = info.batch ? generators?.find((g) => g._id === info.batch!.generator_id) : undefined;
   const sameVersion = w?.workflow_sig ? generatorFor(generators, { sig: w.workflow_sig }) : undefined;
   const gen = ran ?? sameVersion ?? (w?.family ? generatorFor(generators, { family: w.family }) : undefined);
-  return { generators, gen, exact: !!gen && (gen === ran || gen === sameVersion) };
+  return { gen, exact: !!gen && (gen === ran || gen === sameVersion) };
+}
+
+function useRemixWorkflow(info: RemixInfo) {
+  const { data: generators } = useGenerators();
+  return { generators, ...remixWorkflow(generators, info) };
 }
 
 /** Starts a remix of `imageId` on its own workflow (else the built-in) from

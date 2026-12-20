@@ -12,7 +12,7 @@ import { readThreads, storageKey } from "./conversationState";
 
 const batch = {
   _id: 27, created_at: 123, name: "Test batch", state: "done",
-  requests: [{ outputs: ["first", "second"].map(image_id => ({
+  requests: [{ seed: 42, state: "done", ran: 47, outputs: ["first", "second"].map(image_id => ({
     image_id, in_library: true, width: 768, height: 1152, thumb_url: "/thumb/" + image_id,
   })) }],
 } as Batch;
@@ -23,29 +23,30 @@ afterEach(() => {
   localStorage.removeItem(storageKey);
 });
 
-function Harness() {
-  const [form, setForm] = useState(DEFAULT_FORM);
+function Harness({ start = DEFAULT_FORM }: { start?: typeof DEFAULT_FORM }) {
+  const [form, setForm] = useState(start);
   return <Conversation visible form={form} setForm={setForm} switchDraft={setForm}
     board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
     blocked={null} queuePending={false} enqueue={enqueue} autoName="Demo" defaultPerRequest={1} />;
 }
-function mount(answer?: (url: string) => unknown) {
+function mount(answer?: (url: string, body: { text?: string }) => unknown, vision = false, start = DEFAULT_FORM) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(["llm", "status"], { configured: true, ok: true, vision: false, model: "Test" });
-  const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
+  client.setQueryData(["llm", "status"], { configured: true, ok: true, vision, model: "Test" });
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    const given = await answer?.(url, init?.body ? JSON.parse(String(init.body)) : {});
+    if (given) return Response.json(given);
     if (url.endsWith("/write")) return Response.json({ variants: [{
       title: "Sunset", terms: [{ tag: "sky", status: "known" }], characters: [], dropped: [],
     }] });
     if (url.endsWith("/edit")) return Response.json({ variants: [{
       changes: [{ before: "sky", after: "clouds" }], characters: [],
     }] });
-    const given = answer?.(url);
-    if (given) return Response.json(given);
     if (url.endsWith("/batches/27")) return Response.json(batch);
+    if (url.endsWith("/llm/connection")) return Response.json({ profiles: [], active: "", current_model: "", providers: [] });
     return Response.json([]);
   });
   vi.stubGlobal("fetch", fetch);
-  render(<MemoryRouter><QueryClientProvider client={client}><Harness /></QueryClientProvider></MemoryRouter>);
+  render(<MemoryRouter><QueryClientProvider client={client}><Harness start={start} /></QueryClientProvider></MemoryRouter>);
   return fetch;
 }
 
@@ -63,9 +64,9 @@ it("reviews grounded proposals, queues only on demand and keeps outputs with the
   fireEvent.click(apply);
   expect(screen.getByRole("status")).toHaveTextContent("sky");
   expect(enqueue).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
   await screen.findByText("Active image #1");
-  fireEvent.click(screen.getByLabelText("Use image #2"));
+  fireEvent.click(screen.getByLabelText("Select image #2"));
   expect(screen.getByText("Active image #2")).toBeInTheDocument();
   send("Make it cloudy");
   fireEvent.click(await screen.findByText("Apply changes"));
@@ -75,16 +76,82 @@ it("reviews grounded proposals, queues only on demand and keeps outputs with the
   expect(body.reference_id).toBeUndefined();
   expect(readThreads(DEFAULT_FORM)[0].turns[1].batch?.recipe.prompt).toBe("sky");
   send("Go back to #1");
-  expect(screen.getByText("Restored the recipe from #1")).toBeInTheDocument();
+  expect(screen.getByText("Using the prompt, settings and seed of #1")).toBeInTheDocument();
   expect(fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))).toHaveLength(1);
-  fireEvent.click(screen.getByText("Restore recipe"));
+  expect(screen.getByRole("status")).toHaveTextContent("sky");
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].draft.seed).toEqual({ mode: "fixed", value: 42 }));
+  // Settings alone keep the prompt as it is.
+  send("Make it cloudy");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Use image" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Settings and seed" }));
+  expect(screen.getByRole("status")).toHaveTextContent("clouds");
+  fireEvent.click(screen.getByRole("button", { name: "Use image" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Settings, seed and prompt" }));
   expect(screen.getByRole("status")).toHaveTextContent("sky");
   fireEvent.click(screen.getByText("New conversation"));
-  expect(screen.queryByLabelText("Use image #1")).toBeNull();
+  expect(screen.queryByLabelText("Select image #1")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Sunset" }));
   await waitFor(() => expect(screen.getByText("Active image #1")).toBeInTheDocument());
   expect(screen.getByRole("status")).toHaveTextContent("sky");
   expect(enqueue).toHaveBeenCalledTimes(1);
+  // A finished batch says how long it took.
+  expect(screen.getAllByText("47s").length).toBeGreaterThan(0);
+});
+
+const sendAs = (value: string) => {
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value } });
+  fireEvent.click(screen.getByLabelText("Send"));
+};
+const said = (reply: string, changes: unknown[] = []) => ({ variants: [{ reply, changes, characters: [] }] });
+
+it("talks: a question is answered, and a reply stays after Apply or Dismiss", async () => {
+  const fetch = mount((url, body) => !url.endsWith("/edit") ? undefined
+    : /improve/.test(body.text ?? "") ? said("Softer light would help the face.")
+    : /cloudy/.test(body.text ?? "") ? said("Clouds it is.", [{ before: "sky", after: "clouds" }])
+    : said("Rain could suit it.", [{ before: "", after: "rain" }]));
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("How can we improve this?");
+  expect(await screen.findByText("Softer light would help the face.")).toBeInTheDocument();
+  expect(screen.queryByText("Apply changes")).toBeNull();
+  const body = JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))?.[1]?.body));
+  expect(body.chat).toBe(true);
+  sendAs("Make it cloudy");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  expect(screen.getByText("Clouds it is.")).toBeInTheDocument();
+  expect(screen.getAllByText("Recipe updated")).toHaveLength(2);
+  sendAs("Anything else?");
+  await screen.findByText("Rain could suit it.");
+  fireEvent.click(screen.getByText("Dismiss"));
+  expect(screen.getByText("Rain could suit it.")).toBeInTheDocument();
+  expect(screen.getByText("Suggested")).toBeInTheDocument();
+  expect(screen.queryByText("Dismissed")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("clouds");
+});
+
+it("takes a turn on its own once the newest output has Insights", async () => {
+  const insights = {
+    image_id: "first", model: "m", secs: 1, at: 1, summary: "A plain test picture.", unchecked: [], matched: [],
+    missed: [{ tag: "sky", verdict: "absent", note: "No sky at all", taggable: true }], unwanted: [], fixes: [],
+  };
+  const fetch = mount((url, body) => url.includes("/feedback/first") ? insights
+    : url.endsWith("/edit") && /came in/.test(body.text ?? "") ? said("The sky never showed; try blue_sky.", [{ before: "sky", after: "blue_sky" }])
+    : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  // Viewing an image asks nothing; picking it for review does.
+  fireEvent.click(await screen.findByLabelText("Select image #1"));
+  await screen.findByText("A plain test picture.");
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
+  expect(await screen.findByText("The sky never showed; try blue_sky.")).toBeInTheDocument();
+  const asked = fetch.mock.calls.filter(([url]) => url.endsWith("/edit"));
+  expect(asked).toHaveLength(1);
+  const body = JSON.parse(String(asked[0][1]?.body));
+  expect(body.conversation).toContain("No sky at all");
+  expect(screen.queryByText(/came in/)).toBeNull();
 });
 
 it("counts down a generating batch and locks only what a proposal can change", async () => {
@@ -130,10 +197,163 @@ it("offers a jump to the latest turn only when scrolled up", () => {
   expect(screen.queryByText("Scroll to bottom")).toBeNull();
 });
 
+it("shows a character change by name, as Manual does", () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><ConversationReply turn={{ message: "Furina", reply: "Cast",
+    changes: [{ field: "Characters", before: "", after: "furina_(genshin_impact)" }] }} /></QueryClientProvider>);
+  fireEvent.click(screen.getByText("Recipe updated"));
+  expect(screen.getByText(/^furina$/i)).toBeVisible();
+  expect(screen.queryByText("furina_(genshin_impact)")).toBeNull();
+});
+
 it("groups previously saved change logs behind a compact summary", () => {
   render(<ConversationReply turn={{ message: "Garden", reply: "Garden · Prompt: add → sky · Prompt: mist → remove" }} />);
   expect(screen.getByText("1 added · 1 removed")).toBeVisible();
   expect(screen.getByText("sky")).not.toBeVisible();
   fireEvent.click(screen.getByText("Recipe updated"));
   expect(screen.getByText("sky")).toBeVisible();
+});
+
+it("shows the message at once and a placeholder until the reply comes", async () => {
+  let reply = (_: unknown) => {};
+  mount(url => url.endsWith("/write") ? new Promise(r => { reply = r; }) : undefined);
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "a cat on a roof" } });
+  fireEvent.click(screen.getByLabelText("Send"));
+  expect(await screen.findByText("a cat on a roof")).toBeInTheDocument();
+  expect(screen.getByLabelText("Message")).toHaveValue("");
+  expect(screen.getByLabelText("Waiting for the reply")).toBeInTheDocument();
+  expect(screen.queryByText("Describe the image you want to make.")).toBeNull();
+  reply({ variants: [{ reply: "A cat it is.", title: "Cat", terms: [{ tag: "cat", status: "known" }], characters: [], dropped: [] }] });
+  expect(await screen.findByText("A cat it is.")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Waiting for the reply")).not.toBeInTheDocument();
+  expect(screen.getAllByText("a cat on a roof")).toHaveLength(1);
+});
+
+it("shows library images the model found and takes one into the recipe", async () => {
+  const remix = {
+    image_id: "L1:best.png", source: "comfyui", workflow: null, seed: 7, batch: null,
+    prompt: "lighthouse, dusk", prompt_from: "image", negative: "", characters: [], width: 832, height: 1216,
+    sampling: { steps: 30 }, checkpoint: "b.safetensors", loras: [],
+  };
+  const fetch = mount(url => url.endsWith("/write") ? { variants: [{
+    reply: "Here is your best one.", title: "", terms: [], characters: [], dropped: [], images: ["L1:best.png"],
+    calls: [{ did: "Searched your library · best", got: "1 image · 5 stars" }],
+  }] } : url.includes("/remix") ? remix
+    : url.endsWith("/generators") ? [{ _id: "builtin", kind: "builtin", name: "Built-in", ready: true, slots: {} }]
+    : url.includes("thumb-url") ? { thumb_url: "/t/best.png" } : undefined);
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "fetch one of my best images" } });
+  fireEvent.click(screen.getByLabelText("Send"));
+  expect(await screen.findByText("Here is your best one.")).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Looked up" })).toHaveTextContent("Searched your library · best");
+  expect(screen.getByRole("link", { name: "Open library image 1" })).toHaveAttribute("href", "/image/L1%3Abest.png");
+  // Nothing to apply: an answer that shows images is just a reply.
+  expect(screen.queryByText("Apply changes")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Use library image 1" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Settings, seed and prompt" }));
+  expect(await screen.findByText("Using the prompt, settings and seed of this image")).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("lighthouse, dusk");
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].draft).toMatchObject({
+    seed: { mode: "fixed", value: 7 }, width: 832, height: 1216,
+  }));
+  const asked = JSON.parse(String(fetch.mock.calls.filter(([url]) => url.endsWith("/write"))[0][1]?.body));
+  expect(asked.chat).toBe(true);
+});
+
+it("retries the latest turn in its place, hidden while the new answer comes", async () => {
+  let n = 0;
+  const fetch = mount(url => url.endsWith("/write") ? { variants: [{
+    reply: `Answer ${++n}`, title: "", terms: [], characters: [], dropped: [],
+  }] } : undefined);
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "what makes a good sky?" } });
+  fireEvent.click(screen.getByLabelText("Send"));
+  expect(await screen.findByText("Answer 1")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(screen.queryByText("Answer 1")).toBeNull();
+  expect(await screen.findByText("Answer 2")).toBeInTheDocument();
+  expect(screen.queryByText("Answer 1")).toBeNull();
+  expect(screen.getAllByText("what makes a good sky?", { selector: "p" })).toHaveLength(1);
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith("/write"))).toHaveLength(2);
+});
+
+it("takes the last message back to edit, dropping the answer to it", async () => {
+  mount(url => url.endsWith("/write") ? { variants: [{
+    reply: "A dragon, then.", title: "", terms: [], characters: [], dropped: [],
+  }] } : undefined);
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "a dragn" } });
+  fireEvent.click(screen.getByLabelText("Send"));
+  expect(await screen.findByText("A dragon, then.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
+  expect(screen.queryByText("A dragon, then.")).toBeNull();
+  expect(screen.queryByText("a dragn", { selector: "p" })).toBeNull();
+  expect(screen.getByLabelText("Message")).toHaveValue("a dragn");
+});
+
+it("leaves cancelled images out of a batch's count", async () => {
+  const cancelled = { ...batch, requests: [
+    batch.requests[0], { seed: 43, state: "cancelled", images: 1, outputs: [] },
+  ] } as Batch;
+  mount(url => url.endsWith("/write") ? { variants: [{ title: "Sky", terms: [{ tag: "sky", status: "known" }], characters: [], dropped: [] }] }
+    : url.endsWith("/batches/27") ? cancelled : undefined);
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "a sky" } });
+  fireEvent.click(screen.getByLabelText("Send"));
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  expect(await screen.findByText("2/2")).toBeInTheDocument();
+  expect(screen.getByText("· 1 cancelled")).toBeInTheDocument();
+});
+
+it("starts a new conversation with the same image count and batch size", async () => {
+  mount(undefined, false, { ...DEFAULT_FORM, count: 2, perRequest: 3 });
+  fireEvent.click(screen.getAllByRole("button", { name: "New conversation" })[0]);
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].draft).toMatchObject({ count: 2, perRequest: 3 }));
+});
+
+it("reviews a batch's only image without being asked to pick it", async () => {
+  const one = { ...batch, requests: [
+    { ...batch.requests[0], outputs: [batch.requests[0].outputs[0]] },
+    { seed: 43, state: "cancelled", images: 1, outputs: [] },
+  ] } as Batch;
+  const insights = {
+    image_id: "first", model: "m", secs: 1, at: 1, summary: "A plain test picture.", unchecked: [], matched: [],
+    missed: [], unwanted: [], fixes: [],
+  };
+  mount((url, body) => url.includes("/feedback/first") ? insights
+    : url.endsWith("/batches/27") ? one
+    : url.endsWith("/edit") && /came in/.test(body.text ?? "") ? { variants: [{ reply: "Looks right.", changes: [], characters: [] }] }
+    : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  expect(await screen.findByText("Looks right.")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Waiting for the check")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Review this one" })).toBeNull();
+});
+
+it("says it is waiting while the picked image's check is still to come", async () => {
+  // A check from before (outdated): the new one is still to come.
+  mount(url => url.includes("/feedback/") ? {
+    image_id: "first", model: "m", secs: 1, at: 1, summary: "", unchecked: [], matched: [],
+    missed: [], unwanted: [], fixes: [], outdated: true,
+  } : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  fireEvent.click(await screen.findByLabelText("Select image #1"));
+  fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
+  expect(await screen.findByLabelText("Waiting for the check")).toHaveTextContent("Waiting for the check of image #1");
+});
+
+it("starts the picked image's check when nothing else will", async () => {
+  const fetch = mount((url, _body) => url.includes("/llm/pending/") ? { pending: false }
+    : url.includes("/feedback/") ? {
+      image_id: "first", model: "m", secs: 1, at: 1, summary: "", unchecked: [], matched: [],
+      missed: [], unwanted: [], fixes: [], outdated: true,
+    } : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  fireEvent.click(await screen.findByLabelText("Select image #1"));
+  fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
+  await waitFor(() => expect(fetch.mock.calls.some(([url, init]) =>
+    String(url).includes("/llm/feedback/") && (init as RequestInit | undefined)?.method === "POST")).toBe(true));
 });

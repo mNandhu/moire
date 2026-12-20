@@ -1,4 +1,4 @@
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { Badge, Button, ButtonLink } from "@/components/ui";
@@ -37,10 +37,17 @@ function NameHeading({ b, onSaved }: { b: Batch; onSaved: (b: Batch) => void }) 
   );
 }
 
+
+/** Router state a link to a batch may carry: the Generate page to return to. */
+type BatchState = { back?: string };
+
 export default function BatchPage() {
   const { id } = useParams();
   const batchId = Number(id);
   const navigate = useNavigate();
+  // Where "Generate" goes back to: the mode the batch was opened from.
+  const from = (useLocation().state as BatchState | null)?.back;
+  const back = from?.startsWith("/generate") ? from : "/generate";
   const toast = useToast();
   const { data: b, isLoading, error } = useBatch(batchId);
   // What an image opened here steps through: this batch's images.
@@ -52,7 +59,7 @@ export default function BatchPage() {
     mutationFn: () => requeueBatch(batchId),
     onSuccess: (nb) => {
       changed();
-      navigate(`/generations/${nb._id}`);
+      navigate(`/generations/${nb._id}`, { state: { back } satisfies BatchState });
     },
     onError: (e) => toast.push(e.message, "error"),
   });
@@ -83,7 +90,7 @@ export default function BatchPage() {
         width="wide"
         actions={
           <div className="flex flex-wrap gap-2">
-            <ButtonLink to="/generate" size="sm" variant="ghost">
+            <ButtonLink to={back} size="sm" variant="ghost">
               <ArrowLeft size={14} /> Generate
             </ButtonLink>
             {unfinished > 0 && (

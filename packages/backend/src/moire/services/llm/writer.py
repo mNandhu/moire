@@ -21,10 +21,10 @@ from typing import Any
 import httpx
 
 
-from . import client, strengths
+from . import client, library, strengths
 from .recommend import recommend
 from .creative import alternatives, open_facet
-from .tools import SPECS as TOOL_SPECS, Session
+from .tools import SPECS as TOOL_SPECS, Session, described
 from ..characters import attire, pages
 from ..library import storage_fs
 from ..tags.image_tags import find_image
@@ -54,6 +54,64 @@ SCHEMA = {
     },
 }
 HINT = '{"title": "...", "prompt": "tag, tag, ..."}'
+
+# Conversation talks back: the model's own words beside what it proposes.
+CHAT = (
+    "You are also talking with the user, in a chat about the picture they are making. "
+    "Fill reply with what you would say back: plain, natural sentences (at most four), "
+    "no markdown, no lists of tags. If the message asks a question or wants advice "
+    "(how to improve it, why something looks off, what to try), answer it, using the "
+    "image and its check when given, and propose changes only where they are the clear "
+    "next step; to just answer, leave the changes empty. If it asks for changes, say "
+    "briefly what you changed and why, and name anything you left out. A message can "
+    "ask for a change and ask a question at once: do both, and answer every question "
+    "in it. Never claim to see an image when none is attached. For the user's own "
+    "images (their best, their latest, one to remake) search their library and put "
+    "the ids of the ones you mean in show; then the prompt may stay empty."
+)
+CHAT_SCHEMA = {
+    **SCHEMA,
+    "required": ["reply", "title", "prompt"],
+    "properties": {
+        "reply": {"type": "string", "maxLength": 800},
+        **SCHEMA["properties"],
+        "show": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
+    },
+}
+CHAT_HINT = '{"reply": "...", "title": "...", "prompt": "tag, tag, ... (empty to just answer)", "show": ["image id", ...]}'
+
+
+def _calls(items) -> list[dict[str, str]]:
+    """What the model looked up and what came back, for the chat: once
+    each, nothing over the sensitivity filter (a result's items one by one)."""
+    out: dict[str, str] = {}
+    for did, got in items:
+        if not did or did in out or not sensitivity_filter.text_allowed(did):
+            continue
+        out[did] = ", ".join(
+            x for x in str(got or "").split(", ") if sensitivity_filter.text_allowed(x)
+        )
+    return [{"did": d, "got": g} for d, g in list(out.items())[:12]]
+
+
+def _shown(out: dict[str, Any], found: dict[str, Any]) -> list[str]:
+    """The found images the answer means: those it lists in show, else,
+    with no prompt written, the first few found."""
+    show = out.get("show")
+    ids = (
+        [i for i in show if isinstance(i, str) and i in found]
+        if isinstance(show, list)
+        else []
+    )
+    if not ids and found and not str(out.get("prompt") or "").strip():
+        ids = list(found)[:3]
+    return list(dict.fromkeys(ids))[:6]
+
+
+def _reply(out: dict[str, Any]) -> str:
+    """The model's words to the user, unless they name a hidden tag."""
+    reply = str(out.get("reply") or "").strip()[:800]
+    return reply if sensitivity_filter.text_allowed(reply) else ""
 
 
 def _taste(g: Grounding) -> dict[str, list[str]]:
@@ -188,6 +246,7 @@ async def _one(
     picked: list[str],
     render=None,
     weights: dict[str, float] | None = None,
+    chat: bool = False,
 ) -> dict[str, Any]:
     """One variant. ``render(tag)`` is the target checkpoint's record for a
     tag (:meth:`.strengths.Strengths.rate`), when there is one. ``weights``
@@ -212,12 +271,14 @@ async def _one(
         out = await client.chat_json(
             cfg,
             follow,
-            schema=SCHEMA,
-            hint=HINT,
+            schema=CHAT_SCHEMA if chat else SCHEMA,
+            hint=CHAT_HINT if chat else HINT,
             name="prompt",
             max_tokens=900,
             temperature=temperature,
         )
+    reply = _reply(out) if chat else ""
+    shown = _shown(out, session.found) if chat else []
     out = await _real_tags(cfg, g, msgs, out, temperature)
     new = [k for k in session.selected if k not in picked]
     drop = await _identity(session, session.selected)
@@ -256,12 +317,24 @@ async def _one(
         terms.append(st)
     title = str(out.get("title") or "")[:60]
     return {
+        # The rewrite of invented tags answers with a prompt only.
+        **({"reply": _reply(out) or reply, "images": shown} if chat else {}),
         "title": title if sensitivity_filter.text_allowed(title) else "",
         "terms": terms,
         "dropped": dropped,
         "hidden": hidden,
         "characters": new,
         "looked_up": [c["name"] for c in session.calls],
+        **(
+            {
+                "calls": _calls(
+                    (described(c["name"], c["args"]), c.get("result", ""))
+                    for c in session.calls
+                )
+            }
+            if chat
+            else {}
+        ),
         "tools": took_tools,
     }
 
@@ -359,6 +432,7 @@ async def write(
     characters: list[str] | None = None,
     conversation: str = "",
     checkpoint: str | None = None,
+    chat: bool = False,
 ) -> dict[str, Any]:
     cfg = client.config()
     if cfg is None:
@@ -367,6 +441,8 @@ async def write(
     cap = await client.probe(cfg)
     taste = _taste(g)
     system = RULES + ("\n\n" + profile_text(taste) if use_taste else "")
+    if chat:
+        system += "\n\n" + CHAT + " Your JSON then also has reply: " + CHAT_HINT
     note, render = await checkpoint_note(checkpoint)
     if note:
         system += "\n\n" + note
@@ -396,7 +472,7 @@ async def write(
     n = max(1, min(4, variants))
     temps = [0.7] if n == 1 else [0.9] * n
     results = await _some(
-        [_one(cfg, g, system, content, t, picked, render, weights) for t in temps]
+        [_one(cfg, g, system, content, t, picked, render, weights, chat) for t in temps]
     )
     return {
         "model": cap["model"],
@@ -543,6 +619,7 @@ async def edit(
     negative_tags: list[str] | None = None,
     conversation: str = "",
     checkpoint: str | None = None,
+    chat: bool = False,
 ) -> dict[str, Any]:
     cfg = client.config()
     if cfg is None:
@@ -582,6 +659,7 @@ async def edit(
                 "give the selected slot number and the new name as written by the user. With one selected character, "
                 "'change to NAME' replaces slot 1. Never put character names in changes. Do not change identity or "
                 "outfit tags to simulate a swap. Style references are not swaps. Use empty arrays for no changes."
+                + ("\n\n" + CHAT if chat else "")
                 + ("\n\n" + note if note else "")
             ),
         },
@@ -616,18 +694,53 @@ async def edit(
         if options:
             return {"variants": options}
 
+    schema = EDIT_SCHEMA
+    if chat:
+        schema = {
+            **EDIT_SCHEMA,
+            "properties": {
+                "reply": {"type": "string"},
+                **EDIT_SCHEMA["properties"],
+                # No tools here: a library search is asked for in the answer,
+                # run, and its results given back for the final one.
+                "find_images": library.FIELD,
+                "show": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
+            },
+            "required": ["reply", *EDIT_SCHEMA["required"]],
+        }
+
     async def ask(conversation):
         return await client.chat_json(
             cfg,
             conversation,
-            schema=EDIT_SCHEMA,
+            schema=schema,
             name="edit_prompt",
-            hint='{"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}],"recommend_slot":0,"search":[],"negative_add":[],"reason":""}',
+            hint=('{"reply":"...","find_images":null,"show":[],' if chat else "{")
+            + '"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}],"recommend_slot":0,"search":[],"negative_add":[],"reason":""}',
             temperature=0.2 if variants == 1 else 0.7,
         )
 
     async def proposal() -> dict[str, Any]:
         out = await ask(messages)
+        found: dict[str, Any] = {}
+        calls: list[tuple[str, str]] = []
+        wanted = out.get("find_images") if chat else None
+        if isinstance(wanted, dict) and wanted:
+            result = await library.find_images(wanted)
+            calls.append((library.described(wanted), library.outcome(result)))
+            found = {im["id"]: im for im in result.get("images", [])}
+            follow = (
+                f"Library search results: {json.dumps(result)}. Now the final answer: "
+                "find_images null, the ids you mean in show, and say in reply what you found."
+            )
+            out = await ask(
+                [
+                    *messages,
+                    {"role": "assistant", "content": json.dumps(out)},
+                    {"role": "user", "content": follow},
+                ]
+            )
+        shown = _shown({**out, "prompt": "x"}, found) or list(found)[:3]
         asked = _asked(out)
         first: list = []
         first_negative: list = []
@@ -636,7 +749,9 @@ async def edit(
             proposed = out.get("changes") or []
             missing = unknown_tags(asked, g)
             landed = validated_changes(proposed, tags, g)
-            if missing or (not out.get("negative_add") and not landed):
+            # In a chat an empty answer is one: a question needs no change.
+            answered = chat and not proposed and (_reply(out) or found)
+            if missing or (not out.get("negative_add") and not landed and not answered):
                 # An invented tag (ribbons_wrapped_around_body) is a request
                 # for a real one, and nothing usable is a request to look
                 # closer: look up the words (and the tags the request names)
@@ -660,13 +775,24 @@ async def edit(
                 first_negative = out.get("negative_add") or []
         if queries and not out.get("recommend_slot") and not out.get("swaps"):
             lookup = await asyncio.to_thread(tag_options, g, queries)
+            calls.append(
+                (
+                    "Looked up tags · " + ", ".join(str(q) for q in queries[:8]),
+                    ", ".join(
+                        re.sub(r" \(\d+\)$", "", x) for x in lookup.split(", ")[:12]
+                    )
+                    if lookup
+                    else "Nothing found",
+                )
+            )
             counts = {t: g.danbooru.tags[t][1] for t in tags if t in g.danbooru.tags}
             follow = (
                 f"Existing tags and their local post counts: {counts}. "
                 "Rare or unlisted does not mean nonexistent. "
                 f"Local tag lookup (post counts, not model guarantees): {lookup or 'no matches'}. "
                 "Now propose a concrete fix using these tags. Prefer widely used components over obscure compounds. Preserve the core object or garment when replacing a compound with a modifier. "
-                "Keep unrelated tags. Return empty search and explain the fix or what needs clarification in reason."
+                "Keep unrelated tags. Return empty search and explain the fix or what needs clarification in reason"
+                + (" and reply." if chat else ".")
             )
             content = messages[1]["content"]
             enriched = (
@@ -685,8 +811,13 @@ async def edit(
         slot = out.get("recommend_slot", 0)
         if type(slot) is int and slot > 0:
             return {
+                "calls": calls,
                 "slot": slot,
                 "changes": validated_changes(out.get("changes", []), tags, g),
+                # What it said beside asking for a character (an answer to
+                # the rest of the message), kept on each pick.
+                "reply": _reply(out) if chat else "",
+                "images": shown,
             }
         cast = characters
         swaps = out.get("swaps")
@@ -719,7 +850,14 @@ async def edit(
                             "The more common tag may be easier for the model to interpret."
                         )
                         break
-        if not changes and not negative and cast == characters:
+        reply = _reply(out) if chat else ""
+        if (
+            not changes
+            and not negative
+            and cast == characters
+            and not reply
+            and not shown
+        ):
             if out.get("changes") or out.get("negative_add"):
                 reason = "The proposed tags were unrecognized, already present, or not editable. Describe the intended visual detail."
             elif not reason:
@@ -729,6 +867,11 @@ async def edit(
             t for t in unknown_tags(asked, g) if sensitivity_filter.text_allowed(t)
         ]
         return {
+            **(
+                {"reply": reply, "images": shown, "calls": _calls(calls)}
+                if chat
+                else {}
+            ),
             "changes": changes,
             "negative": negative,
             "characters": cast,
@@ -748,6 +891,22 @@ async def edit(
             variants,
             request["changes"],
         )
+        for p in proposals:
+            p["images"] = request["images"]
+            p["calls"] = _calls(
+                [
+                    *request["calls"],
+                    (
+                        "Looked through your characters",
+                        ", ".join(c for c in p.get("characters", []) if c),
+                    ),
+                ]
+            )
+        if request["reply"]:
+            for p in proposals:
+                p["reply"] = " ".join(
+                    x for x in (request["reply"], p.get("reason") or "") if x
+                )
     return {"variants": proposals}
 
 

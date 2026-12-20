@@ -8,6 +8,8 @@ model sees it.
 - ``select_characters``: put characters in Generate's Character layer. Their
   recipe then adds their look and LoRA, so the prompt leaves those out.
   Optional: the model may as well write a character into the prompt.
+- ``find_images``: the user's own images (:mod:`.library`), for "one of my
+  best", to show and remake.
 
 Characters hidden by the sensitivity filter never come back: the listing is
 the filtered one.
@@ -23,6 +25,7 @@ from ..characters import pages as characters
 from ..generate import recipes
 from ..tags import categories as tag_categories
 from ..tags.names import display_tag
+from . import library
 
 SPECS: list[dict[str, Any]] = [
     {
@@ -72,7 +75,54 @@ SPECS: list[dict[str, Any]] = [
             },
         },
     },
+    library.SPEC,
 ]
+
+
+def described(name: str, args: dict[str, Any]) -> str:
+    """One tool call as the chat shows it: "Searched your library · best · hat"."""
+    if name == "search_characters":
+        return f"Searched characters · {args.get('query', '')}"
+    if name == "character_look":
+        return (
+            f"Looked at {display_tag(str(args.get('tag', '')).split('_(')[0])}'s look"
+        )
+    if name == "select_characters":
+        tags = args.get("tags")
+        tags = (
+            [tags] if isinstance(tags, str) else tags if isinstance(tags, list) else []
+        )
+        names = ", ".join(display_tag(str(x).split("_(")[0]) for x in tags)
+        return (
+            f"Picked {names}"
+            if args.get("role") == "drawn_in_image"
+            else f"Borrowed the look of {names}"
+        )
+    if name == "find_images":
+        return library.described(args)
+    return name.replace("_", " ").capitalize()
+
+
+def outcome(name: str, result: Any) -> str:
+    """What a tool call came back with, as the chat shows it under the call."""
+    if isinstance(result, dict) and result.get("error"):
+        return str(result["error"])
+    if name == "search_characters":
+        hits = result if isinstance(result, list) else []
+        return ", ".join(h["name"] for h in hits) or "Nothing found"
+    if name == "character_look" and isinstance(result, dict):
+        return ", ".join([*result.get("identity", []), *result.get("outfit", [])][:16])
+    if name == "select_characters" and isinstance(result, dict):
+        slot = result.get("in_character_slot") or []
+        got = "In the Character slot: " + (", ".join(slot) or "nobody")
+        return got + (
+            f"; not found: {', '.join(result['not_found'])}"
+            if result.get("not_found")
+            else ""
+        )
+    if name == "find_images" and isinstance(result, dict):
+        return library.outcome(result)
+    return ""
 
 
 def _words(s: str) -> list[str]:
@@ -91,11 +141,23 @@ class Session:
     selected: list[str] = field(default_factory=list)
     looks: dict[str, dict[str, Any]] = field(default_factory=dict)
     calls: list[dict[str, Any]] = field(default_factory=list)
+    #: Images found in the library, by id, in the order found.
+    found: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     async def call(self, name: str, args: dict[str, Any]) -> Any:
         self.calls.append({"name": name, "args": args})
+        result = await self._call(name, args)
+        self.calls[-1]["result"] = outcome(name, result)
+        return result
+
+    async def _call(self, name: str, args: dict[str, Any]) -> Any:
         if name == "search_characters":
             return await search(str(args.get("query", "")))
+        if name == "find_images":
+            out = await library.find_images(args)
+            for im in out.get("images", []):
+                self.found.setdefault(im["id"], im)
+            return out
         if name == "character_look":
             return await self.look(str(args.get("tag", "")))
         if name == "select_characters":

@@ -270,6 +270,39 @@ A Describe line at the top of Generate's Prompt card.
 - Each proposal shows its terms coloured by status, with **Use** (replace the prompt) and **Add** (append to it).
 - Nothing is queued: the user presses Queue as before. The connected ComfyUI may be public, so a person reads every prompt before it leaves.
 
+### Conversation (decided 2026-12-20)
+
+Generate's second mode (`?mode=conversation`): a chat that refines one recipe, image by image. It is a conversation, not an edit tool.
+
+- **The model talks.** Write and Edit take `chat: true`, and then the model also returns `reply`: plain sentences that answer a question, or say what it changed and why and what it left out. A question can come back with no changes: it is just answered, with no Apply. The reply stays in the thread whether its changes were applied or dismissed (a dismissed one reads "Suggested · not applied").
+- **It reads the Insights.** The conversation context carries the selected image's full check (missed tags with verdicts and notes, unexpected things, suggested fixes), and the image itself when attached.
+- **It takes a turn on its own.** When the newest batch's selected output has its Insights, the model says how it came out and suggests what to change next, as a proposal to apply or dismiss. Once per batch, and only while the batch is the last thing in the thread.
+- **The user queues.** Generate (on the turn that changed the recipe) and Queue are the user's clicks: the model never queues, for the same reason as above.
+- **Outputs feed back in.** Use image takes an output's settings and seed, or its prompt as well, into the draft. Conversation checks every output of a batch of up to 16 images; a bigger one falls back to the user's own setting.
+- **Connections.** Settings > LLM keeps several named connections (profiles), each with a default model and an optional CA certificate (pasted PEM, a file, or a path). The composer picks provider, then model, for now: the row's `model` overrides the active profile's default until Settings saves it again. A model that refuses `temperature` is asked again without one.
+- Not done: streaming the reply.
+
+### Conversation todo (2026-12-20)
+
+In order. Tick when done.
+
+- [x] Temperature refused (reasoning models behind an OpenAI-style API): retried without.
+- [x] Connection profiles, CA certificate field, provider + model pickers in the composer.
+- [x] Answer every part of a message (a character pick keeps the reply to the rest).
+- [x] Sent message shows at once, skeleton reply, spinner on Send.
+- [x] Batch clock counts on as "+0:12" past its estimate.
+- [x] Library tools: `find_images` (tags, character, min score, best/newest/oldest/random) on the write path as a tool and on the edit path as a schema field; found images shown as thumbnails in the reply, Use image through Remix, ids carried in the context.
+- [x] User's recipe edits between model turns: one grouped "You changed …" note, logged once at the next model turn and given to the model.
+- [x] Tool calls shown in the chat (what the model looked up: characters, looks, library searches, tag lookups).
+- [x] Retry on each model turn (ask the same message again, replacing that reply).
+- [x] A finished batch in the conversation shows the time it took (as Manual does).
+- [x] Batch page's "← Generate" back link returns to Conversation, not Manual.
+- [x] A library image opened from the chat: leaving the image view goes to the gallery, not back to the conversation.
+- [x] Edit the last message (drops the model's turn after it); Retry under the response.
+- [x] Library search takes a query in the gallery's search language (levels, exclusions, prompt words, characters).
+- [x] The image up for review gets its check started when the background queue won't (setting off), so "Waiting for the check" is never a wait on nothing; a failed check offers Check again.
+- [x] Full `pnpm e2e` + backend suite, then separable commits.
+
 ## Productionizing
 
 0. **Settings** (connection done 2026-12-20, see Provider-agnostic connection):

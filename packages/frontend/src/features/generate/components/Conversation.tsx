@@ -1,20 +1,28 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, SlidersHorizontal, Play, Plus, Sparkles, Trash2, Ellipsis, Loader2, MessagesSquare } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, PencilLine, RotateCcw, SlidersHorizontal, Play, Plus, Sparkles, Trash2, Ellipsis, Loader2, MessagesSquare } from "lucide-react";
 import { Link } from "react-router-dom";
-import { ConversationReply, unpackReply } from "./ConversationReply";
+import { useQueryClient } from "@tanstack/react-query";
+import { CharacterTag, ConversationReply, ModelSays, unpackReply } from "./ConversationReply";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { Picker } from "@/components/ui/Picker";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { errorText } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { AssistantContext } from "@/features/llm/components/AssistantProvider";
-import { useEditPrompt, useFeedback, useLlmStatus, useWritePrompt } from "@/features/llm/lib/llmApi";
+import { useEditPrompt, useFeedback, useFeedbackRun, useLlmConnection, useLlmStatus, usePendingCheck, useWritePrompt, type Feedback } from "@/features/llm/lib/llmApi";
+import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 import { editContext } from "@/features/llm/lib/promptChanges";
-import { type Batch, useConversationBatches } from "../lib/generate";
+import { type Batch, fetchRemix, remixKey, useConversationBatches, useGenerators } from "../lib/generate";
+import { formFromRemix } from "../lib/remixForm";
+import { remixWorkflow } from "./Remix";
+import { ConversationLibrary } from "./ConversationLibrary";
 import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
-import { shownImages } from "../lib/batches";
+import { batchProgress, shownImages } from "../lib/batches";
+import { durationWords } from "@/lib/format";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import type { BoardLayer } from "../lib/promptBoard";
 import { useLiveQueue } from "../hooks/useLiveQueue";
@@ -22,7 +30,7 @@ import { legWhen } from "./QueueFrames";
 import { ConversationRecipe, type RecipeProps } from "./ConversationRecipe";
 import { ConversationOutput, useOutputUrl } from "./ConversationOutput";
 import { applyProposal, protectedBy, writtenProposal, type Proposal } from "./conversationLocks";
-import { conversationContext, newThread, readThreads, restore, storageKey, type Thread } from "./conversationState";
+import { conversationContext, newThread, readThreads, recipeEdits, restore, storageKey, type Thread, type Turn } from "./conversationState";
 
 type Props = RecipeProps & {
   visible: boolean;
@@ -46,10 +54,15 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const assistant = useContext(AssistantContext);
   const confirm = useConfirm();
   const { data: status } = useLlmStatus();
+  const { data: connections } = useLlmConnection();
   const model = status && status.configured && status.ok ? { vision: status.vision, model: status.model } : null;
   const write = useWritePrompt();
   const edit = useEditPrompt();
   const busy = write.isPending || edit.isPending || queuePending;
+  const qc = useQueryClient();
+  const { data: generators } = useGenerators();
+  /** A turn on its way: `replaces`, the turn a retry stands in for, hidden meanwhile. */
+  const [asking, setAsking] = useState<{ message: string; thread: number; replaces?: number } | null>(null);
   const runs = turns.flatMap(t => t.batch ? [t.batch] : []);
   const queries = useConversationBatches(visible ? runs.map(r => r.id) : []);
   const batches = queries.map((q, i) => q.data?.created_at === runs[i].created ? q.data : undefined);
@@ -58,6 +71,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     return [...unique.values()].map(image => ({ image, run: runs[i] }));
   });
   const shots = groups.flat();
+  // Each output's own seed: its request's.
+  const seeds = new Map(batches.flatMap(b => b?.requests.flatMap(r => r.outputs.map(o => [o.image_id, r.seed] as const)) ?? []));
   const activeIndex = shots.findIndex(s => s.image._id === thread.active);
   const active = shots[activeIndex];
   const activeId = active?.image._id;
@@ -130,7 +145,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   function fresh() {
     return newThread(Math.max(...threads.map(t => t.id)) + 1, {
       ...DEFAULT_FORM, workflow: form.workflow, checkpoint: form.checkpoint, width: form.width, height: form.height,
-      sampling: form.sampling,
+      sampling: form.sampling, count: form.count, perRequest: form.perRequest,
     });
   }
   const newConversation = () => switchTo(fresh());
@@ -142,25 +157,126 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     const shot = shots[index];
     if (shot) update(selection(shot));
   }
+  /** What the user changed since the model's last turn, grouped. */
+  const edits = thread.seen ? recipeEdits(restore(thread.seen), form) : [];
+  const editsTurn = (): Turn[] => edits.length ? [{ message: "", reply: "", edits }] : [];
+  /** `took` added to the thread after the edits so far, the recipe now
+   * `next`. A proposal still waiting stays the last turn: Apply and Dismiss
+   * settle it. */
+  function logged(took: Turn, next: GenerateForm) {
+    const before = pending ? turns.slice(0, -1) : turns;
+    return { seen: next, turns: [...before, ...editsTurn(), took, ...(pending ? [turns[turns.length - 1]] : [])] };
+  }
+  /** Take an output's settings and seed into the draft, and its prompt too
+   * when asked. Count and batch size stay as they are. */
+  function takeImage(shot: typeof shots[number], withPrompt: boolean, message = "") {
+    const recipe = restore(shot.run.recipe);
+    const seed = seeds.get(shot.image._id);
+    const settings = {
+      workflow: recipe.workflow, checkpoint: recipe.checkpoint, width: recipe.width, height: recipe.height,
+      sampling: recipe.sampling, seed: seed != null ? { mode: "fixed" as const, value: seed } : recipe.seed,
+    };
+    const next = withPrompt ? { ...recipe, ...settings, count: form.count, perRequest: form.perRequest, name: null } : { ...form, ...settings };
+    setForm(next);
+    const n = shots.indexOf(shot) + 1;
+    const took = { message, recipe: true, reply: withPrompt ? `Using the prompt, settings and seed of #${n}` : `Using the settings and seed of #${n}` };
+    update({ text: "", ...selection(shot), ...logged(took, next) });
+  }
+  /** The same from a library image the model showed: read as Remix reads
+   * it, on its own workflow when set up (the same seed where that repeats
+   * it), else the built-in. */
+  async function takeLibrary(id: string, withPrompt: boolean) {
+    setError("");
+    try {
+      const doc = await qc.fetchQuery({ queryKey: remixKey(id, true), queryFn: () => fetchRemix(id) });
+      const { gen } = remixWorkflow(generators, doc);
+      const target = gen?.ready ? gen : generators?.find(g => g.kind === "builtin");
+      if (!target) throw new Error("No workflow is set up to make this image");
+      const own = target === gen;
+      // Asked for its seed: kept, even where another workflow may not repeat it.
+      const recipe = formFromRemix(doc, target, "same", form, own);
+      const settings = {
+        workflow: recipe.workflow, checkpoint: recipe.checkpoint, width: recipe.width, height: recipe.height,
+        sampling: recipe.sampling, seed: recipe.seed,
+      };
+      const next = withPrompt ? { ...recipe, count: form.count, perRequest: form.perRequest, name: null } : { ...form, ...settings };
+      setForm(next);
+      const took = { message: "", recipe: true, images: [id],
+        reply: withPrompt ? "Using the prompt, settings and seed of this image" : "Using the settings and seed of this image" };
+      update(logged(took, next));
+    } catch (e) { setError(errorText(e)); }
+  }
 
   async function submit() {
     if (!model || busy || !text.trim() || pending) return;
-    setError("");
     const message = text.trim();
     const jump = /^(?:go back to|restore|use) (?:image )?#(\d+)$/i.exec(message);
     if (jump) {
       const shot = shots[Number(jump[1]) - 1];
       if (!shot) { setError("That image isn’t in this conversation."); return; }
-      setForm(restore(shot.run.recipe));
-      update({ text: "", ...selection(shot), turns: [
-        ...turns, { message, reply: "Restored the recipe from #" + jump[1] },
-      ] });
+      setError("");
+      takeImage(shot, true, message);
       return;
     }
+    await ask(message);
+  }
+
+  // When the newest batch's picked output has its Insights, the model takes
+  // a turn on its own: how it came out, and what it would change. Viewing an
+  // image picks nothing; a batch that ends with one image picks it.
+  const lastTurn = turns[turns.length - 1];
+  const lastIndex = lastTurn?.batch ? runs.indexOf(lastTurn.batch) : -1;
+  const lastGroup = groups[lastIndex] ?? [];
+  const lastSettled = !!batches[lastIndex] && !["running", "paused"].includes(batches[lastIndex]!.state);
+  const target = lastTurn?.reviewed ? undefined : lastTurn?.picked
+    ? lastGroup.find(s => s.image._id === lastTurn.picked) : lastSettled && lastGroup.length === 1 ? lastGroup[0] : undefined;
+  const targetId = target?.image._id ?? "";
+  const checkOn = !!target && !!model?.vision;
+  const targetFeedback = useFeedback(targetId, checkOn, true);
+  const targetChecked = !!targetFeedback.data && !targetFeedback.data.outdated;
+  // The image up for review gets its check: from the background queue when
+  // the setting sends it there, else started here, so the wait is real.
+  const targetPending = usePendingCheck(targetId, checkOn && !targetChecked);
+  const targetRun = useFeedbackRun(targetId);
+  const checking = useRef<string>(undefined);
+  useEffect(() => {
+    if (!checkOn || targetChecked || !targetFeedback.isFetched || targetPending.data?.pending !== false) return;
+    if (targetRun.busy || checking.current === targetId) return;
+    checking.current = targetId;
+    targetRun.start();
+  });
+  const review = visible && model && !busy && !pending && target
+    && targetFeedback.data && !targetFeedback.data.outdated ? target : undefined;
+  const reviewing = useRef<number>(undefined);
+  useEffect(() => {
+    if (!review || reviewing.current === review.run.id) return;
+    reviewing.current = review.run.id;
+    void ask(`The check of image #${shots.indexOf(review) + 1} just came in. Say briefly how it turned out against the prompt, `
+      + "and suggest what to change next, if anything.", true, turns, { shot: review, feedback: targetFeedback.data ?? undefined });
+  });
+  /** Pick the newest batch's image for the model to review (and view it). */
+  function pick(shot: typeof shots[number]) {
+    update({ ...selection(shot), turns: turns.map((t, i) => i === turns.length - 1 ? { ...t, picked: shot.image._id } : t) });
+  }
+
+  /** One model turn: the user's message, or the model's own look at new
+   * Insights (`auto`: no message shown, the user's typing left alone). */
+  async function ask(message: string, auto = false, base: Turn[] = turns,
+    about?: { shot: typeof shots[number]; feedback?: Feedback }, replaces?: number) {
+    if (!model) return;
+    // The image asked about: the one picked for review, else the one viewed.
+    const fb = about ? about.feedback : feedback.data?.outdated ? undefined : feedback.data ?? undefined;
+    const image = about ? about.shot.image._id : reference;
+    const attachIt = about ? true : include;
+    setError("");
+    // Shown at once: the message as sent, and the reply on its way.
+    setAsking({ message: auto ? "" : message, thread: thread.id, replaces });
+    if (!auto) update({ text: "" });
     const common = {
       text: message, characters: form.characters, checkpoint: form.checkpoint, workflow: form.workflow,
-      variants, reference_id: model.vision && include ? reference : undefined,
-      conversation: conversationContext(thread, form, feedback.data?.outdated ? undefined : feedback.data?.summary, active?.run.recipe.prompt),
+      variants, reference_id: model.vision && attachIt ? image : undefined, chat: true,
+      conversation: conversationContext({ ...thread, turns: [...base, ...editsTurn()] }, form, fb,
+        (about?.shot ?? active)?.run.recipe.prompt),
     };
     try {
       let options: Proposal[];
@@ -171,7 +287,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           negative_tags: promptTerms(negative).filter(t => t.kind === "tag").map(t => t.name),
         });
         options = result.variants.map(v => ({
-          title: v.reason ?? "Suggested changes", dropped: v.dropped ?? [],
+          reply: v.reply || v.reason || "", title: "", dropped: v.dropped ?? [], images: v.images ?? [], calls: v.calls ?? [],
           changes: [
             ...v.changes.map(c => ({ ...c, field: "Prompt" as const })),
             ...(v.negative ?? []).map(c => ({ ...c, field: "Negative" as const })),
@@ -183,13 +299,45 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       } else {
         options = (await write.mutateAsync(common)).variants.map(writtenProposal);
       }
-      if (!options.length) throw new Error("No suggestions returned. Try rephrasing your request.");
+      if (!options.length) throw new Error("No answer came back. Try rephrasing your request.");
+      const name = !base.length && thread.name === "New conversation"
+        ? options[0].title || message.split(/\s+/).slice(0, 6).join(" ") : thread.name;
+      // A question answered with nothing to change is just a reply.
+      const proposes = options.some(o => o.changes.length);
+      const before = auto ? base.map((t, i) => i === base.length - 1 && t.batch ? { ...t, reviewed: true } : t) : base;
       update({
-        name: !turns.length && thread.name === "New conversation" ? message.split(/\s+/).slice(0, 6).join(" ") : thread.name,
-        text: "", follow: undefined, turns: [...turns, { message, reply: "" }],
-        pending: { options, base: form, option: 0, skipped: [] },
+        name, follow: undefined, seen: form,
+        turns: [...before, ...editsTurn(), {
+          message, ...(auto ? { auto: true } : {}),
+          reply: proposes ? "" : options[0].reply || "I have nothing to change for that.",
+          ...(!proposes && options[0].images.length ? { images: options[0].images } : {}),
+          ...(!proposes && options[0].calls.length ? { calls: options[0].calls } : {}),
+        }],
+        pending: proposes ? { options, base: form, option: 0, skipped: [] } : undefined,
       });
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) {
+      setError(errorText(e));
+      // The message goes back to the box, to send again.
+      if (!auto) update({ text: message });
+    } finally { setAsking(null); }
+  }
+
+  // The last thing said is the user's message and its answer changed
+  // nothing yet: it can be taken back to edit.
+  const retakable = !busy && lastTurn?.message && !lastTurn.auto && !lastTurn.batch && !lastTurn.recipe ? turns.length - 1 : -1;
+  /** Take the last message back into the box, dropping the model's turn. */
+  function editLast(i: number) {
+    update({ text: turns[i].message, pending: undefined, turns: turns.slice(0, i) });
+    input.current?.focus();
+  }
+
+  /** Ask a turn's message again: the latest one is replaced (hidden at
+   * once), an older one is asked again at the end. */
+  function retry(turn: Turn) {
+    if (busy || !model) return;
+    const i = turns.indexOf(turn);
+    if (i === turns.length - 1) void ask(turn.message, !!turn.auto, turns.slice(0, -1), undefined, i);
+    else void ask(turn.message, !!turn.auto);
   }
 
   const proposal = pending?.options[pending.option];
@@ -201,10 +349,15 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   function finish(apply: boolean) {
     if (!pending || !proposal || (apply && stale)) return;
     if (apply) setForm(applyProposal(form, selected, locks));
+    // The model knows what it changed; the user's own edits stay to log.
+    const known = thread.seen ? restore(thread.seen) : pending.base;
     update({
-      pending: undefined,
+      pending: undefined, seen: apply ? applyProposal(known, selected, locks) : thread.seen,
       turns: turns.map((t, i) => i !== turns.length - 1 ? t : {
-        ...t, reply: apply ? proposal.title : "Dismissed", changes: apply ? selected : undefined,
+        ...t, reply: proposal.reply, title: proposal.title || undefined,
+        ...(proposal.images.length ? { images: proposal.images } : {}),
+        ...(proposal.calls.length ? { calls: proposal.calls } : {}),
+        changes: apply ? selected : proposal.changes, dismissed: !apply || undefined, recipe: apply || undefined,
       }),
     });
   }
@@ -224,6 +377,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const title = (t: Thread) => {
     const first = t.turns[0];
     if (first && t.name === first.message.split(/\s+/).slice(0, 6).join(" ")) {
+      if (first.title) return first.title;
+      // Early conversations kept a written prompt's name as the reply.
       const { reply, changes } = unpackReply(first);
       if (changes?.length && reply && reply.length < 55 && reply !== "Suggested changes") return reply;
       return t.name.split(",")[0] || t.name;
@@ -269,15 +424,30 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           <div className="relative min-h-0 flex-1">
             <div ref={timeline} role="region" aria-label="Conversation history" className="h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div className="space-y-4 break-words px-1 pb-4">
-                {!turns.length && <p className="py-12 text-center text-muted">
+                {!turns.length && asking?.thread !== thread.id && <p className="py-12 text-center text-muted">
                   {form.prompt ? "Describe a change to your current prompt." : "Describe the image you want to make."}
                 </p>}
                 {turns.map((turn, i) => {
                   const run = turn.batch;
+                  // The newest settled turn offers to render what it left in the recipe.
+                  const last = i === turns.length - 1 && !pending
+                    && (turn.recipe || (!!turn.changes?.length && !turn.dismissed && turn.reply !== "Dismissed"));
+                  if (asking?.replaces === i && asking.thread === thread.id) return null;
+                  if (turn.edits) return <EditsNote key={i} edits={turn.edits} />;
                   if (!run) return (
                     <div key={i} className="space-y-2">
-                      <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{turn.message}</p>
-                      <ConversationReply turn={turn} />
+                      {turn.message && !turn.auto && <div className="flex items-center justify-end gap-1">
+                        {i === retakable && <Button size="iconSm" variant="ghost" aria-label="Edit message" className="shrink-0 text-muted"
+                          onClick={() => editLast(i)}><Pencil size={13} /></Button>}
+                        <p className="w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{turn.message}</p>
+                      </div>}
+                      <ConversationReply turn={turn}
+                        retry={turn.message && !turn.recipe && !pending && !busy && model ? () => retry(turn) : undefined} library={turn.images?.length
+                        ? <ConversationLibrary ids={turn.images} take={busy ? undefined : takeLibrary} /> : undefined} action={last && (
+                        <Button size="sm" variant="primary" pending={queuePending} disabled={busy || !!blocked} onClick={queue}>
+                          <Play size={13} />Generate
+                        </Button>
+                      )} />
                     </div>
                   );
                   const j = runs.indexOf(run);
@@ -285,37 +455,42 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                   const group = groups[j] ?? [];
                   const picked = group.find(s => s.image._id === thread.active)
                     ?? group.find(s => s.image._id === thread.selections?.[run.id]) ?? group[0];
-                  const expected = batch?.requests.reduce((n, r) => n + Math.max(r.images ?? 1, r.outputs.length), 0) ?? 0;
+                  // A cancelled request's images won't come: out of the count.
+                  const asked = (r: Batch["requests"][number]) => Math.max(r.images ?? 1, r.outputs.length);
+                  const kept = batch?.requests.filter(r => r.state !== "cancelled" || r.outputs.length) ?? [];
+                  const expected = kept.reduce((n, r) => n + asked(r), 0);
+                  const cancelled = batch?.requests.filter(r => r.state === "cancelled" && !r.outputs.length)
+                    .reduce((n, r) => n + asked(r), 0) ?? 0;
                   const arriving = batch?.requests.some(r => r.outputs.some(o => o.arriving));
                   const hidden = batch?.requests.flatMap(r => r.outputs).filter(o => o.hidden).length ?? 0;
                   return (
                     <div key={i} className="space-y-3">
                       <div className="flex items-center gap-2 rounded-lg bg-surface px-3 py-1 text-xs text-muted">
                         {batch?.state === "running" && <Loader2 size={14} className="shrink-0 animate-spin text-brand-300" />}
-                        {batch ? <Link className="flex min-w-0 items-center gap-2 hover:text-brand-300" to={`/generations/${run.id}`}>
+                        {batch ? <Link className="flex min-w-0 items-center gap-2 hover:text-brand-300" to={`/generations/${run.id}`}
+                          state={{ back: "/generate?mode=conversation" }}>
                           <span className="capitalize">{batch.state === "running" ? "Generating" : batch.state}</span>
                           <span className="shrink-0 tabular-nums">{group.length}/{expected}</span>
+                          {cancelled > 0 && <span className="shrink-0">· {cancelled} cancelled</span>}
                           <span className="truncate">{batch.name}</span>
                         </Link>
                           : queries[j]?.isPending ? "Loading batch…" : "Batch unavailable"}
-                        {(batch?.state === "running" || batch?.state === "paused") && <BatchClock id={run.id} />}
-                        <Button size="sm" className="ml-auto" variant="ghost" disabled={busy || !!pending}
-                          onClick={() => {
-                            setForm(restore(run.recipe));
-                            if (picked) update(selection(picked));
-                          }}>Restore recipe</Button>
+                        {(batch?.state === "running" || batch?.state === "paused") ? <BatchClock id={run.id} />
+                          : batch && <BatchTook batch={batch} />}
                       </div>
                       {picked && (
                         <ConversationOutput key={picked.image._id} image={picked.image} number={shots.indexOf(picked) + 1}
                           vision={!!model?.vision} active={active === picked} select={() => update(selection(picked))}
-                          fix={message => { update({ text: message.slice(0, 1000) }); input.current?.focus(); }} />
-                      )}
-                      {group.length > 1 && (
-                        <div className="flex gap-2 overflow-x-auto p-1" role="group" aria-label={`Batch ${run.id} images`}>
+                          fix={message => { update({ text: message.slice(0, 1000) }); input.current?.focus(); }}
+                          take={busy ? undefined : withPrompt => takeImage(picked, withPrompt)}
+                          pick={i === turns.length - 1 && !turn.reviewed && group.length > 1 && model?.vision
+                            ? { picked: turn.picked === picked.image._id, onPick: () => pick(picked) } : undefined}
+                          strip={group.length > 1 && (
+                        <div className="flex flex-wrap gap-2 p-1" role="group" aria-label={`Batch ${run.id} images`}>
                           {group.map(shot => {
                             const n = shots.indexOf(shot) + 1;
                             return (
-                              <button key={shot.image._id} aria-label={`Use image #${n}`} aria-pressed={picked === shot}
+                              <button key={shot.image._id} aria-label={`Select image #${n}`} aria-pressed={picked === shot}
                                 onClick={() => update(selection(shot))}
                                 className="relative h-16 w-14 shrink-0 overflow-hidden rounded-lg bg-raised aria-pressed:ring-2 aria-pressed:ring-brand-400">
                                 {shot.image.thumb_url && <img loading="lazy" src={shot.image.thumb_url} className="h-full w-full object-cover" alt="" />}
@@ -324,16 +499,44 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                             );
                           })}
                         </div>
+                          )} />
                       )}
                       {arriving && <p className="text-xs text-muted">Importing outputs…</p>}
                       {hidden > 0 && <p className="text-xs text-muted">{hidden} hidden by the sensitivity filter</p>}
                     </div>
                   );
                 })}
-                {proposal && pending && (
-                  <div className="flex flex-wrap items-center gap-2 py-1">
-                    <Sparkles size={14} className="shrink-0 text-brand-300" />
-                    {proposal.title && <h2 className="text-xs font-medium">{proposal.title}</h2>}
+                {edits.length > 0 && <EditsNote edits={edits} live />}
+                {target && checkOn && !review && !asking && !targetChecked && (targetRun.error && !targetRun.busy ? (
+                  <p className="flex items-center gap-2 text-sm text-muted" role="alert">
+                    <Sparkles size={15} className="shrink-0 text-muted" />
+                    Couldn't check image #{shots.indexOf(target) + 1}
+                    <Button variant="ghost" size="sm" onClick={() => targetRun.start()}>Check again</Button>
+                  </p>
+                ) : (
+                  <p className="flex items-center gap-2 text-sm text-muted" role="status" aria-label="Waiting for the check">
+                    <Sparkles size={15} className="shrink-0 animate-pulse text-brand-300" />
+                    Waiting for the check of image #{shots.indexOf(target) + 1} to say how it went
+                  </p>
+                ))}
+                {asking && asking.thread === thread.id && (
+                  <div className="space-y-2" aria-busy="true" aria-label="Waiting for the reply">
+                    {asking.message && <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{asking.message}</p>}
+                    <div className="flex gap-2">
+                      <Sparkles size={15} className="mt-0.5 shrink-0 animate-pulse text-brand-300" />
+                      <div className="flex-1 space-y-2 pt-1">
+                        <Skeleton className="h-3 w-4/5" />
+                        <Skeleton className="h-3 w-3/5" />
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {proposal && pending && asking?.replaces !== turns.length - 1 && (
+                  <div className="space-y-2 py-1">
+                  <ModelSays calls={proposal.calls} reply={proposal.reply} />
+                  {proposal.images.length > 0 && <ConversationLibrary ids={proposal.images} take={busy ? undefined : takeLibrary} />}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!proposal.reply && !proposal.calls.length && <Sparkles size={14} className="shrink-0 text-brand-300" />}
                     {pending.options.length > 1 && pending.options.map((_, i) => (
                       <Button key={i} size="sm" active={pending.option === i}
                         onClick={() => update({ pending: { ...pending, option: i, skipped: [] } })}>Option {i + 1}</Button>
@@ -346,19 +549,26 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                             aria-pressed={selected.includes(c)} onClick={() => update({ pending: {
                               ...pending, skipped: pending.skipped.includes(i) ? pending.skipped.filter(n => n !== i) : [...pending.skipped, i],
                             } })}>
-                            {held ? "Locked · " : ""}{c.field !== "Prompt" && c.field + " · "}
-                            {c.before && <s>{c.before}</s>}{c.after && (c.before ? " → " : "+ ") + c.after}
+                            {held ? "Locked · " : ""}{c.field === "Negative" && "Negative · "}
+                            {c.field === "Characters" ? <>
+                              {c.before && <s><CharacterTag tag={c.before} /></s>}{c.before && c.after && " → "}
+                              {!c.before && "+ "}{c.after && <CharacterTag tag={c.after} />}
+                            </> : <>{c.before && <s>{c.before}</s>}{c.after && (c.before ? " → " : "+ ") + c.after}</>}
                           </Button>
                         );
                       })}
                     </div>
                     {proposal.dropped.length > 0 && <p className="text-xs text-muted">Skipped · {proposal.dropped.join(", ")}</p>}
                     {stale && <p>The recipe changed. Dismiss and ask again to use the current recipe.</p>}
-                    {!proposal.changes.length && <p>No applicable changes.</p>}
+                    {!proposal.changes.length && <p className="text-muted">Nothing to change in this option.</p>}
                     <div className="ml-auto flex gap-1">
+                      <Button size="sm" variant="ghost" aria-label="Retry" disabled={busy} onClick={() => retry(turns[turns.length - 1])}>
+                        <RotateCcw size={13} />
+                      </Button>
                       <Button size="sm" variant="ghost" onClick={() => finish(false)}>Dismiss</Button>
                       <Button size="sm" disabled={stale || !selected.length} onClick={() => finish(true)}>Apply changes</Button>
                     </div>
+                  </div>
                   </div>
                 )}
               </div>
@@ -382,7 +592,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
               onChange={e => update({ text: e.target.value })}
               placeholder={pending ? "Apply or dismiss the proposal first" : form.prompt ? "What should change?" : "Describe an image…"} />
             <div className="flex flex-wrap items-center gap-2">
-              {model ? <span className="min-w-0 flex-1 truncate text-xs text-muted">{model.model}</span>
+              {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-1" disabled={busy} />
+                : model ? <span className="min-w-0 flex-1 truncate text-xs text-muted">{model.model}</span>
                 : <Link className="text-xs text-brand-300" to="/settings?section=llm">Configure LLM</Link>}
               {model?.vision && reference && <Checkbox className="text-xs" checked={include}
                 onChange={checked => setAttach({ id: reference, checked })}
@@ -392,7 +603,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
               <Button type="button" size="sm" aria-label="Queue" pending={queuePending}
                 disabled={busy || !!pending || !!blocked} onClick={queue}><Play size={13} />Queue ×{form.count}</Button>
               <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={edit.isPending || write.isPending}
-                disabled={busy || !!pending || !model || !text.trim()}><ArrowUp size={16} /></Button>
+                disabled={busy || !!pending || !model || !text.trim()}>
+                {edit.isPending || write.isPending ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={16} />}
+              </Button>
             </div>
             {blocked && <p className="mt-1 text-xs text-muted">{blocked}</p>}
             {status?.configured && !status.ok && <p role="alert" className="text-xs text-red-300">{status.error}</p>}
@@ -410,6 +623,23 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
 
 /** Time left on a queued batch, ticking: its own component so only it
  * redraws each second. */
+/** The user's own recipe edits between model turns, as one line: `live`
+ * while still to be logged at the next turn. */
+function EditsNote({ edits, live }: { edits: string[]; live?: boolean }) {
+  return (
+    <p className={cn("flex gap-2 text-xs text-muted", live && "italic")} aria-label={live ? "Your changes so far" : "Your changes"}>
+      <PencilLine size={13} className="mt-0.5 shrink-0" />
+      <span>You changed · {edits.join(" · ")}</span>
+    </p>
+  );
+}
+
+/** How long a finished batch took, as the batch list says it. */
+function BatchTook({ batch }: { batch: Batch }) {
+  const { took } = batchProgress(batch.requests);
+  return took ? <span className="shrink-0 tabular-nums">{durationWords(took.total)}</span> : null;
+}
+
 function BatchClock({ id }: { id: number }) {
   const q = useLiveQueue();
   const leg = q?.legs.find(l => l.id === id);
