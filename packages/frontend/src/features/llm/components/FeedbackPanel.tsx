@@ -11,7 +11,6 @@ import { applyFixes, type Fix } from "../lib/corrections";
 import { formatTag } from "@/features/tags/lib/tags";
 import { TabActions, TAB_ACTION } from "@/features/images/components/viewer/TabActions";
 import { useFeedback, useFeedbackReady, useFeedbackRun, type Feedback } from "../lib/llmApi";
-import { useVariant, VariantChip, type Variant } from "./Prototype";
 
 /** The adherence bar's parts, in reading order. */
 const PARTS = [
@@ -188,13 +187,6 @@ const FIX = {
   weight_down: { icon: <ArrowDown size={12} />, label: "Weaker" },
 };
 
-// PROTOTYPE: what the Feedback tab leads with.
-const LEADS: readonly Variant<"count" | "verdicts" | "list">[] = [
-  { id: "count", label: "Count first (now)" },
-  { id: "verdicts", label: "Verdicts first" },
-  { id: "list", label: "One list to look at" },
-];
-
 /** The adherence count, small: a thin bar and one line, the legend on hover. */
 function MiniMeter({ fb, model }: { fb: Feedback; model: string }) {
   const c = counts(fb);
@@ -256,7 +248,9 @@ function verdicts(fb: Feedback) {
   };
 }
 
-/** B: one line saying what needs a look, the count small at the foot. */
+/** The Feedback tab: one line saying what needs a look, then each verdict
+ * and the fixes to try; the adherence count small at the foot, what the
+ * tagger missed folded. */
 function VerdictsFirst({ fb, model, onRemix }: { fb: Feedback; model: string; onRemix?: (fixes: Fix[]) => void }) {
   const { absent, partial, found, removals } = verdicts(fb);
   const parts = [
@@ -303,92 +297,15 @@ function VerdictsFirst({ fb, model, onRemix }: { fb: Feedback; model: string; on
       {fb.fixes.length > 0 && <TryFixes fixes={fb.fixes} onRemix={onRemix} />}
       <MiniMeter fb={fb} model={model} />
       <Fold title="Tagger missed" dot="bg-emerald-400" count={found.length}>
-        {found.map((m) => <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />)}
-      </Fold>
-      <SeenTags fb={fb} />
-      <div className="text-2xs text-faint">
-        {fb.model.split("/").pop()} · {fb.secs}s
-      </div>
-    </div>
-  );
-}
-
-const KIND = {
-  absent: { dot: "bg-amber-400", label: "Missing" },
-  partial: { dot: "bg-sky-400", label: "Partly there" },
-  unwanted: { dot: "bg-rose-400", label: "Not asked for" },
-  fix: { dot: "bg-brand-400", label: "Try" },
-} as const;
-
-/** C: the model's words first, then one list of what to look at, each
- * with the fix for it beside it, ticked for the remix. */
-function OneList({ fb, model, onRemix }: { fb: Feedback; model: string; onRemix?: (fixes: Fix[]) => void }) {
-  const { absent, partial, found } = verdicts(fb);
-  const [off, setOff] = useState<ReadonlySet<number>>(new Set());
-  const fixFor = (tag: string) => fb.fixes.findIndex((f) => f.tag === tag);
-  const used = new Set<number>();
-  const rows: { kind: keyof typeof KIND; what: string; note: string; fix: number }[] = [
-    ...absent.map((m) => ({ kind: "absent" as const, what: formatTag(m.tag), note: m.note, fix: fixFor(m.tag) })),
-    ...partial.map((m) => ({ kind: "partial" as const, what: formatTag(m.tag), note: m.note, fix: fixFor(m.tag) })),
-    ...fb.unwanted.map((u) => ({ kind: "unwanted" as const, what: u.what, note: u.note, fix: -1 })),
-  ];
-  rows.forEach((r) => r.fix >= 0 && used.add(r.fix));
-  fb.fixes.forEach((f, i) => {
-    if (!used.has(i)) rows.push({ kind: "fix", what: formatTag(f.tag), note: f.why, fix: i });
-  });
-  const picked = fb.fixes.filter((_, i) => !off.has(i));
-  const toggle = (i: number, on: boolean) =>
-    setOff((old) => {
-      const next = new Set(old);
-      if (on) next.delete(i);
-      else next.add(i);
-      return next;
-    });
-  return (
-    <div className="space-y-5">
-      {fb.summary && <p className="text-[15px] leading-relaxed text-neutral-100">{fb.summary}</p>}
-      {rows.length ? (
-        <div className="space-y-2">
-          <div className="divide-y divide-line/60 rounded-lg border border-line/70 bg-raised/20">
-            {rows.map((r, i) => {
-              const f = r.fix >= 0 ? fb.fixes[r.fix] : null;
-              return (
-                <div key={i} className="flex gap-2.5 px-3 py-2 text-sm">
-                  <Tooltip bubble side="up" content={<div className="text-xs">{KIND[r.kind].label}</div>}>
-                    <span role="img" aria-label={KIND[r.kind].label} className={cn("mt-1.5 block h-2 w-2 shrink-0 rounded-full", KIND[r.kind].dot)} />
-                  </Tooltip>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-baseline gap-2">
-                      <span className="truncate text-neutral-100">{r.kind === "fix" && f ? `${FIX[f.op].label}: ${r.what}` : r.what}</span>
-                    </div>
-                    {r.note && <div className="text-muted">{r.note}</div>}
-                    {f && r.kind !== "fix" && (
-                      <div className="flex items-center gap-1.5 text-xs text-brand-200">
-                        {FIX[f.op].icon} {FIX[f.op].label} in the {f.where === "negative" ? "negative" : "prompt"}
-                      </div>
-                    )}
-                  </div>
-                  {f && onRemix && (
-                    <Checkbox checked={!off.has(r.fix)} onChange={(on) => toggle(r.fix, on)} aria-label={`Try ${formatTag(f.tag)}`} />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          {onRemix && fb.fixes.length > 0 && (
-            <Button size="sm" variant="primary" disabled={!picked.length} onClick={() => onRemix(picked)}>
-              <Shuffle size={13} /> {picked.length === 1 ? "Remix with 1 fix" : `Remix with ${picked.length} fixes`}
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 text-sm font-medium text-emerald-100">
-          <CheckCircle2 size={16} className="text-emerald-400" /> Nothing to look at
-        </div>
-      )}
-      <MiniMeter fb={fb} model={model} />
-      <Fold title="Tagger missed" dot="bg-emerald-400" count={found.length}>
-        {found.map((m) => <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />)}
+        {found.map((m) => (
+          <Row
+            key={m.tag}
+            what={formatTag(m.tag)}
+            note={m.note}
+            dotted={!m.taggable}
+            tip={m.taggable ? undefined : "Not a tag the tagger knows, so it can never see it"}
+          />
+        ))}
       </Fold>
       <SeenTags fb={fb} />
       <div className="text-2xs text-faint">
@@ -408,12 +325,9 @@ export function Results({
   /** Remixes the image with the fixes picked; none: the fixes are a list. */
   onRemix?: (fixes: Fix[]) => void;
 }) {
-  const lead = useVariant(LEADS);
-  if (!inline && lead !== "count") {
-    const m = fb.model.split("/").pop()?.split("-").slice(0, 2).join(" ") ?? "the LLM";
-    return lead === "verdicts" ? <VerdictsFirst fb={fb} model={m} onRemix={onRemix} /> : <OneList fb={fb} model={m} onRemix={onRemix} />;
-  }
   const model = fb.model.split("/").pop()?.split("-").slice(0, 2).join(" ") ?? "the LLM";
+  // The tab leads with the verdicts; under a Generate output, the count.
+  if (!inline) return <VerdictsFirst fb={fb} model={model} onRemix={onRemix} />;
   const of = (v: string) => fb.missed.filter((m) => m.verdict === v && !suggestedRemoval(fb, m.tag));
   const removals = fb.missed.filter((m) => suggestedRemoval(fb, m.tag));
   const absent = of("absent");
@@ -422,7 +336,6 @@ export function Results({
   return (
     <div className="space-y-5">
       <Adherence fb={fb} model={model} />
-      {!inline && fb.summary && <p className="text-sm leading-relaxed text-neutral-100">{fb.summary}</p>}
       {removals.length > 0 && (
         <Section title="Suggested removal" count={removals.length}>
           {removals.map((m) => <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />)}
@@ -449,7 +362,6 @@ export function Results({
           ))}
         </Section>
       )}
-      {!inline && fb.fixes.length > 0 && <TryFixes fixes={fb.fixes} onRemix={onRemix} />}
       {found.length > 0 && (
         <Section title="Tagger missed" dot="bg-emerald-400" count={found.length}>
           {found.map((m) => (
@@ -531,7 +443,6 @@ export function FeedbackPanel({ imageId }: { imageId: string }) {
     });
   return (
     <>
-      <VariantChip variants={LEADS} what="Feedback" />
       {(fb || error) && !busy && (
         <TabActions>
           <Tooltip content={fb ? "Check again" : "Try again"} bubble>

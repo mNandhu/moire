@@ -32,7 +32,8 @@ test("Check asks the model about the image and keeps its answer", async ({ page,
   await expect(page.getByText(/of \d+ prompted tags made it in/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /Missing/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Try in the prompt/ })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Tagger missed/ })).toBeVisible();
+  // What the tagger missed sits folded under the verdicts.
+  await page.getByText("Tagger missed").click();
   await expect(tabs.getByRole("tab", { name: "AI Insights" })).toBeVisible();
 
   // Kept: a reload shows the same answer without asking again.
