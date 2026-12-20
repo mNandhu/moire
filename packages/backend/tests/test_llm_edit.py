@@ -111,3 +111,139 @@ def test_recommendations_use_distinct_library_ids_and_preserve_other_slots(monke
     assert original == ["keep", "replace"]
     single = asyncio.run(recommend.recommend(Mock(), "scene", [], [], 1, 1, []))
     assert len(single) == 1 and single[0]["characters"] == ["second"]
+
+
+def _setup(monkeypatch, chat):
+    from unittest.mock import AsyncMock
+
+    from moire.services.llm import client, writer
+
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    g = Mock()
+    g.danbooru.tags = {}
+    g.boilerplate.return_value = False
+    g.status.side_effect = lambda t: {"tag": t, "status": "known"}
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(client, "chat_json", chat)
+    return writer
+
+
+def test_validated_changes_takes_a_list_only():
+    import pytest
+
+    from moire.services.llm import client
+
+    with pytest.raises(client.LlmError):
+        validated_changes(None, ["hat"], Mock())
+
+
+async def test_an_answer_with_null_changes_still_proposes(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    chat = AsyncMock(
+        return_value={"changes": None, "negative_add": ["rain"], "reason": "No rain."}
+    )
+    writer = _setup(monkeypatch, chat)
+    out = await writer.edit("no rain", "hat", ["hat"], "", 1, [])
+    (v,) = out["variants"]
+    assert v["changes"] == [] and v["negative"] == [{"before": "", "after": "rain"}]
+
+
+async def test_a_recommendation_asks_once_then_fans_out_otherwise(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    chat = AsyncMock(return_value={"changes": [], "recommend_slot": 1})
+    writer = _setup(monkeypatch, chat)
+    picks = [{"changes": [], "characters": [c], "reason": ""} for c in "abc"]
+    rec = AsyncMock(return_value=picks)
+    monkeypatch.setattr(writer, "recommend", rec)
+    out = await writer.edit("pick someone", "hat", ["hat"], "", 3, [])
+    assert chat.await_count == 1 and len(out["variants"]) == 3
+    assert rec.await_args.args[5] == 3
+
+    add = {"before": "", "after": "rain"}
+    chat = AsyncMock(return_value={"changes": [add], "negative_add": []})
+    _setup(monkeypatch, chat)
+    out = await writer.edit("add rain", "hat", ["hat"], "", 3, [])
+    assert chat.await_count == 3 and len(out["variants"]) == 3
+
+
+async def test_a_failed_first_proposal_still_fans_out(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from moire.services.llm import client
+
+    add = {"before": "", "after": "rain"}
+    chat = AsyncMock(
+        side_effect=[client.LlmError("boom"), {"changes": [add]}, {"changes": [add]}]
+    )
+    writer = _setup(monkeypatch, chat)
+    out = await writer.edit("add rain", "hat", ["hat"], "", 3, [])
+    assert len(out["variants"]) == 2
+
+
+async def test_an_open_edit_in_a_chat_says_what_it_changed(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from moire.services.llm import creative
+
+    chat = AsyncMock(return_value={"picks": ["sitting"]})
+    writer = _setup(monkeypatch, chat)
+    monkeypatch.setattr(
+        creative,
+        "place",
+        lambda t, *_: {"section": "pose" if t == "standing" else "other"},
+    )
+    out = await writer.edit(
+        "different pose", "standing, hat", ["standing", "hat"], "", 1, [], chat=True
+    )
+    (v,) = out["variants"]
+    assert v["changes"][0] == {"before": "standing", "after": "sitting"}
+    assert v["reply"] == "A different pose: sitting, hands on lap."
+    out = await writer.edit(
+        "different pose", "standing, hat", ["standing", "hat"], "", 1, []
+    )
+    assert "reply" not in out["variants"][0]
+
+
+async def test_an_open_background_edit_gets_settings_in_its_menu(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from moire.services.llm import creative
+
+    chat = AsyncMock(return_value={"picks": ["park"]})
+    writer = _setup(monkeypatch, chat)
+    monkeypatch.setattr(
+        creative,
+        "place",
+        lambda t, *_: {"section": "background" if t == "forest" else "other"},
+    )
+    out = await writer.edit(
+        "change the background", "forest, hat", ["forest", "hat"], "", 1, []
+    )
+    assert (
+        "park"
+        in chat.await_args.kwargs["schema"]["properties"]["picks"]["items"]["enum"]
+    )
+    assert out["variants"][0]["changes"] == [{"before": "forest", "after": "park"}]
+
+
+async def test_a_retry_answering_null_keeps_what_landed_first(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    first = {
+        "changes": [
+            {"before": "gift", "after": ""},
+            {"before": "", "after": "invented"},
+        ]
+    }
+    chat = AsyncMock(side_effect=[first, {"changes": None}])
+    writer = _setup(monkeypatch, chat)
+    writer_g = await writer.grounding()
+    writer_g.status.side_effect = lambda t: {
+        "tag": t,
+        "status": "unknown" if t == "invented" else "known",
+    }
+    monkeypatch.setattr(writer, "tag_options", Mock(return_value=""))
+    out = await writer.edit("wrap the gift", "gift", ["gift"], "", 1, [])
+    assert out["variants"][0]["changes"] == [{"before": "gift", "after": ""}]

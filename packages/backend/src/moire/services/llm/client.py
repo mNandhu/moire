@@ -704,15 +704,19 @@ def _messages(messages: list[Any]) -> list[BaseMessage]:
     ]
 
 
+def with_text(content: str | list[Any], text: str) -> str | list[Any]:
+    """Message ``content`` (a string, or parts beside an image) with ``text``
+    after it: on a new line, or as a text part of its own."""
+    if isinstance(content, str):
+        return content + "\n" + text
+    return [*content, {"type": "text", "text": text}]
+
+
 def _with_note(messages: list[BaseMessage], note: str) -> list[BaseMessage]:
     msgs = [*messages]
-    last = msgs[-1]
-    if isinstance(last.content, str):
-        msgs[-1] = last.model_copy(update={"content": last.content + note})
-    else:
-        msgs[-1] = last.model_copy(
-            update={"content": [*last.content, {"type": "text", "text": note}]}
-        )
+    msgs[-1] = msgs[-1].model_copy(
+        update={"content": with_text(msgs[-1].content, note.lstrip("\n"))}
+    )
     return msgs
 
 

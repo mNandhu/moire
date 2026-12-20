@@ -17,19 +17,21 @@ import math
 import random
 import re
 import time
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
-
 from . import client, library, strengths
 from .recommend import recommend
-from .creative import alternatives, open_facet
+from .creative import alternatives, open_facet, open_request
 from .tools import SPECS as TOOL_SPECS, Session, described
 from ..characters import attire, pages
 from ..library import storage_fs
+from ..metadata.prompt_parse import without_terms
 from ..tags.image_tags import find_image
 from ..tags.kinds import is_manual, is_prompt
+from ..tags.names import canonical_name, display_tag
 from ..tags import sensitivity as tag_sensitivity, sensitivity_filter
 from .vocab import MIN_POSTS, Grounding, grounding, prompt_pieces
 
@@ -39,6 +41,7 @@ RULES = """You write Stable Diffusion prompts for anime checkpoints (Illustrious
 - Only real Danbooru tags, lowercase with underscores (looking_back, rooftop, rain). Never invent compound tags like hair_shining_like_sun.
 - Moods must be things the model can draw: blush, tears, half-closed_eyes, light_smile, looking_to_the_side, backlighting. Not abstract words like melancholy, cozy, dreamlike, ethereal.
 - Order: subject count, character (only if asked), appearance, outfit, expression, pose, framing, setting, lighting, style.
+- Count: one character (named in the request or already in the Character slot) is one person: 1girl or 1boy, and solo. Never 2girls or multiple_girls unless the request asks for more people.
 - 20 to 35 tags. No quality words (masterpiece, best_quality, score_9): they are added separately.
 - Be specific: the exact garment pieces, the prop and how it is held, concrete things in the setting (sailor_collar, holding_umbrella, vending_machine) rather than generic tags. Leave out filler that adds nothing (outdoors, nature, scenery, soft_lighting) unless the scene has nothing more specific.
 - When a request changes what the picture is about (a new mood, setting or rating), rethink the whole picture: write a fresh prompt for it and drop everything that no longer fits, instead of adding to the old one.
@@ -97,16 +100,17 @@ def _calls(items) -> list[dict[str, str]]:
     return [{"did": d, "got": g} for d, g in list(out.items())[:12]]
 
 
-def _shown(out: dict[str, Any], found: dict[str, Any]) -> list[str]:
+def _shown(out: dict[str, Any], found: dict[str, Any], wrote: bool) -> list[str]:
     """The found images the answer means: those it lists in show, else,
-    with no prompt written, the first few found."""
+    when it ``wrote`` nothing (a search was the answer), the first few
+    found."""
     show = out.get("show")
     ids = (
         [i for i in show if isinstance(i, str) and i in found]
         if isinstance(show, list)
         else []
     )
-    if not ids and found and not str(out.get("prompt") or "").strip():
+    if not ids and found and not wrote:
         ids = list(found)[:3]
     return list(dict.fromkeys(ids))[:6]
 
@@ -257,15 +261,21 @@ async def _one(
     chat: bool = False,
     intent: str = "",
 ) -> dict[str, Any]:
-    """One variant. ``intent`` is the request, for the clash check. ``render(tag)`` is the target checkpoint's record for a
-    tag (:meth:`.strengths.Strengths.rate`), when there is one. ``weights``
-    are the starting prompt's: a tag the model kept without its weight gets
-    it back (Gemma writes ``(umbrella:0.7)`` as plain ``umbrella``)."""
+    """One variant. ``intent`` is the request, for the count and clash
+    checks. ``render(tag)`` is the target checkpoint's record for a tag
+    (:meth:`.strengths.Strengths.rate`), when there is one. ``weights`` are
+    the starting prompt's: a tag the model kept without its weight gets it
+    back (a small local model writes ``(umbrella:0.7)`` as plain
+    ``umbrella``)."""
     session = Session(selected=[*picked])
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     msgs, text, took_tools = await client.run_tools(
         cfg, msgs, tools=TOOL_SPECS, call=session.call, temperature=temperature
     )
+    if not took_tools:
+        # Refused, maybe partway: the rounds are dropped, and with them
+        # what was looked up and picked in them.
+        session = Session(selected=[*picked])
     out = None
     if text:
         try:
@@ -286,18 +296,21 @@ async def _one(
             max_tokens=900,
             temperature=temperature,
         )
-    reply = _reply(out) if chat else ""
-    shown = _shown(out, session.found) if chat else []
+    wrote = bool(str(out.get("prompt") or "").strip())
+    shown = _shown(out, session.found, wrote) if chat else []
     out = await _real_tags(cfg, g, msgs, out, temperature)
-    prompt = str(out.get("prompt", ""))
+    drop = await _identity(session, session.selected)
+    look = session.looks.get(session.selected[0], {}) if session.selected else {}
+    prompt = one_person(
+        str(out.get("prompt", "")), session.selected, look.get("gender"), intent, g
+    )
     written = [n for n, kind, _ in prompt_pieces(prompt) if kind == "tag"]
     clashed = await clashes(cfg, written, intent)
     if clashed:
-        out = {**out, "prompt": _without(prompt, set(clashed))}
+        prompt = without_terms(prompt, set(clashed), canonical_name)
     new = [k for k in session.selected if k not in picked]
-    drop = await _identity(session, session.selected)
     terms, dropped, seen, hidden = [], [], set(), 0
-    for name, kind, weight in prompt_pieces(str(out.get("prompt", ""))):
+    for name, kind, weight in prompt_pieces(prompt):
         if g.boilerplate(name):
             dropped.append(name)
             continue
@@ -330,36 +343,66 @@ async def _one(
             }
         terms.append(st)
     title = str(out.get("title") or "")[:60]
+    calls = [
+        (described(c["name"], c["args"]), c.get("result", "")) for c in session.calls
+    ]
+    if clashed:
+        calls.append(("Removed clashing tags", ", ".join(clashed)))
     return {
-        # The rewrite of invented tags answers with a prompt only.
-        **({"reply": _reply(out) or reply, "images": shown} if chat else {}),
+        # The rewrite of invented tags keeps the first answer's reply.
+        **(
+            {"reply": _reply(out), "images": shown, "calls": _calls(calls)}
+            if chat
+            else {}
+        ),
         "title": title if sensitivity_filter.text_allowed(title) else "",
         "terms": terms,
         "dropped": dropped,
         "hidden": hidden,
         "characters": new,
-        "looked_up": [c["name"] for c in session.calls],
-        **(
-            {
-                "calls": _calls(
-                    [
-                        *(
-                            (described(c["name"], c["args"]), c.get("result", ""))
-                            for c in session.calls
-                        ),
-                        *(
-                            [("Removed clashing tags", ", ".join(clashed))]
-                            if clashed
-                            else []
-                        ),
-                    ]
-                )
-            }
-            if chat
-            else {}
-        ),
-        "tools": took_tools,
     }
+
+
+#: Count tags for more than one person, and the one-person count each means.
+_GROUP = {
+    "2girls": "1girl",
+    "3girls": "1girl",
+    "multiple_girls": "1girl",
+    "2boys": "1boy",
+    "3boys": "1boy",
+    "multiple_boys": "1boy",
+}
+#: Words of a request that asks for more than one person.
+_MANY = re.compile(
+    r"\b(?:two|three|four|several|[2-9]|pair|couple|duo|trio|group|crowd|friends?"
+    r"|sisters|brothers|twins|both|together|others|multiple|girls|boys|people)\b",
+    re.I,
+)
+
+
+def one_person(
+    prompt: str, selected: list[str], gender: str | None, request: str, g: Grounding
+) -> str:
+    """``prompt`` counting one person when one character is selected, of a
+    known ``gender`` (girl, boy), and the request asks for no more: a small
+    model wrote ``2girls`` for one named character. Left as it is otherwise,
+    and when the prompt counts the other gender or names another character."""
+    target = {"girl": "1girl", "boy": "1boy"}.get(gender or "")
+    names = [n for n, kind, _ in prompt_pieces(prompt) if kind == "tag"]
+    group = [n for n in names if n in _GROUP]
+    if len(selected) != 1 or not target or not group or _MANY.search(request):
+        return prompt
+
+    def character(n: str) -> bool:
+        hit = g.danbooru.tags.get(n)
+        return n in g.characters or bool(hit and hit[0] == 4)
+
+    counts = {_GROUP[n] for n in group} | {n for n in names if n in ("1girl", "1boy")}
+    if counts != {target} or any(character(n) for n in names if n not in selected):
+        return prompt
+    rest = without_terms(prompt, set(group), canonical_name)
+    add = [t for t in (target, "solo") if t not in names]
+    return ", ".join([*add, *([rest] if rest else [])])
 
 
 async def _real_tags(
@@ -437,100 +480,141 @@ async def checkpoint_note(checkpoint: str | None):
     return note, (lambda tag: s.rate(key, tag))
 
 
-_sparks: list[str] = []
+#: Common general tags by pool, built once per Danbooru list:
+#: ``pool -> (the list, its tags)``.
+_pools: dict[str, tuple[Any, list[str]]] = {}
 #: Scene-facet tags that are no setting (a background style, an occasion).
 _NOT_A_PLACE = re.compile(
     r"background|^dark$|^light$|milestone|celebration|anniversary|border|frame|^no_|theme$"
 )
+_HAIR_COLOUR = re.compile(
+    r"^(?:black|blonde|brown|blue|pink|white|grey|purple|red|green|orange|aqua"
+    r"|silver|light_[a-z]+|dark_[a-z]+|multicolored|two-tone|gradient|streaked)_hair$"
+)
+_HAIRSTYLE = re.compile(
+    r"ponytail|twintails|braid|hair_bun|double_bun|bob_cut|hime_cut|drill_hair"
+    r"|side_up|half_updo|wavy_hair|curly_hair|messy_hair|short_hair|medium_hair"
+)
+_GARMENT = re.compile(
+    r"(?:^|_)(?:dress|sundress|kimono|yukata|uniform|serafuku|sweater|hoodie|coat"
+    r"|jacket|cardigan|overalls|blazer|robe|cloak|cape|apron|vest)$"
+)
 
 
-def sparks(g: Grounding, k: int = 3) -> list[str]:
-    """``k`` random common settings, for a fresh picture: without them every
-    vague request ("get creative") came back as the model's one favourite."""
-    if not _sparks:
-        _sparks.extend(
+def _pool(g: Grounding, name: str, keep, min_posts: int) -> list[str]:
+    """The general tags with ``min_posts`` posts that ``keep`` takes, from
+    the Danbooru list in use: built again only when the list is reloaded."""
+    hit = _pools.get(name)
+    if hit is None or hit[0] is not g.danbooru:
+        tags = [
             t
             for t, (category, count) in g.danbooru.tags.items()
-            if category == 0
-            and count >= 1500
-            and attire.facet_of(t) == "scene"
-            and tag_sensitivity.level_of(t) == 0
-            and not _NOT_A_PLACE.search(t)
-        )
+            if category == 0 and count >= min_posts and keep(t)
+        ]
+        hit = _pools[name] = (g.danbooru, tags)
+    return hit[1]
+
+
+def _draw(pool: list[str], k: int) -> list[str]:
+    """``k`` of ``pool`` at random, general ones inside the sensitivity
+    filter only (a library's own levels change at run time: checked here)."""
     allowed = [
         t
-        for t in _sparks
+        for t in pool
         if tag_sensitivity.level_of(t) == 0 and sensitivity_filter.allowed(t)
     ]
     return random.sample(allowed, min(k, len(allowed)))
 
 
-READ_BACK = (
-    "You read Stable Diffusion prompts for anime checkpoints trained on Danbooru tags. Given only the tags, "
-    "say in one sentence what image they would produce, then list contradictions: tags that cannot both be "
-    "true in one image (a garment worn while nude, two hair colours for one person, indoors and outdoors at "
-    "once, day and night, two different places). Only real contradictions, not stylistic choices."
+def sparks(g: Grounding, k: int = 3) -> list[str]:
+    """``k`` random common settings, for a fresh picture: without them every
+    vague request ("get creative") came back as the model's one favourite."""
+    place = _pool(
+        g,
+        "place",
+        lambda t: attire.facet_of(t) == "scene" and not _NOT_A_PLACE.search(t),
+        1500,
+    )
+    return _draw(place, k)
+
+
+def look_sparks(g: Grounding) -> list[str]:
+    """A random look for a fresh picture with no character: a hair colour,
+    a hairstyle and an outfit. With settings alone, vague requests still
+    drew the same hair every time."""
+    out: list[str] = []
+    for name, pattern, facet in (
+        ("hair_colour", _HAIR_COLOUR, "look"),
+        ("hairstyle", _HAIRSTYLE, "look"),
+        ("outfit", _GARMENT, "outfit"),
+    ):
+        pool = _pool(
+            g,
+            name,
+            lambda t, p=pattern, f=facet: bool(p.search(t)) and attire.facet_of(t) == f,
+            5000,
+        )
+        out.extend(_draw(pool, 1))
+    return out
+
+
+SPARKS = (
+    "For a fresh idea, one of these settings may help; use one, or ignore them all if the "
+    "request already says where: "
 )
-READ_SCHEMA = {
+LOOK_SPARKS = (
+    "For a fresh look, this random one may help; use any of it, or ignore it if the "
+    "request already says how they look or names a character: "
+)
+
+CLASH_CHECK = (
+    "You read Stable Diffusion prompts for anime checkpoints trained on Danbooru tags. First, from the "
+    "tags alone, say in one sentence what image they would produce (picture), then list contradictions "
+    "(conflicts): tags that cannot both be true in one image (a garment worn while nude, two hair colours "
+    "for one person, indoors and outdoors at once, day and night, two different places). Only real "
+    "contradictions, not stylistic choices. Only then read the intent: for each contradiction, keep the "
+    "tag that fits it and list the other in remove, exactly as written in the prompt. No contradictions, "
+    "nothing to remove."
+)
+CLASH_SCHEMA = {
     "type": "object",
-    "required": ["picture", "conflicts"],
+    "required": ["picture", "conflicts", "remove"],
     "properties": {
         "picture": {"type": "string"},
         "conflicts": {"type": "array", "items": {"type": "string"}},
+        "remove": {"type": "array", "items": {"type": "string"}},
     },
-}
-RESOLVE = (
-    "You fix contradictions in an anime tag prompt. For each contradiction, keep the tag that fits the "
-    "intent and remove the other. List only tags to remove, exactly as written in the prompt."
-)
-RESOLVE_SCHEMA = {
-    "type": "object",
-    "required": ["remove"],
-    "properties": {"remove": {"type": "array", "items": {"type": "string"}}},
 }
 
 
 async def clashes(cfg, tags: list[str], intent: str) -> list[str]:
-    """The tags to drop so ``tags`` describe one possible picture: read back
-    blind (only the tags), and on a contradiction, which side doesn't fit
-    ``intent``. Empty when there is none or the check fails."""
+    """The tags to drop so ``tags`` describe one possible picture, in one
+    call: the tags read back first, blind to ``intent``, then on a
+    contradiction which side doesn't fit it. Empty when there is none or
+    the check fails."""
     if len(tags) < 2:
         return []
     try:
-        read = await client.chat_json(
-            cfg,
-            [
-                {"role": "system", "content": READ_BACK},
-                {"role": "user", "content": ", ".join(tags)},
-            ],
-            schema=READ_SCHEMA,
-            hint='{"picture": "...", "conflicts": ["..."]}',
-            name="read_back",
-            max_tokens=400,
-            temperature=0.2,
-        )
-        conflicts = [
-            c for c in read.get("conflicts") or [] if isinstance(c, str) and c.strip()
-        ]
-        if not conflicts:
-            return []
         out = await client.chat_json(
             cfg,
             [
-                {"role": "system", "content": RESOLVE},
+                {"role": "system", "content": CLASH_CHECK},
                 {
                     "role": "user",
-                    "content": f"Intent: {intent}\nPrompt: {', '.join(tags)}\nContradictions: {'; '.join(conflicts)}",
+                    "content": f"Tags: {', '.join(tags)}\n\nIntent (for remove only): {intent}",
                 },
             ],
-            schema=RESOLVE_SCHEMA,
-            hint='{"remove": ["..."]}',
-            name="resolve",
-            max_tokens=300,
+            schema=CLASH_SCHEMA,
+            hint='{"picture": "...", "conflicts": ["..."], "remove": ["..."]}',
+            name="read_back",
+            max_tokens=500,
             temperature=0.1,
         )
     except (client.LlmError, httpx.HTTPError):
         log.warning("Couldn't check the prompt for contradictions", exc_info=True)
+        return []
+    # A removal with no contradiction behind it is the intent talking.
+    if not any(isinstance(c, str) and c.strip() for c in out.get("conflicts") or []):
         return []
     have = set(tags)
     # As spelled in the prompt: "black dress" or "(black_dress:1.2)" is black_dress.
@@ -542,39 +626,6 @@ async def clashes(cfg, tags: list[str], intent: str) -> list[str]:
     drop = [t for t in named if t in have]
     # Never everything: a reply that empties the prompt is a bad answer.
     return list(dict.fromkeys(drop)) if len(drop) < len(tags) else []
-
-
-def _top_level(prompt: str) -> list[str]:
-    """``prompt`` cut at the commas outside brackets and escapes, so a
-    weighted group ``(a, b:1.2)`` stays one piece."""
-    parts, depth, start, i = [], 0, 0, 0
-    while i < len(prompt):
-        ch = prompt[i]
-        if ch == "\\":
-            i += 2
-            continue
-        if ch in "([{":
-            depth += 1
-        elif ch in ")]}":
-            depth = max(0, depth - 1)
-        elif ch == "," and depth == 0:
-            parts.append(prompt[start:i])
-            start = i + 1
-        i += 1
-    parts.append(prompt[start:])
-    return [p.strip() for p in parts if p.strip()]
-
-
-def _without(prompt: str, drop: set[str]) -> str:
-    """``prompt`` without the pieces that are only a tag in ``drop``. A
-    group holding other tags too is kept whole rather than cut open."""
-    kept = []
-    for part in _top_level(prompt):
-        names = [n for n, kind, _ in prompt_pieces(part) if kind == "tag"]
-        if names and set(names) <= drop:
-            continue
-        kept.append(part)
-    return ", ".join(kept)
 
 
 def _history(conversation: str) -> str:
@@ -630,12 +681,13 @@ async def write(
     elif current:
         lines.append(f"The prompt as it is now:\n{current}")
     lines.append(f"Request: {text}")
-    places = sparks(g) if not current and not reference_id else []
-    if places:
-        lines.append(
-            "For a fresh idea, one of these settings may help; use one, or ignore them all if the "
-            "request already says where: " + ", ".join(places)
-        )
+    if not current and not reference_id:
+        places = sparks(g)
+        if places:
+            lines.append(SPARKS + ", ".join(places))
+        look = [] if picked else look_sparks(g)
+        if look:
+            lines.append(LOOK_SPARKS + ", ".join(look))
     content.append({"type": "text", "text": "\n\n".join(lines)})
     started = time.time()
     n = max(1, min(4, variants))
@@ -648,17 +700,31 @@ async def write(
     )
     return {
         "model": cap["model"],
-        "checkpoint": strengths.ckpt_key(checkpoint) or None,
         "secs": round(time.time() - started, 1),
         "variants": results,
-        "taste": taste,
     }
 
 
 async def _some(calls: list) -> list:
     """Each variant that came back, a failed one left out; the first
     failure when none did."""
-    got = await asyncio.gather(*calls, return_exceptions=True)
+    return _kept(await asyncio.gather(*calls, return_exceptions=True))
+
+
+async def _proposals(run, n: int) -> list:
+    """``n`` edit proposals, the first on its own: one that asks for a
+    character slot is the answer (the recommender ranks the picks), which
+    the others would only repeat."""
+    (head,) = await asyncio.gather(run(), return_exceptions=True)
+    if n == 1 or (isinstance(head, dict) and "slot" in head):
+        return _kept([head])
+    rest = await asyncio.gather(*(run() for _ in range(n - 1)), return_exceptions=True)
+    return _kept([head, *rest])
+
+
+def _kept(got: list) -> list:
+    """The results of :func:`asyncio.gather` that came back, a failed one
+    left out; the first failure when none did."""
     for r in got:
         if isinstance(r, BaseException) and not isinstance(r, Exception):
             raise r  # cancelled: never swallowed
@@ -780,6 +846,346 @@ EDIT_SCHEMA = {
 }
 
 
+EDIT_RULES = (
+    "If asked to suggest, choose or find a better character for the scene, set recommend_slot "
+    "to the 1-based slot to replace (1 for an empty cast or unspecified slot). Leave swaps empty "
+    "and changes empty unless the user also explicitly requests scene edits. For all other requests "
+    "including a named replacement, set recommend_slot to 0. "
+    "Open-ended creative requests grant you freedom to choose a concrete alternative. "
+    "If asked to change an aspect without a destination, select a different one and replace "
+    "conflicting tags. Keep all unrelated details. "
+    "A complaint about a result or a misunderstood tag is a request to diagnose and fix it. "
+    "For complaints fill search with the problematic tag and related concrete garment, shape, object or "
+    "attribute words to look up. Compare the attached image with the intent when available. "
+    "Never claim to see an image without one. Explain likely ambiguity and the proposed solution in "
+    "reason (one short sentence, state assumptions). Replace ambiguous tags with familiar visual components. "
+    "Use negative_add only for specific unwanted elements that are visible or explicitly described. "
+    "When an unintended literal symbol is visible, suggest that symbol in negative_add. Do not negate the intended subject. "
+    "When the complaint is about something a read-only layer already asks for (a hair colour the Character layer sets came out wrong), "
+    "put the wrong result in negative_add (red_hair) and say so in reason. For straightforward edits leave search and reason empty. "
+    "Make only the requested changes to the editable anime prompt. Return a minimal list of changes. "
+    "Check each part of a multi-part request against your proposed edits. BG means background. "
+    "For an open-ended background change, choose a concrete setting consistent with the scene "
+    "and replace conflicting editable background tags. If any part cannot be addressed, "
+    "name it and briefly explain why in reason. "
+    "Each before is one exact editable tag, or empty for an addition. Each after is one real lowercase "
+    "Danbooru tag with underscores, or empty for removal. Use a single replacement for a swap. For additions use a separate change with empty before for each new tag. "
+    "Omit unchanged tags. For an explicit character replacement use swaps only for the character: "
+    "give the selected slot number and the new name as written by the user. With one selected character, "
+    "'change to NAME' replaces slot 1. Never put character names in changes. Do not change identity or "
+    "outfit tags to simulate a swap. Style references are not swaps. Use empty arrays for no changes."
+)
+#: The edit path has no tools: a library search is asked for in the answer,
+#: run, and its results given back for the final one.
+EDIT_LIBRARY = (
+    "To search their library, set find_images to the search; it runs and you answer again "
+    "with what it found. Leave find_images out otherwise."
+)
+CHAT_EDIT_SCHEMA = {
+    **EDIT_SCHEMA,
+    "properties": {
+        "reply": {"type": "string"},
+        **EDIT_SCHEMA["properties"],
+        "find_images": library.FIELD,
+        "show": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
+    },
+    "required": ["reply", *EDIT_SCHEMA["required"]],
+}
+EDIT_HINT = (
+    '"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}],'
+    '"recommend_slot":0,"search":[],"negative_add":[],"reason":""}'
+)
+
+
+def _edit_messages(
+    text: str,
+    current: str,
+    tags: list[str],
+    layers: str,
+    characters: list[str],
+    negative_tags: list[str],
+    conversation: str,
+    note: str,
+    chat: bool,
+) -> list[dict[str, Any]]:
+    """The system rules and the request, for an edit's first answer."""
+    slots = dict(enumerate(characters, 1))
+    system = (
+        EDIT_RULES
+        + ("\n\n" + CHAT + " " + EDIT_LIBRARY if chat else "")
+        + ("\n\n" + note if note else "")
+    )
+    return [
+        {"role": "system", "content": system},
+        {
+            "role": "user",
+            "content": (
+                (_history(conversation) if conversation else "")
+                + f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\nPrompt: {current}\nEditable tags: {', '.join(tags)}\nExisting negative tags: {negative_tags}\nRequest: {text}"
+            ),
+        },
+    ]
+
+
+def _varied(facet: str, changes: list[dict[str, str]]) -> str:
+    """What an open-ended edit's option changes, for the chat: "A different
+    pose: sitting, hands on lap."."""
+    new = [display_tag(c["after"]) for c in changes if c["after"]]
+    reply = f"A different {facet}: {', '.join(new)}." if new else ""
+    return reply if sensitivity_filter.text_allowed(reply) else ""
+
+
+@dataclass
+class _Edit:
+    """One edit request, as each of its proposals reads it."""
+
+    cfg: Any
+    g: Grounding
+    text: str
+    tags: list[str]
+    characters: list[str]
+    negative_tags: list[str]
+    reference_id: str | None
+    chat: bool
+    messages: list[dict[str, Any]]
+    temperature: float
+
+    async def ask(self, messages: list) -> dict[str, Any]:
+        return await client.chat_json(
+            self.cfg,
+            messages,
+            schema=CHAT_EDIT_SCHEMA if self.chat else EDIT_SCHEMA,
+            name="edit_prompt",
+            hint=('{"reply":"...","show":[],' if self.chat else "{") + EDIT_HINT,
+            temperature=self.temperature,
+        )
+
+    async def proposal(self) -> dict[str, Any]:
+        """One proposal: the first answer, a library round and a lookup
+        round when it asks for them, then the checked result."""
+        out = await self.ask(self.messages)
+        out, found, calls = await self.library_round(out)
+        # Found images it didn't point at are shown only for an answer that
+        # changes nothing (a search was the answer).
+        shown = _shown(out, found, wrote=bool(_asked(out)))
+        out, asked, looked = await self.lookup_round(out, found, calls)
+        return await self.finish(out, asked, shown, calls, looked)
+
+    async def library_round(
+        self, out: dict[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Any], list[tuple[str, str]]]:
+        """The answer after the library search it asks for (a chat only),
+        the images found by id, and the search as the chat shows it."""
+        wanted = out.get("find_images") if self.chat else None
+        if not isinstance(wanted, dict) or not wanted:
+            return out, {}, []
+        result = await library.find_images(wanted)
+        found = {im["id"]: im for im in result.get("images", [])}
+        follow = (
+            f"Library search results: {json.dumps(result)}. Now the final answer: "
+            "no find_images, the ids you mean in show, and say in reply what you found."
+        )
+        out = await self.ask(
+            [
+                *self.messages,
+                {"role": "assistant", "content": json.dumps(out)},
+                {"role": "user", "content": follow},
+            ]
+        )
+        return out, found, [(library.described(wanted), library.outcome(result))]
+
+    def _retry(self, out: dict[str, Any], found: dict[str, Any]):
+        """What to look up when the answer asked for no search: for an
+        invented tag (ribbons_wrapped_around_body) a real one, and for
+        nothing usable a closer look, at the request's words and the tags it
+        names. With the changes and negative tags that already landed, kept
+        through the retry. Nothing to look up for a usable answer."""
+        proposed = out.get("changes") or []
+        missing = unknown_tags(_asked(out), self.g)
+        landed = validated_changes(proposed, self.tags, self.g)
+        # In a chat an empty answer is one: a question needs no change.
+        answered = self.chat and not proposed and (_reply(out) or found)
+        if not missing and (out.get("negative_add") or landed or answered):
+            return [], [], []
+        words = " ".join(re.findall(r"[a-z0-9]+", self.text.lower()))
+        queries = [
+            t
+            for t in self.tags
+            if re.search(rf"\b{re.escape(t.replace('_', ' '))}\b", words)
+        ]
+        queries.extend(
+            missing
+            if landed
+            else [
+                c["after"]
+                for c in proposed
+                if isinstance(c, dict) and isinstance(c.get("after"), str)
+            ]
+        )
+        first = proposed if isinstance(proposed, list) else []
+        return queries, first, out.get("negative_add") or []
+
+    async def lookup_round(
+        self, out: dict[str, Any], found: dict[str, Any], calls: list
+    ) -> tuple[dict[str, Any], list, bool]:
+        """The answer after a local tag lookup, when it asks for a search or
+        needs a closer look (:meth:`_retry`), with what that answer itself
+        asked for (:func:`_asked`, before what landed first is added back),
+        and whether a lookup ran."""
+        if out.get("recommend_slot") or out.get("swaps"):
+            return out, _asked(out), False
+        queries = [q for q in out.get("search") or [] if isinstance(q, str)]
+        first, first_negative = [], []
+        if not queries:
+            queries, first, first_negative = self._retry(out, found)
+        if not queries:
+            return out, _asked(out), False
+        g = self.g
+        lookup = await asyncio.to_thread(tag_options, g, queries)
+        calls.append(
+            (
+                "Looked up tags · " + ", ".join(str(q) for q in queries[:8]),
+                ", ".join(re.sub(r" \(\d+\)$", "", x) for x in lookup.split(", ")[:12])
+                if lookup
+                else "Nothing found",
+            )
+        )
+        counts = {t: g.danbooru.tags[t][1] for t in self.tags if t in g.danbooru.tags}
+        follow = (
+            f"Existing tags and their local post counts: {counts}. "
+            "Rare or unlisted does not mean nonexistent. "
+            f"Local tag lookup (post counts, not model guarantees): {lookup or 'no matches'}. "
+            "Now propose a concrete fix using these tags. Prefer widely used components over obscure compounds. Preserve the core object or garment when replacing a compound with a modifier. "
+            "Keep unrelated tags. Return empty search and explain the fix or what needs clarification in reason"
+            + (" and reply." if self.chat else ".")
+        )
+        system, request = self.messages
+        out = await self.ask(
+            [
+                system,
+                {
+                    "role": "user",
+                    "content": client.with_text(request["content"], follow),
+                },
+            ]
+        )
+        asked = _asked(out)
+        if first:
+            again = out.get("changes")
+            out["changes"] = [*(again if isinstance(again, list) else []), *first]
+            out["negative_add"] = [*(out.get("negative_add") or []), *first_negative]
+        return out, asked, True
+
+    async def unclashed(
+        self, changes: list[dict[str, str]], calls: list
+    ) -> list[dict[str, str]]:
+        """``changes`` with the edited prompt read as one picture: an edit
+        that leaves the old outfit beside the new one is a contradiction,
+        resolved toward what was asked. Only an edit that adds is checked:
+        a removal adds no contradiction, and an answer that changes nothing
+        never turns into a proposal to drop the user's own tags."""
+        added = {c["after"] for c in changes if c["after"]}
+        if not added:
+            return changes
+        before = {c["before"] for c in changes}
+        result = [t for t in self.tags if t not in before] + [
+            c["after"] for c in changes if c["after"]
+        ]
+        drop = await clashes(self.cfg, result, self.text)
+        undone = [t for t in drop if t in added]
+        removed = [t for t in drop if t not in added and self.tags.count(t) == 1]
+        if undone or removed:
+            calls.append(("Removed clashing tags", ", ".join([*undone, *removed])))
+        return [c for c in changes if c["after"] not in undone] + [
+            {"before": t, "after": ""} for t in removed
+        ]
+
+    async def finish(
+        self,
+        out: dict[str, Any],
+        asked: list,
+        shown: list[str],
+        calls: list,
+        looked: bool,
+    ) -> dict[str, Any]:
+        """The proposal from the final answer: changes grounded and checked,
+        or a request for a character slot (``slot``) for the recommender.
+        ``asked`` is what the last answer proposed, for the tags left out."""
+        g, tags = self.g, self.tags
+        reply = _reply(out) if self.chat else ""
+        slot = out.get("recommend_slot", 0)
+        if type(slot) is int and slot > 0:
+            changes = validated_changes(out.get("changes") or [], tags, g)
+            return {
+                "calls": calls,
+                "slot": slot,
+                "changes": await self.unclashed(changes, calls),
+                # What it said beside asking for a character (an answer to
+                # the rest of the message), kept on each pick.
+                "reply": reply,
+                "images": shown,
+            }
+        cast = self.characters
+        swaps = out.get("swaps")
+        if swaps:
+            cast = resolve_swaps(self.characters, swaps, await pages.listing())
+        changes = validated_changes(out.get("changes") or [], tags, g)
+        positive = (set(tags) - {c["before"] for c in changes}) | {
+            c["after"] for c in changes
+        }
+        negative = validated_changes(
+            [
+                {"before": "", "after": t}
+                for t in out.get("negative_add") or []
+                if isinstance(t, str)
+            ],
+            [*self.negative_tags, *positive],
+            g,
+        )
+        changes = await self.unclashed(changes, calls)
+        reason = str(out.get("reason") or "")[:400]
+        if not sensitivity_filter.text_allowed(reason):
+            reason = ""
+        if not reason and (looked or self.reference_id) and changes:
+            for change in changes:
+                before, after = change["before"], change["after"]
+                if before in g.danbooru.tags and after in g.danbooru.tags:
+                    old, new = g.danbooru.tags[before][1], g.danbooru.tags[after][1]
+                    if old < new:
+                        reason = (
+                            f"{after} occurs in {new:,} local vocabulary posts versus {old:,} for {before}. "
+                            "The more common tag may be easier for the model to interpret."
+                        )
+                        break
+        if (
+            not changes
+            and not negative
+            and cast == self.characters
+            and not reply
+            and not shown
+        ):
+            if out.get("changes") or out.get("negative_add"):
+                reason = "The proposed tags were unrecognized, already present, or not editable. Describe the intended visual detail."
+            elif not reason:
+                reason = "Describe what appeared and what you wanted instead, or attach an example."
+        # What the model asked for that no tag list knows: shown, not added.
+        dropped = [
+            t for t in unknown_tags(asked, g) if sensitivity_filter.text_allowed(t)
+        ]
+        return {
+            **(
+                {"reply": reply, "images": shown, "calls": _calls(calls)}
+                if self.chat
+                else {}
+            ),
+            "changes": changes,
+            "negative": negative,
+            "characters": cast,
+            "reason": reason,
+            "dropped": dropped,
+        }
+
+
 async def edit(
     text: str,
     current: str,
@@ -799,51 +1205,9 @@ async def edit(
     g = await grounding()
     negative_tags = negative_tags or []
     note, _ = await checkpoint_note(checkpoint)
-    slots = dict(enumerate(characters, 1))
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "If asked to suggest, choose or find a better character for the scene, set recommend_slot "
-                "to the 1-based slot to replace (1 for an empty cast or unspecified slot). Leave swaps empty "
-                "and changes empty unless the user also explicitly requests scene edits. For all other requests "
-                "including a named replacement, set recommend_slot to 0. "
-                "Open-ended creative requests grant you freedom to choose a concrete alternative. "
-                "If asked to change an aspect without a destination, select a different one and replace "
-                "conflicting tags. Keep all unrelated details. "
-                "A complaint about a result or a misunderstood tag is a request to diagnose and fix it. "
-                "For complaints fill search with the problematic tag and related concrete garment, shape, object or "
-                "attribute words to look up. Compare the attached image with the intent when available. "
-                "Never claim to see an image without one. Explain likely ambiguity and the proposed solution in "
-                "reason (one short sentence, state assumptions). Replace ambiguous tags with familiar visual components. "
-                "Use negative_add only for specific unwanted elements that are visible or explicitly described. "
-                "When an unintended literal symbol is visible, suggest that symbol in negative_add. Do not negate the intended subject. "
-                "When the complaint is about something a read-only layer already asks for (a hair colour the Character layer sets came out wrong), "
-                "put the wrong result in negative_add (red_hair) and say so in reason. For straightforward edits leave search and reason empty. "
-                "Make only the requested changes to the editable anime prompt. Return a minimal list of changes. "
-                "Check each part of a multi-part request against your proposed edits. BG means background. "
-                "For an open-ended background change, choose a concrete setting consistent with the scene "
-                "and replace conflicting editable background tags. If any part cannot be addressed, "
-                "name it and briefly explain why in reason. "
-                "Each before is one exact editable tag, or empty for an addition. Each after is one real lowercase "
-                "Danbooru tag with underscores, or empty for removal. Use a single replacement for a swap. For additions use a separate change with empty before for each new tag. "
-                "Omit unchanged tags. For an explicit character replacement use swaps only for the character: "
-                "give the selected slot number and the new name as written by the user. With one selected character, "
-                "'change to NAME' replaces slot 1. Never put character names in changes. Do not change identity or "
-                "outfit tags to simulate a swap. Style references are not swaps. Use empty arrays for no changes."
-                + ("\n\n" + CHAT if chat else "")
-                + ("\n\n" + note if note else "")
-            ),
-        },
-        {
-            "role": "user",
-            "content": (
-                (_history(conversation) if conversation else "")
-                + f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\nPrompt: {current}\nEditable tags: {', '.join(tags)}\nExisting negative tags: {negative_tags}\nRequest: {text}"
-            ),
-        },
-    ]
-
+    messages = _edit_messages(
+        text, current, tags, layers, characters, negative_tags, conversation, note, chat
+    )
     if reference_id:
         parts = await visual_context(reference_id, (await client.probe(cfg))["vision"])
         messages[1]["content"] = [
@@ -852,6 +1216,9 @@ async def edit(
         ]
 
     facet = open_facet(text)
+    # An open request gets random settings, as a fresh write does; a
+    # specific one, or one about another facet, keeps its scene.
+    places = sparks(g) if facet in (None, "background") and open_request(text) else []
     if facet:
         options = await alternatives(
             cfg,
@@ -862,216 +1229,31 @@ async def edit(
             characters,
             variants,
             messages[1]["content"],
+            places,
         )
         if options:
+            if chat:
+                for option in options:
+                    option["reply"] = _varied(facet, option["changes"])
             return {"variants": options}
-
-    schema = EDIT_SCHEMA
-    if chat:
-        schema = {
-            **EDIT_SCHEMA,
-            "properties": {
-                "reply": {"type": "string"},
-                **EDIT_SCHEMA["properties"],
-                # No tools here: a library search is asked for in the answer,
-                # run, and its results given back for the final one.
-                "find_images": library.FIELD,
-                "show": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
-            },
-            "required": ["reply", *EDIT_SCHEMA["required"]],
-        }
-
-    async def ask(conversation):
-        return await client.chat_json(
-            cfg,
-            conversation,
-            schema=schema,
-            name="edit_prompt",
-            hint=('{"reply":"...","find_images":null,"show":[],' if chat else "{")
-            + '"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}],"recommend_slot":0,"search":[],"negative_add":[],"reason":""}',
-            temperature=0.2 if variants == 1 else 0.7,
+    if places:
+        messages[1]["content"] = client.with_text(
+            messages[1]["content"], SPARKS + ", ".join(places)
         )
 
-    async def proposal() -> dict[str, Any]:
-        out = await ask(messages)
-        found: dict[str, Any] = {}
-        calls: list[tuple[str, str]] = []
-        wanted = out.get("find_images") if chat else None
-        if isinstance(wanted, dict) and wanted:
-            result = await library.find_images(wanted)
-            calls.append((library.described(wanted), library.outcome(result)))
-            found = {im["id"]: im for im in result.get("images", [])}
-            follow = (
-                f"Library search results: {json.dumps(result)}. Now the final answer: "
-                "find_images null, the ids you mean in show, and say in reply what you found."
-            )
-            out = await ask(
-                [
-                    *messages,
-                    {"role": "assistant", "content": json.dumps(out)},
-                    {"role": "user", "content": follow},
-                ]
-            )
-        asked = _asked(out)
-        # Found images it didn't point at are shown only for an answer that
-        # changes nothing (a search was the answer).
-        shown = _shown({**out, "prompt": "x" if asked else ""}, found)
-        first: list = []
-        first_negative: list = []
-        queries = [q for q in out.get("search") or [] if isinstance(q, str)]
-        if not queries and not out.get("recommend_slot") and not out.get("swaps"):
-            proposed = out.get("changes") or []
-            missing = unknown_tags(asked, g)
-            landed = validated_changes(proposed, tags, g)
-            # In a chat an empty answer is one: a question needs no change.
-            answered = chat and not proposed and (_reply(out) or found)
-            if missing or (not out.get("negative_add") and not landed and not answered):
-                # An invented tag (ribbons_wrapped_around_body) is a request
-                # for a real one, and nothing usable is a request to look
-                # closer: look up the words (and the tags the request names)
-                # and ask again, keeping what already landed.
-                words = " ".join(re.findall(r"[a-z0-9]+", text.lower()))
-                queries = [
-                    t
-                    for t in tags
-                    if re.search(rf"\b{re.escape(t.replace('_', ' '))}\b", words)
-                ]
-                queries.extend(
-                    missing
-                    if landed
-                    else [
-                        c["after"]
-                        for c in proposed
-                        if isinstance(c, dict) and isinstance(c.get("after"), str)
-                    ]
-                )
-                first = proposed if isinstance(proposed, list) else []
-                first_negative = out.get("negative_add") or []
-        if queries and not out.get("recommend_slot") and not out.get("swaps"):
-            lookup = await asyncio.to_thread(tag_options, g, queries)
-            calls.append(
-                (
-                    "Looked up tags · " + ", ".join(str(q) for q in queries[:8]),
-                    ", ".join(
-                        re.sub(r" \(\d+\)$", "", x) for x in lookup.split(", ")[:12]
-                    )
-                    if lookup
-                    else "Nothing found",
-                )
-            )
-            counts = {t: g.danbooru.tags[t][1] for t in tags if t in g.danbooru.tags}
-            follow = (
-                f"Existing tags and their local post counts: {counts}. "
-                "Rare or unlisted does not mean nonexistent. "
-                f"Local tag lookup (post counts, not model guarantees): {lookup or 'no matches'}. "
-                "Now propose a concrete fix using these tags. Prefer widely used components over obscure compounds. Preserve the core object or garment when replacing a compound with a modifier. "
-                "Keep unrelated tags. Return empty search and explain the fix or what needs clarification in reason"
-                + (" and reply." if chat else ".")
-            )
-            content = messages[1]["content"]
-            enriched = (
-                content + "\n" + follow
-                if isinstance(content, str)
-                else [*content, {"type": "text", "text": follow}]
-            )
-            out = await ask([messages[0], {"role": "user", "content": enriched}])
-            asked = _asked(out)
-            if first and isinstance(out.get("changes"), list):
-                out["changes"] = [*out["changes"], *first]
-                out["negative_add"] = [
-                    *(out.get("negative_add") or []),
-                    *first_negative,
-                ]
-        slot = out.get("recommend_slot", 0)
-        if type(slot) is int and slot > 0:
-            return {
-                "calls": calls,
-                "slot": slot,
-                "changes": validated_changes(out.get("changes", []), tags, g),
-                # What it said beside asking for a character (an answer to
-                # the rest of the message), kept on each pick.
-                "reply": _reply(out) if chat else "",
-                "images": shown,
-            }
-        cast = characters
-        swaps = out.get("swaps")
-        if swaps:
-            cast = resolve_swaps(characters, swaps, await pages.listing())
-        changes = validated_changes(out.get("changes", []), tags, g)
-        positive = (set(tags) - {c["before"] for c in changes}) | {
-            c["after"] for c in changes
-        }
-        negative = validated_changes(
-            [
-                {"before": "", "after": t}
-                for t in out.get("negative_add") or []
-                if isinstance(t, str)
-            ],
-            [*negative_tags, *positive],
-            g,
-        )
-        # The edited prompt as one picture: an edit that leaves the old
-        # outfit beside the new one is a contradiction, resolved toward
-        # what was asked.
-        result = [t for t in tags if t not in {c["before"] for c in changes}] + [
-            c["after"] for c in changes if c["after"]
-        ]
-        added = {c["after"] for c in changes if c["after"]}
-        # Only an edit is checked: an answer that changes nothing never
-        # turns into a proposal to drop the user's own tags.
-        drop = await clashes(cfg, result, text) if changes else []
-        if drop:
-            undone = [t for t in drop if t in added]
-            removed = [t for t in drop if t not in added and tags.count(t) == 1]
-            changes = [c for c in changes if c["after"] not in undone] + [
-                {"before": t, "after": ""} for t in removed
-            ]
-            if undone or removed:
-                calls.append(("Removed clashing tags", ", ".join([*undone, *removed])))
-        reason = str(out.get("reason") or "")[:400]
-        if not sensitivity_filter.text_allowed(reason):
-            reason = ""
-        if not reason and (queries or reference_id) and changes:
-            for change in changes:
-                before, after = change["before"], change["after"]
-                if before in g.danbooru.tags and after in g.danbooru.tags:
-                    old, new = g.danbooru.tags[before][1], g.danbooru.tags[after][1]
-                    if old < new:
-                        reason = (
-                            f"{after} occurs in {new:,} local vocabulary posts versus {old:,} for {before}. "
-                            "The more common tag may be easier for the model to interpret."
-                        )
-                        break
-        reply = _reply(out) if chat else ""
-        if (
-            not changes
-            and not negative
-            and cast == characters
-            and not reply
-            and not shown
-        ):
-            if out.get("changes") or out.get("negative_add"):
-                reason = "The proposed tags were unrecognized, already present, or not editable. Describe the intended visual detail."
-            elif not reason:
-                reason = "Describe what appeared and what you wanted instead, or attach an example."
-        # What the model asked for that no tag list knows: shown, not added.
-        dropped = [
-            t for t in unknown_tags(asked, g) if sensitivity_filter.text_allowed(t)
-        ]
-        return {
-            **(
-                {"reply": reply, "images": shown, "calls": _calls(calls)}
-                if chat
-                else {}
-            ),
-            "changes": changes,
-            "negative": negative,
-            "characters": cast,
-            "reason": reason,
-            "dropped": dropped,
-        }
-
-    proposals = await _some([proposal() for _ in range(variants)])
+    run = _Edit(
+        cfg=cfg,
+        g=g,
+        text=text,
+        tags=tags,
+        characters=characters,
+        negative_tags=negative_tags,
+        reference_id=reference_id,
+        chat=chat,
+        messages=messages,
+        temperature=0.2 if variants == 1 else 0.7,
+    )
+    proposals = await _proposals(run.proposal, variants)
     request = next((p for p in proposals if "slot" in p), None)
     if request:
         proposals = await recommend(
@@ -1125,7 +1307,7 @@ def validated_changes(
                 result.append({"before": before, "after": ""})
             continue
 
-        # Gemma sometimes appends several tags to an existing one. A repeated
+        # A small model sometimes appends several tags to an existing one. A repeated
         # source anywhere in the bundle means keep it (including its weight).
         parts = [
             g.status(name) for name, kind, _ in prompt_pieces(after) if kind == "tag"
@@ -1143,7 +1325,7 @@ def validated_changes(
             ):
                 continue
             # Never promote an extra addition to a rejected replacement, and
-            # never let a tag stand in for one of another kind: Gemma reads
+            # never let a tag stand in for one of another kind: a small model reads
             # "put her in a raincoat" as 1girl -> raincoat.
             source = before if index == 0 and not keep else ""
             if source and not _same_kind(source, tag):

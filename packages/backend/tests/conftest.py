@@ -93,7 +93,7 @@ def fresh_tag_index():
 @pytest.fixture(autouse=True)
 def plain_writer(monkeypatch):
     """The writer's extra model calls (the clash check) and random settings
-    left out, so a test's scripted replies line up with the calls it means.
+    and looks left out, so a test's scripted replies line up with the calls it means.
     ``test_llm_clashes`` calls the real ones."""
     from moire.services.llm import writer
 
@@ -103,6 +103,9 @@ def plain_writer(monkeypatch):
     monkeypatch.setattr(writer, "clashes", no_clashes)
     monkeypatch.setattr(
         writer, "sparks", lambda *_a, **_k: ["park", "library", "beach"]
+    )
+    monkeypatch.setattr(
+        writer, "look_sparks", lambda *_a, **_k: ["white_hair", "ponytail", "coat"]
     )
 
 

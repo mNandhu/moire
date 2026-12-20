@@ -23,7 +23,7 @@ from typing import Any
 
 from ..characters import pages as characters
 from ..generate import recipes
-from ..tags import categories as tag_categories
+from ..tags import categories as tag_categories, sensitivity_filter
 from ..tags.names import display_tag
 from . import library
 
@@ -166,7 +166,7 @@ class Session:
                     "in_character_slot": self.selected,
                     "not_selected": "A reference isn't drawn: write their colours as scene tags instead.",
                 }
-            picked, missing = [], []
+            missing = []
             tags = args.get("tags")
             for tag in (
                 [tags]
@@ -181,7 +181,6 @@ class Session:
                     continue
                 if found[0] not in self.selected:
                     self.selected.append(found[0])
-                picked.append(found[0])
             out: dict[str, Any] = {"in_character_slot": self.selected}
             if missing:
                 out["not_found"] = missing
@@ -228,10 +227,11 @@ async def search(query: str, limit: int = 6) -> list[dict[str, Any]]:
                 )
             )
     # Names the tagger knows that the library has none of: the image model
-    # may still draw them, but there is no recipe to select.
+    # may still draw them, but there is no recipe to select. The listing is
+    # the filtered one; these are held to the filter here.
     if len(scored) < limit:
         for name in (await tag_categories.load()).names:
-            if name in seen:
+            if name in seen or not sensitivity_filter.allowed(name):
                 continue
             hay = set(_words(name))
             hit = sum(1 for w in q if w in hay)

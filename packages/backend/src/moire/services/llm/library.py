@@ -66,7 +66,8 @@ SPEC: dict[str, Any] = {
     },
 }
 
-#: The same search as one field of a JSON answer (the edit path has no tools).
+#: The same search as one field of a JSON answer (the edit path has no
+#: tools), left out when there is nothing to search.
 FIELD: dict[str, Any] = {
     "type": "object",
     "properties": SPEC["function"]["parameters"]["properties"],
@@ -92,10 +93,6 @@ def outcome(result: dict[str, Any]) -> str:
         return str(result.get("error") or "Nothing matched")
     scores = ", ".join(str(int(im["score"] or 0)) for im in images)
     return f"{len(images)} image{'s' if len(images) > 1 else ''} · {scores} stars"
-
-
-def _quoted(v: str) -> str:
-    return '"' + v.replace('"', "") + '"'
 
 
 def _filter(args: dict[str, Any]) -> feed.FeedFilter:

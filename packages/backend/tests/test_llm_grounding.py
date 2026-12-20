@@ -464,3 +464,58 @@ async def test_a_character_pick_keeps_the_answer_to_the_rest(monkeypatch):
     )
     (v,) = out["variants"]
     assert v["reply"] == "Both are there because the first draft kept them. Fits."
+
+
+@pytest.mark.asyncio
+async def test_a_refused_tool_round_forgets_what_it_picked(monkeypatch):
+    async def run_tools(cfg, msgs, *, tools, call, temperature):
+        await call("select_characters", {"tags": ["hero"], "role": "drawn_in_image"})
+        return msgs, None, False
+
+    from moire.services.llm import tools
+
+    monkeypatch.setattr(
+        tools.recipes, "character_key", AsyncMock(return_value=("hero", [], {}, []))
+    )
+    monkeypatch.setattr(client, "run_tools", run_tools)
+    monkeypatch.setattr(
+        client, "chat_json", AsyncMock(return_value={"title": "t", "prompt": "smile"})
+    )
+    out = await writer._one(Mock(), _grounding(), "", [], 0.7, ["kept"])
+    assert out["characters"] == []
+    assert [t["tag"] for t in out["terms"]] == ["smile"]
+
+
+def test_taste_sorts_liked_tags_by_facet_inside_the_filter(monkeypatch, filter_on):
+    g = Mock()
+    g.danbooru.tags = {"artist_one": (1, 100), "hero_(series)": (4, 100)}
+    g.characters = frozenset({"hero_(series)"})
+    g.boilerplate.side_effect = lambda t: t == "masterpiece"
+    liked = {
+        "rooftop": 20,
+        "ponytail": 20,
+        "close_thing": 20,
+        HIDDEN: 20,
+        "masterpiece": 20,
+        "1girl": 20,
+        "hero_(series)": 10,
+        "artist_one": 10,
+        "rare": 2,
+    }
+    g.liked = Counter(liked)
+    # 1girl is everywhere: no lift, no taste.
+    g.library = Counter({**{t: 30 for t in liked}, "1girl": 900})
+    g.liked_images, g.all_images = 40, 1000
+    facets = {"rooftop": "scene", "ponytail": "look", "close_thing": "pose"}
+    monkeypatch.setattr(writer.attire, "facet_of", lambda t: facets.get(t))
+    levels = {"close_thing": 2, HIDDEN: 3}
+    monkeypatch.setattr(tag_sensitivity, "level_of", lambda t: levels.get(t, 0))
+    monkeypatch.setattr(sensitivity_filter, "_max", 2)
+    taste = writer._taste(g)
+    assert taste == {
+        "shot": ["rooftop"],
+        "subject": ["ponytail"],
+        "adult": ["close_thing"],
+        "characters": ["hero_(series)"],
+        "artists": ["artist_one"],
+    }

@@ -82,11 +82,6 @@ async def recommend(
     instruction = (
         f"Library:\n{menu}\nPick {min(variants, len(rows))} distinct characters."
     )
-    content = (
-        context + "\n" + instruction
-        if isinstance(context, str)
-        else [*context, {"type": "text", "text": instruction}]
-    )
     out = await client.chat_json(
         cfg,
         [
@@ -98,10 +93,7 @@ async def recommend(
                     "identity. Give a short specific reason for each choice, under 18 words."
                 ),
             },
-            {
-                "role": "user",
-                "content": content,
-            },
+            {"role": "user", "content": client.with_text(context, instruction)},
         ],
         schema=SCHEMA,
         name="recommend_characters",

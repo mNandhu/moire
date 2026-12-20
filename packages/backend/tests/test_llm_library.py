@@ -100,3 +100,73 @@ def test_tool_results_read_as_what_came_back():
     )
     assert outcome("character_look", {"error": "Not a character"}) == "Not a character"
     assert outcome("find_images", {"images": []}) == "Nothing matched"
+
+
+ROWS = [
+    {"tag": "hero_(series)", "aliases": [], "name": "Hero", "count": 900},
+    {"tag": "hero_sister_(series)", "aliases": ["sis"], "name": None, "count": 40},
+    {"tag": "villain_(series)", "aliases": [], "name": None, "count": 5000},
+]
+
+
+@pytest.fixture
+def cast(monkeypatch):
+    from types import SimpleNamespace
+
+    from moire.services.llm import tools
+
+    monkeypatch.setattr(tools.characters, "listing", AsyncMock(return_value=ROWS))
+    names = frozenset({"hero_(series)", "hero_(other)", "hero_(hidden)"})
+    monkeypatch.setattr(
+        tools.tag_categories,
+        "load",
+        AsyncMock(return_value=SimpleNamespace(names=names)),
+    )
+
+    async def key(tag):
+        return (tag, [], {}, []) if any(r["tag"] == tag for r in ROWS) else None
+
+    monkeypatch.setattr(tools.recipes, "character_key", key)
+    return tools
+
+
+async def test_search_ranks_the_library_first_then_tagger_names(cast, monkeypatch):
+    from moire.services.tags import sensitivity_filter
+
+    got = await cast.search("hero")
+    # The library's by images; tagger-only names (none in the library) after.
+    tags = [h["tag"] for h in got]
+    assert tags[:2] == ["hero_(series)", "hero_sister_(series)"]
+    assert set(tags[2:]) == {"hero_(hidden)", "hero_(other)"}
+    assert got[0] == {
+        "tag": "hero_(series)",
+        "name": "Hero",
+        "series": "series",
+        "images": 900,
+    }
+    assert {h["images"] for h in got[2:]} == {0}
+    # A tagger name above the sensitivity filter never comes back.
+    monkeypatch.setattr(sensitivity_filter, "allowed", lambda t: t != "hero_(hidden)")
+    assert "hero_(hidden)" not in [h["tag"] for h in await cast.search("hero")]
+
+
+async def test_only_a_drawn_character_is_selected(cast):
+    s = cast.Session(selected=["villain_(series)"])
+    out = await s.call(
+        "select_characters",
+        {"tags": ["hero_(series)"], "role": "colour_or_style_reference"},
+    )
+    assert s.selected == ["villain_(series)"] and "not_selected" in out
+    out = await s.call(
+        "select_characters",
+        {
+            "tags": ["hero_(series)", "nobody", "villain_(series)"],
+            "role": "drawn_in_image",
+        },
+    )
+    assert s.selected == ["villain_(series)", "hero_(series)"]
+    assert out["not_found"] == ["nobody"] and out["hint"]
+    assert s.calls[-1]["result"] == (
+        "In the Character slot: villain_(series), hero_(series); not found: nobody"
+    )
+    assert await s.call("nonsense", {}) == {"error": "Unknown tool nonsense"}

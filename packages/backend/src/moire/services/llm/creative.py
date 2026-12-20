@@ -70,6 +70,21 @@ def open_facet(text: str) -> str | None:
     return match[1].lower() if match else None
 
 
+# A request for a fresh idea with no facet named ("get creative", "surprise
+# me"): the edit is offered random settings, as a fresh write is.
+_FRESH = re.compile(
+    r"\b(?:get|be|more) creative\b|\bsurprise me\b|\bsomething (?:else|different|new)\b"
+    r"|\bmix it up\b|\bgo wild\b|\bfresh idea\b|\byour (?:choice|call)\b",
+    re.I,
+)
+
+
+def open_request(text: str) -> bool:
+    """Whether ``text`` leaves the change itself open (a facet to vary, or a
+    fresh idea): such an edit may be offered random settings."""
+    return bool(open_facet(text) or _FRESH.search(text))
+
+
 async def alternatives(
     cfg: client.LlmConfig,
     g: Grounding,
@@ -79,7 +94,12 @@ async def alternatives(
     cast: list[str],
     variants: int,
     context: str | list[dict[str, Any]],
+    places: list[str] | None = None,
 ) -> list[dict[str, Any]]:
+    """Up to ``variants`` edits that each swap the ``facet`` tags for one
+    option of its menu, the model ranking them. ``places`` are extra
+    settings for a background, for variety beyond the fixed menu."""
+
     def belongs(tag: str) -> bool:
         if facet == "lighting" and tag.endswith("_lighting"):
             return True
@@ -99,7 +119,11 @@ async def alternatives(
         )
 
     choices = {}
-    for primary, *details in CHOICES[facet]:
+    menu_options = [
+        *CHOICES[facet],
+        *((p,) for p in (places or []) if facet == "background"),
+    ]
+    for primary, *details in menu_options:
         if usable(primary):
             choices[primary] = [primary, *(t for t in details if usable(t))]
     if not choices:
@@ -110,11 +134,6 @@ async def alternatives(
         "Rank the options by returning the first tag of each chosen line. "
         f"Current {facet} tags to replace: {old}. Options:\n{menu}"
     )
-    content = (
-        context + "\n" + instruction
-        if isinstance(context, str)
-        else [*context, {"type": "text", "text": instruction}]
-    )
     out = await client.chat_json(
         cfg,
         [
@@ -122,7 +141,7 @@ async def alternatives(
                 "role": "system",
                 "content": "The user wants creative alternatives. Keep all other aspects of the image unchanged.",
             },
-            {"role": "user", "content": content},
+            {"role": "user", "content": client.with_text(context, instruction)},
         ],
         schema={
             "type": "object",
