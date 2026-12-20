@@ -1,7 +1,7 @@
 import { FlatLayers, TagLocks } from "./LayerFrame";
 import { useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Lock, LockOpen } from "lucide-react";
-import { sections, tagKey, type Section } from "./conversationLocks";
+import { lockable, sections, tagKey, type Section } from "./conversationLocks";
 import type { InspectorPart } from "./PositiveLayers";
 import { Button, Picker } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -176,7 +176,7 @@ export function ConversationRecipe({
           {tab === "Settings" && bar.sampling && Object.keys(form.sampling).length > 0 && (
             <Button size="sm" variant="ghost" onClick={() => patch({ sampling: {} })}>Reset sampling</Button>
           )}
-          {lock(tab)}
+          {lockable.includes(tab) && lock(tab)}
         </div>
         <div className="space-y-3">{contents(tab)}</div>
       </div>

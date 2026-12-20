@@ -36,6 +36,9 @@ WAIT_SECONDS = 15 * 60
 # hidden by the sensitivity filter never gets one.
 MISSING_SECONDS = 2 * 60
 POLL_SECONDS = 5
+# Conversation checks every image of a batch up to this many; a bigger batch
+# falls back to the user's own setting rather than a vision call per image.
+EVERY_OUTPUT_MAX = 16
 
 _waiting: dict[str, float] = {}
 _task: asyncio.Task | None = None

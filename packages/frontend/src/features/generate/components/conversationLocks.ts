@@ -7,6 +7,8 @@ import { appendPiece, promptTerms } from "../lib/prompt/promptOutline";
 
 export const sections = ["Prompt", "Characters", "Style", "Negative", "Settings", "Extras"] as const;
 export type Section = typeof sections[number];
+/** What a proposal can change, so what a lock can hold. */
+export const lockable: readonly Section[] = ["Prompt", "Characters", "Negative"];
 export const tagKey = (s: string) => s.toLowerCase().replace(/_/g, " ").trim();
 
 export type Suggestion = Change & { field: "Prompt" | "Negative" | "Characters"; slot?: number; literal?: boolean };

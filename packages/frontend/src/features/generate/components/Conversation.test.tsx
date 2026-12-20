@@ -29,7 +29,7 @@ function Harness() {
     board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
     blocked={null} queuePending={false} enqueue={enqueue} autoName="Demo" defaultPerRequest={1} />;
 }
-function mount() {
+function mount(answer?: (url: string) => unknown) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["llm", "status"], { configured: true, ok: true, vision: false, model: "Test" });
   const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
@@ -39,6 +39,8 @@ function mount() {
     if (url.endsWith("/edit")) return Response.json({ variants: [{
       changes: [{ before: "sky", after: "clouds" }], characters: [],
     }] });
+    const given = answer?.(url);
+    if (given) return Response.json(given);
     if (url.endsWith("/batches/27")) return Response.json(batch);
     return Response.json([]);
   });
@@ -83,6 +85,25 @@ it("reviews grounded proposals, queues only on demand and keeps outputs with the
   await waitFor(() => expect(screen.getByText("Active image #1")).toBeInTheDocument());
   expect(screen.getByRole("status")).toHaveTextContent("sky");
   expect(enqueue).toHaveBeenCalledTimes(1);
+});
+
+it("counts down a generating batch and locks only what a proposal can change", async () => {
+  localStorage.setItem(storageKey, JSON.stringify([{
+    id: 1, name: "Garden", draft: DEFAULT_FORM, text: "", locks: ["Style", "Settings", "Negative", "tag:sky"],
+    turns: [{ message: "", reply: "", batch: { id: 27, created: 123, recipe: DEFAULT_FORM } }],
+  }]));
+  expect(readThreads(DEFAULT_FORM)[0].locks).toEqual(["Negative", "tag:sky"]);
+  mount(url => url.endsWith("/batches/27") ? { ...batch, state: "running" }
+    : url.endsWith("/status") ? { connected: true, active: [{
+      _id: 27, name: "Test batch", test: false, state: "running", requests: 1, finished: 0, failed: 0,
+      progress: null, eta: 47, running: true, starts_in: 0, done_in: 47, frames: [],
+    }] } : undefined);
+  expect(await screen.findByText(/^0:4\d left$/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Lock Prompt")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^Settings/ }));
+  expect(screen.queryByLabelText(/^(Lock|Unlock) Settings$/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^Negative/ }));
+  expect(screen.getByLabelText("Unlock Negative")).toBeInTheDocument();
 });
 
 it("keeps weights, ignores ungrounded tags and enforces exact locks at apply time", () => {

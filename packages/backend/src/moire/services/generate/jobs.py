@@ -384,7 +384,7 @@ class GenerationManager:
         s = await comfy_settings.get_settings()
         lib = s.get("output_library_id") or ""
         ids, fetch = await place_outputs(self.client, files, s)
-        node, conversation = await self._output_context(request_id)
+        node, every = await self._output_context(request_id)
         async with async_tx() as conn:
             await conn.execute(
                 sa.delete(t.generation_outputs).where(
@@ -442,7 +442,7 @@ class GenerationManager:
         if fetch and lib and s.get("download_outputs", True):
             await fetch_missing(self.client, lib, fetch)
         try:
-            await llm_auto.queue([i for i in ids if i], all_outputs=conversation)
+            await llm_auto.queue([i for i in ids if i], all_outputs=every)
         except Exception:  # an LLM check never holds up Generate
             log.warning("Couldn't queue LLM checks", exc_info=True)
 
@@ -452,7 +452,9 @@ class GenerationManager:
         return max(0.0, time.time() - at) if at is not None else None
 
     async def _output_context(self, request_id: int) -> tuple[str | None, bool]:
-        """Checkpoint loader node and whether the batch came from Conversation."""
+        """Checkpoint loader node, and whether every output gets an LLM check:
+        a Conversation batch of at most ``llm_auto.EVERY_OUTPUT_MAX`` images
+        (a bigger one is left to the user's own setting)."""
         async with async_conn() as conn:
             row = (
                 await conn.execute(
@@ -461,6 +463,7 @@ class GenerationManager:
                         sa.func.json_extract(
                             t.generation_batches.c.inputs, "$.composer.conversation"
                         ),
+                        sa.func.json_extract(t.generation_batches.c.inputs, "$.count"),
                     )
                     .select_from(
                         t.generation_requests.join(
@@ -475,7 +478,8 @@ class GenerationManager:
         gen_id = row[0] if row else None
         gen = await load_generator(gen_id) if gen_id else None
         slot = (gen or {}).get("slots", {}).get("checkpoint")
-        return (str(slot[0]) if slot else None), bool(row and row[1])
+        every = bool(row and row[1]) and int(row[2] or 0) <= llm_auto.EVERY_OUTPUT_MAX
+        return (str(slot[0]) if slot else None), every
 
     async def _close_finished_batches(self) -> None:
         b, r = t.generation_batches, t.generation_requests

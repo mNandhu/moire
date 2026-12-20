@@ -1,6 +1,6 @@
 import type { GenerateForm } from "../lib/generateForm";
 import { loadDraft } from "../lib/generateDraft";
-import type { Proposal, Suggestion } from "./conversationLocks";
+import { lockable, type Proposal, type Section, type Suggestion } from "./conversationLocks";
 
 export type Turn = {
   message: string;
@@ -29,7 +29,9 @@ export function readThreads(form: GenerateForm): Thread[] {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
     if (Array.isArray(saved) && saved.length && saved.every(t => t && Array.isArray(t.turns) && Array.isArray(t.locks))) {
-      return saved.map(t => ({ ...t, draft: restore(t.draft) }));
+      // Only tags and the sections a proposal can change take a lock.
+      const held = (key: string) => key.startsWith("tag:") || lockable.includes(key as Section);
+      return saved.map(t => ({ ...t, locks: t.locks.filter(held), draft: restore(t.draft) }));
     }
   } catch { /* Storage unavailable. The editor still works in memory. */ }
   return [newThread(1, form)];

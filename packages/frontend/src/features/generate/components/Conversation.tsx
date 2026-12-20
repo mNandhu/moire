@@ -17,6 +17,8 @@ import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
 import { shownImages } from "../lib/batches";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import type { BoardLayer } from "../lib/promptBoard";
+import { useLiveQueue } from "../hooks/useLiveQueue";
+import { legWhen } from "./QueueFrames";
 import { ConversationRecipe, type RecipeProps } from "./ConversationRecipe";
 import { ConversationOutput, useOutputUrl } from "./ConversationOutput";
 import { applyProposal, protectedBy, writtenProposal, type Proposal } from "./conversationLocks";
@@ -296,6 +298,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                           <span className="truncate">{batch.name}</span>
                         </Link>
                           : queries[j]?.isPending ? "Loading batch…" : "Batch unavailable"}
+                        {(batch?.state === "running" || batch?.state === "paused") && <BatchClock id={run.id} />}
                         <Button size="sm" className="ml-auto" variant="ghost" disabled={busy || !!pending}
                           onClick={() => {
                             setForm(restore(run.recipe));
@@ -403,4 +406,12 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       </div>
     </div>
   );
+}
+
+/** Time left on a queued batch, ticking: its own component so only it
+ * redraws each second. */
+function BatchClock({ id }: { id: number }) {
+  const q = useLiveQueue();
+  const leg = q?.legs.find(l => l.id === id);
+  return q && leg ? <span className="shrink-0 font-mono tabular-nums text-brand-200">{legWhen(leg, q.paused)}</span> : null;
 }

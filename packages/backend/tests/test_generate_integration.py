@@ -1155,3 +1155,31 @@ async def test_a_save_while_settling_keeps_the_generator_unready(
     monkeypatch.setattr(generator_test, "async_tx", saved_first)
     await tick()
     assert (await load_generator("builtin"))["ready"] is False
+
+
+async def test_conversation_checks_every_output_only_of_a_small_batch(
+    client, comfy, seed
+):
+    from moire.services.llm import auto as llm_auto
+
+    await make_ready(client, comfy, seed)
+
+    async def queued(count: int, conversation: bool) -> int:
+        r = await client.post(
+            "/generate/batches",
+            json={
+                "positive": [{"kind": "text", "role": "prompt", "text": "garden"}],
+                "negative": [],
+                "composer": {"conversation": conversation},
+                "count": count,
+            },
+        )
+        assert r.status_code == 200, r.text
+        return r.json()["requests"][0]["_id"]
+
+    m = get_generation_manager()
+    limit = llm_auto.EVERY_OUTPUT_MAX
+    assert (await m._output_context(await queued(4, True)))[1] is True
+    assert (await m._output_context(await queued(limit, True)))[1] is True
+    assert (await m._output_context(await queued(limit + 1, True)))[1] is False
+    assert (await m._output_context(await queued(4, False)))[1] is False

@@ -165,8 +165,9 @@ test("the negative prompt starts folded, and a word above the level shows blurre
     await rate(request, _id, "general");
     expect((await level("sensitive")).ok()).toBeTruthy();
     // Opened from the gallery, so its document stays cached on the way back.
+    // Searched for, so earlier specs' outputs (newer) don't push it out of view.
     const tile = page.locator(`[data-tile-id="${_id}"]`);
-    await page.goto("/");
+    await page.goto("/?q=red_scarf");
     await tile.click();
     await page.getByRole("tab", { name: /^Generation/ }).click();
     const panel = page.getByRole("tabpanel");
