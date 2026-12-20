@@ -203,9 +203,10 @@ def shown(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def cached(image_id: str) -> dict[str, Any] | None:
+async def cached(image_id: str, *, outdated: bool = False) -> dict[str, Any] | None:
     """The image's last check, kept across restarts, while it still matches
-    the image."""
+    the image; with ``outdated``, one that no longer does too, marked
+    ``outdated`` (a re-tag, a new prompt or a redrawn file since)."""
     doc = await find_image(image_id, _FIELDS)
     if doc is None:
         return None
@@ -217,8 +218,10 @@ async def cached(image_id: str) -> dict[str, Any] | None:
                 )
             )
         ).first()
-    if row is None or row[0].get("input") != fingerprint(doc):
+    if row is None:
         return None
+    if row[0].get("input") != fingerprint(doc):
+        return {**shown(row[0]), "outdated": True} if outdated else None
     return shown(row[0])
 
 

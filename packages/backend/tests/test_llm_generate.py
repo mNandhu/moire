@@ -120,6 +120,7 @@ async def test_diagnostic_retry_keeps_reference_and_separates_negative_tags(
             "negative": [{"before": "", "after": "cross"}],
             "characters": [],
             "reason": "The symbol is unintended.",
+            "dropped": [],
         }
     ]
 

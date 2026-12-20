@@ -4,7 +4,7 @@ import { fetchImage, imageDocKey } from "@/features/images/lib/imageApi";
 import type { RemixFix } from "@/features/generate/lib/generateForm";
 import { FIX_ICON } from "@/features/generate/components/Remix";
 import { formatTag, isAiTag } from "@/features/tags/lib/tags";
-import { ImagePlus, Loader2, Sparkles } from "lucide-react";
+import { History, ImagePlus, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { errorText } from "@/lib/api";
 import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
@@ -50,7 +50,10 @@ function Insights({ id, auto, fixes }: { id: string; auto: boolean; fixes: boole
   );
   return (
     <div className="min-w-0 basis-full space-y-2 rounded-lg border border-line bg-raised/30 p-3">
-      <div className="flex items-center gap-1.5 font-medium text-brand-200"><Sparkles size={13} /> Insights</div>
+      <div className="flex items-center gap-1.5 font-medium text-brand-200"><Sparkles size={13} /> Insights
+        {fb.outdated && <span className="inline-flex items-center gap-1 font-normal text-amber-200"><History size={12} /> Outdated
+          <Button size="sm" variant="ghost" onClick={run.start}>Check now</Button></span>}
+      </div>
       <p className="leading-relaxed text-neutral-100">{fb.summary}</p>
       <div className="flex flex-wrap gap-x-3">
         <span className="text-emerald-300">{fb.matched.filter((t) => !suggestedRemoval(fb, t)).length + fb.missed.filter((m) => m.verdict === "tagger_missed" && !suggestedRemoval(fb, m.tag)).length} matched</span>

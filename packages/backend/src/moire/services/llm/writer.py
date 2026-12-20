@@ -11,11 +11,14 @@ to the Generator's own base text. Every returned term is grounded
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import re
 import time
 from typing import Any
+
+import httpx
 
 
 from . import client, strengths
@@ -184,9 +187,12 @@ async def _one(
     temperature: float,
     picked: list[str],
     render=None,
+    weights: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """One variant. ``render(tag)`` is the target checkpoint's record for a
-    tag (:meth:`.strengths.Strengths.rate`), when there is one."""
+    tag (:meth:`.strengths.Strengths.rate`), when there is one. ``weights``
+    are the starting prompt's: a tag the model kept without its weight gets
+    it back (Gemma writes ``(umbrella:0.7)`` as plain ``umbrella``)."""
     session = Session(selected=[*picked])
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     msgs, text, took_tools = await client.run_tools(
@@ -212,6 +218,7 @@ async def _one(
             max_tokens=900,
             temperature=temperature,
         )
+    out = await _real_tags(cfg, g, msgs, out, temperature)
     new = [k for k in session.selected if k not in picked]
     drop = await _identity(session, session.selected)
     terms, dropped, seen, hidden = [], [], set(), 0
@@ -233,6 +240,8 @@ async def _one(
         if st["tag"] in seen:
             continue
         seen.add(st["tag"])
+        if weight == 1 and weights:
+            weight = weights.get(st["tag"], weights.get(name, 1))
         if weight != 1:
             st = {**st, "weight": weight}
         r = render(st["tag"]) if render else None
@@ -255,6 +264,66 @@ async def _one(
         "looked_up": [c["name"] for c in session.calls],
         "tools": took_tools,
     }
+
+
+async def _real_tags(
+    cfg, g: Grounding, msgs: list, out: dict[str, Any], temperature: float
+) -> dict[str, Any]:
+    """``out`` with the tags no list knows (``lifting_leg``) swapped for real
+    ones: their words are looked up and the model rewrites its prompt once
+    from what was found. Kept as it was when nothing is invented or the
+    second answer fails; what is still unknown after it is shown struck."""
+    invented = list(
+        dict.fromkeys(
+            name
+            for name, kind, _ in prompt_pieces(str(out.get("prompt", "")))
+            if kind == "tag"
+            and not g.boilerplate(name)
+            and g.status(name)["status"] == "unknown"
+        )
+    )
+    if not invented:
+        return out
+    lookup = await asyncio.to_thread(tag_options, g, invented)
+    follow = [
+        *msgs,
+        {"role": "assistant", "content": json.dumps(out)},
+        {
+            "role": "user",
+            "content": (
+                f"These are not Danbooru tags: {', '.join(invented)}. "
+                f"Local tag lookup (post counts): {lookup or 'no matches'}. "
+                "Replace each with the real tag from the lookup that shows the same thing, "
+                "or leave it out when none does. Keep every other tag and weight as it is. "
+                "Reply with the whole prompt."
+            ),
+        },
+    ]
+    try:
+        again = await client.chat_json(
+            cfg,
+            follow,
+            schema=SCHEMA,
+            hint=HINT,
+            name="prompt",
+            max_tokens=900,
+            temperature=temperature,
+        )
+    except (client.LlmError, httpx.HTTPError):
+        log.warning("Couldn't replace invented tags", exc_info=True)
+        return out
+    if not isinstance(again, dict) or not str(again.get("prompt") or "").strip():
+        return out
+    return {**out, "prompt": again["prompt"]}
+
+
+def _weights(prompt: str) -> dict[str, float]:
+    """``tag -> weight`` for each weighted tag of a prompt, as grounded."""
+    out: dict[str, float] = {}
+    for name, kind, weight in prompt_pieces(prompt):
+        if kind == "tag" and weight != 1:
+            out.setdefault(name, weight)
+    return out
 
 
 async def checkpoint_note(checkpoint: str | None):
@@ -294,6 +363,7 @@ async def write(
     if note:
         system += "\n\n" + note
     picked = list(characters or [])
+    weights = _weights(current or "")
     lines: list[str] = []
     content: list[dict[str, Any]] = []
     if reference_id and not image_id:
@@ -303,10 +373,13 @@ async def write(
         if ref is None:
             raise client.LlmError("That image isn't available")
         parts, ref_prompt = ref
+        weights.update(_weights(ref_prompt))
         content.extend(parts)
         lines.append(
             ("This is the image to start from. " if parts else "")
-            + "Keep what it shows unless the request changes it: its characters (keep their name tags), outfit, pose, framing, and its style and artist tags."
+            + "Keep what it shows unless the request changes it: its characters (keep their name tags), outfit, pose, framing, and its style and artist tags. "
+            "Keep tag weights as written, like (tag:0.7). When the request changes the setting, lighting or mood, "
+            "replace the tags it conflicts with instead of adding beside them (a nightclub drops pink_room and bedroom)."
             + f"\nIts prompt:\n{ref_prompt}"
         )
     if picked:
@@ -327,7 +400,7 @@ async def write(
     n = max(1, min(4, variants))
     temps = [0.7] if n == 1 else [0.9] * n
     results = await _some(
-        [_one(cfg, g, system, content, t, picked, render) for t in temps]
+        [_one(cfg, g, system, content, t, picked, render, weights) for t in temps]
     )
     return {
         "model": cap["model"],
@@ -353,9 +426,56 @@ async def _some(calls: list) -> list:
     return ok
 
 
+def _same_kind(before: str, after: str) -> bool:
+    """Whether ``after`` may replace ``before``: a subject or framing tag
+    only by another, otherwise unless both have a facet and they differ."""
+    a, b = attire.facet_of(before), attire.facet_of(after)
+    if a == "framing":
+        return b == "framing"
+    return a is None or b is None or a == b
+
+
+def unknown_tags(changes: Any, g: Grounding) -> list[str]:
+    """The tags in proposed changes the grounding can't place, in order."""
+    out: list[str] = []
+    for change in changes if isinstance(changes, list) else []:
+        after = change.get("after") if isinstance(change, dict) else change
+        if not isinstance(after, str):
+            continue
+        for name, kind, _ in prompt_pieces(after):
+            if (
+                kind == "tag"
+                and name not in out
+                and g.status(name)["status"] == "unknown"
+            ):
+                out.append(name)
+    return out
+
+
+def _asked(out: dict[str, Any]) -> list:
+    """Every tag change and negative tag one edit answer proposes."""
+    changes, negative = out.get("changes"), out.get("negative_add")
+    return [
+        *(changes if isinstance(changes, list) else []),
+        *(negative if isinstance(negative, list) else []),
+    ]
+
+
+def _words(text: str) -> set[str]:
+    """Lowercase words with their singular too, so ``ribbons`` finds
+    ``hair_ribbon``."""
+    words = set(re.findall(r"[a-z0-9]+", text.lower()))
+    for w in list(words):
+        if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+            words.add(w[:-1])
+            if w.endswith("es"):
+                words.add(w[:-2])
+    return words
+
+
 def tag_options(g: Grounding, queries: list[str]) -> str:
     """Find usable alternatives, prioritizing shared words then post count."""
-    words = set(re.findall(r"[a-z0-9]+", " ".join(queries[:8]).lower()))
+    words = _words(" ".join(queries[:8]))
     if not words:
         return ""
     hits = []
@@ -451,7 +571,9 @@ async def edit(
                 "Never claim to see an image without one. Explain likely ambiguity and the proposed solution in "
                 "reason (one short sentence, state assumptions). Replace ambiguous tags with familiar visual components. "
                 "Use negative_add only for specific unwanted elements that are visible or explicitly described. "
-                "When an unintended literal symbol is visible, suggest that symbol in negative_add. Do not negate the intended subject. For straightforward edits leave search and reason empty. "
+                "When an unintended literal symbol is visible, suggest that symbol in negative_add. Do not negate the intended subject. "
+                "When the complaint is about something a read-only layer already asks for (a hair colour the Character layer sets came out wrong), "
+                "put the wrong result in negative_add (red_hair) and say so in reason. For straightforward edits leave search and reason empty. "
                 "Make only the requested changes to the editable anime prompt. Return a minimal list of changes. "
                 "Each before is one exact editable tag, or empty for an addition. Each after is one real lowercase "
                 "Danbooru tag with underscores, or empty for removal. Use a single replacement for a swap. For additions use a separate change with empty before for each new tag. "
@@ -504,12 +626,19 @@ async def edit(
 
     async def proposal() -> dict[str, Any]:
         out = await ask(messages)
+        asked = _asked(out)
+        first: list = []
+        first_negative: list = []
         queries = [q for q in out.get("search") or [] if isinstance(q, str)]
-        if not queries and not any(
-            out.get(k) for k in ("recommend_slot", "swaps", "negative_add")
-        ):
-            proposed = out.get("changes", [])
-            if not validated_changes(proposed, tags, g):
+        if not queries and not out.get("recommend_slot") and not out.get("swaps"):
+            proposed = out.get("changes") or []
+            missing = unknown_tags(asked, g)
+            landed = validated_changes(proposed, tags, g)
+            if missing or (not out.get("negative_add") and not landed):
+                # An invented tag (ribbons_wrapped_around_body) is a request
+                # for a real one, and nothing usable is a request to look
+                # closer: look up the words (and the tags the request names)
+                # and ask again, keeping what already landed.
                 words = " ".join(re.findall(r"[a-z0-9]+", text.lower()))
                 queries = [
                     t
@@ -517,10 +646,16 @@ async def edit(
                     if re.search(rf"\b{re.escape(t.replace('_', ' '))}\b", words)
                 ]
                 queries.extend(
-                    c["after"]
-                    for c in proposed
-                    if isinstance(c, dict) and isinstance(c.get("after"), str)
+                    missing
+                    if landed
+                    else [
+                        c["after"]
+                        for c in proposed
+                        if isinstance(c, dict) and isinstance(c.get("after"), str)
+                    ]
                 )
+                first = proposed if isinstance(proposed, list) else []
+                first_negative = out.get("negative_add") or []
         if queries and not out.get("recommend_slot") and not out.get("swaps"):
             lookup = await asyncio.to_thread(tag_options, g, queries)
             counts = {t: g.danbooru.tags[t][1] for t in tags if t in g.danbooru.tags}
@@ -538,6 +673,13 @@ async def edit(
                 else [*content, {"type": "text", "text": follow}]
             )
             out = await ask([messages[0], {"role": "user", "content": enriched}])
+            asked = _asked(out)
+            if first and isinstance(out.get("changes"), list):
+                out["changes"] = [*out["changes"], *first]
+                out["negative_add"] = [
+                    *(out.get("negative_add") or []),
+                    *first_negative,
+                ]
         slot = out.get("recommend_slot", 0)
         if type(slot) is int and slot > 0:
             return {
@@ -580,11 +722,16 @@ async def edit(
                 reason = "The proposed tags were unrecognized, already present, or not editable. Describe the intended visual detail."
             elif not reason:
                 reason = "Describe what appeared and what you wanted instead, or attach an example."
+        # What the model asked for that no tag list knows: shown, not added.
+        dropped = [
+            t for t in unknown_tags(asked, g) if sensitivity_filter.text_allowed(t)
+        ]
         return {
             "changes": changes,
             "negative": negative,
             "characters": cast,
             "reason": reason,
+            "dropped": dropped,
         }
 
     proposals = await _some([proposal() for _ in range(variants)])
@@ -642,8 +789,12 @@ def validated_changes(
                 or not sensitivity_filter.allowed(tag)
             ):
                 continue
-            # Never promote an extra addition to a rejected replacement.
+            # Never promote an extra addition to a rejected replacement, and
+            # never let a tag stand in for one of another kind: Gemma reads
+            # "put her in a raincoat" as 1girl -> raincoat.
             source = before if index == 0 and not keep else ""
+            if source and not _same_kind(source, tag):
+                source = ""
             if source:
                 used.add(source)
             present.add(tag)

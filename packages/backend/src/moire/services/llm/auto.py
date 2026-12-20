@@ -37,14 +37,35 @@ _waiting: dict[str, float] = {}
 _task: asyncio.Task | None = None
 
 
+# Whether the writer gets the user's taste profile (what sets their liked
+# images apart), kept apart for a local server and a hosted API: the profile
+# stays on the user's machine unless they send it to a company themselves.
+TASTE = {"taste_local": True, "taste_hosted": False}
+
+
+def _taste_key() -> str:
+    return "taste_hosted" if client.hosted() else "taste_local"
+
+
 async def get_settings() -> dict[str, Any]:
-    return {**DEFAULTS, **(await app_settings.read(ROW) or {})}
+    """The settings, ``use_taste`` read for the connection in use."""
+    saved = await app_settings.read(ROW) or {}
+    doc = {**DEFAULTS, **TASTE, **saved}
+    return {
+        **{k: doc[k] for k in DEFAULTS},
+        "use_taste": bool(doc[_taste_key()]),
+    }
 
 
 async def put_settings(body: dict[str, Any]) -> dict[str, Any]:
+    saved = await app_settings.read(ROW) or {}
     doc = {k: bool(body.get(k, v)) for k, v in DEFAULTS.items()}
+    for k, v in TASTE.items():
+        doc[k] = bool(saved.get(k, v))
+    if body.get("use_taste") is not None:
+        doc[_taste_key()] = bool(body["use_taste"])
     await app_settings.write(ROW, doc)
-    return doc
+    return await get_settings()
 
 
 async def queue(ids: list[str]) -> None:

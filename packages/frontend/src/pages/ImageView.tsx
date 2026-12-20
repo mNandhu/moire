@@ -389,7 +389,10 @@ export default function ImageView() {
   const { data: libraries } = useLibraries({ poll: false });
   const library = libraries?.find((l) => l._id === data?.library_id);
   const weights = data?.gen?.prompt_weights;
-  const flowTags = useMemo(() => tagFlow(data?.tags, data?.ai, weights), [data?.tags, data?.ai, weights]);
+  const flowTags = useMemo(
+    () => tagFlow(data?.tags, data?.ai, weights, data?.tagger_blind),
+    [data?.tags, data?.ai, weights, data?.tagger_blind],
+  );
   // The Tags tab counts what its panel lists: folded boilerplate aside.
   const isBoilerplate = useBoilerplate();
   const shownTagCount = useMemo(

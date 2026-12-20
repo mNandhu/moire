@@ -176,6 +176,10 @@ def reads_solo(images: int, solo: int) -> bool:
     return solo >= SOLO_ENOUGH and (2 * solo >= images or solo >= SOLO_PLENTY)
 
 
+# Body traits a costume adds: ``angel_wings``, ``feathered_wings``, ``halo``.
+WORN_TRAITS = re.compile(r"(?:^|_)(?:wings?|halo)$")
+
+
 def signature(
     counts: dict[str, int],
     images: int,
@@ -200,6 +204,9 @@ def signature(
        images a one-off tag doesn't count;
     4. it survives :func:`one_colour_per_slot`.
 
+    Wings and a halo (:data:`WORN_TRAITS`) need two thirds of the images: a
+    costume adds them, so one angel series shouldn't make them who someone is.
+
     Most common first. Pure."""
     found = []
     for base, n in counts.items():
@@ -209,7 +216,8 @@ def signature(
             continue
         share = n / images
         overall = library.get(base, n) / total
-        if share >= 1 / 3 and share >= 2 * overall and confident(n, images):
+        least = 2 / 3 if WORN_TRAITS.search(base) else 1 / 3
+        if share >= least and share >= 2 * overall and confident(n, images):
             found.append({"tag": base, "count": n})
     found.sort(key=lambda r: (-r["count"], r["tag"]))
     return one_colour_per_slot(found)[:limit]

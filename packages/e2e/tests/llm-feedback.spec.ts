@@ -105,3 +105,16 @@ test("Remix with fixes takes the picked fixes to Generate and each output says w
   const output = page.getByRole("complementary", { name: "Output" });
   await expect(output.getByRole("list", { name: "Fixes tried" })).toContainText(/Not known yet · stronger /, { timeout: 60_000 });
 });
+
+test("Use as reference opens Generate with the image attached for Write new", async ({ page, request }) => {
+  const img = await imageByPath(request, "weighted/weighted.png");
+  await page.goto(viewerUrl(img._id));
+  await page.getByRole("tablist", { name: "Image details" }).getByRole("tab", { name: "Generation" }).click();
+  await page.getByRole("button", { name: "Use as reference" }).click();
+
+  await expect(page).toHaveURL(/\/generate/);
+  await expect(page.getByRole("button", { name: "Write new" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("img", { name: "Attached image" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove attached image" }).click();
+  await expect(page.getByRole("img", { name: "Attached image" })).toHaveCount(0);
+});

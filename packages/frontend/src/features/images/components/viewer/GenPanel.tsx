@@ -12,6 +12,7 @@ import { useRemix, type RemixInfo } from "@/features/generate/lib/generate";
 import { useToast } from "@/components/ui/Toasts";
 import { ResolvePromptDialog } from "@/features/metadata/components/ResolvePromptDialog";
 import { RemixButton, WorkflowLine } from "@/features/generate/components/Remix";
+import { ReferenceButton } from "@/features/llm/components/ReferenceButton";
 import { BatchStrip } from "./BatchStrip";
 import { stripOf } from "@/features/images/lib/batchStrip";
 import { TAB_ACTION, TabActions } from "./TabActions";
@@ -388,6 +389,7 @@ export function GenPanel({
       {resolving && <ResolvePromptDialog open onClose={() => setResolving(null)} gen={gen} field={resolving} onSaved={reread} />}
       <TabActions>
         {!info.workflow && editRule}
+        <ReferenceButton imageId={imageId} className={TAB_ACTION} />
         <RemixButton info={info} />
         {/* Copy sits last in every tab's actions. */}
         <button

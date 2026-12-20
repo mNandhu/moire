@@ -85,6 +85,9 @@ class ImageDetail(FeedRow):
     hidden_level: str | None = None
     #: Whether blurring was on when they were read (off: no spans).
     hidden_blur: bool = True
+    #: Prompt tags the tagger's word list doesn't have: it can never see
+    #: them, so "prompted, not seen" says nothing about the picture.
+    tagger_blind: list[str] = []
 
 
 class TagCount(_Payload):

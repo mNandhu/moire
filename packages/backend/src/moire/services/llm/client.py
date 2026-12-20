@@ -191,6 +191,16 @@ def _from_env() -> LlmConfig | None:
     )
 
 
+def hosted(provider: str | None = None) -> bool:
+    """Whether ``provider`` (else the one in use) is a company's hosted API
+    rather than a server at an address the user runs."""
+    if provider is None:
+        cfg = config()
+        provider = cfg.provider if cfg else ""
+    spec = PROVIDERS.get(provider)
+    return bool(spec) and not spec["address"]
+
+
 def config() -> LlmConfig | None:
     """The connection in use: Settings' when one is saved, else the env's."""
     if _stored and _stored.get("provider"):

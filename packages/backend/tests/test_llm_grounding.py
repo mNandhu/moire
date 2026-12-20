@@ -178,3 +178,209 @@ async def test_a_route_says_when_no_llm_is_set_up(client, monkeypatch):
     monkeypatch.setattr(llm_client, "config", Mock(return_value=None))
     r = await client.post("/llm/feedback/L1:a.png")
     assert r.status_code == 409
+
+
+def _real_grounding(tags, library=()):
+    from moire.services.llm.vocab import Grounding
+    from moire.services.tags import danbooru
+
+    return Grounding(
+        danbooru=danbooru.TagList(tags=tags, aliases={}),
+        tagger=frozenset(),
+        characters=frozenset(),
+        library=Counter(library),
+        liked=Counter(),
+        liked_images=0,
+        all_images=0,
+        boilerplate=lambda t: False,
+        resolver=Mock(suggest=Mock(return_value=None)),
+    )
+
+
+def test_a_library_spelling_gives_way_to_the_plural_tag():
+    g = _real_grounding({"indoors": (0, 5000), "gloves": (0, 900)}, ["indoor"])
+    assert g.status("indoor") == {"tag": "indoors", "status": "fixed", "from": "indoor"}
+    assert g.status("glove")["tag"] == "gloves"
+    assert g.status("indoors") == {"tag": "indoors", "status": "known"}
+
+
+def test_a_subject_tag_is_never_replaced_by_another_kind():
+    g = _grounding()
+    got = writer.validated_changes(
+        [
+            {"before": "1girl", "after": "raincoat"},
+            {"before": "red_dress", "after": "blue_dress"},
+        ],
+        ["1girl", "red_dress"],
+        g,
+    )
+    assert got == [
+        {"before": "", "after": "raincoat"},
+        {"before": "red_dress", "after": "blue_dress"},
+    ]
+
+
+def test_the_lookup_reads_plural_words_as_singular():
+    g = _real_grounding({"hair_ribbon": (0, 5000), "smile": (0, 9000)})
+    assert "hair_ribbon" in writer.tag_options(g, ["ribbons_in_her_hair"])
+
+
+@pytest.mark.asyncio
+async def test_an_invented_tag_is_looked_up_and_what_landed_kept(monkeypatch):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    g = _grounding()
+    real = {"gift", "rope", "smile", "bow"}
+    g.status.side_effect = lambda t: {
+        "tag": t,
+        "status": "known" if t in real else "unknown",
+    }
+    g.danbooru.tags = {}
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    first = {
+        "changes": [
+            {"before": "gift", "after": ""},
+            {"before": "", "after": "rope_wrapped_body"},
+        ],
+        "reason": "",
+    }
+    second = {
+        "changes": [
+            {"before": "", "after": "rope"},
+            {"before": "", "after": "rope_cocoon"},
+        ],
+        "reason": "",
+    }
+    monkeypatch.setattr(client, "chat_json", AsyncMock(side_effect=[first, second]))
+    looked = Mock(return_value="rope (9000)")
+    monkeypatch.setattr(writer, "tag_options", looked)
+    out = await writer.edit(
+        "wrap her in rope", "gift, smile", ["gift", "smile"], "", 1, []
+    )
+    assert looked.call_args.args[1] == ["rope_wrapped_body"]
+    v = out["variants"][0]
+    assert v["changes"] == [
+        {"before": "", "after": "rope"},
+        {"before": "gift", "after": ""},
+    ]
+    # What the retry still invented is shown as left out; what it replaced isn't.
+    assert v["dropped"] == ["rope_cocoon"]
+
+
+@pytest.mark.asyncio
+async def test_a_remix_keeps_the_weights_it_started_from(monkeypatch):
+    reply = {"title": "t", "prompt": "smile, toy, (rain:1.2)"}
+    monkeypatch.setattr(
+        client, "run_tools", AsyncMock(return_value=([], '{"x": 1}', False))
+    )
+    monkeypatch.setattr(client, "parse_json", Mock(return_value=reply))
+    out = await writer._one(
+        Mock(), _grounding(), "", [], 0.7, [], weights={"toy": 0.7, "rain": 0.9}
+    )
+    assert out["terms"] == [
+        {"tag": "smile", "status": "known"},
+        {"tag": "toy", "status": "known", "weight": 0.7},
+        {"tag": "rain", "status": "known", "weight": 1.2},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_check_the_image_has_moved_on_from_is_served_as_outdated(seed, client):
+    import sqlalchemy as sa
+
+    from moire.database import db, schema as t
+
+    seed("L1:a.png", gen={"prompt": "smile"})
+    with db.sync_tx() as conn:
+        conn.execute(
+            sa.insert(t.llm_feedback).values(
+                image_id="L1:a.png",
+                model="m",
+                at=1.0,
+                result={"summary": "old", "input": "not-this-image"},
+            )
+        )
+    # The background checker reads it as missing, so it checks again.
+    assert await feedback.cached("L1:a.png") is None
+    r = await client.get("/llm/feedback/L1:a.png")
+    assert r.status_code == 200
+    assert r.json()["outdated"] is True
+    assert r.json()["summary"] == "old"
+
+
+@pytest.mark.asyncio
+async def test_taste_is_kept_apart_for_hosted_and_local_models(temp_db, monkeypatch):
+    from moire.services.llm import auto
+
+    hosted = {"now": False}
+    monkeypatch.setattr(client, "hosted", lambda provider=None: hosted["now"])
+    assert (await auto.get_settings())["use_taste"] is True
+    await auto.put_settings({"use_taste": False})
+    assert (await auto.get_settings())["use_taste"] is False
+    # A hosted provider starts off: the profile isn't sent unless asked.
+    hosted["now"] = True
+    assert (await auto.get_settings())["use_taste"] is False
+    await auto.put_settings({"use_taste": True, "show_insights": False})
+    assert (await auto.get_settings())["use_taste"] is True
+    hosted["now"] = False
+    got = await auto.get_settings()
+    assert got["use_taste"] is False and got["show_insights"] is False
+    # Leaving it out keeps it.
+    await auto.put_settings({"show_insights": True})
+    assert (await auto.get_settings())["use_taste"] is False
+
+
+def test_hosted_providers_are_the_ones_without_an_address():
+    assert client.hosted("openai") and client.hosted("anthropic")
+    assert not client.hosted("ollama") and not client.hosted("openai_compatible")
+    assert not client.hosted("")
+
+
+@pytest.mark.asyncio
+async def test_write_swaps_an_invented_tag_for_a_looked_up_one(monkeypatch):
+    g = _grounding()
+    real = {"smile", "leg_lift", "rain"}
+    g.status.side_effect = lambda t: {
+        "tag": t,
+        "status": "known" if t in real else "unknown",
+    }
+    reply = {"title": "t", "prompt": "smile, lifting_leg, (rain:1.2)"}
+    monkeypatch.setattr(
+        client, "run_tools", AsyncMock(return_value=([], '{"x": 1}', False))
+    )
+    monkeypatch.setattr(client, "parse_json", Mock(return_value=reply))
+    chat = AsyncMock(
+        return_value={"title": "", "prompt": "smile, leg_lift, (rain:1.2)"}
+    )
+    monkeypatch.setattr(client, "chat_json", chat)
+    looked = Mock(return_value="leg_lift (9000)")
+    monkeypatch.setattr(writer, "tag_options", looked)
+    out = await writer._one(Mock(), g, "", [], 0.7, [])
+    assert looked.call_args.args[1] == ["lifting_leg"]
+    assert "leg_lift (9000)" in chat.call_args.args[1][-1]["content"]
+    assert [t["tag"] for t in out["terms"]] == ["smile", "leg_lift", "rain"]
+    assert out["terms"][2]["weight"] == 1.2
+    # The first answer's title is kept.
+    assert out["title"] == "t"
+
+
+@pytest.mark.asyncio
+async def test_write_keeps_its_draft_when_the_retry_fails(monkeypatch):
+    g = _grounding()
+    g.status.side_effect = lambda t: {
+        "tag": t,
+        "status": "known" if t == "smile" else "unknown",
+    }
+    reply = {"title": "t", "prompt": "smile, lifting_leg"}
+    monkeypatch.setattr(
+        client, "run_tools", AsyncMock(return_value=([], '{"x": 1}', False))
+    )
+    monkeypatch.setattr(client, "parse_json", Mock(return_value=reply))
+    monkeypatch.setattr(
+        client, "chat_json", AsyncMock(side_effect=client.LlmError("down"))
+    )
+    monkeypatch.setattr(writer, "tag_options", Mock(return_value=""))
+    out = await writer._one(Mock(), g, "", [], 0.7, [])
+    assert [(t["tag"], t["status"]) for t in out["terms"]] == [
+        ("smile", "known"),
+        ("lifting_leg", "unknown"),
+    ]

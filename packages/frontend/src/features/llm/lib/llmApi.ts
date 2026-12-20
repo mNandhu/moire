@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiJson, isNotFound } from "@/lib/api";
-import { escapeParens, formatWeight } from "@/features/tags/lib/tags";
+import { escapeParens, formatTag, formatWeight } from "@/features/tags/lib/tags";
 
 export type LlmStatus =
   | { configured: false }
@@ -22,6 +22,8 @@ export interface Feedback {
   unchecked: string[];
   /** Prompted tags the tagger saw itself. */
   matched: string[];
+  /** The image, its prompt or its AI tags changed since this check. */
+  outdated?: boolean;
 }
 
 type TermStatus = "known" | "library" | "fixed" | "unknown";
@@ -91,6 +93,8 @@ export function useConnectLlm() {
       if (body) {
         saved = await apiJson<LlmConnection>("/api/v1/llm/connection", "PUT", body);
         await qc.invalidateQueries({ queryKey: CONNECTION_KEY });
+        // The taste setting is the saved connection's kind's (hosted or not).
+        await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
       }
       const status = await api<LlmStatus>("/api/v1/llm/status?fresh=true");
       qc.setQueryData(["llm", "status"], status);
@@ -190,6 +194,9 @@ export interface LlmSettings {
   suggest_fixes: boolean;
   attach_latest: boolean;
   check_all: boolean;
+  /** Write gets the user's taste profile: for the connection in use (a
+   * hosted provider and a local server each keep their own). */
+  use_taste: boolean;
 }
 
 const SETTINGS_KEY = ["llm", "settings"];
@@ -226,7 +233,8 @@ export function termsText(terms: readonly Term[]): string {
     .filter((t) => t.status !== "unknown")
     .flatMap((t) =>
       t.tag.split(", ").map((tag) => {
-        const word = escapeParens(tag);
+        // Spelled the way Generate's own edits write a tag (promptWord).
+        const word = escapeParens(formatTag(tag));
         return t.weight === undefined || t.weight === 1 ? word : `(${word}:${formatWeight(t.weight)})`;
       }),
     )
@@ -236,7 +244,7 @@ export function termsText(terms: readonly Term[]): string {
 export function useEditPrompt() {
   return useMutation({
     mutationFn: (body: Target & { text: string; reference_id?: string; current: string; tags: string[]; negative_tags: string[]; layers: string; characters: string[]; variants: number }) =>
-      apiJson<{ variants: { changes: import("./promptChanges").Change[]; negative?: import("./promptChanges").Change[]; characters: string[]; reason?: string }[] }>("/api/v1/llm/edit", "POST", body),
+      apiJson<{ variants: { changes: import("./promptChanges").Change[]; negative?: import("./promptChanges").Change[]; characters: string[]; reason?: string; dropped?: string[] }[] }>("/api/v1/llm/edit", "POST", body),
   });
 }
 

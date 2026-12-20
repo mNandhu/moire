@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Section } from "@/components/ui/Card";
 import { Badge, Button, Checkbox, Input, Picker, Tooltip } from "@/components/ui";
 import { useToast } from "@/components/ui/Toasts";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { useLocalPref } from "@/hooks/useLocalPref";
+import { Switch } from "@/components/ui/Switch";
+import { cn } from "@/lib/cn";
+import { useVariant, VariantChip, type Variant } from "./Prototype";
+import type { LlmSettings } from "../lib/llmApi";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
   KEY_MASK,
@@ -60,8 +66,22 @@ function StatusLine() {
 }
 
 /** Which provider and model Moiré talks to, saved together by Save and test. */
+const HOSTED_OK = {
+  parse: (raw: string) => {
+    try {
+      const ids: unknown = JSON.parse(raw);
+      return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  },
+  serialize: (ids: string[]) => JSON.stringify(ids),
+};
+
 function Connection() {
   const toast = useToast();
+  const confirm = useConfirm();
+  const [hostedOk, setHostedOk] = useLocalPref<string[]>("moire.llm.hostedOk", [], HOSTED_OK);
   const { data } = useLlmConnection();
   const [form, setForm] = useState<LlmConnection>(EMPTY);
   // Follow the stored connection only when it changes (a save, a first load):
@@ -93,7 +113,18 @@ function Connection() {
   ];
 
   const connect = useConnectLlm();
-  const run = () =>
+  const run = async () => {
+    // A hosted provider gets the user's images: said once per provider.
+    if (dirty && p && !p.address && !hostedOk.includes(p.id)) {
+      const ok = await confirm({
+        title: `Send images to ${p.label}?`,
+        message: `Checks and the prompt assistant send ${p.label} thumbnails of your images with their prompts and tags. A server you run yourself keeps them on your network.`,
+        confirmLabel: `Use ${p.label}`,
+        tone: "warning",
+      });
+      if (!ok) return;
+      setHostedOk((ids) => [...ids, p.id]);
+    }
     connect.mutate(dirty ? form : null, {
       onSuccess: ({ saved, status }) => {
         const prefix = saved ? "Saved. " : "";
@@ -103,6 +134,7 @@ function Connection() {
       },
       onError: (e) => toast.push(e.message, "error"),
     });
+  };
 
   const https = form.base_url.trim().startsWith("https://");
   return (
@@ -243,7 +275,7 @@ function Connection() {
             )}
             <Button
               variant={dirty ? "primary" : "secondary"}
-              onClick={run}
+              onClick={() => void run()}
               disabled={connect.isPending || (dirty ? !!form.provider && !complete(form, p) : !data?.provider && !data?.env)}
             >
               {dirty ? "Save and test" : "Test"}
@@ -255,8 +287,131 @@ function Connection() {
   );
 }
 
+// PROTOTYPE: how many switches Generate's LLM settings take.
+const TOGGLES: readonly Variant<"five" | "switch" | "three">[] = [
+  { id: "five", label: "Five checkboxes (now)" },
+  { id: "switch", label: "Switch, then which images" },
+  { id: "three", label: "Off / Last / Every" },
+];
+
+type Checks = "off" | "last" | "every";
+const checksOf = (s: LlmSettings): Checks => (!s.check_generated ? "off" : s.check_all ? "every" : "last");
+/** Checking new images brings its insights and corrections with it. */
+const withChecks = (s: LlmSettings, c: Checks): LlmSettings => ({
+  ...s,
+  check_generated: c !== "off",
+  check_all: c === "every",
+  show_insights: c !== "off",
+  suggest_fixes: c !== "off",
+});
+
+function Segmented<T extends string>({ value, options, onChange, disabled, label }: {
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (v: T) => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className={cn("inline-flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5", disabled && "opacity-50")}>
+      {options.map(([v, text]) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          disabled={disabled}
+          onClick={() => onChange(v)}
+          className={cn("h-7 rounded-md px-3 text-xs", value === v ? "bg-raised text-neutral-50" : "text-muted hover:text-neutral-100")}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** One setting: its name on the left, its control on the right. */
+function SettingRow({ label, children, why }: { label: string; children: React.ReactNode; why?: string | null }) {
+  const row = (
+    <div className="flex min-h-9 items-center justify-between gap-4 py-1">
+      <span className={cn("text-sm", why ? "text-faint" : "text-neutral-100")}>{label}</span>
+      {children}
+    </div>
+  );
+  return why ? <Tooltip content={why}>{row}</Tooltip> : row;
+}
+
+function FewerToggles({ variant, settings, off, busy, save }: {
+  variant: "switch" | "three";
+  settings: LlmSettings;
+  off: string | null;
+  busy: boolean;
+  save: (s: LlmSettings) => void;
+}) {
+  const checks = checksOf(settings);
+  return (
+    <div className="divide-y divide-line/60">
+      {variant === "switch" ? (
+        <>
+          <SettingRow label="Check new images" why={off}>
+            <Switch size="md" aria-label="Check new images" on={checks !== "off"} disabled={!!off || busy}
+              onChange={(on) => save(withChecks(settings, on ? "last" : "off"))} />
+          </SettingRow>
+          {checks !== "off" && (
+            <SettingRow label="Which images">
+              <Segmented label="Which images" value={checks === "every" ? "every" : "last"} disabled={!!off || busy}
+                options={[["last", "Last of each request"], ["every", "Every image"]]}
+                onChange={(v) => save(withChecks(settings, v))} />
+            </SettingRow>
+          )}
+        </>
+      ) : (
+        <SettingRow label="Check new images" why={off}>
+          <Segmented label="Check new images" value={checks} disabled={!!off || busy}
+            options={[["off", "Off"], ["last", "Last image"], ["every", "Every image"]]}
+            onChange={(v) => save(withChecks(settings, v))} />
+        </SettingRow>
+      )}
+      <SettingRow label="Attach the latest output to assistant requests" why={off}>
+        <Switch size="md" aria-label="Attach the latest output to assistant requests" on={settings.attach_latest}
+          disabled={!!off || busy} onChange={(on) => save({ ...settings, attach_latest: on })} />
+      </SettingRow>
+    </div>
+  );
+}
+
+const TASTE_LABEL = "Write prompts in my taste";
+
+/** Whether Write gets what sets the user's liked images apart. Kept for the
+ * kind of connection in use: off at first for a hosted provider, so the
+ * profile only goes to a company when the user sends it. */
+function Taste({ settings, busy, save, checkbox, off }: {
+  settings: LlmSettings;
+  busy: boolean;
+  save: (s: LlmSettings) => void;
+  checkbox: boolean;
+  off: string | null;
+}) {
+  const control = checkbox ? (
+    <Checkbox id="llm_use_taste" checked={settings.use_taste} label={TASTE_LABEL} disabled={!!off || busy}
+      onChange={(v) => save({ ...settings, use_taste: v })} />
+  ) : (
+    <SettingRow label={TASTE_LABEL} why={off}>
+      <Switch size="md" aria-label={TASTE_LABEL} on={settings.use_taste} disabled={!!off || busy}
+        onChange={(on) => save({ ...settings, use_taste: on })} />
+    </SettingRow>
+  );
+  return (
+    <Tooltip content={off ?? "Tags your 4 and 5 star images favour. Set apart for hosted providers and your own server."}>
+      <div className={cn(!checkbox && "border-t border-line/60")}>{control}</div>
+    </Tooltip>
+  );
+}
+
 /** Settings: the LLM Moiré talks to, and what it does on its own. */
 export function LlmSection() {
+  const toggles = useVariant(TOGGLES);
   const { data: status } = useLlmStatus();
   const { data: settings } = useLlmSettings();
   const save = useSaveLlmSettings();
@@ -271,7 +426,17 @@ export function LlmSection() {
           </Tooltip>
         }
       >
-        {settings && ([
+        <VariantChip variants={TOGGLES} what="Toggles" />
+        {settings && toggles !== "five" && (
+          <FewerToggles
+            variant={toggles}
+            settings={settings}
+            busy={save.isPending}
+            save={(next) => save.mutate(next)}
+            off={!status?.configured ? "Set up a model above first" : !vision ? "Needs a model that can see images" : null}
+          />
+        )}
+        {settings && toggles === "five" && ([
           ["check_generated", "Analyze the last image of each completed request"],
           ["check_all", "Analyze every image in multi-image requests"],
           ["show_insights", "Show insights beneath generated images"],
@@ -298,6 +463,10 @@ export function LlmSection() {
             </Tooltip>
           ) : box;
         })}
+        {settings && (
+          <Taste settings={settings} busy={save.isPending} save={(next) => save.mutate(next)}
+            checkbox={toggles === "five"} off={!status?.configured ? "Set up a model above first" : null} />
+        )}
       </Section>
     </div>
   );

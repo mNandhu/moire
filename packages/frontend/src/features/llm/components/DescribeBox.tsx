@@ -224,7 +224,7 @@ export function DescribeBox({
           <Tooltip bubble content="Remove attached image">
             <button type="button" className="relative shrink-0" aria-label="Remove attached image"
               onClick={() => assistant.attach(null)}>
-              {thumb ? <img src={thumb} alt="Attached output" className="h-8 w-8 rounded object-cover ring-1 ring-brand-400" />
+              {thumb ? <img src={thumb} alt="Attached image" className="h-8 w-8 rounded object-cover ring-1 ring-brand-400" />
                 : <ImagePlus size={18} />}
               <X size={13} className="absolute -right-1 -top-1 rounded-full bg-surface" />
             </button>
@@ -295,7 +295,7 @@ export function DescribeBox({
             {stale ? "Draft or attachment changed. Preview again." : <span />}
             <button type="button" aria-label="Dismiss" onClick={() => patch.reset()}><X size={14} /></button>
           </div>
-          {!stale && patch.data.variants.map(({ changes, characters, reason, negative = [] }, i) => {
+          {!stale && patch.data.variants.map(({ changes, characters, reason, negative = [], dropped = [] }, i) => {
             const next = applyChanges(prompt, changes);
             const nextNegative = applyChanges(form.negative, negative);
             const changed = next !== prompt || nextNegative !== form.negative;
@@ -324,7 +324,12 @@ export function DescribeBox({
                   {negative.map(({ after }) => (
                     <span key={after} className="text-amber-200">Negative · + {formatTag(after)}</span>
                   ))}
-                  {!changed && !swaps.length && !reason && <span>No applicable changes.</span>}
+                  {dropped.map((tag) => (
+                    <Tooltip key={tag} bubble side="up" className="inline" content={<span className="text-xs">{STATUS_TIP.unknown}</span>}>
+                      <span className={STATUS_CLS.unknown}>{formatTag(tag)}</span>
+                    </Tooltip>
+                  ))}
+                  {!changed && !swaps.length && !reason && !dropped.length && <span>No applicable changes.</span>}
                 </div>
                 {changed && (
                   <Button

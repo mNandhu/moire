@@ -40,6 +40,7 @@ function tagDetail(t: FlowTag): string {
   if (t.also?.length) parts.push(`also ${t.also.map((k) => ALSO_TEXT[k]).join(" and ")}`);
   if (t.confidence != null) parts.push(`${Math.round(t.confidence * 100)}% confident`);
   if (t.weight != null) parts.push(`prompted at ${formatWeight(t.weight)}`);
+  if (t.blind) parts.push("not a tag the tagger knows, so it can never see it");
   return parts.join(" · ");
 }
 
@@ -195,7 +196,9 @@ export function TagFlow({
         >
           <Link
             to={tagPageHref(t)}
-            className={`rounded px-0.5 -mx-0.5 ${TAG_TINT_CLASS} hover:bg-raised hover:underline ${KIND_TEXT[t.kind]}`}
+            className={`rounded px-0.5 -mx-0.5 ${TAG_TINT_CLASS} hover:bg-raised hover:underline ${KIND_TEXT[t.kind]} ${
+              t.blind ? "underline decoration-dotted decoration-neutral-500 underline-offset-4" : ""
+            }`}
             style={
               isLit(t.raw)
                 ? litStyle

@@ -50,6 +50,7 @@
     "score",
     "size",
     "tag_level",
+    "tagger_blind",
     "tags",
     "thumb_key",
     "thumb_url",

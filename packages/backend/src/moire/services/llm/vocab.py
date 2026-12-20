@@ -65,12 +65,28 @@ class Grounding:
             if real != tag.lower():
                 return {"tag": real, "status": "fixed", "from": tag}
             return {"tag": real, "status": "known"}
+        # A plural Danbooru spelling beats a library-only one: ``indoor`` is a
+        # prompt habit, ``indoors`` is what the checkpoint learned.
+        plural = self.plural(tag)
+        if plural:
+            return {"tag": plural, "status": "fixed", "from": tag}
         if tag in self.library:
             return {"tag": tag, "status": "library"}
         s = self.resolver.suggest(tag)
         if s and s.to:
             return {"tag": ", ".join(s.to), "status": "fixed", "from": tag}
         return {"tag": tag, "status": "unknown"}
+
+    def plural(self, tag: str) -> str | None:
+        """The common general tag that is ``tag`` with its last word plural
+        (``glove`` -> ``gloves``), when ``tag`` isn't a tag."""
+        if tag in self.danbooru.tags or tag.endswith("s"):
+            return None
+        for end in ("s", "es"):
+            hit = self.danbooru.tags.get(tag + end)
+            if hit and hit[0] == 0 and hit[1] >= MIN_POSTS:
+                return tag + end
+        return None
 
 
 def prompt_pieces(text: str) -> list[tuple[str, str, float]]:

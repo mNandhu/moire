@@ -139,6 +139,11 @@ describe("tagFlow", () => {
     expect(flow[0].confidence).toBe(0.93);
   });
 
+  it("marks the prompt tags the tagger can never see", () => {
+    const flow = tagFlow(["solo", "prompt:solo", "prompt:Made_Up", "prompt:neon"], ai, null, ["made_up", "solo"]);
+    expect(flow.filter((t) => t.blind).map((t) => t.raw)).toEqual(["prompt:Made_Up"]);
+  });
+
   it("lists each name once, as its first kind, with the others in `also`", () => {
     const flow = tagFlow(
       ["prompt:solo", "solo", "manual:solo", "prompt:neon", "manual:neon", "manual:fav",

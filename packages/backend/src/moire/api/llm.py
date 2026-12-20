@@ -74,6 +74,8 @@ class SettingsBody(BaseModel):
     attach_latest: bool = False
     suggest_fixes: bool = True
     check_all: bool = False
+    #: For the connection in use; None keeps what it was.
+    use_taste: bool | None = None
 
 
 @router.put("/settings")
@@ -90,7 +92,7 @@ def _fail(e: Exception) -> HTTPException:
 
 @router.get("/feedback/{image_id:path}")
 async def get_feedback(image_id: str) -> dict:
-    got = await feedback.cached(image_id)
+    got = await feedback.cached(image_id, outdated=True)
     if got is None:
         raise HTTPException(404, "No feedback yet")
     return got
@@ -117,7 +119,8 @@ class WriteBody(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     current: str | None = Field(default=None, max_length=4000)
     variants: int = Field(default=1, ge=1, le=4)
-    use_taste: bool = True
+    #: None: as Settings says for the connection in use.
+    use_taste: bool | None = None
     #: Remix: the image the prompt starts from.
     image_id: str | None = None
     #: Characters already in Generate's Character layer.
@@ -143,7 +146,11 @@ async def write(body: WriteBody) -> dict:
             body.text,
             current=body.current,
             variants=body.variants,
-            use_taste=body.use_taste,
+            use_taste=(
+                (await auto.get_settings())["use_taste"]
+                if body.use_taste is None
+                else body.use_taste
+            ),
             image_id=body.image_id,
             reference_id=body.reference_id,
             characters=body.characters,

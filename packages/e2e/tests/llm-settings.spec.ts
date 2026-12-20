@@ -49,9 +49,14 @@ test("a hosted provider lists its models and keeps the saved key", async ({ page
   await page.getByRole("button", { name: "Model" }).click();
   await page.getByRole("option", { name: "beta" }).click();
 
+  // Said once: a hosted provider gets the images.
   await page.getByRole("button", { name: "Save and test" }).click();
+  const warn = page.getByRole("dialog", { name: "Send images to OpenAI?" });
+  await warn.getByRole("button", { name: "Use OpenAI" }).click();
   await expect(page.getByText("Saved. Connected to beta")).toBeVisible();
   await expect(page.getByText("Sees images")).toBeVisible();
+  // The taste profile starts off for a hosted provider.
+  await expect(page.getByLabel("Write prompts in my taste")).not.toBeChecked();
   // The key comes back masked; focusing and leaving it empty keeps it.
   await expect(key).not.toHaveValue("sk-test");
   await key.focus();

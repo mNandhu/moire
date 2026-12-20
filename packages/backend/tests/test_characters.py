@@ -373,6 +373,17 @@ def test_signature_drops_one_off_tags_on_few_images():
     assert [r["tag"] for r in got] == ["blonde_hair", "red_eyes"]
 
 
+def test_signature_needs_most_images_for_wings_and_a_halo():
+    # One angel series of a wingless character: wings on 7 of 13 images.
+    counts = {"brown_hair": 13, "angel_wings": 7, "halo": 6, "black_wings": 9}
+    library = {"brown_hair": 50, "angel_wings": 20, "halo": 20, "black_wings": 9}
+    got = character_look.signature(
+        counts, 13, library, 1000, skip=set(), visual=frozenset()
+    )
+    # A character drawn with them nearly always keeps them.
+    assert [r["tag"] for r in got] == ["brown_hair", "black_wings"]
+
+
 def test_signature_keeps_one_colour_per_slot():
     counts = {"blonde_hair": 9, "brown_hair": 4, "red_eyes": 9, "blue_eyes": 4}
     library = dict.fromkeys(counts, 10)

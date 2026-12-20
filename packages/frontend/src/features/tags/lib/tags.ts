@@ -224,6 +224,8 @@ export type FlowTag = {
   /** Its prompt weight, when prompted at one other than 1: on the prompt
    * tag, or on the entry its prompt twin is folded into. */
   weight?: number;
+  /** A prompt tag the tagger's word list doesn't have: it can never see it. */
+  blind?: boolean;
 };
 
 /**
@@ -238,6 +240,7 @@ export function tagFlow(
   tags: readonly string[] = [],
   ai?: AiTagMeta | null,
   weights?: PromptWeights | null,
+  blind?: readonly string[] | null,
 ): FlowTag[] {
   const conf = new Map<string, number>();
   for (const [t, p] of ai?.general_tags ?? []) conf.set(t, p);
@@ -251,6 +254,7 @@ export function tagFlow(
   const fold = (raw: string) => tagName(raw).toLowerCase();
   const mine = new Set(manual.map(fold));
   const prompted = new Set(prompt.map(fold));
+  const unseeable = new Set((blind ?? []).map((t) => t.toLowerCase()));
   const alsoOf = (raw: string, kinds: readonly ("manual" | "prompt")[]) => {
     const also = kinds.filter((k) => (k === "manual" ? mine : prompted).has(fold(raw)));
     const weight = prompted.has(fold(raw)) ? weightOf(raw, weights) : undefined;
@@ -279,7 +283,13 @@ export function tagFlow(
       .map((raw): FlowTag => ({ raw, label: formatTag(raw), kind: "manual", ...alsoOf(raw, ["prompt"]) })),
     ...prompt
       .filter((raw) => !tagged.has(fold(raw)) && !mine.has(fold(raw)))
-      .map((raw): FlowTag => ({ raw, label: formatTag(raw), kind: "prompt", ...alsoOf(raw, []) })),
+      .map((raw): FlowTag => ({
+        raw,
+        label: formatTag(raw),
+        kind: "prompt",
+        ...alsoOf(raw, []),
+        ...(unseeable.has(fold(raw)) ? { blind: true } : {}),
+      })),
   ];
 }
 

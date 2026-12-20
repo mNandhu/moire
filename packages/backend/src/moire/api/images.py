@@ -8,7 +8,8 @@ import random
 from ..database.db import async_conn, async_tx
 from ..database import schema as t
 from ..services.metadata import gen_metadata, gen_raw
-from ..services.tags import image_tags
+from ..services.tags import categories as tag_categories, image_tags
+from ..services.tags.kinds import is_prompt
 from ..services.images import feed as image_feed
 from ..services.tags import index as tag_index, sensitivity_filter
 from ..services.generate import batches as generation_batches
@@ -264,6 +265,23 @@ async def get_image_workflow(image_id: str):
     return {"source": source}
 
 
+async def tagger_blind(tags: list[str]) -> list[str]:
+    """The prompt tags of ``tags`` outside the tagger's word list (general
+    tags and character names); none without a tagger set up."""
+    vocab = await tag_categories.load()
+    known = vocab.general | vocab.names
+    if not known:
+        return []
+    return [
+        name
+        for tag in tags
+        if is_prompt(tag)
+        and (name := tag.split(":", 1)[1]).lower() not in known
+        # Rating words are what the tagger rates, not a tag it looks for.
+        and image_tags.normalize_rating(name) is None
+    ]
+
+
 @router.get("/{image_id:path}", **documents(ImageDetail))
 async def get_image(image_id: str):
     img = await _find_image_doc(
@@ -293,6 +311,7 @@ async def get_image(image_id: str):
     shown = sensitivity_filter.state()
     img["hidden_level"] = shown["max_level"]
     img["hidden_blur"] = shown["blur_prompts"]
+    img["tagger_blind"] = await tagger_blind(img.get("tags") or [])
     await thumb_version.urls_for_rows([img])
     return img
 
