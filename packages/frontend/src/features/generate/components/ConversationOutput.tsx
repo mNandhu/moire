@@ -52,7 +52,7 @@ export function ConversationOutput({ image, number, active, select, vision, fix 
               {m.note && <span className="mt-0.5 block">{m.note}</span>}
             </p>
           ))}
-          {feedback.unwanted.map((m, i) => <p key={i}>Unexpected · {m.what} — {m.note}</p>)}
+          {feedback.unwanted.map((m, i) => <p key={i}>Unexpected · {m.what}{m.note && ": " + m.note}</p>)}
           {feedback.fixes.map((f, i) => (
             <p key={i}><span className="text-brand-300">{f.op} {f.tag.replace(/_/g, " ")} · {f.where}</span> {f.why}</p>
           ))}

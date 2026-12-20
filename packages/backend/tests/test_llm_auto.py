@@ -1,6 +1,7 @@
 """The feedback reply held to its schema, and the auto-check worker over
 Generate's outputs (services/llm/auto.py)."""
 
+import time
 from unittest.mock import AsyncMock
 
 from moire.services.llm import auto, feedback
@@ -79,3 +80,14 @@ async def test_auto_check_waits_for_library_scan(monkeypatch):
     assert await auto._step("new", 1e12)
     assert await auto._step("expired", 0)
     run.assert_awaited_once_with("new")
+
+
+async def test_a_missing_row_is_waited_for_briefly(monkeypatch):
+    monkeypatch.setattr(feedback, "cached", AsyncMock(return_value=None))
+    # Queued long enough ago that a row would be there by now.
+    until = time.time() + auto.WAIT_SECONDS - auto.MISSING_SECONDS - 1
+    monkeypatch.setattr(auto, "_ready", AsyncMock(return_value=None))
+    assert await auto._step("gone", until)
+    # An image still waiting on its thumbnail or tags keeps the full wait.
+    monkeypatch.setattr(auto, "_ready", AsyncMock(return_value=False))
+    assert not await auto._step("tagging", until)

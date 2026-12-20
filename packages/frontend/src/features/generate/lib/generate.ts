@@ -896,7 +896,7 @@ export function useBatchList(ids: readonly number[]): (Batch | undefined)[] {
   return useQueries({ queries: ids.map(batchQuery) }).map((q) => q.data);
 }
 
-/** One batch; polls while it runs or its images are still being scanned. */
+/** Conversation's batches, each polled like `useBatch`. */
 export function useConversationBatches(ids: number[]) {
   return useQueries({ queries: ids.map(id => ({
     ...batchQuery(id),
@@ -910,6 +910,7 @@ function batchInterval(b?: Batch) {
   return waitingForScan(b) ? 2000 : false;
 }
 
+/** One batch; polls while it runs or its images are still being scanned. */
 export function useBatch(id: number) {
   return useQuery({
     ...batchQuery(id),

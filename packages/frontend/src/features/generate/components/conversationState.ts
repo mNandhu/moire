@@ -40,7 +40,7 @@ export function restore(form: GenerateForm) {
 
 export function conversationContext(t: Thread, form: GenerateForm, feedback?: string, activePrompt?: string) {
   const header = [
-    "Locked: " + t.locks.join(", "),
+    t.locks.length > 0 && "Locked: " + t.locks.join(", "),
     "Generation: " + [form.checkpoint, form.width + "x" + form.height, JSON.stringify(form.sampling)].join(" "),
     activePrompt && "Selected image prompt: " + activePrompt,
     feedback && "Selected image feedback: " + feedback.slice(0, 1500),

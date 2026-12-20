@@ -1,11 +1,14 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, SlidersHorizontal, Play, Plus, Sparkles, Pencil, Trash2, Ellipsis, Loader2 } from "lucide-react";
+import { ArrowDown, ArrowUp, SlidersHorizontal, Play, Plus, Sparkles, Trash2, Ellipsis, Loader2, MessagesSquare } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ConversationReply, unpackReply } from "./ConversationReply";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { InlineRename } from "@/components/ui/InlineRename";
+import { Picker } from "@/components/ui/Picker";
 import { errorText } from "@/lib/api";
-import { cn } from "@/lib/cn";
 import { AssistantContext } from "@/features/llm/components/AssistantProvider";
 import { useEditPrompt, useFeedback, useLlmStatus, useWritePrompt } from "@/features/llm/lib/llmApi";
 import { editContext } from "@/features/llm/lib/promptChanges";
@@ -39,6 +42,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const [variants, setVariants] = useState(1);
   const [attach, setAttach] = useState<{ id: string; checked: boolean }>();
   const assistant = useContext(AssistantContext);
+  const confirm = useConfirm();
   const { data: status } = useLlmStatus();
   const model = status && status.configured && status.ok ? { vision: status.vision, model: status.model } : null;
   const write = useWritePrompt();
@@ -62,6 +66,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const timeline = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
+  // At the bottom, the view follows what arrives (outputs, a proposal).
+  const pinned = useRef(true);
   const update = (patch: Partial<Thread>) => setThreads(prev =>
     prev.map(t => t.id === thread.id ? { ...t, ...patch } : t));
   const toggle = (key: string) => update({ locks: locks.includes(key) ? locks.filter(k => k !== key) : [...locks, key] });
@@ -90,10 +96,17 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     const el = timeline.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-    const measure = () => setAwayFromBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+    const measure = () => {
+      const away = el.scrollHeight - el.scrollTop - el.clientHeight > 8;
+      pinned.current = !away;
+      setAwayFromBottom(away);
+    };
     measure();
     el.addEventListener("scroll", measure, { passive: true });
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+      measure();
+    });
     observer.observe(el);
     if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => {
@@ -215,7 +228,11 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     }
     return t.name;
   };
-  const picker = "rounded-lg border border-line bg-raised px-2 py-1.5 text-xs";
+  async function remove() {
+    const ok = await confirm({ title: "Delete this conversation?", message: "Generated images and batches will be kept.",
+      confirmLabel: "Delete", tone: "danger" });
+    if (ok) switchTo(threads[1] ?? fresh(), true);
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
       <div className="flex min-h-0 flex-1 flex-col gap-1 pt-3 md:flex-row">
@@ -229,25 +246,22 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           </aside>
         <section className="mx-auto flex h-[70dvh] min-w-0 max-w-3xl flex-col px-3 pb-4 md:h-auto md:flex-1">
           <div className="flex items-center gap-2 pb-2">
-            <select aria-label="Conversation" className={cn(picker, "min-w-0 max-w-[55%] lg:hidden")} value={0} disabled={busy} onChange={e => switchTo(threads[Number(e.target.value)])}>
-              {threads.map((t, i) => <option key={t.id} value={i}>{title(t)}</option>)}
-            </select>
-            <b className="hidden truncate lg:block">{title(thread)}</b>
-
-            <Button className="shrink-0 lg:hidden" title="New conversation" aria-label="New conversation" size="iconSm" disabled={busy} onClick={newConversation}>
+            {threads.length > 1 && <div className="shrink-0 lg:hidden">
+              <Picker aria-label="Conversations" value={String(thread.id)} disabled={busy}
+                options={threads.map(t => ({ value: String(t.id), label: title(t) }))}
+                onChange={id => { const t = threads.find(t => String(t.id) === id); if (t) switchTo(t); }}
+                trigger={() => <span className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-raised"><MessagesSquare size={16} /></span>} />
+            </div>}
+            <InlineRename className="min-w-0" textClassName="truncate font-semibold" label="conversation" value={title(thread)}
+              onCommit={name => { if (name) update({ name }); }} />
+            <Button className="shrink-0 lg:hidden" aria-label="New conversation" size="iconSm" disabled={busy} onClick={newConversation}>
               <Plus size={14} />
             </Button>
             {!busy && <DropdownMenu aria-label="Conversation options" size="sm" icon={<Ellipsis size={16} />} items={[
-              { label: "Rename conversation", icon: <Pencil size={14} />, onClick: () => {
-                const name = window.prompt("Conversation name", title(thread))?.trim();
-                if (name) update({ name });
-              } },
-              { label: "Delete conversation", variant: "danger", icon: <Trash2 size={14} />, onClick: () => {
-                if (window.confirm("Delete this conversation? Generated images and batches will be kept.")) switchTo(threads[1] ?? fresh(), true);
-              } },
+              { label: "Delete conversation", variant: "danger", icon: <Trash2 size={14} />, onClick: () => void remove() },
             ]} />}
             <Button className="ml-auto shrink-0" size="iconSm" variant="ghost" active={showRecipe} aria-expanded={showRecipe}
-              title={showRecipe ? "Hide recipe" : "Show recipe"} aria-label={showRecipe ? "Hide recipe" : "Show recipe"}
+              aria-label={showRecipe ? "Hide recipe" : "Show recipe"}
               onClick={() => setShowRecipe(v => !v)}><SlidersHorizontal size={17} /></Button>
           </div>
           <div className="relative min-h-0 flex-1">
@@ -365,15 +379,14 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
               onChange={e => update({ text: e.target.value })}
               placeholder={pending ? "Apply or dismiss the proposal first" : form.prompt ? "What should change?" : "Describe an image…"} />
             <div className="flex flex-wrap items-center gap-2">
-              {model ? <span className="min-w-0 flex-1 truncate text-xs text-muted" title={model.model}>{model.model}</span>
+              {model ? <span className="min-w-0 flex-1 truncate text-xs text-muted">{model.model}</span>
                 : <Link className="text-xs text-brand-300" to="/settings?section=llm">Configure LLM</Link>}
-              {model?.vision && reference && <label className="text-xs">
-                <input type="checkbox" checked={include} onChange={e => setAttach({ id: reference, checked: e.target.checked })} /> Attach image{active && ` #${activeIndex + 1}`}
-              </label>}
-              <select aria-label="Proposals" className={picker} value={variants} onChange={e => setVariants(Number(e.target.value))}>
-                {[1, 2, 3].map(n => <option value={n} key={n}>{n} draft{n > 1 ? "s" : ""}</option>)}
-              </select>
-              <Button type="button" size="sm" aria-label="Queue" title={blocked ?? "Queue current recipe"} pending={queuePending}
+              {model?.vision && reference && <Checkbox className="text-xs" checked={include}
+                onChange={checked => setAttach({ id: reference, checked })}
+                label={"Attach image" + (active ? ` #${activeIndex + 1}` : "")} />}
+              <Picker aria-label="Proposals" className="w-24" side="up" value={String(variants)} onChange={v => setVariants(Number(v))}
+                options={[1, 2, 3].map(n => ({ value: String(n), label: `${n} draft${n > 1 ? "s" : ""}` }))} />
+              <Button type="button" size="sm" aria-label="Queue" pending={queuePending}
                 disabled={busy || !!pending || !!blocked} onClick={queue}><Play size={13} />Queue ×{form.count}</Button>
               <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={edit.isPending || write.isPending}
                 disabled={busy || !!pending || !model || !text.trim()}><ArrowUp size={16} /></Button>

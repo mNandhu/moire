@@ -31,6 +31,10 @@ DEFAULTS: dict[str, Any] = {
     "check_all": False,
 }
 WAIT_SECONDS = 15 * 60
+# How long an id with no row is waited for: the scan usually reads a placed
+# output within seconds, and an output outside every library, deleted or
+# hidden by the sensitivity filter never gets one.
+MISSING_SECONDS = 2 * 60
 POLL_SECONDS = 5
 
 _waiting: dict[str, float] = {}
@@ -109,7 +113,8 @@ async def _step(image_id: str, until: float) -> bool:
     if ready:
         await feedback.run(image_id)
         return True
-    # Placement can finish before the library scan creates the row.
+    if ready is None:  # placement can finish before the scan creates the row
+        until -= WAIT_SECONDS - MISSING_SECONDS
     return time.time() > until
 
 

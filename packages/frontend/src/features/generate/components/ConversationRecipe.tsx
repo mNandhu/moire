@@ -3,7 +3,7 @@ import { useRef, useState, type Dispatch, type ReactNode, type SetStateAction } 
 import { ChevronDown, ChevronLeft, ChevronRight, Lock, LockOpen } from "lucide-react";
 import { sections, tagKey, type Section } from "./conversationLocks";
 import type { InspectorPart } from "./PositiveLayers";
-import { Button } from "@/components/ui";
+import { Button, Picker } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { AddLayer } from "./Layers";
 import { MAX_CHARACTERS } from "../lib/generationLimits";
@@ -11,7 +11,8 @@ import { insertBlock, type GenerateForm } from "../lib/generateForm";
 import type { ComfyModels, Generator } from "../lib/generate";
 import { runBarOf } from "../lib/generatorRunBar";
 import { CFG_RANGE, PER_REQUEST_MAX, STEPS_RANGE } from "../lib/generationLimits";
-import { BatchName, CheckpointPicker, NumberStepper, SeedControl, SizePicker } from "./fields";
+import { samplerLabel } from "../lib/sampling";
+import { BatchName, CheckpointPicker, FieldLabel, NumberStepper, SeedControl, SizePicker } from "./fields";
 
 export type RecipeProps = {
   layers: (part: InspectorPart) => ReactNode;
@@ -54,12 +55,14 @@ export function ConversationRecipe({
       </div>
       {bar.sampling ? <>
         {(["sampler", "scheduler"] as const).map(k => gen?.sampling[k] != null && (
-          <label key={k} className="min-w-0 font-medium capitalize text-muted">{k}
-            <select className="mt-1.5 block h-9 w-full rounded-lg border border-line bg-raised px-2 text-neutral-100"
-              title={sample[k]} value={sample[k]} onChange={e => sampling(k, e.target.value)}>
-              {[...new Set([sample[k], ...(models?.[k === "sampler" ? "samplers" : "schedulers"] ?? [])])].map(v => <option key={v}>{v}</option>)}
-            </select>
-          </label>
+          <div key={k} className="min-w-0">
+            <FieldLabel>{k === "sampler" ? "Sampler" : "Scheduler"}</FieldLabel>
+            <Picker aria-label={k === "sampler" ? "Sampler" : "Scheduler"} className="w-full" searchable={k === "sampler"}
+              value={sample[k] ?? ""} onChange={v => sampling(k, v)}
+              options={[...new Set([sample[k], ...(models?.[k === "sampler" ? "samplers" : "schedulers"] ?? [])])]
+                .filter((v): v is string => !!v)
+                .map(v => ({ value: v, label: k === "sampler" ? samplerLabel(v) : v.replace(/_/g, " ") }))} />
+          </div>
         ))}
         {gen?.sampling.steps != null && (
           <NumberStepper label="Steps" value={sample.steps} onChange={n => sampling("steps", n)} step={1} min={STEPS_RANGE[0]} max={STEPS_RANGE[1]} />
@@ -94,7 +97,7 @@ export function ConversationRecipe({
     const Icon = held ? Lock : LockOpen;
     const label = (held ? "Unlock " : "Lock ") + key.replace(/^tag:/, "");
     return <button className={cn("rounded-md p-2 hover:bg-raised", held ? "text-brand-300" : "text-muted")}
-      aria-label={label} title={label} aria-pressed={held} onClick={() => toggle(key)}><Icon size={14} /></button>;
+      aria-label={label} aria-pressed={held} onClick={() => toggle(key)}><Icon size={14} /></button>;
   };
   const contents = (section: Section) => section === "Settings" ? controls : (
     <FlatLayers.Provider value>
@@ -136,7 +139,7 @@ export function ConversationRecipe({
       <div className="sticky top-0 z-10 my-3">
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-surface p-1">
           {sections.map(s => (
-            <button key={s} aria-pressed={tab === s} title={summaries[s]} onClick={() => {
+            <button key={s} aria-pressed={tab === s} onClick={() => {
               if (tab === s) return;
               const el = panel.current;
               // Keep the preview where it is unless the editor has scrolled past its start.
@@ -155,6 +158,9 @@ export function ConversationRecipe({
       <div key={tab} className="pb-6">
         <div className="mb-2 flex items-center justify-between border-b border-line pb-1">
           <h3 className="mr-auto font-medium">{tab}</h3>
+          {tab === "Prompt" && selecting && locked.size > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => locked.forEach(toggle)}>Unlock all</Button>
+          )}
           {tab === "Prompt" && (
             <Button size="sm" variant="ghost" active={selecting} aria-pressed={selecting}
               onClick={() => setSelecting(!selecting)}>
@@ -172,12 +178,6 @@ export function ConversationRecipe({
           )}
           {lock(tab)}
         </div>
-        {selecting && (
-          <div className="mb-2 flex items-center justify-between text-xs text-muted">
-            Select tags below to lock or unlock them.
-            {locked.size > 0 && <Button size="sm" variant="ghost" onClick={() => locked.forEach(toggle)}>Unlock all tags</Button>}
-          </div>
-        )}
         <div className="space-y-3">{contents(tab)}</div>
       </div>
     </aside>
