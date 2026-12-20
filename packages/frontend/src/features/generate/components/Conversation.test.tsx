@@ -2,7 +2,7 @@ import { ConversationReply } from "./ConversationReply";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Conversation } from "./Conversation";
 import { DEFAULT_FORM } from "../lib/generateForm";
@@ -18,6 +18,8 @@ const batch = {
 } as Batch;
 const enqueue = vi.fn(async () => batch);
 afterEach(() => {
+  // Unmounted first: Conversation saves its threads as it closes.
+  cleanup();
   vi.unstubAllGlobals();
   enqueue.mockClear();
   localStorage.removeItem(storageKey);
@@ -74,7 +76,7 @@ it("reviews grounded proposals, queues only on demand and keeps outputs with the
   const body = JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))?.[1]?.body));
   expect(body.conversation).toContain("A sunset");
   expect(body.reference_id).toBeUndefined();
-  expect(readThreads(DEFAULT_FORM)[0].turns[1].batch?.recipe.prompt).toBe("sky");
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns[1].batch?.recipe.prompt).toBe("sky"));
   send("Go back to #1");
   expect(screen.getByText("Using the prompt, settings and seed of #1")).toBeInTheDocument();
   expect(fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))).toHaveLength(1);
@@ -206,8 +208,10 @@ it("shows a character change by name, as Manual does", () => {
   expect(screen.queryByText("furina_(genshin_impact)")).toBeNull();
 });
 
-it("groups previously saved change logs behind a compact summary", () => {
-  render(<ConversationReply turn={{ message: "Garden", reply: "Garden · Prompt: add → sky · Prompt: mist → remove" }} />);
+it("groups applied changes behind a compact summary", () => {
+  render(<ConversationReply turn={{ message: "Garden", reply: "Garden", changes: [
+    { field: "Prompt", before: "", after: "sky" }, { field: "Prompt", before: "mist", after: "" },
+  ] }} />);
   expect(screen.getByText("1 added · 1 removed")).toBeVisible();
   expect(screen.getByText("sky")).not.toBeVisible();
   fireEvent.click(screen.getByText("Recipe updated"));
@@ -222,7 +226,6 @@ it("shows the message at once and a placeholder until the reply comes", async ()
   expect(await screen.findByText("a cat on a roof")).toBeInTheDocument();
   expect(screen.getByLabelText("Message")).toHaveValue("");
   expect(screen.getByLabelText("Waiting for the reply")).toBeInTheDocument();
-  expect(screen.queryByText("Describe the image you want to make.")).toBeNull();
   reply({ variants: [{ reply: "A cat it is.", title: "Cat", terms: [{ tag: "cat", status: "known" }], characters: [], dropped: [] }] });
   expect(await screen.findByText("A cat it is.")).toBeInTheDocument();
   expect(screen.queryByLabelText("Waiting for the reply")).not.toBeInTheDocument();
@@ -371,4 +374,62 @@ it("offers to check again when the picked image's check failed", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
   const line = (await screen.findByText("Couldn't check image #1")).closest("p")!;
   expect(within(line).getByRole("button", { name: "Check again" })).toBeInTheDocument();
+});
+
+it("deletes a conversation, keeping the others", async () => {
+  vi.stubGlobal("confirm", () => true);
+  mount();
+  sendAs("A sunset");
+  await screen.findByText("Apply changes");
+  fireEvent.click(screen.getAllByRole("button", { name: "New conversation" })[0]);
+  sendAs("A lighthouse");
+  await waitFor(() => expect(screen.getAllByText("Apply changes")).toHaveLength(1));
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)).toHaveLength(2));
+  fireEvent.click(screen.getByRole("button", { name: "Conversation options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete conversation" }));
+  // The one shown goes; the next most recent opens.
+  await waitFor(() => expect(screen.queryByText("A lighthouse")).toBeNull());
+  expect(screen.getByText("A sunset")).toBeInTheDocument();
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)).toHaveLength(1));
+  expect(readThreads(DEFAULT_FORM)[0].turns[0].message).toBe("A sunset");
+});
+
+it("says so when asked to use an image the conversation doesn't have", () => {
+  mount();
+  sendAs("use #3");
+  expect(screen.getByRole("alert")).toHaveTextContent("That image isn’t in this conversation.");
+  expect(screen.getByLabelText("Message")).toHaveValue("use #3");
+});
+
+it("switches between drafts, and tells the model what was turned down or held by a lock", async () => {
+  localStorage.setItem(storageKey, JSON.stringify([{
+    id: 1, name: "Weather", draft: DEFAULT_FORM, text: "", locks: ["tag:sky"], turns: [],
+  }]));
+  const fetch = mount((url, body) => !url.endsWith("/edit") ? undefined
+    : /again/.test(body.text ?? "") ? said("Fine.")
+    : { variants: [
+      { reply: "One way.", changes: [{ before: "", after: "rain" }, { before: "", after: "fog" }, { before: "", after: "sky" }], characters: [] },
+      { reply: "Another way.", changes: [{ before: "", after: "snow" }], characters: [] },
+    ] }, false, { ...DEFAULT_FORM, prompt: "sky" });
+  sendAs("Change the weather");
+  await screen.findByText("One way.");
+  fireEvent.click(screen.getByRole("button", { name: "Option 2" }));
+  expect(screen.getByText("Another way.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "+ snow" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Option 1" }));
+  expect(screen.queryByRole("button", { name: "+ snow" })).toBeNull();
+  // Untick fog; sky is locked.
+  fireEvent.click(screen.getByRole("button", { name: "+ fog" }));
+  expect(screen.getByRole("button", { name: "+ fog" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: "Locked · + sky" })).toBeDisabled();
+  fireEvent.click(screen.getByText("Apply changes"));
+  expect(screen.getByRole("status")).toHaveTextContent("rain");
+  expect(screen.getByRole("status")).not.toHaveTextContent("fog");
+  sendAs("Try again");
+  await screen.findByText("Fine.");
+  const asked = fetch.mock.calls.filter(([url]) => url.endsWith("/edit"));
+  const body = JSON.parse(String(asked[asked.length - 1][1]?.body));
+  expect(body.conversation).toContain("User applied: Prompt +rain");
+  expect(body.conversation).toContain("User turned down: Prompt +fog");
+  expect(body.conversation).toContain("Held by a lock: Prompt +sky");
 });

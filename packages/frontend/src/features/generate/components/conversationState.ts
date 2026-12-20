@@ -1,19 +1,20 @@
 import type { Feedback, ToolCall } from "@/features/llm/lib/llmApi";
+import type { Change } from "@/features/llm/lib/promptChanges";
 import type { GenerateForm } from "../lib/generateForm";
 import { loadDraft } from "../lib/generateDraft";
 import { promptTerms } from "../lib/prompt/promptOutline";
-import { lockable, type Proposal, type Section, type Suggestion } from "./conversationLocks";
+import { lockable, protectedBy, type Proposal, type Section, type Suggestion } from "./conversationLocks";
 
 export type Turn = {
   message: string;
   reply: string;
-  /** A written prompt's name, for the conversation's. */
-  title?: string;
   /** What the reply proposed: applied, or only suggested when `dismissed`. */
   changes?: Suggestion[];
   dismissed?: boolean;
   /** Changes the user unticked before applying the rest. */
   declined?: Suggestion[];
+  /** Changes a lock kept out when the rest were applied. */
+  held?: Suggestion[];
   /** The turn changed the recipe (applied changes, an output taken), so it
    * offers to Generate. */
   recipe?: boolean;
@@ -51,8 +52,16 @@ export type Thread = {
   seen?: GenerateForm;
   pending?: { options: Proposal[]; base: GenerateForm; option: number; skipped: number[] };
 };
+export const NEW_THREAD_NAME = "New conversation";
 export function newThread(id: number, draft: GenerateForm): Thread {
-  return { id, name: "New conversation", draft, locks: [], turns: [], text: "" };
+  return { id, name: NEW_THREAD_NAME, draft, locks: [], turns: [], text: "" };
+}
+
+/** A new thread's name, from its first answer: the written prompt's title,
+ * else the message's first words up to a comma. */
+export function threadName(message: string, options: Proposal[]) {
+  const words = message.split(/\s+/).slice(0, 6).join(" ");
+  return options[0]?.title || words.split(",")[0] || words;
 }
 
 export const storageKey = "moire.generate.conversations.v1";
@@ -67,6 +76,82 @@ export function readThreads(form: GenerateForm): Thread[] {
   } catch { /* Storage unavailable. The editor still works in memory. */ }
   return [newThread(1, form)];
 }
+/** The most threads kept: past it the least recently used go. */
+export const MAX_THREADS = 50;
+
+/** Threads as stored: at most `MAX_THREADS`, and what the model looked up
+ * kept without what came back (it can be long, and is only for show). */
+export function storedThreads(threads: Thread[]): Thread[] {
+  const quiet = (calls: ToolCall[]) => calls.map(c => ({ did: c.did, got: "" }));
+  return threads.slice(0, MAX_THREADS).map(t => ({
+    ...t,
+    turns: t.turns.map(turn => turn.calls ? { ...turn, calls: quiet(turn.calls) } : turn),
+    ...(t.pending ? { pending: { ...t.pending, options: t.pending.options.map(o => ({ ...o, calls: quiet(o.calls) })) } } : {}),
+  }));
+}
+
+function isQuotaError(e: unknown) {
+  return e instanceof DOMException && (e.name === "QuotaExceededError" || e.name === "NS_ERROR_DOM_QUOTA_REACHED"
+    || e.code === 22 || e.code === 1014);
+}
+
+/** Saves the threads (most recently used first). When the store is full the
+ * oldest go until the rest fit; `kept`, how many were saved. `problem`: the
+ * store is full even for the current thread alone, or unavailable. */
+export function saveThreads(storage: Pick<Storage, "setItem">, threads: Thread[]): { kept: number; problem?: "full" | "unavailable" } {
+  let kept = storedThreads(threads);
+  for (;;) {
+    try {
+      storage.setItem(storageKey, JSON.stringify(kept));
+      return { kept: kept.length };
+    } catch (e) {
+      if (!isQuotaError(e)) return { kept: kept.length, problem: "unavailable" };
+      if (kept.length <= 1) return { kept: kept.length, problem: "full" };
+      kept = kept.slice(0, -1);
+    }
+  }
+}
+
+/** The edit route's answers as proposals: prompt and negative changes, and
+ * each character slot that changed. */
+export type EditVariant = {
+  changes: Change[]; negative?: Change[]; characters: string[];
+  reason?: string; reply?: string; images?: string[]; calls?: ToolCall[]; dropped?: string[];
+};
+export function toProposals(variants: EditVariant[], characters: string[]): Proposal[] {
+  return variants.map(v => ({
+    reply: v.reply || v.reason || "", title: "", dropped: v.dropped ?? [], images: v.images ?? [], calls: v.calls ?? [],
+    changes: [
+      ...v.changes.map(c => ({ ...c, field: "Prompt" as const })),
+      ...(v.negative ?? []).map(c => ({ ...c, field: "Negative" as const })),
+      ...v.characters.flatMap((after, slot) => after === characters[slot] ? [] : [{
+        field: "Characters" as const, slot, before: characters[slot] ?? "", after,
+      }]),
+    ],
+  }));
+}
+
+/** The changes of a proposal that Apply takes: ticked and not held by a lock. */
+export function selectedChanges(proposal: Proposal, skipped: number[], locks: string[]) {
+  return proposal.changes.filter((c, i) => !skipped.includes(i) && !protectedBy(c, locks));
+}
+
+/** The turn a proposal settles into, applied or dismissed: its words, and
+ * what was applied, turned down or held by a lock. */
+export function finishTurn(turn: Turn, proposal: Proposal, apply: boolean, skipped: number[], locks: string[]): Turn {
+  const declined = proposal.changes.filter((c, i) => skipped.includes(i) && !protectedBy(c, locks));
+  const held = proposal.changes.filter(c => protectedBy(c, locks));
+  return {
+    ...turn, reply: proposal.reply,
+    ...(proposal.images.length ? { images: proposal.images } : {}),
+    ...(proposal.calls.length ? { calls: proposal.calls } : {}),
+    changes: apply ? selectedChanges(proposal, skipped, locks) : proposal.changes,
+    dismissed: !apply || undefined, recipe: apply || undefined,
+    ...(apply && declined.length ? { declined } : {}),
+    ...(apply && held.length ? { held } : {}),
+  };
+}
+
 export function restore(form: GenerateForm) {
   return loadDraft({ getItem: () => JSON.stringify(form) });
 }
@@ -99,12 +184,14 @@ export function conversationContext(t: Thread, form: GenerateForm, feedback?: Fe
     const list = (cs?: Suggestion[]) => cs?.map(c => c.field + " " + (!c.before ? "+" + c.after : !c.after ? "−" + c.before : c.before + " → " + c.after)).join(", ");
     const changes = list(turn.changes);
     const declined = list(turn.declined);
+    const held = list(turn.held);
     const line = [turn.message && (turn.auto ? "(Insights arrived) " : "User: ") + turn.message,
-      turn.reply && turn.reply !== "Dismissed" && "Assistant: " + turn.reply,
+      turn.reply && "Assistant: " + turn.reply,
       turn.edits?.length && "User edited the recipe: " + turn.edits.join("; "),
       turn.images?.length && "Shown from the library: " + turn.images.join(", "),
-      changes && (turn.dismissed || turn.reply === "Dismissed" ? "User dismissed the suggestion, nothing applied: " : "User applied: ") + changes,
+      changes && (turn.dismissed ? "User dismissed the suggestion, nothing applied: " : "User applied: ") + changes,
       declined && "User turned down: " + declined,
+      held && "Held by a lock: " + held,
       turn.batch && "Rendered prompt: " + turn.batch.recipe.prompt].filter(Boolean).join("\n");
     remaining -= line.length + 1;
     if (remaining < 0) break;

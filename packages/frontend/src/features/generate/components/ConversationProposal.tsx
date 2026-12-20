@@ -1,0 +1,69 @@
+import { RotateCcw, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { CharacterTag, ModelSays } from "./ConversationReply";
+import { ConversationLibrary } from "./ConversationLibrary";
+import { protectedBy, type Suggestion } from "./conversationLocks";
+import type { Thread } from "./conversationState";
+
+type Pending = NonNullable<Thread["pending"]>;
+
+/** The model's proposal waiting on the user: its words, Option N between
+ * drafts, a chip per change (untick to leave one out; a locked one is held),
+ * then Retry, Dismiss and Apply. `stale`: the recipe changed under it. */
+export function ConversationProposal({ pending, locks, selected, stale, busy, setPending, takeLibrary, retry, finish }: {
+  pending: Pending;
+  locks: string[];
+  /** The changes Apply takes. */
+  selected: Suggestion[];
+  stale: boolean;
+  busy: boolean;
+  setPending: (pending: Pending) => void;
+  takeLibrary: (id: string, withPrompt: boolean) => void;
+  retry: () => void;
+  finish: (apply: boolean) => void;
+}) {
+  const proposal = pending.options[pending.option];
+  const toggle = (i: number) => setPending({
+    ...pending, skipped: pending.skipped.includes(i) ? pending.skipped.filter(n => n !== i) : [...pending.skipped, i],
+  });
+  return (
+    <div className="space-y-2 py-1">
+      <ModelSays calls={proposal.calls} reply={proposal.reply} />
+      {proposal.images.length > 0 && <ConversationLibrary ids={proposal.images} take={busy ? undefined : takeLibrary} />}
+      <div className="flex flex-wrap items-center gap-2">
+        {!proposal.reply && !proposal.calls.length && <Sparkles size={14} className="shrink-0 text-brand-300" />}
+        {pending.options.length > 1 && pending.options.map((_, i) => (
+          <Button key={i} size="sm" active={pending.option === i}
+            onClick={() => setPending({ ...pending, option: i, skipped: [] })}>Option {i + 1}</Button>
+        ))}
+        <div className="contents">
+          {proposal.changes.map((c, i) => {
+            const held = protectedBy(c, locks);
+            return (
+              <Button key={i} size="sm" className="h-6 px-2" disabled={!!held} active={selected.includes(c)}
+                aria-pressed={selected.includes(c)} onClick={() => toggle(i)}>
+                {held ? "Locked · " : ""}{c.field === "Negative" && "Negative · "}
+                {c.field === "Characters" ? <>
+                  {c.before && <s><CharacterTag tag={c.before} /></s>}{c.before && c.after && " → "}
+                  {!c.before && "+ "}{c.after && <CharacterTag tag={c.after} />}
+                </> : <>{c.before && <s>{c.before}</s>}{c.after && (c.before ? " → " : "+ ") + c.after}</>}
+              </Button>
+            );
+          })}
+        </div>
+        {proposal.dropped.length > 0 && <p className="text-xs text-muted">Skipped · {proposal.dropped.join(", ")}</p>}
+        {!proposal.changes.length && <p className="text-muted">Nothing to change in this option.</p>}
+        <div className="ml-auto flex gap-1">
+          <Button size="sm" variant="ghost" aria-label="Retry" disabled={busy} onClick={retry}>
+            <RotateCcw size={13} />
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => finish(false)}>Dismiss</Button>
+          <Tooltip content={stale ? "The recipe changed. Dismiss and ask again to use the current recipe." : undefined}>
+            <Button size="sm" disabled={stale || !selected.length} onClick={() => finish(true)}>Apply changes</Button>
+          </Tooltip>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -23,12 +23,21 @@ export type RemixState = { remixForm: GenerateForm };
  * queued, the workflow its batch ran. `exact`: that workflow is the very
  * version that made the image, so the same seed can repeat it (one set up
  * from another version of the family only shares the name). */
-export function remixWorkflow(generators: Generator[] | undefined, info: RemixInfo) {
+function remixWorkflow(generators: Generator[] | undefined, info: RemixInfo) {
   const w = info.workflow;
   const ran = info.batch ? generators?.find((g) => g._id === info.batch!.generator_id) : undefined;
   const sameVersion = w?.workflow_sig ? generatorFor(generators, { sig: w.workflow_sig }) : undefined;
   const gen = ran ?? sameVersion ?? (w?.family ? generatorFor(generators, { family: w.family }) : undefined);
   return { gen, exact: !!gen && (gen === ran || gen === sameVersion) };
+}
+
+/** Where a remix of the image runs: its own workflow when set up and
+ * ready, else the built-in. `own`, it runs on its own workflow; `exact`, as
+ * `remixWorkflow` says. Undefined while the workflows load. */
+export function remixTarget(generators: Generator[] | undefined, info: RemixInfo) {
+  const { gen, exact } = remixWorkflow(generators, info);
+  const target = gen?.ready ? gen : generators?.find((g) => g.kind === "builtin");
+  return target && { target, own: target === gen, exact };
 }
 
 function useRemixWorkflow(info: RemixInfo) {
@@ -45,11 +54,10 @@ export function useStartRemix(imageId: string) {
   const qc = useQueryClient();
   const toast = useToast();
   const { data: info } = useRemix(imageId);
-  const { generators, gen, exact } = useRemixWorkflow(info ?? EMPTY_INFO);
-  const builtin = generators?.find((g) => g.kind === "builtin");
-  const target = gen?.ready ? gen : builtin;
-  if (!info || !target) return null;
-  const own = target === gen;
+  const { data: generators } = useGenerators();
+  const remix = info && remixTarget(generators, info);
+  if (!remix) return null;
+  const { target, own, exact } = remix;
   return async (edit: (f: GenerateForm) => GenerateForm) => {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(imageId, true), queryFn: () => fetchRemix(imageId) });
@@ -61,8 +69,6 @@ export function useStartRemix(imageId: string) {
     }
   };
 }
-
-const EMPTY_INFO: RemixInfo = { image_id: "", source: "", workflow: null, seed: null, batch: null };
 
 /** The viewer's Workflow line: the workflow's name, In Generate, and Use /
  * Set up this workflow. */

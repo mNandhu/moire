@@ -16,7 +16,7 @@ import { useCharacters } from "@/features/characters/lib/queries";
 import { useNextEstimate } from "@/features/generate/components/NextBatch";
 import { QueueDeck } from "@/features/generate/components/QueueDeck";
 import { OutputFeed } from "@/features/generate/components/OutputFeed";
-import { PositiveLayers } from "@/features/generate/components/PositiveLayers";
+import { PositiveLayers, type InspectorPart } from "@/features/generate/components/PositiveLayers";
 import { RunBar } from "@/features/generate/components/RunBar";
 import { autoBatchName } from "@/features/generate/lib/batchName";
 import {
@@ -493,7 +493,7 @@ export default function GeneratePage() {
     </div>
   );
   const hasExtras = form.blocks.some(block => "id" in block);
-  const layers = (part?: import("@/features/generate/components/PositiveLayers").InspectorPart) => (
+  const layers = (part?: InspectorPart) => (
     <>
       {(!part || part === "Prompt") && form.remix && <RemixStrip remix={form.remix} seed={form.seed} onClear={() => set("remix", null)} />}
       {(part !== "Extras" || hasExtras) && <PositiveLayers

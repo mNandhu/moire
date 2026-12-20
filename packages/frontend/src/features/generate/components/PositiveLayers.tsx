@@ -22,13 +22,16 @@ import { cn } from "@/lib/cn";
 import type { ComfyModels, Generator, LoraPreset, NodeError, Preset } from "@/features/generate/lib/generate";
 import type { RunBar } from "@/features/generate/lib/generatorRunBar";
 import type { TagSuggestion } from "@/features/tags/lib/tagSuggest";
+import type { Section } from "./conversationLocks";
 
 const NO_STRINGS: string[] = [];
 
+/** A part of the prompt shown on its own: a Conversation recipe tab but
+ * Settings. */
+export type InspectorPart = Exclude<Section, "Settings">;
+
 /** The positive prompt's layers in order, "+" between them, then the
  * Negative. */
-export type InspectorPart = "Prompt" | "Characters" | "Style" | "Negative" | "Extras";
-
 export function PositiveLayers({
   part,
   form,

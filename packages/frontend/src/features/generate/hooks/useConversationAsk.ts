@@ -1,0 +1,148 @@
+import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { errorText } from "@/lib/api";
+import { feedbackOf, useEditPrompt, useWritePrompt, type Feedback } from "@/features/llm/lib/llmApi";
+import { editContext } from "@/features/llm/lib/promptChanges";
+import type { GenerateForm } from "../lib/generateForm";
+import type { BoardLayer } from "../lib/promptBoard";
+import { promptTerms } from "../lib/prompt/promptOutline";
+import { writtenProposal, type Proposal } from "../components/conversationLocks";
+import { conversationContext, NEW_THREAD_NAME, threadName, toProposals, type Thread, type Turn } from "../components/conversationState";
+import type { ThreadPatch } from "./useThreads";
+import type { Shot } from "./useConversationRuns";
+
+/** The image a turn is about, with its check. */
+type About = { shot: Shot; feedback?: Feedback };
+
+export type AskOptions = {
+  message: string;
+  /** The model's own turn on new Insights: no message shown. */
+  auto?: boolean;
+  about?: About;
+  /** The turn this one stands in for (a retry of the latest): it and what
+   * follows are replaced, and hidden meanwhile. */
+  replaces?: number;
+  /** Sent from the message box: cleared at once, given back on failure.
+   * Default: not `auto`. */
+  typed?: boolean;
+  /** The batch (id) this turn reviews: marked reviewed with the answer. */
+  reviews?: number;
+};
+
+/** A turn on its way, shown in place of the answer to come. */
+export type Asking = { message: string; thread: number; replaces?: number };
+
+/** One model turn at a time for the thread shown. `ask` resolves whether
+ * an answer came, or null when another turn was already on its way. */
+export function useConversationAsk({ model, thread, form, board, variants, include, reference, viewed, edits, shots, updateThread, setError }: {
+  model: { vision: boolean } | null;
+  thread: Thread;
+  form: GenerateForm;
+  board: BoardLayer[];
+  variants: number;
+  /** The image to attach when the turn is about none (`reference`), and
+   * whether to. */
+  include: boolean;
+  reference?: string;
+  /** The image viewed and its current check: what a turn is about unless
+   * told otherwise. */
+  viewed: { shot?: Shot; feedback?: Feedback };
+  /** The user's recipe edits since the model's last turn, logged as one turn. */
+  edits: Turn[];
+  shots: Shot[];
+  updateThread: (id: number, patch: ThreadPatch) => void;
+  setError: (error: string) => void;
+}) {
+  const write = useWritePrompt();
+  const edit = useEditPrompt();
+  const qc = useQueryClient();
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // Taken at once, before any wait: a second click, or the review coming
+  // due, finds it taken.
+  const held = useRef(false);
+
+  function claim(o: AskOptions) {
+    if (held.current || !model) return false;
+    held.current = true;
+    setAsking({ message: o.auto ? "" : o.message, thread: thread.id, replaces: o.replaces });
+    return true;
+  }
+
+  async function answer(o: AskOptions, readAbout?: () => Promise<About | undefined>): Promise<boolean> {
+    const { message, auto = false, replaces, typed = !auto, reviews } = o;
+    const id = thread.id;
+    setError("");
+    if (typed) updateThread(id, { text: "" });
+    try {
+      const about = o.about ?? await readAbout?.();
+      // The image asked about: the one picked for review, else the one viewed.
+      const fb = about ? about.feedback : viewed.feedback;
+      const image = about ? about.shot.image._id : reference;
+      const base = replaces != null ? thread.turns.slice(0, replaces) : thread.turns;
+      const common = {
+        text: message, characters: form.characters, checkpoint: form.checkpoint, workflow: form.workflow,
+        variants, reference_id: model?.vision && (about || include) ? image : undefined, chat: true,
+        conversation: conversationContext({ ...thread, turns: [...base, ...edits] }, form, fb,
+          (about?.shot ?? viewed.shot)?.run.recipe.prompt),
+      };
+      let options: Proposal[];
+      if (form.prompt.trim() || form.characters.length) {
+        const negative = [form.negativePreset?.text, form.negative].filter(Boolean).join(", ");
+        const result = await edit.mutateAsync({
+          ...common, ...editContext(form.prompt, board),
+          negative_tags: promptTerms(negative).filter(t => t.kind === "tag").map(t => t.name),
+        });
+        options = toProposals(result.variants, form.characters);
+      } else {
+        options = (await write.mutateAsync(common)).variants.map(writtenProposal);
+      }
+      if (!options.length) throw new Error("No answer came back. Try rephrasing your request.");
+      // A question answered with nothing to change is just a reply.
+      const proposes = options.some(p => p.changes.length);
+      const said = options[0];
+      updateThread(id, t => {
+        const kept = replaces != null ? t.turns.slice(0, replaces) : t.turns;
+        const before = reviews == null ? kept : kept.map(turn => turn.batch?.id === reviews ? { ...turn, reviewed: true } : turn);
+        return {
+          name: t.name === NEW_THREAD_NAME ? threadName(message, options) : t.name,
+          follow: undefined, seen: form,
+          turns: [...before, ...edits, {
+            message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
+            reply: proposes ? "" : said.reply || "I have nothing to change for that.",
+            ...(!proposes && said.images.length ? { images: said.images } : {}),
+            ...(!proposes && said.calls.length ? { calls: said.calls } : {}),
+          }],
+          pending: proposes ? { options, base: form, option: 0, skipped: [] } : undefined,
+        };
+      });
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      // The message goes back to the box, to send again.
+      if (typed) updateThread(id, { text: message });
+      return false;
+    } finally {
+      held.current = false;
+      setAsking(null);
+    }
+  }
+
+  async function ask(o: AskOptions): Promise<boolean | null> {
+    return claim(o) ? answer(o) : null;
+  }
+
+  /** Ask a turn's message again: the latest one is replaced, an older one
+   * asked again at the end. A review is asked about the same image, with
+   * its check as it is now. */
+  function retry(turn: Turn) {
+    const i = thread.turns.indexOf(turn);
+    const o = { message: turn.message, auto: !!turn.auto, typed: false, replaces: i === thread.turns.length - 1 ? i : undefined };
+    if (!claim(o)) return;
+    const shot = turn.about ? shots.find(s => s.image._id === turn.about) : undefined;
+    void answer(o, async () => shot && {
+      shot, feedback: (await feedbackOf(qc, shot.image._id).catch(() => null)) ?? undefined,
+    });
+  }
+
+  return { ask, retry, asking };
+}

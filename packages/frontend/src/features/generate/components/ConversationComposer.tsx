@@ -1,0 +1,62 @@
+import type { RefObject } from "react";
+import { ArrowUp, Loader2, Play } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { Picker } from "@/components/ui/Picker";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { useLlmConnection, useLlmStatus } from "@/features/llm/lib/llmApi";
+import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
+
+/** The message box and what goes with a message: the model, the image to
+ * attach, how many drafts, then Queue and Send. */
+export function ConversationComposer({
+  input, text, setText, send, model, waiting, sending, busy, hasPrompt, attach, variants, setVariants, queue,
+}: {
+  input: RefObject<HTMLInputElement>;
+  text: string;
+  setText: (text: string) => void;
+  send: () => void;
+  model: { model: string } | null;
+  /** A proposal waits to be applied or dismissed. */
+  waiting: boolean;
+  sending: boolean;
+  busy: boolean;
+  hasPrompt: boolean;
+  /** The image a message would carry, `number` its place in the
+   * conversation (else a library or Remix image). */
+  attach?: { checked: boolean; number?: number; set: (checked: boolean) => void };
+  variants: number;
+  setVariants: (n: number) => void;
+  queue: { run: () => void; count: number; pending: boolean; blocked: string | null };
+}) {
+  const { data: status } = useLlmStatus();
+  const { data: connections } = useLlmConnection();
+  return (
+    <form className="rounded-xl border border-line-strong bg-surface p-3 shadow-panel"
+      onSubmit={e => { e.preventDefault(); send(); }}>
+      <input ref={input} aria-label="Message" maxLength={1000} disabled={busy}
+        className="mb-3 w-full bg-transparent p-1 focus-visible:shadow-none" value={text}
+        onChange={e => setText(e.target.value)}
+        placeholder={waiting ? "Apply or dismiss the proposal first" : hasPrompt ? "What should change?" : "Describe an image…"} />
+      <div className="flex flex-wrap items-center gap-2">
+        {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-1" disabled={busy} />
+          : model ? <span className="min-w-0 flex-1 truncate text-xs text-muted">{model.model}</span>
+          : <Link className="text-xs text-brand-300" to="/settings?section=llm">Configure LLM</Link>}
+        {attach && <Checkbox className="text-xs" checked={attach.checked} onChange={attach.set}
+          label={"Attach image" + (attach.number ? ` #${attach.number}` : "")} />}
+        <Picker aria-label="Drafts" className="w-24" side="up" value={String(variants)} onChange={v => setVariants(Number(v))}
+          options={[1, 2, 3].map(n => ({ value: String(n), label: `${n} draft${n > 1 ? "s" : ""}` }))} />
+        <Tooltip content={queue.blocked}>
+          <Button type="button" size="sm" aria-label="Queue" pending={queue.pending}
+            disabled={busy || waiting || !!queue.blocked} onClick={queue.run}><Play size={13} />Queue ×{queue.count}</Button>
+        </Tooltip>
+        <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={sending}
+          disabled={busy || waiting || !model || !text.trim()}>
+          {sending ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={16} />}
+        </Button>
+      </div>
+      {status?.configured && !status.ok && <p role="alert" className="text-xs text-red-300">{status.error}</p>}
+    </form>
+  );
+}

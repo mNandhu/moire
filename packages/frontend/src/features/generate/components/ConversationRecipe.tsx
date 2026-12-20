@@ -6,11 +6,11 @@ import type { InspectorPart } from "./PositiveLayers";
 import { Button, Picker } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { AddLayer } from "./Layers";
-import { MAX_CHARACTERS } from "../lib/generationLimits";
 import { insertBlock, type GenerateForm } from "../lib/generateForm";
 import type { ComfyModels, Generator } from "../lib/generate";
 import { runBarOf } from "../lib/generatorRunBar";
-import { CFG_RANGE, PER_REQUEST_MAX, STEPS_RANGE } from "../lib/generationLimits";
+import { CFG_RANGE, MAX_CHARACTERS, PER_REQUEST_MAX, STEPS_RANGE } from "../lib/generationLimits";
+import { promptTerms } from "../lib/prompt/promptOutline";
 import { samplerLabel } from "../lib/sampling";
 import { BatchName, CheckpointPicker, FieldLabel, NumberStepper, SeedControl, SizePicker } from "./fields";
 
@@ -25,8 +25,8 @@ export type RecipeProps = {
 };
 
 export function ConversationRecipe({
-  image, portrait, number, count, select, settings, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest,
-}: RecipeProps & { portrait?: boolean; count: number; select: (index: number) => void; settings: string; number: number; image: string; locks: string[]; toggle: (key: string) => void }) {
+  image, portrait, number, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest,
+}: RecipeProps & { portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; image: string; locks: string[]; toggle: (key: string) => void }) {
   const panel = useRef<HTMLElement>(null);
   const [imageOpen, setImageOpen] = useState(true);
   const preview = useRef<HTMLDialogElement>(null);
@@ -81,7 +81,7 @@ export function ConversationRecipe({
       </div>
     </div>
   );
-  const tags = form.prompt.split(",").map(t => tagKey(t.replace(/[()]/g, "").split(":")[0])).filter(Boolean);
+  const tags = promptTerms(form.prompt).filter(t => t.kind !== "noise").map(t => tagKey(t.name));
   const extraCount = form.blocks.filter(b => "id" in b).length;
   const styles = form.loras.filter(l => !l.off).map(l => l.name.split("/").pop()?.replace(/\.safetensors$/, ""));
   const summaries = {
@@ -120,7 +120,7 @@ export function ConversationRecipe({
             </button>
           </h2>
           <div className="flex items-center gap-1">
-            <span className="text-xs text-muted">{settings.split(" · ").pop()}</span>
+            <span className="text-xs text-muted">{imageSize}</span>
             <Button size="iconSm" variant="ghost" aria-label="Previous image" disabled={number === 1} onClick={() => select(number - 2)}><ChevronLeft size={16} /></Button>
             <Button size="iconSm" variant="ghost" aria-label="Next image" disabled={number === count} onClick={() => select(number)}><ChevronRight size={16} /></Button>
           </div>

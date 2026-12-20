@@ -898,26 +898,27 @@ export function useBatchList(ids: readonly number[]): (Batch | undefined)[] {
   return useQueries({ queries: ids.map(batchQuery) }).map((q) => q.data);
 }
 
-/** Conversation's batches, each polled like `useBatch`. */
-export function useConversationBatches(ids: number[]) {
-  return useQueries({ queries: ids.map(id => ({
-    ...batchQuery(id),
-    refetchInterval: (q: { state: { data?: Batch } }) => batchInterval(q.state.data),
-  })) });
-}
-
 function batchInterval(b?: Batch) {
   if (!b) return false;
   if (b.state === "running" || b.state === "paused") return 1000;
   return waitingForScan(b) ? 2000 : false;
 }
 
-/** One batch; polls while it runs or its images are still being scanned. */
+/** A batch polled while it runs or its images are still being scanned,
+ * in a hidden tab too. */
+const liveBatchQuery = (id: number) => ({
+  ...batchQuery(id),
+  refetchInterval: (q: { state: { data?: Batch } }) => batchInterval(q.state.data),
+  refetchIntervalInBackground: true,
+});
+
+/** Conversation's batches, each polled like `useBatch`. */
+export function useConversationBatches(ids: number[]) {
+  return useQueries({ queries: ids.map(liveBatchQuery) });
+}
+
+/** One batch, live. */
 export function useBatch(id: number) {
-  return useQuery({
-    ...batchQuery(id),
-    refetchInterval: q => batchInterval(q.state.data),
-    refetchIntervalInBackground: true,
-  });
+  return useQuery(liveBatchQuery(id));
 }
 

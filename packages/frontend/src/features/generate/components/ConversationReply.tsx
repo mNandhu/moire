@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronRight, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
+import { ChevronRight, PencilLine, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type { ToolCall } from "@/features/llm/lib/llmApi";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
@@ -7,24 +7,6 @@ import { displayName } from "@/features/characters/lib/character";
 import { useCharacterLookup } from "@/features/characters/lib/queries";
 import { cn } from "@/lib/cn";
 import type { Turn } from "./conversationState";
-import type { Suggestion } from "./conversationLocks";
-
-// Early conversations stored the title and changes together in the reply.
-export function unpackReply(turn: Turn) {
-  if (turn.changes) return turn;
-  const [reply, ...items] = turn.reply.split(/ · (?=(?:Prompt|Characters|Negative): )/);
-  const changes: Suggestion[] = [];
-  for (const item of items) {
-    const match = /^(Prompt|Characters|Negative): (.*?) → (.*)$/.exec(item);
-    if (!match) return turn;
-    changes.push({
-      field: match[1] as Suggestion["field"],
-      before: match[2] === "add" ? "" : match[2],
-      after: match[3] === "remove" ? "" : match[3],
-    });
-  }
-  return { ...turn, reply, changes };
-}
 
 /** A character as Manual shows one: face and display name, not the tag. */
 export function CharacterTag({ tag }: { tag: string }) {
@@ -83,10 +65,9 @@ export function ConversationReply({ turn, action, library, retry }: {
   /** Ask the turn's message again. */
   retry?: () => void;
 }) {
-  const { reply, changes } = unpackReply(turn);
+  const { reply: words, changes } = turn;
   // An output taken into the recipe is a note; anything else is the model talking.
   const note = turn.recipe && !changes?.length;
-  const words = reply && reply !== "Dismissed" ? reply : "";
   const said = note
     ? words && <p className="text-sm text-muted">{words}</p>
     : (words || !!turn.calls?.length) && <ModelSays calls={turn.calls} reply={words} />;
@@ -142,5 +123,16 @@ export function ConversationReply({ turn, action, library, retry }: {
       </div>
       {again}
     </div>
+  );
+}
+
+/** The user's own recipe edits between model turns, as one line: `live`
+ * while still to be logged at the next turn. */
+export function EditsNote({ edits, live }: { edits: string[]; live?: boolean }) {
+  return (
+    <p className={cn("flex gap-2 text-xs text-muted", live && "italic")} aria-label={live ? "Your changes so far" : "Your changes"}>
+      <PencilLine size={13} className="mt-0.5 shrink-0" />
+      <span>You changed · {edits.join(" · ")}</span>
+    </p>
   );
 }
