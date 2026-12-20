@@ -1,6 +1,7 @@
 import { OutputInsights } from "@/features/llm/components/OutputInsights";
 import { useState } from "react";
 import { EyeOff, ImageOff, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
+import { remixFixes } from "@/features/generate/lib/generateDraft";
 import { cellTitle, failureLabel, isHiddenSlot, resultGrid, resultSlots, shownSlot, slotKey, slotWhy, stepIndex, type ResultSlot } from "@/features/generate/lib/batches";
 import { useRetryRequest } from "@/features/generate/hooks/useBatchActions";
 import type { Batch, GenRequest } from "@/features/generate/lib/generate";
@@ -161,7 +162,7 @@ function PanelResults({
         <SlotCell batch={batch} s={s} ratio={ratio} onChanged={onChanged} />
       </div>
       {s.kind === "image" && s.out.in_library && !s.out.hidden && (
-        <OutputInsights key={s.out.image_id} id={s.out.image_id} />
+        <OutputInsights key={s.out.image_id} id={s.out.image_id} fixes={batchFixes(batch)} />
       )}
       {many && (
         <div className="mt-2 flex flex-wrap justify-center gap-1.5" role="tablist" aria-label="Images in this batch">
@@ -236,4 +237,10 @@ function NoImageMark({
       ) : null}
     </span>
   );
+}
+
+/** The LLM fixes the batch's remix tried, if it was one. */
+function batchFixes(batch: Batch) {
+  const remix = batch.inputs.composer?.remix;
+  return remixFixes(remix && typeof remix === "object" ? (remix as { fixes?: unknown }).fixes : null);
 }

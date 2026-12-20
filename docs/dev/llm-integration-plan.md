@@ -282,12 +282,16 @@ A Describe line at the top of Generate's Prompt card.
    - Still to do: show such a stale result as outdated, with "Ask again", instead of hiding it.
 3. **Adherence port and the "tagger can't see" mark:** the pure win above, with a mirrored fixture.
 4. **Feedback UI** in the chosen variant; drop the other variants and the chip. e2e tests against the fake (`packages/e2e`, `docs/dev/e2e-scenarios.md`).
-5. **Fixes into Generate:** "Remix with fixes" applies the add, remove and weight edits to the remix document (`promptEdit.bumpWeight` for weights) and lists them in the "Remixing an image" strip.
-6. **Describe box:**
+5. **Fixes into Generate** (done 2026-12-20; the user decides at each step, nothing generates on its own):
+   - The Feedback tab's "Try in the prompt" rows each get a tick; **Remix with N fixes** opens Generate on the image's own workflow (else the built-in), on the same seed where that repeats the image, so the fixes are the only change. A fix on a tag the editable prompt doesn't hold (a preset's, a block's) is left out with a toast.
+   - The remix strip lists the fixes tried. They ride in the batch's composer (`remix.fixes`), so each output knows them.
+   - Each output then says per fix "Took", "Didn't take" or "Not known yet": an add or a stronger weight by the output's AI tags and its LLM check; a removal, a weaker weight or a negative tag by its AI tags alone (once unprompted, the check isn't asked about it). The user picks what to keep.
+6. **`drawn:` search** (done 2026-12-20): a tag in the picture, the AI tag or a prompted tag an LLM check called there after all (not "partly", not framing: `strengths.UNJUDGED`). Kept in `llm_seen`, rebuilt in the same transaction as the check it comes from; the `llm_seen` migration fills it from checks kept before. A bare search already finds a prompted tag through its prompt tag; `drawn:` narrows that to where it was drawn. Clothing and objects are where "there after all" is right about 94% of the time; poses and settings less (Evaluation). A redrawn file keeps its rows until it is checked again.
+7. **Describe box:**
    - Use `Input` from the design system.
    - Keep the last proposals per draft.
    - Add a shortcut entry and e2e tests.
-7. **Auto-check of Generate outputs** (in the POC): move its waiting list into the `llm_feedback` table so a restart doesn't drop it; the LLM settings row also takes the connection (step 0).
+8. **Auto-check of Generate outputs** (in the POC): move its waiting list into the `llm_feedback` table so a restart doesn't drop it; the LLM settings row also takes the connection (step 0).
 
 Constraints that hold throughout:
 

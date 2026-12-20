@@ -69,9 +69,14 @@ export type GenerateForm = {
   /** A typed batch name; null keeps the auto name. */
   name: string | null;
   /** The image this draft remixes (shown above the layers until cleared);
-   * `seed` is the image's when the remix kept it. */
-  remix: { image: string; seed: number | null } | null;
+   * `seed` is the image's when the remix kept it; `fixes`, the LLM's prompt
+   * fixes the user chose to try, as applied. */
+  remix: { image: string; seed: number | null; fixes?: RemixFix[] } | null;
 };
+
+/** A prompt fix applied to a remix: kept with its batch, so each output can
+ * say whether it took. */
+export type RemixFix = { tag: string; op: "add" | "remove" | "weight_up" | "weight_down"; where: "positive" | "negative" };
 
 export const DEFAULT_BLOCKS: Block[] = [{ kind: "prefix" }, { kind: "character" }, { kind: "prompt" }, { kind: "style" }];
 
@@ -252,5 +257,8 @@ function composerState(f: GenerateForm): Record<string, unknown> {
     // their place among the rest, so Edit and queue brings them back off.
     lorasOff: f.loras.flatMap(({ name, strength, off }, at) => (off ? [{ name, strength, at }] : [])),
     loraOff: f.loraOff,
+    // The image remixed and the fixes tried on it: what the outputs' checks
+    // are held against.
+    ...(f.remix?.fixes?.length ? { remix: { image: f.remix.image, fixes: f.remix.fixes } } : {}),
   };
 }

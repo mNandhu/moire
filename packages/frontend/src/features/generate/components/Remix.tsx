@@ -1,13 +1,14 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import { useThumbUrl } from "@/features/images/lib/queries";
 import { imageHref } from "@/features/images/lib/imageFilter";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { Shuffle, Wand2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Minus, Plus, Shuffle, Wand2, X } from "lucide-react";
 import { Badge, Button, Picker, type PickerOption } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { fetchRemix, remixKey, useGenerators, type Generator, type RemixInfo } from "@/features/generate/lib/generate";
-import type { GenerateForm } from "@/features/generate/lib/generateForm";
+import { fetchRemix, remixKey, useGenerators, useRemix, type Generator, type RemixInfo } from "@/features/generate/lib/generate";
+import type { GenerateForm, RemixFix } from "@/features/generate/lib/generateForm";
+import { formatTag } from "@/features/tags/lib/tags";
 import { loadDraft, saveDraft } from "@/features/generate/lib/generateDraft";
 import { formFromRemix, type SeedChoice } from "@/features/generate/lib/remixForm";
 import { generatorFor, InGenerateBadge } from "./InGenerate";
@@ -30,6 +31,34 @@ function useRemixWorkflow(info: RemixInfo) {
   const gen = ran ?? sameVersion ?? (w?.family ? generatorFor(generators, { family: w.family }) : undefined);
   return { generators, gen, exact: !!gen && (gen === ran || gen === sameVersion) };
 }
+
+/** Starts a remix of `imageId` on its own workflow (else the built-in) from
+ * outside the Remix button, with `edit` applied to the draft first: the same
+ * seed where that repeats the image, so the edit is the only change. `null`
+ * until the image's workflow is known. */
+export function useStartRemix(imageId: string) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { data: info } = useRemix(imageId);
+  const { generators, gen, exact } = useRemixWorkflow(info ?? EMPTY_INFO);
+  const builtin = generators?.find((g) => g.kind === "builtin");
+  const target = gen?.ready ? gen : builtin;
+  if (!info || !target) return null;
+  const own = target === gen;
+  return async (edit: (f: GenerateForm) => GenerateForm) => {
+    try {
+      const doc = await qc.fetchQuery({ queryKey: remixKey(imageId, true), queryFn: () => fetchRemix(imageId) });
+      const form = edit(formFromRemix(doc, target, own && exact ? "same" : "new", loadDraft(), own));
+      saveDraft(form);
+      navigate("/generate", { state: { remixForm: form } satisfies RemixState });
+    } catch (e) {
+      toast.push(e instanceof Error ? e.message : "Couldn't read this image", "error");
+    }
+  };
+}
+
+const EMPTY_INFO: RemixInfo = { image_id: "", source: "", workflow: null, seed: null, batch: null };
 
 /** The viewer's Workflow line: the workflow's name, In Generate, and Use /
  * Set up this workflow. */
@@ -182,9 +211,38 @@ export function RemixStrip({
       <Link to={to} className="text-sm text-brand-300 hover:text-brand-200">
         Open it
       </Link>
+      {remix.fixes?.length ? <RemixFixes fixes={remix.fixes} /> : null}
       <Button size="sm" variant="ghost" className="ml-auto" onClick={onClear}>
         <X size={14} /> Clear
       </Button>
     </div>
+  );
+}
+
+export const FIX_ICON: Record<RemixFix["op"], { icon: React.ReactNode; label: string }> = {
+  add: { icon: <Plus size={11} />, label: "Added" },
+  remove: { icon: <Minus size={11} />, label: "Removed" },
+  weight_up: { icon: <ArrowUp size={11} />, label: "Stronger" },
+  weight_down: { icon: <ArrowDown size={11} />, label: "Weaker" },
+};
+
+/** The LLM's fixes the user chose to try in this remix, as applied. */
+function RemixFixes({ fixes }: { fixes: RemixFix[] }) {
+  return (
+    <ul aria-label="Fixes tried" className="flex min-w-0 flex-wrap items-center gap-1">
+      {fixes.map((f) => (
+        <li
+          key={`${f.where}:${f.tag}`}
+          aria-label={`${FIX_ICON[f.op].label}${f.where === "negative" ? " in the negative" : ""}: ${formatTag(f.tag)}`}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs",
+            f.where === "negative" ? "bg-red-950/50 text-red-200" : "bg-raised text-neutral-100",
+          )}
+        >
+          {FIX_ICON[f.op].icon}
+          {formatTag(f.tag)}
+        </li>
+      ))}
+    </ul>
   );
 }

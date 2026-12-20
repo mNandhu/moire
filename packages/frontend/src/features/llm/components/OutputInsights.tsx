@@ -1,14 +1,19 @@
 import { useContext, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { fetchImage, imageDocKey } from "@/features/images/lib/imageApi";
+import type { RemixFix } from "@/features/generate/lib/generateForm";
+import { FIX_ICON } from "@/features/generate/components/Remix";
+import { formatTag, isAiTag } from "@/features/tags/lib/tags";
 import { ImagePlus, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { errorText } from "@/lib/api";
 import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import { useFeedback, useFeedbackRun, usePendingCheck, type Feedback } from "../lib/llmApi";
-import { correction } from "../lib/corrections";
+import { correction, fixOutcome } from "../lib/corrections";
 import { AssistantContext } from "./AssistantProvider";
 import { Results, suggestedRemoval } from "./FeedbackPanel";
 
-export function OutputInsights({ id }: { id: string }) {
+export function OutputInsights({ id, fixes = [] }: { id: string; fixes?: RemixFix[] }) {
   const assistant = useContext(AssistantContext);
   if (!assistant?.settings) return null;
   const { attach, reference, settings, form } = assistant;
@@ -20,6 +25,7 @@ export function OutputInsights({ id }: { id: string }) {
           <ImagePlus size={13} /> {reference === id ? "Attached to assistant" : "Use in assistant"}
         </Button>
       )}
+      {fixes.length > 0 && <FixOutcomes id={id} fixes={fixes} />}
       {settings.show_insights && <Insights id={id} auto={settings.check_generated} fixes={settings.suggest_fixes} />}
     </div>
   );
@@ -98,5 +104,27 @@ function Corrections({ feedback }: { feedback: Feedback }) {
         );
       })}
     </details>
+  );
+}
+
+/** Whether each fix tried in the remix took in this output: its AI tags, and
+ * its LLM check where it has one. The user decides what to keep. */
+function FixOutcomes({ id, fixes }: { id: string; fixes: RemixFix[] }) {
+  const { data: doc } = useQuery({ queryKey: imageDocKey(id), queryFn: ({ signal }) => fetchImage(id, { signal }) });
+  const { data: fb } = useFeedback(id, true);
+  if (!doc) return null;
+  const ai = new Set(doc.tags.filter(isAiTag));
+  return (
+    <ul aria-label="Fixes tried" className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 px-2">
+      {fixes.map((f) => {
+        const took = doc.has_ai_tags ? fixOutcome(f, ai, fb) : null;
+        return (
+          <li key={`${f.where}:${f.tag}`} className={took === true ? "text-emerald-300" : took === false ? "text-amber-300" : "text-faint"}>
+            {took === true ? "Took" : took === false ? "Didn't take" : "Not known yet"} · {FIX_ICON[f.op].label.toLowerCase()}
+            {f.where === "negative" ? " in the negative" : ""} {formatTag(f.tag)}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

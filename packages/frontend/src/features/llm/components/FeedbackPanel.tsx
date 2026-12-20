@@ -1,8 +1,13 @@
-import React from "react";
-import { ArrowDown, ArrowUp, ChevronDown, Minus, Plus, RotateCcw } from "lucide-react";
+import React, { useState } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, Minus, Plus, RotateCcw, Shuffle } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { useToast } from "@/components/ui/Toasts";
+import { useStartRemix } from "@/features/generate/components/Remix";
+import { applyFixes, type Fix } from "../lib/corrections";
 import { formatTag } from "@/features/tags/lib/tags";
 import { TabActions, TAB_ACTION } from "@/features/images/components/viewer/TabActions";
 import { useFeedback, useFeedbackReady, useFeedbackRun, type Feedback } from "../lib/llmApi";
@@ -126,6 +131,55 @@ function SeenTags({ fb }: { fb: Feedback }) {
   );
 }
 
+/** The model's prompt fixes, each to tick for a remix that tries them. */
+function TryFixes({ fixes, onRemix }: { fixes: Fix[]; onRemix?: (fixes: Fix[]) => void }) {
+  const [off, setOff] = useState<ReadonlySet<number>>(new Set());
+  const picked = fixes.filter((_, i) => !off.has(i));
+  return (
+    <div className="space-y-2">
+      <Section title="Try in the prompt" count={fixes.length}>
+        {fixes.map((f, i) => (
+          <div key={i} className="grid grid-cols-[minmax(0,9.5rem)_1fr] gap-3 px-3 py-1.5 text-sm">
+            <span className="flex min-w-0 items-center gap-1.5">
+              {onRemix && (
+                <Checkbox
+                  checked={!off.has(i)}
+                  onChange={(on) =>
+                    setOff((old) => {
+                      const next = new Set(old);
+                      if (on) next.delete(i);
+                      else next.add(i);
+                      return next;
+                    })
+                  }
+                  aria-label={`Try ${formatTag(f.tag)}`}
+                />
+              )}
+              <Tooltip bubble side="up" content={<div className="text-xs">{FIX[f.op].label}</div>}>
+                <span className={f.op === "remove" ? "text-red-300" : "text-brand-300"} aria-label={FIX[f.op].label}>
+                  {FIX[f.op].icon}
+                </span>
+              </Tooltip>
+              <span className={cn("truncate", f.status === "library" ? "text-amber-200" : "text-neutral-100")}>
+                {formatTag(f.tag)}
+              </span>
+              {f.where === "negative" && (
+                <span className="shrink-0 rounded bg-red-950/60 px-1 text-2xs text-red-300">negative</span>
+              )}
+            </span>
+            <span className="text-muted">{f.why}</span>
+          </div>
+        ))}
+      </Section>
+      {onRemix && (
+        <Button size="sm" variant="primary" disabled={!picked.length} onClick={() => onRemix(picked)}>
+          <Shuffle size={13} /> {picked.length === 1 ? "Remix with 1 fix" : `Remix with ${picked.length} fixes`}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 const FIX = {
   add: { icon: <Plus size={12} />, label: "Add" },
   remove: { icon: <Minus size={12} />, label: "Remove" },
@@ -133,7 +187,16 @@ const FIX = {
   weight_down: { icon: <ArrowDown size={12} />, label: "Weaker" },
 };
 
-export function Results({ fb, inline = false }: { fb: Feedback; inline?: boolean }) {
+export function Results({
+  fb,
+  inline = false,
+  onRemix,
+}: {
+  fb: Feedback;
+  inline?: boolean;
+  /** Remixes the image with the fixes picked; none: the fixes are a list. */
+  onRemix?: (fixes: Fix[]) => void;
+}) {
   const model = fb.model.split("/").pop()?.split("-").slice(0, 2).join(" ") ?? "the LLM";
   const of = (v: string) => fb.missed.filter((m) => m.verdict === v && !suggestedRemoval(fb, m.tag));
   const removals = fb.missed.filter((m) => suggestedRemoval(fb, m.tag));
@@ -170,28 +233,7 @@ export function Results({ fb, inline = false }: { fb: Feedback; inline?: boolean
           ))}
         </Section>
       )}
-      {!inline && fb.fixes.length > 0 && (
-        <Section title="Try in the prompt" count={fb.fixes.length}>
-          {fb.fixes.map((f, i) => (
-            <div key={i} className="grid grid-cols-[minmax(0,9.5rem)_1fr] gap-3 px-3 py-1.5 text-sm">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <Tooltip bubble side="up" content={<div className="text-xs">{FIX[f.op].label}</div>}>
-                  <span className={f.op === "remove" ? "text-red-300" : "text-brand-300"} aria-label={FIX[f.op].label}>
-                    {FIX[f.op].icon}
-                  </span>
-                </Tooltip>
-                <span className={cn("truncate", f.status === "library" ? "text-amber-200" : "text-neutral-100")}>
-                  {formatTag(f.tag)}
-                </span>
-                {f.where === "negative" && (
-                  <span className="shrink-0 rounded bg-red-950/60 px-1 text-2xs text-red-300">negative</span>
-                )}
-              </span>
-              <span className="text-muted">{f.why}</span>
-            </div>
-          ))}
-        </Section>
-      )}
+      {!inline && fb.fixes.length > 0 && <TryFixes fixes={fb.fixes} onRemix={onRemix} />}
       {found.length > 0 && (
         <Section title="Tagger missed" dot="bg-emerald-400" count={found.length}>
           {found.map((m) => (
@@ -242,7 +284,22 @@ export function FeedbackPanel({ imageId }: { imageId: string }) {
   const ready = useFeedbackReady();
   const { data: fb } = useFeedback(imageId, ready);
   const { start, busy, error } = useFeedbackRun(imageId);
+  const startRemix = useStartRemix(imageId);
+  const toast = useToast();
   if (!ready) return null;
+  // The user picks which fixes to try and queues the remix themselves.
+  const remix =
+    startRemix &&
+    ((fixes: Fix[]) => {
+      let skipped: Fix[] = [];
+      void startRemix((form) => {
+        const out = applyFixes(form, fixes);
+        skipped = out.skipped;
+        return out.form;
+      }).then(() => {
+        if (skipped.length) toast.push(`Not in this prompt to change: ${skipped.map((f) => formatTag(f.tag)).join(", ")}`);
+      });
+    });
   return (
     <>
       {(fb || error) && !busy && (
@@ -258,7 +315,7 @@ export function FeedbackPanel({ imageId }: { imageId: string }) {
       {busy ? (
         <Pending />
       ) : (
-        fb && <Results fb={fb} />
+        fb && <Results fb={fb} onRemix={remix ?? undefined} />
       )}
     </>
   );

@@ -6,7 +6,7 @@ import { unescapeParens } from "@/features/tags/lib/tags";
  */
 import { compose } from "./compose";
 import type { StyleLora } from "./generate";
-import { DEFAULT_BLOCKS, DEFAULT_FORM, type Block, type COMPOSER_KEYS, type GenerateForm, type PresetRef } from "./generateForm";
+import { DEFAULT_BLOCKS, DEFAULT_FORM, type Block, type COMPOSER_KEYS, type GenerateForm, type PresetRef, type RemixFix } from "./generateForm";
 import { MAX_CHARACTERS, PER_REQUEST_MAX } from "./generationLimits";
 import { keepPicked, validOutfits } from "@/features/characters/lib/outfit";
 import { isStr, samplingOf } from "./sampling";
@@ -181,7 +181,8 @@ export function loadDraft(storage: Pick<Storage, "getItem"> | null = safeStorage
     out.loraOff = keepLoraOff(d.loraOff, out.characters);
     const rx = d.remix;
     if (rx && typeof rx === "object" && isStr(rx.image) && (rx.seed === null || Number.isInteger(rx.seed))) {
-      out.remix = { image: rx.image, seed: rx.seed };
+      const fixes = remixFixes(rx.fixes);
+      out.remix = { image: rx.image, seed: rx.seed, ...(fixes.length ? { fixes } : {}) };
     }
     const seed = d.seed;
     if (seed && (seed.mode === "random" || seed.mode === "fixed") && (seed.value === null || typeof seed.value === "number")) {
@@ -207,4 +208,17 @@ function safeStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+const FIX_OPS = new Set(["add", "remove", "weight_up", "weight_down"]);
+
+/** A remix's applied fixes from stored data (a draft or a batch's composer);
+ * malformed entries dropped. Pure. */
+export function remixFixes(v: unknown): RemixFix[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((f) =>
+    f && typeof f === "object" && isStr(f.tag) && FIX_OPS.has(f.op) && (f.where === "positive" || f.where === "negative")
+      ? [{ tag: f.tag, op: f.op, where: f.where }]
+      : [],
+  );
 }
