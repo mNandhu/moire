@@ -442,7 +442,9 @@ class GenerationManager:
         if fetch and lib and s.get("download_outputs", True):
             await fetch_missing(self.client, lib, fetch)
         try:
-            await llm_auto.queue([i for i in ids if i], all_outputs=every)
+            await llm_auto.queue(
+                ids, last=await llm_auto.batch_last(request_id), all_outputs=every
+            )
         except Exception:  # an LLM check never holds up Generate
             log.warning("Couldn't queue LLM checks", exc_info=True)
 

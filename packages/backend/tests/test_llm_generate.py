@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from moire.services.llm import auto, client, writer
+from moire.services.llm import client, writer
 
 
 @pytest.mark.asyncio
@@ -54,34 +54,6 @@ async def test_reference_never_silently_downgrades(monkeypatch):
         await writer.visual_context("missing", True)
     with pytest.raises(client.LlmError):
         await writer.visual_context("missing", False)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "all_images, conversation", [(False, False), (True, False), (False, True)]
-)
-async def test_queue_tracks_active_checks(monkeypatch, all_images, conversation):
-    monkeypatch.setattr(auto, "_waiting", {})
-    monkeypatch.setattr(auto, "_task", None)
-    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
-    monkeypatch.setattr(
-        auto,
-        "get_settings",
-        AsyncMock(return_value={"check_generated": True, "check_all": all_images}),
-    )
-    monkeypatch.setattr(auto, "_ready", AsyncMock(return_value=True))
-    monkeypatch.setattr(auto.feedback, "cached", AsyncMock(return_value=None))
-    seen = []
-
-    async def run(image_id):
-        assert auto.pending(image_id)
-        seen.append(image_id)
-
-    monkeypatch.setattr(auto.feedback, "run", run)
-    await auto.queue(["a", "b"], all_outputs=conversation)
-    await auto._task
-    assert seen == (["a", "b"] if all_images or conversation else ["b"])
-    assert not auto.waiting()
 
 
 @pytest.mark.asyncio

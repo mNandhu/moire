@@ -1,4 +1,5 @@
-"""LLM features (POC): connection status, image feedback, prompt writing."""
+"""LLM features: the connection, image checks (by hand and in the
+background), prompt writing and editing, checkpoint strengths."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ import logging
 
 import httpx
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, create_model
 
 from ..services.llm import auto, client, connection, feedback, strengths, writer
 
@@ -138,19 +139,20 @@ async def get_settings() -> dict:
     return await auto.get_settings()
 
 
-class SettingsBody(BaseModel):
-    check_generated: bool = False
-    show_insights: bool = True
-    attach_latest: bool = False
-    suggest_fixes: bool = True
-    check_all: bool = False
-    #: For the connection in use; None keeps what it was.
-    use_taste: bool | None = None
+# One optional field per setting in auto.DEFAULTS, so a new one is taken
+# here without a second edit. ``use_taste`` is for the connection in use.
+# A field left out keeps what it was.
+SettingsBody = create_model(
+    "SettingsBody",
+    **{key: (bool | None, None) for key in auto.DEFAULTS},
+    use_taste=(bool | None, None),
+)
 
 
 @router.put("/settings")
-async def put_settings(body: SettingsBody) -> dict:
-    return await auto.put_settings(body.model_dump())
+async def put_settings(body: SettingsBody) -> dict:  # type: ignore[valid-type]
+    patch = body.model_dump(exclude_none=True)  # type: ignore[attr-defined]
+    return await auto.put_settings(patch)
 
 
 def _fail(e: Exception) -> HTTPException:
@@ -176,19 +178,21 @@ async def run_feedback(image_id: str) -> dict:
         raise _fail(e) from e
     if got is None:
         raise HTTPException(404, "Image not found")
+    await auto.forget(image_id)
     return got
 
 
 @router.get("/pending/{image_id:path}")
 async def pending(image_id: str) -> dict:
-    return {"pending": auto.pending(image_id), "failed": auto.failed(image_id)}
+    """Whether the image's background check is waiting, or why it failed."""
+    return await auto.state(image_id)
 
 
 @router.post("/pending/{image_id:path}")
 async def ask_check(image_id: str) -> dict:
     """Queue the image's check, whatever the auto-check setting."""
     await auto.ask(image_id)
-    return {"pending": auto.pending(image_id), "failed": auto.failed(image_id)}
+    return await auto.state(image_id)
 
 
 class WriteBody(BaseModel):

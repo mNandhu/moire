@@ -18,6 +18,10 @@ more images are checked. How far they hold was measured with planted tags:
 "not there" is right about 96% of the time; "there after all" is wrongly
 given to about 6% of absent clothing tags, 20 to 30% of looks, poses and
 settings, and half of framing tags, which are left out (``UNJUDGED``).
+A check is read whether or not it still matches its image (a re-tag or a
+new prompt since makes it outdated), as the search's `drawn:` term reads
+``llm_seen``: accepted, since the picture it judged is mostly unchanged and
+an outdated verdict is one of many.
 
 Measured on the author's library (``bench/llm/strengths_eval.py``, notes in
 ``docs/dev/llm-integration-plan.md``): fitted on a checkpoint's earlier

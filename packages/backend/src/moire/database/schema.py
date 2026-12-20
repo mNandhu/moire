@@ -607,6 +607,33 @@ llm_seen = sa.Table(
     sa.Column("tag", sa.Text, primary_key=True),
 )
 
+# Background LLM checks (services/llm/auto.py): an image waiting for its
+# check, or why its last one failed. Kept across restarts. No foreign key:
+# Generate queues an output's id before the scan creates its row.
+llm_checks = sa.Table(
+    "llm_checks",
+    metadata,
+    sa.Column("image_id", _BINARY, primary_key=True),
+    # "waiting" or "failed".
+    sa.Column("state", sa.Text, nullable=False, server_default="waiting"),
+    sa.Column("reason", sa.Text, nullable=True),
+    # Order of work.
+    sa.Column("queued_at", sa.Float, nullable=False),
+    # Start of the current wait (queued, or resumed at startup): the wait
+    # for the image's row counts from here.
+    sa.Column("since", sa.Float, nullable=False),
+    # Waiting past this fails the check.
+    sa.Column("until", sa.Float, nullable=False),
+    # When the image was first seen with its thumbnail and no AI tags: the
+    # wait for its tags counts from here.
+    sa.Column("thumb_at", sa.Float, nullable=True),
+    # Backoff after the server was unreachable or busy: not tried before.
+    sa.Column("next_at", sa.Float, nullable=False, server_default="0"),
+    sa.Column("tries", sa.Integer, nullable=False, server_default="0"),
+    # When it failed, for pruning.
+    sa.Column("ended_at", sa.Float, nullable=True),
+)
+
 
 # --- Indexes ------------------------------------------------------------------
 # The search's `drawn:` term looks a tag up.

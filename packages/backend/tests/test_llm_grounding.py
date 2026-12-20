@@ -319,13 +319,13 @@ async def test_taste_is_kept_apart_for_hosted_and_local_models(temp_db, monkeypa
     # A hosted provider starts off: the profile isn't sent unless asked.
     hosted["now"] = True
     assert (await auto.get_settings())["use_taste"] is False
-    await auto.put_settings({"use_taste": True, "show_insights": False})
+    await auto.put_settings({"use_taste": True, "check_all": True})
     assert (await auto.get_settings())["use_taste"] is True
     hosted["now"] = False
     got = await auto.get_settings()
-    assert got["use_taste"] is False and got["show_insights"] is False
+    assert got["use_taste"] is False and got["check_all"] is True
     # Leaving it out keeps it.
-    await auto.put_settings({"show_insights": True})
+    await auto.put_settings({"check_all": False})
     assert (await auto.get_settings())["use_taste"] is False
 
 

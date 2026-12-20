@@ -65,6 +65,11 @@ async def start() -> None:
         await llm_connection.load()
     except Exception:
         logger.exception("Failed to load the LLM connection")
+    # Background LLM checks left waiting when the process last stopped.
+    try:
+        await llm_auto.start()
+    except Exception:
+        logger.exception("Failed to resume the LLM checks")
     await _start_ai()
     await _start_watchers()
     # ComfyUI generation: reconnects and reconciles unfinished requests in the
@@ -140,8 +145,9 @@ async def stop() -> None:
     # Joins each watcher thread and waits on the watcher process: off the loop.
     await anyio.to_thread.run_sync(library_watch.stop_all)  # type: ignore[attr-defined]
     await update_checker.stop()
-    await llm_auto.stop()
+    # Generate first: a request it finalizes queues a check.
     await get_generation_manager().stop()
+    await llm_auto.stop()
     await get_ai_job_manager().stop()
     await get_tagger_manager().stop()
     # Reprojection's worker process (a run still going finishes in-thread).

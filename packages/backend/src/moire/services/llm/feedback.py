@@ -131,11 +131,7 @@ def _pairs(raw: Any) -> list[tuple[str, float]]:
 def _skip(tag: str, boiler) -> bool:
     """Quality and source words, artists, embeddings and literal-paren
     leftovers: nothing to look for in the picture."""
-    return (
-        boiler(tag)
-        or tag.startswith(("artist:", "embedding:", "(", "<", "year_"))
-        or ":" in tag
-    )
+    return boiler(tag) or tag.startswith(("(", "<", "year_")) or ":" in tag
 
 
 def _split(
@@ -410,7 +406,36 @@ def shaped(out: dict[str, Any], missed: list[str]) -> dict[str, Any]:
     }
 
 
+_running: dict[str, asyncio.Task] = {}
+
+
+def running(image_id: str) -> bool:
+    """Whether a check of the image is under way."""
+    return image_id in _running
+
+
 async def run(image_id: str) -> dict[str, Any] | None:
+    """Check the image, and keep the result. One check per image at a time:
+    a second caller (the background worker, a second click) waits for the
+    one under way rather than asking the model again. ``None``: no such
+    image (or the sensitivity filter hides it)."""
+    if client.config() is None:
+        raise client.NotSetUp()
+    doc = await find_image(image_id, [])
+    if doc is None:
+        return None
+    key = doc["_id"]
+    task = _running.get(key)
+    if task is None:
+        task = asyncio.create_task(_run(key))
+        _running[key] = task
+        task.add_done_callback(lambda _t: _running.pop(key, None))
+    # Shielded: a caller that goes away (a closed request) doesn't cancel
+    # the check for the others.
+    return await asyncio.shield(task)
+
+
+async def _run(image_id: str) -> dict[str, Any] | None:
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
