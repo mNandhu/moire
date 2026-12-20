@@ -10,6 +10,7 @@ from ...database import schema as t
 from ...database.db import async_conn
 from ..characters import pages
 from ..images import visibility
+from ..tags import sensitivity_filter
 from . import client
 
 SCHEMA = {
@@ -115,11 +116,12 @@ async def recommend(
             continue
         selected = cast.copy()
         selected[slot - 1 : slot] = [tag]
+        reason = str(pick.get("reason") or "")[:240]
         results.append(
             {
                 "changes": changes,
                 "characters": selected,
-                "reason": str(pick.get("reason") or "")[:240],
+                "reason": reason if sensitivity_filter.text_allowed(reason) else "",
             }
         )
         if len(results) == variants:

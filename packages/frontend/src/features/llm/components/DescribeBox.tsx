@@ -7,7 +7,7 @@ import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { formatTag } from "@/features/tags/lib/tags";
+import { formatTag, formatWeight } from "@/features/tags/lib/tags";
 import { useThumbUrl } from "@/features/images/lib/queries";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
 import { setCharacters } from "@/features/generate/lib/composerEdits";
@@ -30,7 +30,12 @@ const STATUS_TIP: Record<Exclude<Term["status"], "known">, string> = {
 };
 
 function TermChip({ t }: { t: Term }) {
-  const body = <span className={STATUS_CLS[t.status]}>{formatTag(t.tag)}</span>;
+  const body = (
+    <span className={STATUS_CLS[t.status]}>
+      {formatTag(t.tag)}
+      {t.weight !== undefined && t.weight !== 1 && <span className="text-faint">:{formatWeight(t.weight)}</span>}
+    </span>
+  );
   if (t.status === "known") return body;
   return (
     <Tooltip

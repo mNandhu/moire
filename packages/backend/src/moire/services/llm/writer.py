@@ -27,7 +27,7 @@ from ..library import storage_fs
 from ..tags.image_tags import find_image
 from ..tags.kinds import is_manual, is_prompt
 from ..tags import sensitivity as tag_sensitivity, sensitivity_filter
-from .vocab import MIN_POSTS, Grounding, grounding
+from .vocab import MIN_POSTS, Grounding, grounding, prompt_pieces
 
 log = logging.getLogger(__name__)
 
@@ -39,19 +39,18 @@ RULES = """You write Stable Diffusion prompts for anime checkpoints (Illustrious
 - Adult requests are fine; write them as plainly as any other.
 - Characters: use search_characters to find one the request names or hints at, and character_look for their appearance. Select a character (select_characters, optional) ONLY when they should appear in the image; a selected character's name and identity tags then stay out of the prompt.
 - "In X's colours / palette / style" means borrowing colours, not drawing X: look X up, then turn their hair and eye colours into scene tags (green_theme, green_background, white_flower, green_light...). Don't select X and don't add X's name.
-- When you are done looking things up, reply with JSON only: {"title": "...", "prompt": "tag, tag, ...", "negative": "tag, tag, ..."}"""
+- When you are done looking things up, reply with JSON only: {"title": "...", "prompt": "tag, tag, ..."}"""
 
 SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["title", "prompt", "negative"],
+    "required": ["title", "prompt"],
     "properties": {
         "title": {"type": "string", "maxLength": 60},
         "prompt": {"type": "string", "maxLength": 1400},
-        "negative": {"type": "string", "maxLength": 400},
     },
 }
-HINT = '{"title": "...", "prompt": "tag, tag, ...", "negative": "tag, tag, ..."}'
+HINT = '{"title": "...", "prompt": "tag, tag, ..."}'
 
 
 def _taste(g: Grounding) -> dict[str, list[str]]:
@@ -215,16 +214,16 @@ async def _one(
     new = [k for k in session.selected if k not in picked]
     drop = await _identity(session, session.selected)
     terms, dropped, seen, hidden = [], [], set(), 0
-    for raw in str(out.get("prompt", "")).split(","):
-        raw = raw.strip()
-        if not raw:
+    for name, kind, weight in prompt_pieces(str(out.get("prompt", ""))):
+        if g.boilerplate(name):
+            dropped.append(name)
             continue
-        if g.boilerplate(raw):
-            dropped.append(raw)
-            continue
-        st = g.status(raw)
+        # A sentence is never a tag: shown struck out, as an unknown term.
+        st = g.status(name) if kind == "tag" else {"tag": name, "status": "unknown"}
         # Above the sensitivity filter: never shown, never sent on.
-        if not all(sensitivity_filter.allowed(x) for x in st["tag"].split(", ")):
+        if not sensitivity_filter.text_allowed(name) or not all(
+            sensitivity_filter.allowed(x) for x in st["tag"].split(", ")
+        ):
             hidden += 1
             continue
         # The Character layer adds a selected character's name and look.
@@ -233,6 +232,8 @@ async def _one(
         if st["tag"] in seen:
             continue
         seen.add(st["tag"])
+        if weight != 1:
+            st = {**st, "weight": weight}
         r = render(st["tag"]) if render else None
         if r:
             st = {
@@ -243,11 +244,10 @@ async def _one(
                 },
             }
         terms.append(st)
-    negative = [s.strip() for s in str(out.get("negative", "")).split(",") if s.strip()]
+    title = str(out.get("title") or "")[:60]
     return {
-        "title": out.get("title", ""),
+        "title": title if sensitivity_filter.text_allowed(title) else "",
         "terms": terms,
-        "negative": negative,
         "dropped": dropped,
         "hidden": hidden,
         "characters": new,
@@ -325,8 +325,8 @@ async def write(
     started = time.time()
     n = max(1, min(4, variants))
     temps = [0.7] if n == 1 else [0.9] * n
-    results = await asyncio.gather(
-        *(_one(cfg, g, system, content, t, picked, render) for t in temps)
+    results = await _some(
+        [_one(cfg, g, system, content, t, picked, render) for t in temps]
     )
     return {
         "model": cap["model"],
@@ -335,6 +335,21 @@ async def write(
         "variants": results,
         "taste": taste,
     }
+
+
+async def _some(calls: list) -> list:
+    """Each variant that came back, a failed one left out; the first
+    failure when none did."""
+    got = await asyncio.gather(*calls, return_exceptions=True)
+    for r in got:
+        if isinstance(r, BaseException) and not isinstance(r, Exception):
+            raise r  # cancelled: never swallowed
+    ok = [r for r in got if not isinstance(r, BaseException)]
+    if not ok:
+        raise got[0]
+    if len(ok) < len(got):
+        log.warning("%d of %d variants failed", len(got) - len(ok), len(got))
+    return ok
 
 
 def tag_options(g: Grounding, queries: list[str]) -> str:
@@ -542,6 +557,8 @@ async def edit(
             g,
         )
         reason = str(out.get("reason") or "")[:400]
+        if not sensitivity_filter.text_allowed(reason):
+            reason = ""
         if not reason and (queries or reference_id) and changes:
             for change in changes:
                 before, after = change["before"], change["after"]
@@ -565,7 +582,7 @@ async def edit(
             "reason": reason,
         }
 
-    proposals = await asyncio.gather(*(proposal() for _ in range(variants)))
+    proposals = await _some([proposal() for _ in range(variants)])
     request = next((p for p in proposals if "slot" in p), None)
     if request:
         proposals = await recommend(
@@ -605,7 +622,9 @@ def validated_changes(
 
         # Gemma sometimes appends several tags to an existing one. A repeated
         # source anywhere in the bundle means keep it (including its weight).
-        parts = [g.status(raw.strip()) for raw in after.split(",") if raw.strip()]
+        parts = [
+            g.status(name) for name, kind, _ in prompt_pieces(after) if kind == "tag"
+        ]
         keep = any(part["tag"] == before for part in parts)
         for index, part in enumerate(parts):
             tag = part["tag"]

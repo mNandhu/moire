@@ -12,8 +12,8 @@ can't place is marked unknown, never swapped for a lookalike.
 
 from __future__ import annotations
 
+import dataclasses
 import re
-import time
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -23,7 +23,14 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.db import async_conn
 from ..images import visibility as image_visibility
-from ..tags import canon, categories as tag_categories, danbooru, sensitivity_filter
+from ..metadata.prompt_parse import parse_prompt
+from ..tags import (
+    canon,
+    categories as tag_categories,
+    danbooru,
+    index as tag_index,
+    sensitivity_filter,
+)
 from ..tags.names import canonical_name
 from ..tags.settings import get_tag_settings
 
@@ -61,6 +68,23 @@ class Grounding:
         return {"tag": tag, "status": "unknown"}
 
 
+def prompt_pieces(text: str) -> list[tuple[str, str, float]]:
+    """``(name, kind, weight)`` for each piece of prompt text an LLM wrote,
+    read the way Generate reads its own prompts (ComfyUI's escapes):
+    ``(red_dress:1.2)`` is red_dress at 1.2 and ``hu_tao_\\(genshin_impact\\)``
+    keeps its qualifier. Kind is ``tag`` or ``prose``; lora tokens and
+    leaked settings are left out. Pure."""
+    return [
+        (
+            canonical_name(p.text) if p.kind == "tag" else p.text,
+            p.kind,
+            p.weight("comfyui"),
+        )
+        for p in parse_prompt(text, "comfyui")
+        if p.kind in ("tag", "prose") and p.text
+    ]
+
+
 def _norm(s: str) -> str:
     return re.sub(r"[\s_]+", " ", s.strip().lower())
 
@@ -80,16 +104,22 @@ def boilerplate_matcher(entries: list[str]):
     return lambda tag: norm(tag) in exact or any(g.match(norm(tag)) for g in globs)
 
 
-_cache: tuple[float, Any, Grounding] | None = None
-
-
 async def grounding() -> Grounding:
-    global _cache
+    """The tag lists a term is checked against, as a tag view: rebuilt behind
+    tag writes and past the views' TTL while the last one is served. The
+    boilerplate list is read fresh, so a settings change shows at once."""
     # The liked images and the library counts are read inside the
     # sensitivity filter, so a taste profile never carries what it hides.
-    level = sensitivity_filter.max_level()
-    if _cache and _cache[1] == level and time.time() - _cache[0] < 600:
-        return _cache[2]
+    core = await tag_index.cached(
+        "views", ("llm_grounding", sensitivity_filter.max_level()), _build
+    )
+    settings = await get_tag_settings()
+    return dataclasses.replace(
+        core, boilerplate=boilerplate_matcher(settings["boilerplate"])
+    )
+
+
+async def _build() -> Grounding:
     tags = await danbooru.load_present()
     vocab = await tag_categories.load()
     it, im = t.image_tags, t.images
@@ -116,8 +146,7 @@ async def grounding() -> Grounding:
                 )
             )
         ).scalar_one()
-    settings = await get_tag_settings()
-    g = Grounding(
+    return Grounding(
         danbooru=tags,
         tagger=frozenset(vocab.general),
         characters=frozenset(vocab.names),
@@ -125,8 +154,6 @@ async def grounding() -> Grounding:
         liked=liked,
         liked_images=liked_n,
         all_images=all_n,
-        boilerplate=boilerplate_matcher(settings["boilerplate"]),
+        boilerplate=boilerplate_matcher([]),
         resolver=canon.Resolver(tags),
     )
-    _cache = (time.time(), level, g)
-    return g

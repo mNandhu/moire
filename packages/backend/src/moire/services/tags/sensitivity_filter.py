@@ -14,6 +14,7 @@ visibility clause reads it; :func:`load_sync` at startup.
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 from .. import app_settings
@@ -92,6 +93,20 @@ def allowed(tag: str) -> bool:
     """Whether a tag name may be shown: always while the filter is off, else
     when the tag's own level is within the maximum."""
     return _max is None or tag_sensitivity.level_of(tag) <= _max
+
+
+def text_allowed(text: str | None) -> bool:
+    """Whether free text (an LLM's title or note) names no tag the filter
+    hides: every run of one to three words is read as a tag name. Always
+    while the filter is off."""
+    if _max is None or not text:
+        return True
+    words = re.findall(r"[\w'-]+", text.lower())
+    return all(
+        allowed("_".join(words[i : i + n]))
+        for n in (1, 2, 3)
+        for i in range(len(words) - n + 1)
+    )
 
 
 def allowed_keys(by_tag: dict[str, Any]) -> dict[str, Any]:

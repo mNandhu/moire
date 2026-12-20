@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiJson, isNotFound } from "@/lib/api";
-import { toPromptText } from "@/features/tags/lib/tags";
+import { escapeParens, formatWeight } from "@/features/tags/lib/tags";
 
 export type LlmStatus =
   | { configured: false }
@@ -25,11 +25,16 @@ export interface Feedback {
 }
 
 type TermStatus = "known" | "library" | "fixed" | "unknown";
-export interface Term { tag: string; status: TermStatus; from?: string }
+export interface Term {
+  tag: string;
+  status: TermStatus;
+  from?: string;
+  /** The weight the model wrote, when not 1. */
+  weight?: number;
+}
 export interface Written {
   title: string;
   terms: Term[];
-  negative: string[];
   dropped: string[];
   /** Characters the model picked for the Character layer. */
   characters: string[];
@@ -214,8 +219,18 @@ export function useWritePrompt() {
 
 /** A written prompt as text: known terms as they are, fixed ones by what
  * they were read as, unknown ones left out. */
+/** A proposal as Generate prompt text: unknown terms left out, a weight
+ * the model wrote kept. */
 export function termsText(terms: readonly Term[]): string {
-  return toPromptText(terms.filter((t) => t.status !== "unknown").flatMap((t) => t.tag.split(", ")));
+  return terms
+    .filter((t) => t.status !== "unknown")
+    .flatMap((t) =>
+      t.tag.split(", ").map((tag) => {
+        const word = escapeParens(tag);
+        return t.weight === undefined || t.weight === 1 ? word : `(${word}:${formatWeight(t.weight)})`;
+      }),
+    )
+    .join(", ");
 }
 
 export function useEditPrompt() {

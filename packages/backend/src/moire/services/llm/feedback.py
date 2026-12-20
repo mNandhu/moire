@@ -39,8 +39,10 @@ from ...database import schema as t
 from ...database.db import async_conn, async_tx, sync_tx
 from ..characters import attire
 from ..library import storage_fs, thumb_version
+from ..tags import sensitivity_filter
 from ..tags.image_tags import find_image
 from ..tags.kinds import is_prompt
+from ..tags.names import canonical_name
 from . import client
 from .strengths import UNJUDGED
 from .vocab import grounding
@@ -172,6 +174,34 @@ def fingerprint(doc: dict[str, Any]) -> str:
     return hashlib.blake2s(raw.encode(), digest_size=8).hexdigest()
 
 
+def shown(result: dict[str, Any]) -> dict[str, Any]:
+    """A check as the sensitivity filter lets it be shown: a fix naming a
+    hidden tag left out, and free text naming one emptied. Applied when
+    served, not when saved, so the full check is back once the filter is.
+    Pure."""
+    if sensitivity_filter.max_level() is None:
+        return result
+    ok = sensitivity_filter.text_allowed
+    return {
+        **result,
+        "summary": result.get("summary") if ok(result.get("summary")) else "",
+        "missed": [
+            m if ok(m.get("note")) else {**m, "note": ""}
+            for m in result.get("missed") or []
+        ],
+        "unwanted": [
+            u
+            for u in result.get("unwanted") or []
+            if ok(f"{u.get('what')} {u.get('note')}")
+        ],
+        "fixes": [
+            f if ok(f.get("why")) else {**f, "why": ""}
+            for f in result.get("fixes") or []
+            if all(sensitivity_filter.allowed(x) for x in str(f.get("tag")).split(", "))
+        ],
+    }
+
+
 async def cached(image_id: str) -> dict[str, Any] | None:
     """The image's last check, kept across restarts, while it still matches
     the image."""
@@ -188,7 +218,7 @@ async def cached(image_id: str) -> dict[str, Any] | None:
         ).first()
     if row is None or row[0].get("input") != fingerprint(doc):
         return None
-    return row[0]
+    return shown(row[0])
 
 
 def drawn(result: dict[str, Any]) -> list[str]:
@@ -312,14 +342,14 @@ def shaped(out: dict[str, Any], missed: list[str]) -> dict[str, Any]:
     verdict = SCHEMA["properties"]["missed"]["items"]["properties"]["verdict"]["enum"]
     fix = SCHEMA["properties"]["fixes"]["items"]["properties"]
     summary = out.get("summary")
+    verdicts: dict[str, dict[str, str]] = {}
+    for m in _rows(out.get("missed"), {"tag": None, "verdict": verdict, "note": None}):
+        # The model may write a tag spaced (``blue eyes``): read it as stored.
+        tag = canonical_name(m["tag"])
+        if tag in want and tag not in verdicts:
+            verdicts[tag] = {**m, "tag": tag}
     return {
-        "missed": [
-            m
-            for m in _rows(
-                out.get("missed"), {"tag": None, "verdict": verdict, "note": None}
-            )
-            if m["tag"] in want
-        ],
+        "missed": list(verdicts.values()),
         "unwanted": _rows(out.get("unwanted"), {"what": None, "note": None}),
         "fixes": [
             f
@@ -386,4 +416,4 @@ async def run(image_id: str) -> dict[str, Any] | None:
         "matched": matched,
     }
     await _save(result)
-    return result
+    return shown(result)
