@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AlertCircle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, History, Minus, Plus, RotateCcw, Shuffle } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, History, RotateCcw, Shuffle } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -8,61 +8,66 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { useToast } from "@/components/ui/Toasts";
 import { useStartRemix } from "@/features/generate/components/Remix";
 import { applyFixes, type Fix } from "../lib/corrections";
+import { feedbackCounts, modelName, PART_IDS, seenTags, shortModel, verdicts, type PartId } from "../lib/feedback";
+import { FIX_OP } from "../lib/fixOps";
 import { formatTag } from "@/features/tags/lib/tags";
 import { TabActions, TAB_ACTION } from "@/features/images/components/viewer/TabActions";
 import { useFeedback, useFeedbackReady, useFeedbackRun, type Feedback } from "../lib/llmApi";
 
-/** The adherence bar's parts, in reading order. */
-const PARTS = [
-  { id: "tagger", label: "seen by the tagger", bar: "bg-brand-400", dot: "bg-brand-400" },
-  { id: "llm", label: "tagger missed", bar: "bg-emerald-400", dot: "bg-emerald-400" },
-  { id: "partial", label: "partly there", bar: "bg-sky-400", dot: "bg-sky-400" },
-  { id: "absent", label: "missing", bar: "bg-amber-400", dot: "bg-amber-400" },
-] as const;
+/** The adherence bar's parts, in reading order (`PART_IDS`). */
+const PARTS: { id: PartId; label: string; color: string }[] = [
+  { id: "tagger", label: "seen by the tagger", color: "bg-brand-400" },
+  { id: "llm", label: "tagger missed", color: "bg-emerald-400" },
+  { id: "partial", label: "partly there", color: "bg-sky-400" },
+  { id: "absent", label: "missing", color: "bg-amber-400" },
+];
 
-/** Contradictory tags marked for removal are not unmet goals. */
-export function suggestedRemoval(fb: Feedback, tag: string) {
-  return fb.fixes.some((f) => f.where === "positive" && f.op === "remove" && f.tag === tag);
+const LIST = "divide-y divide-line/60 rounded-lg border border-line/70 bg-raised/20";
+const NOT_TAGGABLE = "Not a tag the tagger knows, so it can never see it";
+
+/** The bar's parts, each as wide as its count. */
+function Bar({ c, className }: { c: Record<PartId, number>; className: string }) {
+  return (
+    <div className={cn("flex overflow-hidden rounded-full", className)} aria-hidden="true">
+      {PARTS.map((p) => (c[p.id] ? <div key={p.id} className={p.color} style={{ flexGrow: c[p.id] }} /> : null))}
+    </div>
+  );
 }
 
-// Style and mood words (cinematic, chiaroscuro) the LLM leaves unjudged stay
-// out of the count: nothing in a picture says yes or no to them.
-export function feedbackCounts(fb: Feedback): Record<(typeof PARTS)[number]["id"], number> {
-  const by = (v: string) => fb.missed.filter((m) => m.verdict === v && !suggestedRemoval(fb, m.tag)).length;
-  return {
-    tagger: fb.matched.filter((t) => !suggestedRemoval(fb, t)).length,
-    llm: by("tagger_missed"),
-    partial: by("partial"),
-    absent: by("absent"),
-  };
+/** What each colour of the bar counts. */
+function Legend({ c, model, className }: { c: Record<PartId, number>; model: string; className?: string }) {
+  return (
+    <>
+      {PARTS.map((p) =>
+        c[p.id] ? (
+          <span key={p.id} className={cn("items-center gap-1.5", className)}>
+            <span className={cn("h-2 w-2 rounded-full", p.color)} />
+            <span className="tabular-nums text-neutral-200">{c[p.id]}</span>
+            {p.id === "llm" ? `found by ${model}` : p.label}
+          </span>
+        ) : null,
+      )}
+    </>
+  );
 }
+
+const sum = (c: Record<PartId, number>) => PART_IDS.reduce((a, id) => a + c[id], 0);
 
 /** How much of the prompt made it into the image: the tagger's own matches
  * plus what the LLM found it missed. */
 function Adherence({ fb, model }: { fb: Feedback; model: string }) {
   const c = feedbackCounts(fb);
-  const total = Object.values(c).reduce((a, b) => a + b, 0);
-  const inImage = c.tagger + c.llm;
+  const total = sum(c);
   if (!total) return null;
   return (
     <div className="space-y-2">
       <div className="text-sm text-neutral-200">
-        <span className="text-2xl font-semibold tabular-nums text-neutral-50">{inImage}</span>
+        <span className="text-2xl font-semibold tabular-nums text-neutral-50">{c.tagger + c.llm}</span>
         <span className="text-muted"> of {total} prompted tags made it in</span>
       </div>
-      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
-        {PARTS.map((p) => (c[p.id] ? <div key={p.id} className={p.bar} style={{ flexGrow: c[p.id] }} /> : null))}
-      </div>
+      <Bar c={c} className="h-2 gap-0.5" />
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
-        {PARTS.map((p) =>
-          c[p.id] ? (
-            <span key={p.id} className="inline-flex items-center gap-1.5">
-              <span className={cn("h-2 w-2 rounded-full", p.dot)} />
-              <span className="tabular-nums text-neutral-200">{c[p.id]}</span>
-              {p.id === "llm" ? `found by ${model}` : p.label}
-            </span>
-          ) : null,
-        )}
+        <Legend c={c} model={model} className="inline-flex" />
         {fb.unchecked.length > 0 && (
           <Tooltip
             bubble
@@ -78,16 +83,56 @@ function Adherence({ fb, model }: { fb: Feedback; model: string }) {
   );
 }
 
+/** The adherence count, small: a thin bar and one line, the legend on hover. */
+function MiniMeter({ fb, model }: { fb: Feedback; model: string }) {
+  const c = feedbackCounts(fb);
+  const total = sum(c);
+  if (!total) return null;
+  return (
+    <Tooltip side="up" className="block" content={<div className="space-y-0.5 text-xs"><Legend c={c} model={model} className="flex" /></div>}>
+      <div className="space-y-1.5">
+        <Bar c={c} className="h-1 gap-px" />
+        <div className="text-xs text-muted">
+          <span className="tabular-nums text-neutral-200">{c.tagger + c.llm}</span> of{" "}
+          <span className="tabular-nums">{total}</span> prompted tags made it in
+        </div>
+      </div>
+    </Tooltip>
+  );
+}
+
+function Heading({ title, dot, count }: { title: React.ReactNode; dot?: string; count?: number }) {
+  return (
+    <>
+      {dot && <span className={cn("h-1.5 w-1.5 rounded-full", dot)} />}
+      {title}
+      {count != null && <span className="tabular-nums text-line-strong">{count}</span>}
+    </>
+  );
+}
+
 function Section({ title, dot, count, children }: { title: React.ReactNode; dot?: string; count?: number; children: React.ReactNode }) {
   return (
     <section className="space-y-1.5">
       <h3 className="flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wide text-faint">
-        {dot && <span className={cn("h-1.5 w-1.5 rounded-full", dot)} />}
-        {title}
-        {count != null && <span className="tabular-nums text-line-strong">{count}</span>}
+        <Heading title={title} dot={dot} count={count} />
       </h3>
-      <div className="divide-y divide-line/60 rounded-lg border border-line/70 bg-raised/20">{children}</div>
+      <div className={LIST}>{children}</div>
     </section>
+  );
+}
+
+/** A folded section, for what is fine. */
+function Fold({ title, dot, count, children }: { title: string; dot: string; count: number; children: React.ReactNode }) {
+  if (!count) return null;
+  return (
+    <details className="group space-y-1.5">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-2xs font-medium uppercase tracking-wide text-faint hover:text-neutral-200">
+        <Heading title={title} dot={dot} count={count} />
+        <ChevronDown size={11} className="transition-transform group-open:rotate-180" />
+      </summary>
+      {children}
+    </details>
   );
 }
 
@@ -112,64 +157,99 @@ function Row({ what, note, dotted, tip }: { what: React.ReactNode; note: string;
   );
 }
 
-/** The prompted tags the tagger saw itself: the bar's first part, folded. */
-function SeenTags({ fb }: { fb: Feedback }) {
-  const tags = fb.matched.filter((t) => !suggestedRemoval(fb, t));
-  if (!tags.length) return null;
+type Missed = Feedback["missed"];
+
+/** A verdict's tags, each with the model's note. `blind`: marks the ones
+ * the tagger can't know (what it missed). */
+const MissedRows = ({ missed, blind }: { missed: Missed; blind?: boolean }) =>
+  missed.map((m) => {
+    const unknown = blind && !m.taggable;
+    return <Row key={m.tag} what={formatTag(m.tag)} note={m.note} dotted={unknown} tip={unknown ? NOT_TAGGABLE : undefined} />;
+  });
+
+/** What needs a look: each verdict that has tags, and what wasn't asked for. */
+function Findings({ fb, absent, partial, removals }: { fb: Feedback; absent: Missed; partial: Missed; removals: Missed }) {
   return (
-    <details className="group space-y-1.5">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-2xs font-medium uppercase tracking-wide text-faint hover:text-neutral-200">
-        <span className="h-1.5 w-1.5 rounded-full bg-brand-400" />
-        Seen by the tagger
-        <span className="tabular-nums text-line-strong">{tags.length}</span>
-        <ChevronDown size={11} className="transition-transform group-open:rotate-180" />
-      </summary>
-      <p className="rounded-lg border border-line/70 bg-raised/20 px-3 py-1.5 text-sm leading-relaxed text-neutral-100">
-        {tags.map(formatTag).join(", ")}
-      </p>
-    </details>
+    <>
+      {absent.length > 0 && (
+        <Section title="Missing" dot="bg-amber-400" count={absent.length}><MissedRows missed={absent} /></Section>
+      )}
+      {partial.length > 0 && (
+        <Section title="Partly there" dot="bg-sky-400" count={partial.length}><MissedRows missed={partial} /></Section>
+      )}
+      {fb.unwanted.length > 0 && (
+        <Section title="Not asked for" dot="bg-rose-400" count={fb.unwanted.length}>
+          {fb.unwanted.map((u, i) => <Row key={i} what={u.what} note={u.note} />)}
+        </Section>
+      )}
+      {removals.length > 0 && (
+        <Section title="Suggested removal" count={removals.length}><MissedRows missed={removals} /></Section>
+      )}
+    </>
   );
 }
 
-/** The model's prompt fixes, each to tick for a remix that tries them. */
+/** What the tagger missed and what it saw itself, folded. */
+function Folds({ fb, found }: { fb: Feedback; found: Missed }) {
+  const seen = seenTags(fb);
+  return (
+    <>
+      <Fold title="Tagger missed" dot="bg-emerald-400" count={found.length}>
+        <div className={LIST}><MissedRows missed={found} blind /></div>
+      </Fold>
+      <Fold title="Seen by the tagger" dot="bg-brand-400" count={seen.length}>
+        <p className={cn(LIST, "px-3 py-1.5 text-sm leading-relaxed text-neutral-100")}>{seen.map(formatTag).join(", ")}</p>
+      </Fold>
+      <div className="text-2xs text-faint">
+        {modelName(fb.model)} · {fb.secs}s
+      </div>
+    </>
+  );
+}
+
+/** The model's prompt fixes, each to tick for a remix that tries them. Keyed
+ * by the check: a new one starts with every fix ticked. */
 function TryFixes({ fixes, onRemix }: { fixes: Fix[]; onRemix?: (fixes: Fix[]) => void }) {
   const [off, setOff] = useState<ReadonlySet<number>>(new Set());
   const picked = fixes.filter((_, i) => !off.has(i));
   return (
     <div className="space-y-2">
       <Section title="Try in the prompt" count={fixes.length}>
-        {fixes.map((f, i) => (
-          <div key={i} className="grid grid-cols-[minmax(0,9.5rem)_1fr] gap-3 px-3 py-1.5 text-sm">
-            <span className="flex min-w-0 items-center gap-1.5">
-              {onRemix && (
-                <Checkbox
-                  checked={!off.has(i)}
-                  onChange={(on) =>
-                    setOff((old) => {
-                      const next = new Set(old);
-                      if (on) next.delete(i);
-                      else next.add(i);
-                      return next;
-                    })
-                  }
-                  aria-label={`Try ${formatTag(f.tag)}`}
-                />
-              )}
-              <Tooltip bubble side="up" content={<div className="text-xs">{FIX[f.op].label}</div>}>
-                <span role="img" className={f.op === "remove" ? "text-red-300" : "text-brand-300"} aria-label={FIX[f.op].label}>
-                  {FIX[f.op].icon}
+        {fixes.map((f, i) => {
+          const { Icon, label } = FIX_OP[f.op];
+          return (
+            <div key={i} className="grid grid-cols-[minmax(0,9.5rem)_1fr] gap-3 px-3 py-1.5 text-sm">
+              <span className="flex min-w-0 items-center gap-1.5">
+                {onRemix && (
+                  <Checkbox
+                    checked={!off.has(i)}
+                    onChange={(on) =>
+                      setOff((old) => {
+                        const next = new Set(old);
+                        if (on) next.delete(i);
+                        else next.add(i);
+                        return next;
+                      })
+                    }
+                    aria-label={`Try ${formatTag(f.tag)}`}
+                  />
+                )}
+                <Tooltip bubble side="up" content={<div className="text-xs">{label}</div>}>
+                  <span role="img" className={f.op === "remove" ? "text-red-300" : "text-brand-300"} aria-label={label}>
+                    <Icon size={12} />
+                  </span>
+                </Tooltip>
+                <span className={cn("truncate", f.status === "library" ? "text-amber-200" : "text-neutral-100")}>
+                  {formatTag(f.tag)}
                 </span>
-              </Tooltip>
-              <span className={cn("truncate", f.status === "library" ? "text-amber-200" : "text-neutral-100")}>
-                {formatTag(f.tag)}
+                {f.where === "negative" && (
+                  <span className="shrink-0 rounded bg-red-950/60 px-1 text-2xs text-red-300">negative</span>
+                )}
               </span>
-              {f.where === "negative" && (
-                <span className="shrink-0 rounded bg-red-950/60 px-1 text-2xs text-red-300">negative</span>
-              )}
-            </span>
-            <span className="text-muted">{f.why}</span>
-          </div>
-        ))}
+              <span className="text-muted">{f.why}</span>
+            </div>
+          );
+        })}
       </Section>
       {onRemix && (
         <Button size="sm" variant="primary" disabled={!picked.length} onClick={() => onRemix(picked)}>
@@ -178,74 +258,6 @@ function TryFixes({ fixes, onRemix }: { fixes: Fix[]; onRemix?: (fixes: Fix[]) =
       )}
     </div>
   );
-}
-
-const FIX = {
-  add: { icon: <Plus size={12} />, label: "Add" },
-  remove: { icon: <Minus size={12} />, label: "Remove" },
-  weight_up: { icon: <ArrowUp size={12} />, label: "Stronger" },
-  weight_down: { icon: <ArrowDown size={12} />, label: "Weaker" },
-};
-
-/** The adherence count, small: a thin bar and one line, the legend on hover. */
-function MiniMeter({ fb, model }: { fb: Feedback; model: string }) {
-  const c = feedbackCounts(fb);
-  const total = Object.values(c).reduce((a, b) => a + b, 0);
-  if (!total) return null;
-  return (
-    <Tooltip
-      side="up"
-      className="block"
-      content={
-        <div className="space-y-0.5 text-xs">
-          {PARTS.map((p) =>
-            c[p.id] ? (
-              <div key={p.id} className="flex items-center gap-1.5">
-                <span className={cn("h-2 w-2 rounded-full", p.dot)} />
-                <span className="tabular-nums">{c[p.id]}</span> {p.id === "llm" ? `found by ${model}` : p.label}
-              </div>
-            ) : null,
-          )}
-        </div>
-      }
-    >
-      <div className="space-y-1.5">
-        <div className="flex h-1 gap-px overflow-hidden rounded-full" aria-hidden="true">
-          {PARTS.map((p) => (c[p.id] ? <div key={p.id} className={p.bar} style={{ flexGrow: c[p.id] }} /> : null))}
-        </div>
-        <div className="text-xs text-muted">
-          <span className="tabular-nums text-neutral-200">{c.tagger + c.llm}</span> of{" "}
-          <span className="tabular-nums">{total}</span> prompted tags made it in
-        </div>
-      </div>
-    </Tooltip>
-  );
-}
-
-/** A folded list of rows, for what is fine. */
-function Fold({ title, dot, count, children }: { title: string; dot: string; count: number; children: React.ReactNode }) {
-  if (!count) return null;
-  return (
-    <details className="group space-y-1.5">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-2xs font-medium uppercase tracking-wide text-faint hover:text-neutral-200">
-        <span className={cn("h-1.5 w-1.5 rounded-full", dot)} />
-        {title}
-        <span className="tabular-nums text-line-strong">{count}</span>
-        <ChevronDown size={11} className="transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="divide-y divide-line/60 rounded-lg border border-line/70 bg-raised/20">{children}</div>
-    </details>
-  );
-}
-
-function verdicts(fb: Feedback) {
-  const of = (v: string) => fb.missed.filter((m) => m.verdict === v && !suggestedRemoval(fb, m.tag));
-  return {
-    absent: of("absent"),
-    partial: of("partial"),
-    found: of("tagger_missed"),
-    removals: fb.missed.filter((m) => suggestedRemoval(fb, m.tag)),
-  };
 }
 
 /** The Feedback tab: one line saying what needs a look, then each verdict
@@ -274,43 +286,10 @@ function VerdictsFirst({ fb, model, onRemix }: { fb: Feedback; model: string; on
         )}
         {fb.summary && <p className="text-sm leading-relaxed text-muted">{fb.summary}</p>}
       </div>
-      {absent.length > 0 && (
-        <Section title="Missing" dot="bg-amber-400" count={absent.length}>
-          {absent.map((m) => <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />)}
-        </Section>
-      )}
-      {partial.length > 0 && (
-        <Section title="Partly there" dot="bg-sky-400" count={partial.length}>
-          {partial.map((m) => <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />)}
-        </Section>
-      )}
-      {fb.unwanted.length > 0 && (
-        <Section title="Not asked for" dot="bg-rose-400" count={fb.unwanted.length}>
-          {fb.unwanted.map((u, i) => <Row key={i} what={u.what} note={u.note} />)}
-        </Section>
-      )}
-      {removals.length > 0 && (
-        <Section title="Suggested removal" count={removals.length}>
-          {removals.map((m) => <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />)}
-        </Section>
-      )}
-      {fb.fixes.length > 0 && <TryFixes fixes={fb.fixes} onRemix={onRemix} />}
+      <Findings fb={fb} absent={absent} partial={partial} removals={removals} />
+      {fb.fixes.length > 0 && <TryFixes key={fb.at} fixes={fb.fixes} onRemix={onRemix} />}
       <MiniMeter fb={fb} model={model} />
-      <Fold title="Tagger missed" dot="bg-emerald-400" count={found.length}>
-        {found.map((m) => (
-          <Row
-            key={m.tag}
-            what={formatTag(m.tag)}
-            note={m.note}
-            dotted={!m.taggable}
-            tip={m.taggable ? undefined : "Not a tag the tagger knows, so it can never see it"}
-          />
-        ))}
-      </Fold>
-      <SeenTags fb={fb} />
-      <div className="text-2xs text-faint">
-        {fb.model.split("/").pop()} · {fb.secs}s
-      </div>
+      <Folds fb={fb} found={found} />
     </div>
   );
 }
@@ -325,60 +304,15 @@ export function Results({
   /** Remixes the image with the fixes picked; none: the fixes are a list. */
   onRemix?: (fixes: Fix[]) => void;
 }) {
-  const model = fb.model.split("/").pop()?.split("-").slice(0, 2).join(" ") ?? "the LLM";
+  const model = shortModel(fb.model);
   // The tab leads with the verdicts; under a Generate output, the count.
   if (!inline) return <VerdictsFirst fb={fb} model={model} onRemix={onRemix} />;
-  const of = (v: string) => fb.missed.filter((m) => m.verdict === v && !suggestedRemoval(fb, m.tag));
-  const removals = fb.missed.filter((m) => suggestedRemoval(fb, m.tag));
-  const absent = of("absent");
-  const partial = of("partial");
-  const found = of("tagger_missed");
+  const { absent, partial, found, removals } = verdicts(fb);
   return (
     <div className="space-y-5">
       <Adherence fb={fb} model={model} />
-      {removals.length > 0 && (
-        <Section title="Suggested removal" count={removals.length}>
-          {removals.map((m) => <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />)}
-        </Section>
-      )}
-      {absent.length > 0 && (
-        <Section title="Missing" dot="bg-amber-400" count={absent.length}>
-          {absent.map((m) => (
-            <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />
-          ))}
-        </Section>
-      )}
-      {partial.length > 0 && (
-        <Section title="Partly there" dot="bg-sky-400" count={partial.length}>
-          {partial.map((m) => (
-            <Row key={m.tag} what={formatTag(m.tag)} note={m.note} />
-          ))}
-        </Section>
-      )}
-      {fb.unwanted.length > 0 && (
-        <Section title="Not asked for" count={fb.unwanted.length}>
-          {fb.unwanted.map((u, i) => (
-            <Row key={i} what={u.what} note={u.note} />
-          ))}
-        </Section>
-      )}
-      {found.length > 0 && (
-        <Section title="Tagger missed" dot="bg-emerald-400" count={found.length}>
-          {found.map((m) => (
-            <Row
-              key={m.tag}
-              what={formatTag(m.tag)}
-              note={m.note}
-              dotted={!m.taggable}
-              tip={m.taggable ? undefined : "Not a tag the tagger knows, so it can never see it"}
-            />
-          ))}
-        </Section>
-      )}
-      <SeenTags fb={fb} />
-      <div className="text-2xs text-faint">
-        {fb.model.split("/").pop()} · {fb.secs}s
-      </div>
+      <Findings fb={fb} absent={absent} partial={partial} removals={removals} />
+      <Folds fb={fb} found={found} />
     </div>
   );
 }

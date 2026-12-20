@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { type QueryClient, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiJson, isNotFound } from "@/lib/api";
 import { escapeParens, formatTag, formatWeight } from "@/features/tags/lib/tags";
-
+import type { Change } from "./promptChanges";
 
 /** One lookup the model made, as the chat shows it. */
 export type ToolCall = { did: string; got: string };
@@ -133,6 +133,17 @@ export function useConnectLlm() {
   });
 }
 
+/** The models a saved connection offers, asked for once `enabled`. */
+export function useProfileModels(id: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["llm", "models", "profile", id],
+    queryFn: () => apiJson<{ models: string[] }>("/api/v1/llm/models", "POST", { id }),
+    enabled: enabled && !!id,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+}
+
 /** The models the form's (unsaved) provider offers. */
 export function useLlmModels(form: LlmConnection, enabled: boolean) {
   const { provider, base_url, api_key, ca_bundle } = form;
@@ -196,16 +207,18 @@ export function feedbackOf(qc: QueryClient, id: string) {
   return qc.ensureQueryData({ queryKey: feedbackKey(id), queryFn: () => getFeedback(id) });
 }
 
+/** An image's check. A result never changes. `live`: a check may be on its
+ * way (a Generate output's background check), so while there is none, or
+ * only an outdated one, look again every few seconds. Otherwise none is
+ * asked for again only on a later mount, a check started here fills it. */
 export function useFeedback(id: string, enabled: boolean, live = false) {
+  const waiting = (fb: Feedback | null | undefined) => !fb || (live && !!fb.outdated);
   return useQuery({
     queryKey: feedbackKey(id),
     queryFn: () => getFeedback(id),
     enabled,
-    // A result never changes; none yet may mean a background check is on
-    // its way (Generate outputs), so look again now and then. Live, an
-    // outdated one is looked at again too: its new check may be coming.
-    staleTime: (q) => (q.state.data && !(live && q.state.data.outdated) ? Infinity : live ? 0 : 15_000),
-    refetchInterval: (q) => (q.state.data && !(live && q.state.data.outdated) ? false : live ? 3_000 : 15_000),
+    staleTime: (q) => (!waiting(q.state.data) ? Infinity : live ? 0 : 15_000),
+    refetchInterval: (q) => (live && waiting(q.state.data) ? 3_000 : false),
   });
 }
 
@@ -231,10 +244,10 @@ export function useFeedbackRun(id: string) {
 
 /** The Feedback tab: whether there's anything to show for this image yet
  * (a result, a check running or one that failed). Until then the tab is the
- * button that starts one. */
-export function useFeedbackTab(id: string) {
+ * button that starts one. Only an image with generation data has one. */
+export function useFeedbackTab(id: string, hasGen: boolean) {
   const ready = useFeedbackReady();
-  const { data: fb, isError } = useFeedback(id, ready && !!id);
+  const { data: fb, isError } = useFeedback(id, ready && !!id && hasGen);
   const run = useFeedbackRun(id);
   // A click while the kept result loads waits for it: the model is asked
   // only once it's known there is none.
@@ -256,8 +269,6 @@ export function useFeedbackTab(id: string) {
 export interface LlmSettings {
   /** Check each image a Generate run makes, once it's scanned and tagged. */
   check_generated: boolean;
-  show_insights: boolean;
-  suggest_fixes: boolean;
   attach_latest: boolean;
   check_all: boolean;
   /** Write gets the user's taste profile: for the connection in use (a
@@ -279,22 +290,22 @@ export function useSaveLlmSettings() {
   });
 }
 
-/** The draft's checkpoint, else its Generator (the server reads its default):
- * what the prompt is written for. */
-/** `chat`: Conversation, where the model also answers in its own words. */
+/** What the prompt is written for: the draft's checkpoint, else its
+ * Generator (the server reads its default). `chat`: Conversation, where the
+ * model also answers in its own words. */
 type Target = { chat?: boolean; conversation?: string; checkpoint?: string | null; workflow?: string };
+
+export type WriteRequest = Target & { text: string; reference_id?: string; current?: string; variants?: number; characters?: string[] };
 
 export function useWritePrompt() {
   return useMutation({
-    mutationFn: (body: Target & { text: string; reference_id?: string; current?: string; variants?: number; characters?: string[] }) =>
-      apiJson<WriteResult>("/api/v1/llm/write", "POST", body),
+    mutationFn: (body: WriteRequest) => apiJson<WriteResult>("/api/v1/llm/write", "POST", body),
   });
 }
 
-/** A written prompt as text: known terms as they are, fixed ones by what
- * they were read as, unknown ones left out. */
-/** A proposal as Generate prompt text: unknown terms left out, a weight
- * the model wrote kept. */
+/** A proposal as Generate prompt text: known terms as they are, fixed ones
+ * by what they were read as, unknown ones left out, a weight the model
+ * wrote kept. */
 export function termsText(terms: readonly Term[]): string {
   return terms
     .filter((t) => t.status !== "unknown")
@@ -308,19 +319,51 @@ export function termsText(terms: readonly Term[]): string {
     .join(", ");
 }
 
+export type EditRequest = Target & {
+  text: string;
+  reference_id?: string;
+  current: string;
+  tags: string[];
+  negative_tags: string[];
+  layers: string;
+  characters: string[];
+  variants: number;
+};
+
+/** One proposed edit: prompt and negative changes, the cast after it. */
+interface EditVariant {
+  changes: Change[];
+  negative?: Change[];
+  characters: string[];
+  reason?: string;
+  reply?: string;
+  images?: string[];
+  calls?: ToolCall[];
+  dropped?: string[];
+}
+export interface EditResult { variants: EditVariant[] }
+
 export function useEditPrompt() {
   return useMutation({
-    mutationFn: (body: Target & { text: string; reference_id?: string; current: string; tags: string[]; negative_tags: string[]; layers: string; characters: string[]; variants: number }) =>
-      apiJson<{ variants: { changes: import("./promptChanges").Change[]; negative?: import("./promptChanges").Change[]; characters: string[]; reason?: string; reply?: string; images?: string[]; calls?: ToolCall[]; dropped?: string[] }[] }>("/api/v1/llm/edit", "POST", body),
+    mutationFn: (body: EditRequest) => apiJson<EditResult>("/api/v1/llm/edit", "POST", body),
   });
 }
 
 type PendingCheck = { pending: boolean; failed?: string };
 
+/** Whether a background check of the image waits or runs. When one ends,
+ * the image's check is read again: polling it is left to live views. */
 export function usePendingCheck(id: string, enabled: boolean) {
+  const qc = useQueryClient();
+  const queryKey = ["llm", "pending", id];
   return useQuery({
-    queryKey: ["llm", "pending", id],
-    queryFn: () => api<PendingCheck>(`/api/v1/llm/pending/${enc(id)}`),
+    queryKey,
+    queryFn: async () => {
+      const was = qc.getQueryData<PendingCheck>(queryKey)?.pending;
+      const got = await api<PendingCheck>(`/api/v1/llm/pending/${enc(id)}`);
+      if (was && !got.pending) void qc.invalidateQueries({ queryKey: feedbackKey(id) });
+      return got;
+    },
     enabled,
     // While queued, and until a first answer comes (a failed look too).
     refetchInterval: (query) => query.state.data?.pending || query.state.dataUpdateCount <= 1 ? 3000 : false,

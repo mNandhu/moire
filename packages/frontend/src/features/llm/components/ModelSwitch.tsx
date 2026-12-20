@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { Picker } from "@/components/ui";
 import { useToast } from "@/components/ui/Toasts";
-import { apiJson } from "@/lib/api";
+import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { useLlmConnection, useLlmProfiles } from "../lib/llmApi";
+import { useLlmConnection, useLlmProfiles, useProfileModels } from "../lib/llmApi";
 
 const DEFAULT = "Server's default";
 
@@ -28,19 +27,13 @@ export function ModelSwitch({ className, disabled }: { className?: string; disab
   const profiles = useLlmProfiles();
   const [wanted, setWanted] = useState(false);
   const active = data?.profiles.find((p) => p.id === data.in_use && p.provider);
-  const models = useQuery({
-    queryKey: ["llm", "models", "profile", active?.id],
-    queryFn: () => apiJson<{ models: string[] }>("/api/v1/llm/models", "POST", { id: active?.id }),
-    enabled: wanted && !!active,
-    retry: false,
-    staleTime: 5 * 60_000,
-  });
+  const models = useProfileModels(active?.id, wanted);
   const saved = data?.profiles.filter((p) => p.provider) ?? [];
   if (!data || !saved.length) return null;
 
   const off = disabled || profiles.isPending;
   const use = (id: string, model = "") =>
-    profiles.mutate({ op: "use", id, model }, { onError: (e) => toast.push(e.message, "error") });
+    profiles.mutate({ op: "use", id, model }, { onError: (e) => toast.push(errorText(e), "error") });
   const model = data.in_use_model || active?.model || "";
   const listed = models.data?.models ?? [];
   const modelOptions = [

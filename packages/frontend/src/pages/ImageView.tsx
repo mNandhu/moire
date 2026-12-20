@@ -117,7 +117,7 @@ export default function ImageView() {
     staleTime: IMAGE_DOC_STALE_MS,
   });
   // The Feedback tab, which starts the LLM's check until it has one.
-  const feedbackTab = useFeedbackTab(data?._id ?? "");
+  const feedbackTab = useFeedbackTab(data?._id ?? "", !!data?.gen?.source);
   // An image counts as opened once it has loaded and stayed a moment, so
   // stepping past it with the arrow keys doesn't. Fire and forget: nothing
   // on screen reads it.
@@ -786,7 +786,6 @@ export default function ImageView() {
                         />
                       }
                     />
-
                   </div>
                 </CharacterHoverProvider>
               </PanelFit.Provider>

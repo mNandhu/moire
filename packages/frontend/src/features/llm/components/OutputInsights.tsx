@@ -2,7 +2,6 @@ import { useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchImage, imageDocKey } from "@/features/images/lib/imageApi";
 import type { RemixFix } from "@/features/generate/lib/generateForm";
-import { FIX_ICON } from "@/features/generate/components/Remix";
 import { formatTag, isAiTag } from "@/features/tags/lib/tags";
 import { History, ImagePlus, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -11,7 +10,9 @@ import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import { useFeedback, useFeedbackRun, usePendingCheck, type Feedback } from "../lib/llmApi";
 import { correction, fixOutcome } from "../lib/corrections";
 import { AssistantContext } from "./AssistantProvider";
-import { Results, suggestedRemoval } from "./FeedbackPanel";
+import { feedbackCounts, verdicts } from "../lib/feedback";
+import { FIX_OP } from "../lib/fixOps";
+import { Results } from "./FeedbackPanel";
 
 export function OutputInsights({ id, fixes = [] }: { id: string; fixes?: RemixFix[] }) {
   const assistant = useContext(AssistantContext);
@@ -26,12 +27,12 @@ export function OutputInsights({ id, fixes = [] }: { id: string; fixes?: RemixFi
         </Button>
       )}
       {fixes.length > 0 && <FixOutcomes id={id} fixes={fixes} />}
-      {settings.show_insights && <Insights id={id} auto={settings.check_generated} fixes={settings.suggest_fixes} />}
+      <Insights id={id} auto={settings.check_generated} />
     </div>
   );
 }
 
-function Insights({ id, auto, fixes }: { id: string; auto: boolean; fixes: boolean }) {
+function Insights({ id, auto }: { id: string; auto: boolean }) {
   const pending = usePendingCheck(id, auto);
   const run = useFeedbackRun(id);
   const waiting = auto && (pending.isLoading || pending.data?.pending);
@@ -48,6 +49,8 @@ function Insights({ id, auto, fixes }: { id: string; auto: boolean; fixes: boole
       <Button size="sm" variant="ghost" onClick={run.start}><Sparkles size={13} /> {error ? "Retry analysis" : "Analyze image"}</Button>
     </div>
   );
+  const counts = feedbackCounts(fb);
+  const { absent, partial } = verdicts(fb);
   return (
     <div className="min-w-0 basis-full space-y-2 rounded-lg border border-line bg-raised/30 p-3">
       <div className="flex items-center gap-1.5 font-medium text-brand-200"><Sparkles size={13} /> Insights
@@ -56,16 +59,16 @@ function Insights({ id, auto, fixes }: { id: string; auto: boolean; fixes: boole
       </div>
       <p className="leading-relaxed text-neutral-100">{fb.summary}</p>
       <div className="flex flex-wrap gap-x-3">
-        <span className="text-emerald-300">{fb.matched.filter((t) => !suggestedRemoval(fb, t)).length + fb.missed.filter((m) => m.verdict === "tagger_missed" && !suggestedRemoval(fb, m.tag)).length} matched</span>
+        <span className="text-emerald-300">{counts.tagger + counts.llm} matched</span>
         {fb.fixes.filter((f) => f.where === "positive" && f.op === "remove").map((f) => (
           <span key={f.tag} className="text-red-300">Suggested removal · {formatTag(f.tag)}</span>
         ))}
-        {fb.missed.filter((m) => m.verdict !== "tagger_missed" && !suggestedRemoval(fb, m.tag)).map((m) => (
+        {[...absent, ...partial].map((m) => (
           <span key={m.tag} className="text-amber-300">{m.verdict === "absent" ? "Missing" : "Partial"} · {formatTag(m.tag)}</span>
         ))}
         {fb.unwanted.map((u, i) => <span key={i}>Unexpected · {u.what}</span>)}
       </div>
-      {fixes && fb.fixes.length > 0 && <Corrections feedback={fb} />}
+      {fb.fixes.length > 0 && <Corrections key={fb.at} feedback={fb} />}
       <details><summary className="cursor-pointer">Show details</summary>
         <div className="pt-3"><Results fb={fb} inline /></div>
       </details>
@@ -73,6 +76,8 @@ function Insights({ id, auto, fixes }: { id: string; auto: boolean; fixes: boole
   );
 }
 
+/** The check's fixes as edits to this draft. Keyed by the check: what was
+ * applied is a new check's to find again. */
 function Corrections({ feedback }: { feedback: Feedback }) {
   const assistant = useContext(AssistantContext);
   const [accepted, setAccepted] = useState<Record<number, string>>({});
@@ -123,7 +128,7 @@ function FixOutcomes({ id, fixes }: { id: string; fixes: RemixFix[] }) {
         const took = doc.has_ai_tags ? fixOutcome(f, ai, fb) : null;
         return (
           <li key={`${f.where}:${f.tag}`} className={took === true ? "text-emerald-300" : took === false ? "text-amber-300" : "text-faint"}>
-            {took === true ? "Took" : took === false ? "Didn't take" : "Not known yet"} · {FIX_ICON[f.op].label.toLowerCase()}
+            {took === true ? "Took" : took === false ? "Didn't take" : "Not known yet"} · {FIX_OP[f.op].done.toLowerCase()}
             {f.where === "negative" ? " in the negative" : ""} {formatTag(f.tag)}
           </li>
         );

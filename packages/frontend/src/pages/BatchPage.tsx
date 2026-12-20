@@ -37,7 +37,6 @@ function NameHeading({ b, onSaved }: { b: Batch; onSaved: (b: Batch) => void }) 
   );
 }
 
-
 /** Router state a link to a batch may carry: the Generate page to return to. */
 type BatchState = { back?: string };
 

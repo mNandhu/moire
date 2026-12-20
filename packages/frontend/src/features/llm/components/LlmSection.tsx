@@ -9,10 +9,11 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
-import type { LlmSettings } from "../lib/llmApi";
+import { errorText } from "@/lib/api";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
   KEY_MASK,
+  type LlmSettings,
   useConnectLlm,
   useLlmConnection,
   useLlmModels,
@@ -78,7 +79,7 @@ function Profiles({ data, busy }: { data: ConnectionInfo; busy: boolean }) {
   const providers = data.providers;
   const off = busy || profiles.isPending;
   const run = (o: Parameters<typeof profiles.mutate>[0]) =>
-    profiles.mutate(o, { onError: (e) => toast.push(e.message, "error") });
+    profiles.mutate(o, { onError: (e) => toast.push(errorText(e), "error") });
   const remove = async () => {
     const ok = await confirm({
       title: `Delete ${data.name}?`,
@@ -235,7 +236,7 @@ function Connection() {
         else if (status.ok) toast.push(`${prefix}Connected to ${status.model}`, "success");
         else toast.push(`${prefix}Can't connect: ${status.error}`, "error");
       },
-      onError: (e) => toast.push(e.message, "error"),
+      onError: (e) => toast.push(errorText(e), "error"),
     });
   };
 
@@ -302,7 +303,7 @@ function Connection() {
                 ) : (
                   <Tooltip
                     className="flex"
-                    content={models.error ? `Couldn't list models: ${models.error.message}` : undefined}
+                    content={models.error ? `Couldn't list models: ${errorText(models.error)}` : undefined}
                   >
                     <Input
                       aria-label="Model"
@@ -384,13 +385,10 @@ function Connection() {
 
 type Checks = "off" | "last" | "every";
 const checksOf = (s: LlmSettings): Checks => (!s.check_generated ? "off" : s.check_all ? "every" : "last");
-/** Checking new images brings its insights and corrections with it. */
 const withChecks = (s: LlmSettings, c: Checks): LlmSettings => ({
   ...s,
   check_generated: c !== "off",
   check_all: c === "every",
-  show_insights: c !== "off",
-  suggest_fixes: c !== "off",
 });
 
 function Segmented<T extends string>({ value, options, onChange, disabled, label }: {
@@ -480,7 +478,10 @@ function Taste({ settings, busy, save, off }: {
 export function LlmSection() {
   const { data: status } = useLlmStatus();
   const { data: settings } = useLlmSettings();
-  const save = useSaveLlmSettings();
+  const saving = useSaveLlmSettings();
+  const toast = useToast();
+  const save = (next: LlmSettings) =>
+    saving.mutate(next, { onError: (e) => toast.push(`Couldn't save the setting: ${errorText(e)}`, "error") });
   const vision = !!status?.configured && status.ok && status.vision;
   return (
     <div className="space-y-4">
@@ -496,11 +497,11 @@ export function LlmSection() {
           <>
             <GenerateToggles
               settings={settings}
-              busy={save.isPending}
-              save={(next) => save.mutate(next)}
+              busy={saving.isPending}
+              save={save}
               off={!status?.configured ? "Set up a model above first" : !vision ? "Needs a model that can see images" : null}
             />
-            <Taste settings={settings} busy={save.isPending} save={(next) => save.mutate(next)}
+            <Taste settings={settings} busy={saving.isPending} save={save}
               off={!status?.configured ? "Set up a model above first" : null} />
           </>
         )}

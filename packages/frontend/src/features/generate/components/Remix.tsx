@@ -3,7 +3,7 @@ import { useThumbUrl } from "@/features/images/lib/queries";
 import { imageHref } from "@/features/images/lib/imageFilter";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowDown, ArrowUp, Minus, Plus, Shuffle, Wand2, X } from "lucide-react";
+import { Shuffle, Wand2, X } from "lucide-react";
 import { Badge, Button, Picker, type PickerOption } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { fetchRemix, remixKey, useGenerators, useRemix, type Generator, type RemixInfo } from "@/features/generate/lib/generate";
@@ -14,6 +14,7 @@ import { formFromRemix, type SeedChoice } from "@/features/generate/lib/remixFor
 import { generatorFor, InGenerateBadge } from "./InGenerate";
 import { useToast } from "@/components/ui/Toasts";
 import { TestBadge } from "./TestBadge";
+import { FIX_OP } from "@/features/llm/lib/fixOps";
 
 /** How Generate is told about a remix made while it is mounted (the viewer
  * can sit over it): router state, read once. */
@@ -229,13 +230,6 @@ export function RemixStrip({
   );
 }
 
-export const FIX_ICON: Record<RemixFix["op"], { icon: React.ReactNode; label: string }> = {
-  add: { icon: <Plus size={11} />, label: "Added" },
-  remove: { icon: <Minus size={11} />, label: "Removed" },
-  weight_up: { icon: <ArrowUp size={11} />, label: "Stronger" },
-  weight_down: { icon: <ArrowDown size={11} />, label: "Weaker" },
-};
-
 /** The LLM's fixes the user chose to try in this remix, as applied. */
 function RemixFixes({ fixes }: { fixes: RemixFix[] }) {
   return (
@@ -243,13 +237,13 @@ function RemixFixes({ fixes }: { fixes: RemixFix[] }) {
       {fixes.map((f) => (
         <li
           key={`${f.where}:${f.tag}`}
-          aria-label={`${FIX_ICON[f.op].label}${f.where === "negative" ? " in the negative" : ""}: ${formatTag(f.tag)}`}
+          aria-label={`${FIX_OP[f.op].done}${f.where === "negative" ? " in the negative" : ""}: ${formatTag(f.tag)}`}
           className={cn(
             "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs",
             f.where === "negative" ? "bg-red-950/50 text-red-200" : "bg-raised text-neutral-100",
           )}
         >
-          {FIX_ICON[f.op].icon}
+          {React.createElement(FIX_OP[f.op].Icon, { size: 11 })}
           {formatTag(f.tag)}
         </li>
       ))}

@@ -7,7 +7,7 @@ import { errorText } from "@/lib/api";
 import { imageFileUrl, resolveMediaUrl } from "@/lib/media";
 import type { StepItem } from "@/lib/stepList";
 import { useFeedback, useFeedbackRun, usePendingCheck } from "@/features/llm/lib/llmApi";
-import { feedbackCounts, suggestedRemoval } from "@/features/llm/components/FeedbackPanel";
+import { feedbackCounts, suggestedRemoval } from "@/features/llm/lib/feedback";
 
 export function useOutputUrl(id?: string) {
   return useQuery({

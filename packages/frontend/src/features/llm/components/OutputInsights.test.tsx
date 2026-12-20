@@ -21,7 +21,7 @@ it("attaches a selected output without remixing and applies only the reviewed fi
     const [form, setForm] = useState({ ...DEFAULT_FORM, prompt: "forest" });
     return (
       <AssistantContext.Provider value={{ form, setForm, layers: [], attach, setLatest: vi.fn(),
-        settings: { show_insights: true, suggest_fixes: true, check_generated: false, check_all: false, attach_latest: false, use_taste: true } }}>
+        settings: { check_generated: false, check_all: false, attach_latest: false, use_taste: true } }}>
         <OutputInsights id="output" />
         <output>{JSON.stringify([form.prompt, form.negative, form.remix])}</output>
       </AssistantContext.Provider>
