@@ -16,7 +16,12 @@ def _no_stored_connection():
 
 
 def test_clean_keeps_a_masked_key_and_drops_unknowns():
-    current = {"provider": "openai", "model": "m", "api_key": "secret"}
+    current = {
+        "provider": "openai",
+        "model": "m",
+        "base_url": "http://x/v1",
+        "api_key": "secret",
+    }
     doc = connection.clean(
         {"api_key": connection.MASK, "base_url": " http://x/v1/ ", "extra": 1},
         current,
@@ -247,3 +252,54 @@ async def test_a_bad_certificate_path_is_a_status_not_a_crash(client):
     r = await client.get("/llm/status", params={"fresh": True})
     assert r.status_code == 200
     assert r.json()["configured"] and not r.json()["ok"]
+
+
+def test_the_masked_key_goes_only_where_it_was_saved_for():
+    current = {
+        "provider": "openai_compatible",
+        "base_url": "https://mine/v1",
+        "api_key": "secret",
+    }
+    same = connection.clean(
+        {"base_url": "https://mine/v1/", "api_key": connection.MASK}, current
+    )
+    assert same["api_key"] == "secret"
+    moved = connection.clean(
+        {"base_url": "http://elsewhere/v1", "api_key": connection.MASK}, current
+    )
+    assert moved["api_key"] == ""
+    other = connection.clean(
+        {"provider": "openai", "api_key": connection.MASK}, current
+    )
+    assert other["api_key"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_half_filled_connection_is_not_saved(client):
+    r = await client.put("/llm/connection", json={"provider": "openai", "api_key": "k"})
+    assert r.status_code == 400
+    assert (await client.get("/llm/connection")).json()["provider"] == ""
+
+
+@pytest.mark.asyncio
+async def test_run_tools_goes_on_without_tools_refused_mid_run(monkeypatch):
+    asked = AIMessage("", tool_calls=[{"name": "look", "args": {}, "id": "t1"}])
+    messages, (out, text, took) = await _tools(
+        monkeypatch, _ToolModel([asked, _Err(400)]), AsyncMock(return_value={})
+    )
+    assert (out, text, took) == (messages, None, False)
+
+
+@pytest.mark.asyncio
+async def test_a_busy_server_is_no_verdict_on_vision(monkeypatch):
+    monkeypatch.setattr(llm, "model_id", AsyncMock(return_value="m"))
+    monkeypatch.setattr(
+        llm, "chat_model", lambda *a, **k: SimpleNamespace(profile=None)
+    )
+    monkeypatch.setattr(
+        llm, "chat_json", AsyncMock(side_effect=llm.LlmError("503: loading"))
+    )
+    cfg = llm.LlmConfig("openai_compatible", "busy", "http://h/v1", "", "")
+    with pytest.raises(llm.LlmError):
+        await llm.probe(cfg, fresh=True)
+    assert (cfg, "busy") not in llm._probe_cache

@@ -45,7 +45,10 @@ class ConnectionBody(BaseModel):
 
 @router.put("/connection")
 async def put_connection(body: ConnectionBody) -> dict:
-    return connection.public(await connection.update(body.model_dump()))
+    try:
+        return connection.public(await connection.update(body.model_dump()))
+    except connection.Incomplete as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @router.post("/models")

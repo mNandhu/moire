@@ -25,12 +25,20 @@ const pick = (c: LlmConnection): LlmConnection => ({
 });
 const same = (a: LlmConnection, b: LlmConnection) => JSON.stringify(pick(a)) === JSON.stringify(pick(b));
 
-/** Whether the form has what the provider needs to be asked anything. */
-function complete(f: LlmConnection, p: LlmProvider | undefined): boolean {
+/** Whether the form has what the provider needs to be asked for its models. */
+function reachable(f: LlmConnection, p: LlmProvider | undefined): boolean {
   if (!p || !p.installed) return false;
   if (p.address && !f.base_url.trim() && !p.default_address) return false;
   return p.key !== "required" || !!f.api_key.trim();
 }
+
+/** Whether the form can be saved: a hosted provider also needs its model. */
+const complete = (f: LlmConnection, p: LlmProvider | undefined) =>
+  reachable(f, p) && (!!p?.address || !!f.model.trim());
+
+/** The stored key goes only where it was saved for: same provider, same address. */
+const sameTarget = (f: LlmConnection, saved: LlmConnection | undefined) =>
+  !!saved && f.provider === saved.provider && f.base_url.trim().replace(/\/+$/, "") === saved.base_url;
 
 /** The saved connection's state: the model and whether it sees images. */
 function StatusLine() {
@@ -70,9 +78,12 @@ function Connection() {
   const dirty = !!data && !same(form, data);
   const set = (patch: Partial<LlmConnection>) => setForm((f) => ({ ...f, ...patch }));
 
-  // Typing an address or a key settles before the models are asked for.
-  const asked = useDebouncedValue(form, 500);
-  const askedReady = complete(asked, providers.find((x) => x.id === asked.provider));
+  // Typing an address or a key settles before the models are asked for. A
+  // key field cleared by focusing it still means the stored key.
+  const settled = useDebouncedValue(form, 500);
+  const asked =
+    !settled.api_key && data?.api_key === KEY_MASK && sameTarget(settled, data) ? { ...settled, api_key: KEY_MASK } : settled;
+  const askedReady = reachable(asked, providers.find((x) => x.id === asked.provider));
   const models = useLlmModels(asked, askedReady);
   const listed = models.data?.models ?? [];
   const options = [
@@ -181,7 +192,11 @@ function Connection() {
                 id="llm-address"
                 value={form.base_url}
                 placeholder={p.default_address || "http://127.0.0.1:8000/v1"}
-                onChange={(e) => set({ base_url: e.target.value })}
+                // A new address doesn't get the stored key: it is typed again.
+                onChange={(e) => {
+                  const next = { ...form, base_url: e.target.value };
+                  set({ base_url: next.base_url, ...(form.api_key === KEY_MASK && !sameTarget(next, data) ? { api_key: "" } : {}) });
+                }}
                 className="font-mono"
               />
             </div>
@@ -198,7 +213,7 @@ function Connection() {
                 autoComplete="off"
                 onFocus={() => form.api_key === KEY_MASK && set({ api_key: "" })}
                 // Left empty: keep the stored key rather than erase it.
-                onBlur={() => !form.api_key && data?.api_key === KEY_MASK && data.provider === form.provider && set({ api_key: KEY_MASK })}
+                onBlur={() => !form.api_key && data?.api_key === KEY_MASK && sameTarget(form, data) && set({ api_key: KEY_MASK })}
                 onChange={(e) => set({ api_key: e.target.value })}
                 className="font-mono"
               />

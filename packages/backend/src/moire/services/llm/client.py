@@ -242,17 +242,17 @@ async def list_models(cfg: LlmConfig) -> list[str]:
         if cfg.provider in ("openai", "openai_compatible"):
             from openai import AsyncOpenAI
 
-            api = AsyncOpenAI(
+            async with AsyncOpenAI(
                 base_url=cfg.base_url or None,
                 api_key=cfg.api_key or ("none" if cfg.base_url else None),
                 http_client=_http(cfg, 15),
-            )
-            ids = [m.id async for m in api.models.list()]
+            ) as api:
+                ids = [m.id async for m in api.models.list()]
         elif cfg.provider == "anthropic":
             from anthropic import AsyncAnthropic
 
-            api = AsyncAnthropic(api_key=cfg.api_key or None, timeout=15)
-            ids = [m.id async for m in api.models.list()]
+            async with AsyncAnthropic(api_key=cfg.api_key or None, timeout=15) as api:
+                ids = [m.id async for m in api.models.list()]
         elif cfg.provider == "ollama":
             async with _http(cfg, 15) as c:
                 r = await c.get(f"{cfg.base_url}/api/tags")
@@ -366,7 +366,10 @@ async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
             )
         except LlmUnreachable:
             raise
-        except LlmError:
+        except LlmError as e:
+            # Busy or failing (rate limit, 5xx): no verdict, and none cached.
+            if re.match(r"(429|5\d\d):", str(e)):
+                raise
             # It answered, but not about the image: text only.
             vision = False
     got = {"model": model, "provider": cfg.provider, "vision": vision}
@@ -527,7 +530,9 @@ async def run_tools(
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            if _status(e) == 400 and len(msgs) == len(messages):
+            # The server won't take tools (refused at once, or choked on the
+            # tool results): the caller goes on without them.
+            if _status(e) == 400:
                 return messages, None, False
             raise _fail(e) from e
         if not ai.tool_calls:

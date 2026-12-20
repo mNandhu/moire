@@ -17,21 +17,33 @@ FIELDS = ("provider", "model", "base_url", "api_key", "ca_bundle")
 
 
 def clean(patch: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
-    """The row after ``patch``: known fields only, trimmed, the key kept when
-    the patch carries the mask. Pure."""
+    """The row after ``patch``: known fields only, trimmed. The mask keeps the
+    stored key, but only for the same provider at the same address: the key
+    is never sent anywhere it wasn't saved for. Pure."""
     doc = {k: str(current.get(k) or "") for k in FIELDS}
+    masked = False
     for k in FIELDS:
         if k not in patch:
             continue
         v = str(patch[k] or "").strip()
         if k == "api_key" and v == MASK:
+            masked = True
             continue
         if k == "base_url":
             v = v.rstrip("/")
         doc[k] = v
+    if masked and any(
+        doc[k] != str(current.get(k) or "").strip().rstrip("/")
+        for k in ("provider", "base_url")
+    ):
+        doc["api_key"] = ""
     if doc["provider"] and doc["provider"] not in client.PROVIDERS:
         doc["provider"] = ""
     return doc
+
+
+class Incomplete(ValueError):
+    pass
 
 
 def public(doc: dict[str, Any]) -> dict[str, Any]:
@@ -67,7 +79,11 @@ async def load() -> None:
 
 
 async def update(patch: dict[str, Any]) -> dict[str, Any]:
+    """Save the connection. One that names a provider must be usable: a
+    half-filled one would switch the environment's fallback off for nothing."""
     doc = clean(patch, await get())
+    if doc["provider"] and client.from_doc(doc) is None:
+        raise Incomplete("The connection needs a model or an address")
     await app_settings.write(ROW_ID, doc)
     client.use(doc if doc["provider"] else None)
     return doc
