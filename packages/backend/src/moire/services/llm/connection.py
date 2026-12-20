@@ -62,7 +62,7 @@ def providers() -> list[dict[str, Any]]:
             "address": spec["address"],
             "default_address": spec.get("default_address", ""),
             "installed": client.installed(pid),
-            "package": spec["package"].replace("_", "-"),
+            "package": client.missing(pid),
         }
         for pid, spec in client.PROVIDERS.items()
     ]

@@ -37,10 +37,6 @@ dependencies = [
   "watchfiles>=1.0",
   "tzdata>=2026.5",
   "websockets>=15",
-  "langchain>=1.1",
-  "langchain-openai>=1.8.11",
-  "langchain-anthropic>=1.9.1",
-  "langchain-ollama>=1.2.0",
 ]
 
 # The AI tagger's runtime for an installed Moiré: `uv tool install
@@ -49,6 +45,14 @@ dependencies = [
 # group at a conflicting extra of its own project.
 [project.optional-dependencies]
 cpu = ["onnxruntime>=1.23.0,<2.0"]
+# The LLM features (Settings > LLM): LangChain and its provider packages.
+# Same list as the `llm` group below; keep them in step.
+llm = [
+  "langchain>=1.1",
+  "langchain-openai>=1.8.11",
+  "langchain-anthropic>=1.9.1",
+  "langchain-ollama>=1.2.0",
+]
 gpu = [
     "onnxruntime-gpu>=1.23.2,<1.24; sys_platform != 'darwin'",
     "nvidia-cudnn-cu12>=9,<10; sys_platform != 'darwin'",
@@ -84,7 +88,7 @@ pythonpath = ["src", "."]
 [tool.uv]
 # onnxruntime comes from one of two conflicting groups: `cpu` (default) or
 # `gpu` (CUDA); the extras of the same names mirror them. See README "GPU tagging".
-default-groups = ["dev", "cpu"]
+default-groups = ["dev", "cpu", "llm"]
 conflicts = [
     [{ group = "cpu" }, { group = "gpu" }],
     [{ extra = "cpu" }, { extra = "gpu" }],
@@ -106,6 +110,12 @@ dev = [
     "ruff>=0.9.0",
 ]
 cpu = ["onnxruntime>=1.23.0,<2.0"]
+llm = [
+  "langchain>=1.1",
+  "langchain-openai>=1.8.11",
+  "langchain-anthropic>=1.9.1",
+  "langchain-ollama>=1.2.0",
+]
 # AI tagging on an NVIDIA GPU (CUDA 12 + cuDNN 9 from pip, ~2 GB). Swap in with
 # `UV_NO_GROUP=cpu uv sync --group gpu`; not available on macOS. Pinned to the
 # 1.23 line, the one verified with these CUDA 12 wheels.

@@ -303,3 +303,12 @@ async def test_a_busy_server_is_no_verdict_on_vision(monkeypatch):
     with pytest.raises(llm.LlmError):
         await llm.probe(cfg, fresh=True)
     assert (cfg, "busy") not in llm._probe_cache
+
+
+def test_without_langchain_the_extra_is_what_to_install(monkeypatch):
+    monkeypatch.setattr(llm, "has_langchain", lambda: False)
+    assert not llm.installed("openai")
+    assert {p["package"] for p in connection.providers()} == {llm.EXTRA}
+    cfg = llm.LlmConfig(provider="openai", model="m", base_url="", api_key="k")
+    with pytest.raises(llm.LlmUnreachable, match=r"moire-gallery\[llm\]"):
+        llm.chat_model(cfg, "m", temperature=0, max_tokens=10)

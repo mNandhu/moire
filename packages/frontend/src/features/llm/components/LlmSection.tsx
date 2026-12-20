@@ -177,7 +177,7 @@ function Connection() {
             )}
             {p && !p.installed && (
               <div className="flex items-end">
-                <Tooltip content={`Install the ${p.package} package in Moiré's Python environment to use ${p.label}.`}>
+                <Tooltip content={`Install ${p.package} in Moiré's Python environment to use ${p.label}.`}>
                   <Badge tone="warning">Not installed</Badge>
                 </Tooltip>
               </div>

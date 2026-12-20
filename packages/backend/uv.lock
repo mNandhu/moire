@@ -815,15 +815,11 @@ wheels = [
 name = "moire-gallery"
 version = "0.1.0"
 source = { editable = "." }
-default-groups = ["cpu", "dev"]
+default-groups = ["cpu", "dev", "llm"]
 dependencies = [
     { name = "aiosqlite" },
     { name = "fastapi", extra = ["standard"] },
     { name = "httpx" },
-    { name = "langchain" },
-    { name = "langchain-anthropic" },
-    { name = "langchain-ollama" },
-    { name = "langchain-openai" },
     { name = "numpy" },
     { name = "packaging" },
     { name = "pillow" },
@@ -849,6 +845,12 @@ gpu = [
     { name = "nvidia-curand-cu12", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
     { name = "onnxruntime-gpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
+llm = [
+    { name = "langchain" },
+    { name = "langchain-anthropic" },
+    { name = "langchain-ollama" },
+    { name = "langchain-openai" },
+]
 
 [package.dev-dependencies]
 cpu = [
@@ -868,16 +870,22 @@ gpu = [
     { name = "nvidia-curand-cu12", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
     { name = "onnxruntime-gpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
+llm = [
+    { name = "langchain" },
+    { name = "langchain-anthropic" },
+    { name = "langchain-ollama" },
+    { name = "langchain-openai" },
+]
 
 [package.metadata]
 requires-dist = [
     { name = "aiosqlite" },
     { name = "fastapi", extras = ["standard"] },
     { name = "httpx" },
-    { name = "langchain", specifier = ">=1.1" },
-    { name = "langchain-anthropic", specifier = ">=1.9.1" },
-    { name = "langchain-ollama", specifier = ">=1.2.0" },
-    { name = "langchain-openai", specifier = ">=1.8.11" },
+    { name = "langchain", marker = "extra == 'llm'", specifier = ">=1.1" },
+    { name = "langchain-anthropic", marker = "extra == 'llm'", specifier = ">=1.9.1" },
+    { name = "langchain-ollama", marker = "extra == 'llm'", specifier = ">=1.2.0" },
+    { name = "langchain-openai", marker = "extra == 'llm'", specifier = ">=1.8.11" },
     { name = "numpy", specifier = ">=2.4.0,<3.0" },
     { name = "nvidia-cublas-cu12", marker = "sys_platform != 'darwin' and extra == 'gpu'" },
     { name = "nvidia-cuda-nvrtc-cu12", marker = "sys_platform != 'darwin' and extra == 'gpu'" },
@@ -897,7 +905,7 @@ requires-dist = [
     { name = "watchfiles", specifier = ">=1.0" },
     { name = "websockets", specifier = ">=15" },
 ]
-provides-extras = ["cpu", "gpu"]
+provides-extras = ["cpu", "llm", "gpu"]
 
 [package.metadata.requires-dev]
 cpu = [{ name = "onnxruntime", specifier = ">=1.23.0,<2.0" }]
@@ -914,6 +922,12 @@ gpu = [
     { name = "nvidia-cufft-cu12", marker = "sys_platform != 'darwin'" },
     { name = "nvidia-curand-cu12", marker = "sys_platform != 'darwin'" },
     { name = "onnxruntime-gpu", marker = "sys_platform != 'darwin'", specifier = ">=1.23.2,<1.24" },
+]
+llm = [
+    { name = "langchain", specifier = ">=1.1" },
+    { name = "langchain-anthropic", specifier = ">=1.9.1" },
+    { name = "langchain-ollama", specifier = ">=1.2.0" },
+    { name = "langchain-openai", specifier = ">=1.8.11" },
 ]
 
 [[package]]

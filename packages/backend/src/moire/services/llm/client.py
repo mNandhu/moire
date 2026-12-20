@@ -29,15 +29,13 @@ import re
 import ssl
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
-from langchain_core.messages import (
-    AIMessage,
-    BaseMessage,
-    ToolMessage,
-    convert_to_messages,
-)
+
+# LangChain is the optional `llm` extra: imported only once a model is used.
+if TYPE_CHECKING:
+    from langchain_core.messages import AIMessage, BaseMessage
 
 from moire.core.config import settings
 
@@ -101,9 +99,28 @@ PROVIDERS: dict[str, dict[str, Any]] = {
 }
 
 
+#: What brings LangChain itself, for an install without it.
+EXTRA = "moire-gallery[llm]"
+
+
+def has_langchain() -> bool:
+    return importlib.util.find_spec("langchain") is not None
+
+
 def installed(provider: str) -> bool:
     spec = PROVIDERS.get(provider)
-    return bool(spec) and importlib.util.find_spec(spec["package"]) is not None
+    return (
+        bool(spec)
+        and has_langchain()
+        and importlib.util.find_spec(spec["package"]) is not None
+    )
+
+
+def missing(provider: str) -> str:
+    """What to install for ``provider``: the extra, else its package."""
+    if not has_langchain():
+        return EXTRA
+    return PROVIDERS[provider]["package"].replace("_", "-")
 
 
 @dataclass(frozen=True)
@@ -235,7 +252,7 @@ def chat_model(cfg: LlmConfig, model: str, *, temperature: float, max_tokens: in
         return _chat_cache[key]
     if not installed(cfg.provider):
         raise LlmUnreachable(
-            f"{PROVIDERS[cfg.provider]['label']} needs the {PROVIDERS[cfg.provider]['package'].replace('_', '-')} package"
+            f"{PROVIDERS[cfg.provider]['label']} needs {missing(cfg.provider)} installed"
         )
     try:
         m = _build(cfg, model, temperature, max_tokens)
@@ -442,6 +459,8 @@ def parse_json(text: str) -> dict[str, Any]:
 def _messages(messages: list[Any]) -> list[BaseMessage]:
     """OpenAI-style dicts (and LangChain messages, as they are) to LangChain
     messages."""
+    from langchain_core.messages import BaseMessage, convert_to_messages
+
     return [
         m if isinstance(m, BaseMessage) else convert_to_messages([m])[0]
         for m in messages
@@ -575,6 +594,8 @@ async def run_tools(
                 out = await call(tc.get("name", ""), tc.get("args") or {})
             except Exception as e:  # a tool's failure is the model's to read
                 out = {"error": str(e)[:200]}
+            from langchain_core.messages import ToolMessage
+
             msgs.append(
                 ToolMessage(content=json.dumps(out), tool_call_id=tc.get("id") or "")
             )

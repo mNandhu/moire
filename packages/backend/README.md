@@ -96,6 +96,8 @@ That's the whole app: the API and the UI on one port. To reach it from other dev
 
 The GPU build (Linux and Windows) pulls the CUDA and cuDNN runtime from pip, about 2 GB, and needs only the NVIDIA driver. Tagging is roughly 9x faster than on the CPU.
 
+To use an LLM (image feedback and prompt writing, set up in Settings > LLM), add the `llm` extra: `"moire-gallery[cpu,llm]"` or `"moire-gallery[gpu,llm]"`. A checkout and the Docker image include it.
+
 ### Docker
 
 ```bash
