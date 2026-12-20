@@ -1,6 +1,7 @@
 """Learning what a checkpoint draws (services/llm/strengths.py) and keeping
 the LLM's checks (services/llm/feedback.py)."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -239,3 +240,41 @@ async def test_strengths_route(client, seed, monkeypatch):
     assert body["checkpoint"] == "ck" and body["images"] == st.MIN_TRIALS + 2
     assert [x["tag"] for x in body["reliable"]] == ["tag_a"]
     assert (await client.get("/llm/strengths")).status_code == 404
+
+
+async def test_a_check_keeps_what_it_found_drawn_for_search(seed, monkeypatch):
+    """ "There after all" verdicts (not partly, not framing) land in
+    llm_seen; a new check replaces them; the backfill finds them too."""
+    monkeypatch.setattr(
+        feedback.attire,
+        "facet_of",
+        lambda tag: "framing" if tag == "close-up" else "looks",
+    )
+    seed("L1:a.png", tags=("prompt:hat", "prompt:scarf", "prompt:close-up"))
+    result = {
+        "image_id": "L1:a.png",
+        "input": "x",
+        "model": "llm",
+        "at": 1.0,
+        "missed": [
+            {"tag": "hat", "verdict": "tagger_missed"},
+            {"tag": "scarf", "verdict": "partial"},
+            {"tag": "close-up", "verdict": "tagger_missed"},
+        ],
+    }
+
+    async def found():
+        async with feedback.async_conn() as conn:
+            q = feedback.sa.select(feedback.t.llm_seen.c.tag)
+            return sorted((await conn.execute(q)).scalars().all())
+
+    await feedback._save(result)
+    assert await found() == ["hat"]
+    await feedback._save(
+        {**result, "missed": [{"tag": "scarf", "verdict": "tagger_missed"}]}
+    )
+    assert await found() == ["scarf"]
+    async with feedback.async_tx() as conn:
+        await conn.execute(feedback.sa.delete(feedback.t.llm_seen))
+    await asyncio.to_thread(feedback.fill_seen)
+    assert await found() == ["scarf"]

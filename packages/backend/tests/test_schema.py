@@ -44,6 +44,7 @@ def test_expected_tables_exist():
         "generation_run_loads",
         "tag_focus",
         "llm_feedback",
+        "llm_seen",
     }
 
 

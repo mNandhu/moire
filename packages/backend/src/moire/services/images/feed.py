@@ -275,6 +275,27 @@ def _tag_ids(term: query_lang.Term) -> list[str]:
     return ids
 
 
+def _drawn_cond(term: query_lang.Term):
+    """`drawn:x`: x is in the picture. The tagger saw it (the AI tag), or an
+    LLM check found it there though the tagger didn't (``llm_seen``)."""
+    name = canonical_name(term.value)
+    if tag_kinds.is_manual(name) or tag_kinds.is_prompt(name):
+        return sa.false()
+    return sa.or_(
+        sa.exists(
+            sa.select(1).where(
+                t.image_tags.c.image_id == t.images.c._id,
+                t.image_tags.c.tag == name,
+            )
+        ),
+        sa.exists(
+            sa.select(1).where(
+                t.llm_seen.c.image_id == t.images.c._id, t.llm_seen.c.tag == name
+            )
+        ),
+    )
+
+
 def _bases_exists(bases: tuple[str, ...]):
     """An EXISTS clause: the image carries a tag on one of ``bases``. An
     empty group (a pattern matching no tag) matches nothing."""
@@ -304,6 +325,8 @@ def _term_cond(f: FeedFilter, term: query_lang.Term):
                 t.image_tags.c.tag.in_(_tag_ids(term)),
             )
         )
+    if kind == "drawn":
+        return _drawn_cond(term)
     if kind in ("character", "pattern"):
         return _bases_exists(_resolved_term(f, term))
     if kind == "outfit":

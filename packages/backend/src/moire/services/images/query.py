@@ -37,6 +37,7 @@ PREFIXES: dict[str, str] = {
     "in-prompt": "in_prompt",
     "inprompt": "in_prompt",
     "ai": "ai",
+    "drawn": "drawn",
     "manual": "manual",
     "prompt": "prompt",
     "library": "library",
@@ -57,6 +58,7 @@ KIND_PREFIX: dict[str, str] = {
     "file": "file",
     "in_prompt": "in-prompt",
     "ai": "ai",
+    "drawn": "drawn",
     "manual": "manual",
     "prompt": "prompt",
     "library": "library",
@@ -68,6 +70,8 @@ KIND_PREFIX: dict[str, str] = {
 # top-level AND term (the frontend lifts them out before sending).
 SCOPE_KINDS = frozenset({"library", "model", "workflow"})
 TAG_KINDS = frozenset({"tag", "ai", "manual", "prompt"})
+# `drawn:` names a tag too: one in the picture, by the tagger or an LLM check.
+TAG_NAMED = TAG_KINDS | {"drawn"}
 
 MAX_TERMS = 50
 MAX_DEPTH = 16
@@ -353,7 +357,7 @@ def _check_term(t: Term) -> None:
     if t.kind == "pattern":
         if _code_points(v.replace("*", "").strip(_WS)) < 2:
             raise QueryError("pattern_too_short")
-    elif t.kind in TAG_KINDS:
+    elif t.kind in TAG_NAMED:
         if _code_points(v) > _TAG_MAX:
             raise QueryError("term_too_long")
     elif _code_points(v) > _TEXT_MAX:

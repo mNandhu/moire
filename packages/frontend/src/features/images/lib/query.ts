@@ -23,6 +23,7 @@ export type TermKind =
   | "tag"
   | "pattern"
   | "ai"
+  | "drawn"
   | "manual"
   | "prompt"
   | "character"
@@ -55,6 +56,7 @@ const PREFIXES: Readonly<Record<string, TermKind>> = {
   "in-prompt": "in_prompt",
   inprompt: "in_prompt",
   ai: "ai",
+  drawn: "drawn",
   manual: "manual",
   prompt: "prompt",
   library: "library",
@@ -76,6 +78,7 @@ export const KIND_PREFIX: Partial<Record<TermKind, string>> = {
   file: "file",
   in_prompt: "in-prompt",
   ai: "ai",
+  drawn: "drawn",
   manual: "manual",
   prompt: "prompt",
   library: "library",
@@ -85,7 +88,10 @@ export const KIND_PREFIX: Partial<Record<TermKind, string>> = {
 };
 
 const SCOPE_KINDS: ReadonlySet<TermKind> = new Set(["library", "model", "workflow"]);
-export const TAG_KINDS: ReadonlySet<TermKind> = new Set(["tag", "ai", "manual", "prompt"]);
+const TAG_KINDS: ReadonlySet<TermKind> = new Set(["tag", "ai", "manual", "prompt"]);
+/** Kinds whose value is a tag name: `drawn:` too (in the picture, by the
+ * tagger or an LLM check). */
+export const TAG_NAMED: ReadonlySet<TermKind> = new Set([...TAG_KINDS, "drawn"]);
 
 const MAX_TERMS = 50;
 const MAX_DEPTH = 16;
@@ -346,7 +352,7 @@ function checkTerm(t: Term): void {
   const v = t.value;
   if (t.kind === "pattern") {
     if (codePoints(strip(v.replace(/\*/g, ""))) < 2) throw new QueryError("pattern_too_short");
-  } else if (TAG_KINDS.has(t.kind)) {
+  } else if (TAG_NAMED.has(t.kind)) {
     if (codePoints(v) > TAG_MAX) throw new QueryError("term_too_long");
   } else if (codePoints(v) > TEXT_MAX) throw new QueryError("term_too_long");
   if (!strip(v)) throw new QueryError("empty_term");

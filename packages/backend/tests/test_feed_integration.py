@@ -96,6 +96,19 @@ async def test_a_bare_tag_is_any_source_and_a_prefix_one(client, seed):
     assert await _ids(client, q='"blue eyes"') == ["L1:e"]
 
 
+async def test_drawn_term_takes_the_tagger_or_an_llm_check(client, seed):
+    """`drawn:x`: the tagger saw x, or an LLM check found it there; a prompt
+    tag alone isn't enough."""
+    seed("L1:ai", tags=("hat",))
+    seed("L1:llm", tags=("prompt:hat",))
+    seed("L1:prompt", tags=("prompt:hat",))
+    with db.sync_tx() as conn:
+        conn.execute(sa.insert(t.llm_seen).values(image_id="L1:llm", tag="hat"))
+    assert set(await _ids(client, q="drawn:hat")) == {"L1:ai", "L1:llm"}
+    assert await _ids(client, q="prompt:hat -drawn:hat") == ["L1:prompt"]
+    assert await _ids(client, q='drawn:"prompt:hat"') == []
+
+
 async def test_no_ai_tags_filter(client, seed):
     seed("L1:a", tags=("1girl",))  # AI tag
     seed("L1:b", tags=("manual:fav",))  # manual only -> no AI tags

@@ -591,8 +591,27 @@ llm_feedback = sa.Table(
     sa.Column("result", sa.JSON, nullable=False),
 )
 
+# Prompted tags an LLM check found drawn though the tagger didn't see them
+# ("there after all"), per image: rebuilt with each check (feedback._save),
+# for the search's `drawn:` term. Framing verdicts are left out (strengths.py
+# UNJUDGED).
+llm_seen = sa.Table(
+    "llm_seen",
+    metadata,
+    sa.Column(
+        "image_id",
+        _BINARY,
+        sa.ForeignKey("images._id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("tag", sa.Text, primary_key=True),
+)
+
 
 # --- Indexes ------------------------------------------------------------------
+# The search's `drawn:` term looks a tag up.
+sa.Index("ix_llm_seen_tag", llm_seen.c.tag)
+
 # Feed orders (services/images/feed.SORTS). Each expression must match the
 # feed's sort keys exactly for SQLite to use it (image_feed imports these, and
 # test_image_feed checks the plan), and every index a

@@ -3,12 +3,12 @@
 
 import { outfitName, type KnownOutfit } from "@/features/tags/lib/searchTerms";
 import { formatTag } from "@/features/tags/lib/tags";
-import { KIND_PREFIX, TAG_KINDS, tryParseQuery, type QueryNode, type Term } from "./query";
+import { KIND_PREFIX, TAG_NAMED, tryParseQuery, type QueryNode, type Term } from "./query";
 
 /** One term as its chip reads: a tag (of any source) or character spelled
  * with spaces, an outfit by name, the rest as typed. */
 function termName(t: Term, outfits: readonly KnownOutfit[]): string {
-  if (TAG_KINDS.has(t.kind) || t.kind === "character") return formatTag(t.value);
+  if (TAG_NAMED.has(t.kind) || t.kind === "character") return formatTag(t.value);
   if (t.kind === "outfit") return outfitName(t.value, outfits);
   return KIND_PREFIX[t.kind] ? `${KIND_PREFIX[t.kind]}:${t.value}` : t.value;
 }

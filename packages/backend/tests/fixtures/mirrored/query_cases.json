@@ -41,6 +41,8 @@
     {"q": "outfit:default:furina", "ast": {"term": ["outfit", "default:furina"]}, "canonical": "outfit:default:furina"},
     {"q": "LoRA:NahidaXL emb:bad_hands", "ast": {"and": [{"term": ["lora", "NahidaXL"]}, {"term": ["embedding", "bad_hands"]}]}, "canonical": "lora:NahidaXL embedding:bad_hands"},
     {"q": "manual:x ai:y prompt:z", "ast": {"and": [{"term": ["manual", "x"]}, {"term": ["ai", "y"]}, {"term": ["prompt", "z"]}]}},
+    {"q": "drawn:blue_eyes", "ast": {"term": ["drawn", "blue_eyes"]}, "canonical": "drawn:blue_eyes"},
+    {"q": "DRAWN:\"blue eyes\" -drawn:hat", "ast": {"and": [{"term": ["drawn", "blue eyes"]}, {"not": {"term": ["drawn", "hat"]}}]}},
     {"q": "file:\"my pic\"", "ast": {"term": ["file", "my pic"]}},
     {"q": "\"lora:x\"", "ast": {"term": ["tag", "lora:x"]}, "canonical": "\"lora:x\""},
     {"q": "library:Portraits cat", "ast": {"and": [{"term": ["library", "Portraits"]}, {"term": ["tag", "cat"]}]}},

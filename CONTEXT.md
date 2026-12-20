@@ -288,7 +288,9 @@ belongs in this file.
   carried in `q` exactly as written, like a log search. Terms side by side
   are ANDed; `or`, `-term` (NOT) and brackets group them, NOT binding
   tightest, then AND, then OR. A term is a tag of any source (bare), `ai:`,
-  `manual:` or `prompt:` one source's tag, a pattern (`sakura*`; "every tag
+  `manual:` or `prompt:` one source's tag, `drawn:` (a tag in the picture:
+  the AI tag, or a prompted tag an LLM check found there though the tagger
+  didn't see it; framing verdicts aside), a pattern (`sakura*`; "every tag
   holding" a text is `*text*`), or `character:`, `lora:`, `embedding:`,
   `outfit:`, `file:` (the path inside the library, matched as the Ctrl/Cmd+K
   image search matches it), `in-prompt:` (text the positive prompt holds)

@@ -100,6 +100,8 @@ function termLabel(
       return { kind: "Partial", name: resourceLabel(t.value, { patterns: true })?.name ?? t.value };
     case "ai":
       return { kind: "AI", name: formatTag(t.value) };
+    case "drawn":
+      return { kind: "Drawn", name: formatTag(t.value) };
     case "manual":
       return { kind: "Manual", name: formatTag(t.value) };
     case "prompt":

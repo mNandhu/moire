@@ -36,11 +36,13 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 
 from ...database import schema as t
-from ...database.db import async_conn, async_tx
+from ...database.db import async_conn, async_tx, sync_tx
+from ..characters import attire
 from ..library import storage_fs, thumb_version
 from ..tags.image_tags import find_image
 from ..tags.kinds import is_prompt
 from . import client
+from .strengths import UNJUDGED
 from .vocab import grounding
 
 log = logging.getLogger(__name__)
@@ -189,6 +191,23 @@ async def cached(image_id: str) -> dict[str, Any] | None:
     return row[0]
 
 
+def drawn(result: dict[str, Any]) -> list[str]:
+    """The tags a check found in the picture though the tagger didn't see
+    them, as the search's `drawn:` term counts them: "there after all" only
+    (not "partly"), and no framing tags, whose verdicts are judgment calls
+    (``strengths.UNJUDGED``). Pure."""
+    return sorted(
+        {
+            m["tag"]
+            for m in result.get("missed") or []
+            if isinstance(m, dict)
+            and m.get("verdict") == "tagger_missed"
+            and isinstance(m.get("tag"), str)
+            and attire.facet_of(m["tag"]) not in UNJUDGED
+        }
+    )
+
+
 async def _save(result: dict[str, Any]) -> None:
     row = {
         "image_id": result["image_id"],
@@ -205,9 +224,33 @@ async def _save(result: dict[str, Any]) -> None:
                     set_={k: stmt.excluded[k] for k in ("model", "at", "result")},
                 )
             )
+            await conn.execute(
+                sa.delete(t.llm_seen).where(t.llm_seen.c.image_id == result["image_id"])
+            )
+            seen = drawn(result)
+            if seen:
+                await conn.execute(
+                    insert(t.llm_seen)
+                    .values([{"image_id": result["image_id"], "tag": x} for x in seen])
+                    .on_conflict_do_nothing()
+                )
     except IntegrityError:
         # The image went while the model was looking: nothing to keep.
         log.info("Not keeping the check of %s: the image is gone", result["image_id"])
+
+
+def fill_seen() -> None:
+    """``llm_seen`` from the checks kept before it existed (the data
+    migration). Idempotent. Sync: call off the event loop."""
+    with sync_tx() as conn:
+        rows = conn.execute(
+            sa.select(t.llm_feedback.c.image_id, t.llm_feedback.c.result)
+        ).all()
+        values = [
+            {"image_id": i, "tag": x} for i, result in rows for x in drawn(result or {})
+        ]
+        if values:
+            conn.execute(insert(t.llm_seen).values(values).on_conflict_do_nothing())
 
 
 def prompt_text(
