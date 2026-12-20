@@ -32,3 +32,24 @@ it("previews a diagnosis before applying positive and negative tag edits togethe
   fireEvent.click(screen.getByText("Apply"));
   expect(screen.getByText("swimsuit, smile / rain, cross")).toBeTruthy();
 });
+
+it("leaves Ctrl+Enter to Generate's Queue and writes on Enter", async () => {
+  const client = new QueryClient();
+  client.setQueryData(["llm", "status"], { configured: true, ok: true, vision: true });
+  const fetch = vi.fn(async () => Response.json({ model: "local", secs: 1, variants: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <QueryClientProvider client={client}>
+      <DescribeBox form={{ ...DEFAULT_FORM }} setForm={vi.fn()} layers={[]} onApply={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const box = screen.getByRole("textbox");
+  fireEvent.change(box, { target: { value: "rainy rooftop" } });
+  for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
+    expect(fireEvent.keyDown(box, { key: "Enter", ...mod })).toBe(true);
+  }
+  await new Promise((r) => setTimeout(r, 20));
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.keyDown(box, { key: "Enter" });
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+});

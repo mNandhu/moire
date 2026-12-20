@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiJson, isNotFound } from "@/lib/api";
 import { toPromptText } from "@/features/tags/lib/tags";
@@ -129,6 +130,7 @@ export function useFeedback(id: string, enabled: boolean, live = false) {
     // A result never changes; none yet may mean a background check is on
     // its way (Generate outputs), so look again now and then.
     staleTime: (q) => (q.state.data ? Infinity : live ? 0 : 15_000),
+    refetchInterval: (q) => (q.state.data ? false : live ? 3_000 : 15_000),
   });
 }
 
@@ -157,9 +159,23 @@ export function useFeedbackRun(id: string) {
  * button that starts one. */
 export function useFeedbackTab(id: string) {
   const ready = useFeedbackReady();
-  const { data: fb } = useFeedback(id, ready && !!id);
+  const { data: fb, isError } = useFeedback(id, ready && !!id);
   const run = useFeedbackRun(id);
-  return { ready, open: !!fb || run.busy || !!run.error, start: run.start };
+  // A click while the kept result loads waits for it: the model is asked
+  // only once it's known there is none.
+  const [asked, setAsked] = useState<string | null>(null);
+  const none = fb === null || isError;
+  const { start } = run;
+  useEffect(() => {
+    if (asked !== id || (fb === undefined && !isError)) return;
+    setAsked(null);
+    if (none) start();
+  }, [asked, id, fb, isError, none, start]);
+  return {
+    ready,
+    open: !!fb || run.busy || !!run.error,
+    start: () => (none ? start() : !fb && setAsked(id)),
+  };
 }
 
 export interface LlmSettings {

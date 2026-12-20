@@ -27,7 +27,7 @@ from .generate.jobs import get_generation_manager
 from .metadata import derive_worker
 from .library.storage_fs import ensure_thumb_root
 from .update_check import checker as update_checker
-from .llm import connection as llm_connection
+from .llm import auto as llm_auto, connection as llm_connection
 
 logger = logging.getLogger("moire")
 
@@ -140,6 +140,7 @@ async def stop() -> None:
     # Joins each watcher thread and waits on the watcher process: off the loop.
     await anyio.to_thread.run_sync(library_watch.stop_all)  # type: ignore[attr-defined]
     await update_checker.stop()
+    await llm_auto.stop()
     await get_generation_manager().stop()
     await get_ai_job_manager().stop()
     await get_tagger_manager().stop()

@@ -215,12 +215,14 @@ export function DescribeBox({
           </div>
         )}
         {!remix && assistant && (reference ? (
-          <button type="button" className="relative shrink-0" aria-label="Remove attached image" title="Remove attached image"
-            onClick={() => assistant.attach(null)}>
-            {thumb ? <img src={thumb} alt="Attached output" className="h-8 w-8 rounded object-cover ring-1 ring-brand-400" />
-              : <ImagePlus size={18} />}
-            <X size={13} className="absolute -right-1 -top-1 rounded-full bg-surface" />
-          </button>
+          <Tooltip bubble content="Remove attached image">
+            <button type="button" className="relative shrink-0" aria-label="Remove attached image"
+              onClick={() => assistant.attach(null)}>
+              {thumb ? <img src={thumb} alt="Attached output" className="h-8 w-8 rounded object-cover ring-1 ring-brand-400" />
+                : <ImagePlus size={18} />}
+              <X size={13} className="absolute -right-1 -top-1 rounded-full bg-surface" />
+            </button>
+          </Tooltip>
         ) : assistant.latest && (
           <Tooltip bubble content="Attach latest output and its prompt">
             <Button size="iconSm" variant="ghost" aria-label="Attach latest output" onClick={() => assistant.attach(assistant.latest)}>
@@ -235,7 +237,8 @@ export function DescribeBox({
             if (request.data || request.error || request.isPending) request.reset();
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            // Ctrl/Cmd+Enter is Generate's Queue: left to the page.
+            if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               submit(e.shiftKey ? 3 : 1);
             }
@@ -283,7 +286,7 @@ export function DescribeBox({
       {editing && patch.data && (
         <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
           <div className="flex items-center justify-between text-xs text-faint">
-            {stale ? "Draft or attachment changed. Preview again." : "Review changes before applying."}
+            {stale ? "Draft or attachment changed. Preview again." : <span />}
             <button type="button" aria-label="Dismiss" onClick={() => patch.reset()}><X size={14} /></button>
           </div>
           {!stale && patch.data.variants.map(({ changes, characters, reason, negative = [] }, i) => {

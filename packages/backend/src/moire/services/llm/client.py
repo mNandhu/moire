@@ -26,6 +26,7 @@ import importlib.util
 import io
 import json
 import re
+import ssl
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -165,7 +166,11 @@ def config() -> LlmConfig | None:
 
 
 def _http(cfg: LlmConfig, timeout: float) -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=timeout, verify=cfg.ca_bundle or True)
+    """A client trusting ``ca_bundle`` when one is set (a self-signed
+    server). A missing file raises here, where callers turn it into an
+    error the user reads."""
+    verify = ssl.create_default_context(cafile=cfg.ca_bundle) if cfg.ca_bundle else True
+    return httpx.AsyncClient(timeout=timeout, verify=verify)
 
 
 _chat_cache: dict[tuple, Any] = {}

@@ -28,8 +28,8 @@ it("attaches a selected output without remixing and applies only the reviewed fi
     );
   }
   render(<QueryClientProvider client={client}><Draft /></QueryClientProvider>);
-  expect(screen.getByText("Suggested removal · very_long_hair")).toBeTruthy();
-  expect(screen.queryByText("Missing · very_long_hair")).toBeNull();
+  expect(screen.getByText("Suggested removal · very long hair")).toBeTruthy();
+  expect(screen.queryByText("Missing · very long hair")).toBeNull();
   expect(screen.getByText("Missing · smile")).toBeTruthy();
   fireEvent.click(screen.getByText("Use in assistant"));
   expect(attach).toHaveBeenCalledWith("output");

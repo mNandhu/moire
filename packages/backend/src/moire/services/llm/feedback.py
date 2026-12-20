@@ -287,6 +287,57 @@ async def judge(
     )
 
 
+def _rows(v: Any, fields: dict[str, Any]) -> list[dict[str, str]]:
+    """The dicts in ``v`` with each field a string (or one of its allowed
+    values); anything else dropped."""
+    out = []
+    for item in v if isinstance(v, list) else []:
+        if not isinstance(item, dict):
+            continue
+        row = {k: item.get(k) for k in fields}
+        if all(
+            isinstance(x, str) and (allowed is None or x in allowed)
+            for x, allowed in zip(row.values(), fields.values())
+        ):
+            out.append(row)
+    return out
+
+
+def shaped(out: dict[str, Any], missed: list[str]) -> dict[str, Any]:
+    """The reply held to :data:`SCHEMA`: not every fallback enforces it
+    (JSON mode, a plain reply), so a ``null`` list or an off-list verdict
+    is dropped here rather than saved. Verdicts only for tags asked about.
+    Pure."""
+    want = set(missed)
+    verdict = SCHEMA["properties"]["missed"]["items"]["properties"]["verdict"]["enum"]
+    fix = SCHEMA["properties"]["fixes"]["items"]["properties"]
+    summary = out.get("summary")
+    return {
+        "missed": [
+            m
+            for m in _rows(
+                out.get("missed"), {"tag": None, "verdict": verdict, "note": None}
+            )
+            if m["tag"] in want
+        ],
+        "unwanted": _rows(out.get("unwanted"), {"what": None, "note": None}),
+        "fixes": [
+            f
+            for f in _rows(
+                out.get("fixes"),
+                {
+                    "op": fix["op"]["enum"],
+                    "tag": None,
+                    "where": fix["where"]["enum"],
+                    "why": None,
+                },
+            )
+            if f["tag"]
+        ],
+        "summary": summary if isinstance(summary, str) else "",
+    }
+
+
 async def run(image_id: str) -> dict[str, Any] | None:
     cfg = client.config()
     if cfg is None:
@@ -311,18 +362,11 @@ async def run(image_id: str) -> dict[str, Any] | None:
         missed,
     )
     started = time.time()
-    out = await judge(cfg, path.read_bytes(), "image/webp", text)
+    out = shaped(await judge(cfg, path.read_bytes(), "image/webp", text), missed)
     taggable = g.tagger | g.characters
-    want = set(missed)
-    verdicts = [
-        {**m, "taggable": m["tag"] in taggable}
-        for m in out.get("missed", [])
-        if isinstance(m, dict) and m.get("tag") in want
-    ]
+    verdicts = [{**m, "taggable": m["tag"] in taggable} for m in out["missed"]]
     fixes = []
-    for f in out.get("fixes", []):
-        if not isinstance(f, dict) or not f.get("tag"):
-            continue
+    for f in out["fixes"]:
         st = g.status(f["tag"])
         if st["status"] == "unknown":
             continue
@@ -333,9 +377,9 @@ async def run(image_id: str) -> dict[str, Any] | None:
         "model": cap["model"],
         "secs": round(time.time() - started, 1),
         "at": time.time(),
-        "summary": out.get("summary", ""),
+        "summary": out["summary"],
         "missed": verdicts,
-        "unwanted": out.get("unwanted", []),
+        "unwanted": out["unwanted"],
         "fixes": fixes,
         "unchecked": [t for t in missed if t not in {v["tag"] for v in verdicts}],
         # Prompted tags the tagger saw itself: the rest of the adherence bar.

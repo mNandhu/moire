@@ -15,6 +15,7 @@ import time
 from typing import Any
 
 from .. import app_settings
+from ..ai import settings as ai_settings
 from ..library import storage_fs
 from ..tags.image_tags import find_image
 from . import client, feedback
@@ -64,31 +65,56 @@ async def queue(ids: list[str]) -> None:
         _task = asyncio.create_task(_work())
 
 
-async def _ready(image_id: str) -> bool:
+async def _ready(image_id: str) -> bool | None:
+    """True once the image has a thumbnail, and its AI tags too when
+    auto-tagging will bring them (the check reads them); ``None`` when it is
+    gone (deleted, or hidden by the sensitivity filter): stop waiting."""
     doc = await find_image(image_id, ["ai", "thumb_key"])
-    if doc is None or not doc.get("ai") or not doc.get("thumb_key"):
+    if doc is None:
+        return None
+    if not doc.get("thumb_key"):
+        return False
+    if not doc.get("ai") and (await ai_settings.get_ai_settings()).get("auto_tag"):
         return False
     path = storage_fs.thumb_path(doc["thumb_key"])
     return path is not None and path.exists()
 
 
+async def _step(image_id: str, until: float) -> bool:
+    """One look at a waiting image: True when it is done waiting."""
+    if await feedback.cached(image_id) is not None:
+        return True
+    ready = await _ready(image_id)
+    if ready:
+        await feedback.run(image_id)
+        return True
+    return ready is None or time.time() > until
+
+
 async def _work() -> None:
     while _waiting:
-        now = time.time()
         for image_id, until in list(_waiting.items()):
-            if await feedback.cached(image_id) is not None:
-                _waiting.pop(image_id, None)
-            elif await _ready(image_id):
-                try:
-                    await feedback.run(image_id)
-                except Exception as e:  # one bad image doesn't stop the rest
-                    log.warning("LLM check of %s failed: %s", image_id, e)
-                finally:
-                    _waiting.pop(image_id, None)
-            elif now > until:
+            try:
+                done = await _step(image_id, until)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # one bad image doesn't stop the rest
+                log.warning("LLM check of %s failed: %s", image_id, e)
+                done = True
+            if done:
                 _waiting.pop(image_id, None)
         if _waiting:
             await asyncio.sleep(POLL_SECONDS)
+
+
+async def stop() -> None:
+    """At shutdown: the worker ends; what it waited for is dropped."""
+    global _task
+    if _task is not None:
+        _task.cancel()
+        await asyncio.gather(_task, return_exceptions=True)
+        _task = None
+    _waiting.clear()
 
 
 def waiting() -> int:

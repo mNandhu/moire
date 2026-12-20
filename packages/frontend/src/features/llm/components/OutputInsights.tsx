@@ -55,10 +55,10 @@ function Insights({ id, auto, fixes }: { id: string; auto: boolean; fixes: boole
       <div className="flex flex-wrap gap-x-3">
         <span className="text-emerald-300">{fb.matched.filter((t) => !suggestedRemoval(fb, t)).length + fb.missed.filter((m) => m.verdict === "tagger_missed" && !suggestedRemoval(fb, m.tag)).length} matched</span>
         {fb.fixes.filter((f) => f.where === "positive" && f.op === "remove").map((f) => (
-          <span key={f.tag} className="text-red-300">Suggested removal · {f.tag}</span>
+          <span key={f.tag} className="text-red-300">Suggested removal · {formatTag(f.tag)}</span>
         ))}
         {fb.missed.filter((m) => m.verdict !== "tagger_missed" && !suggestedRemoval(fb, m.tag)).map((m) => (
-          <span key={m.tag} className="text-amber-300">{m.verdict === "absent" ? "Missing" : "Partial"} · {m.tag}</span>
+          <span key={m.tag} className="text-amber-300">{m.verdict === "absent" ? "Missing" : "Partial"} · {formatTag(m.tag)}</span>
         ))}
         {fb.unwanted.map((u, i) => <span key={i}>Unexpected · {u.what}</span>)}
       </div>
@@ -88,7 +88,7 @@ function Corrections({ feedback }: { feedback: Feedback }) {
           <div key={i} className="mt-2 space-y-1 border-t border-line pt-2">
             <div className="flex flex-wrap items-center gap-2">
               <span>{field === "negative" ? "Negative" : "Prompt"}</span>
-              {accepted[i] === form[field] ? <span role="status">Applied · {fix.tag}</span> : edit ? (
+              {accepted[i] === form[field] ? <span role="status">Applied · {formatTag(fix.tag)}</span> : edit ? (
                 <>
                   {edit.before && <del className="text-red-300">− {edit.before}</del>}
                   {edit.after && <span className="text-emerald-300">+ {edit.after}</span>}
@@ -97,7 +97,7 @@ function Corrections({ feedback }: { feedback: Feedback }) {
                     setAccepted((old) => ({ ...old, [i]: edit.next }));
                   }}>Apply</Button>
                 </>
-              ) : <span>{fix.tag} · No matching edit in this draft</span>}
+              ) : <span>{formatTag(fix.tag)} · No matching edit in this draft</span>}
             </div>
             <p>{fix.why}</p>
           </div>
