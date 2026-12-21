@@ -30,7 +30,7 @@ import { ConversationReview } from "./ConversationReview";
 import { ConversationThreadPicker, ConversationThreads } from "./ConversationThreads";
 import { ConversationComposer } from "./ConversationComposer";
 import { applyProposal } from "./conversationLocks";
-import { finishTurn, newThread, recipeEdits, restore, selectedChanges, type Thread, type Turn } from "./conversationState";
+import { finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, type Thread, type Turn } from "./conversationState";
 
 type Props = RecipeProps & {
   visible: boolean;
@@ -59,7 +59,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const model = status && status.configured && status.ok ? { vision: status.vision, model: status.model } : null;
   const qc = useQueryClient();
   const { data: generators } = useGenerators();
-  const { runs, queries, batches, groups, shots, seeds, number } = useConversationRuns(turns, visible);
+  const { runs, queries, batches, groups, shots, seeds, number, numbered } = useConversationRuns(thread, visible, updateThread);
   const active = shots.find(s => s.image._id === thread.active);
   const activeId = active?.image._id;
   const original = useOutputUrl(activeId);
@@ -107,7 +107,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     input.current?.focus();
   }
   function fresh() {
-    return newThread(Math.max(...threads.map(t => t.id)) + 1, {
+    return newThread(nextThreadId(threads), {
       ...DEFAULT_FORM, workflow: form.workflow, checkpoint: form.checkpoint, width: form.width, height: form.height,
       sampling: form.sampling, count: form.count, perRequest: form.perRequest,
     });
@@ -167,7 +167,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     const message = text.trim();
     const jump = /^(?:go back to|restore|use) (?:image )?#(\d+)$/i.exec(message);
     if (jump) {
-      const shot = shots[Number(jump[1]) - 1];
+      const shot = numbered(Number(jump[1]));
       if (!shot) { setError("That image isn’t in this conversation."); return; }
       setError("");
       takeImage(shot, true, message);
@@ -315,7 +315,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
               </Button>
             )}
           </div>
-          {storage && <p className="text-red-300" role="alert">
+          {typeof storage === "object" ? <p className="text-muted" role="status">
+            Browser storage is full: removed the {storage.dropped === 1 ? "oldest conversation" : `${storage.dropped} oldest conversations`}.
+          </p> : storage && <p className="text-red-300" role="alert">
             {storage === "full" ? "Browser storage is full." : "Browser storage unavailable."} Changes are only in memory.
           </p>}
           {error && <p className="max-h-20 overflow-auto text-red-300" role="alert">{error}</p>}
@@ -327,7 +329,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             variants={variants} setVariants={setVariants}
             queue={{ run: () => void queue(), count: form.count, pending: queuePending, blocked, warn: noNegative }} />
         </section>
-        {showRecipe && <ConversationRecipe number={active ? number(active) : 0} {...recipe}
+        {showRecipe && <ConversationRecipe number={active ? number(active) : 0} index={active ? shots.indexOf(active) : -1} {...recipe}
           count={shots.length} select={i => { const shot = shots[i]; if (shot) select(shot); }}
           size={active ? (active.image.width ?? active.run.recipe.width) + " × " + (active.image.height ?? active.run.recipe.height) : ""}
           image={original ?? active?.image.thumb_url ?? ""} portrait={!!active && (active.image.height ?? 0) > (active.image.width ?? 0)}

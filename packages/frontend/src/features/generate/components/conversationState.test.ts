@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import {
-  byRecency, conversationContext, finishTurn, MAX_THREADS, newThread, recipeEdits, saveThreads, storageKey, storedThreads, threadName, toProposals,
+  byRecency, conversationContext, finishTurn, MAX_THREADS, newNumbers, newThread, nextThreadId, recipeEdits, saveThreads, storageKey, storedThreads,
+  threadName, toProposals, type Turn,
 } from "./conversationState";
 
 it("lists the user's recipe edits by part, leaving out what the model has no use for", () => {
@@ -104,7 +105,9 @@ describe("saving threads", () => {
 
   it("keeps at most the 50 most recent, without what lookups returned", () => {
     const store = memory();
-    expect(saveThreads(store, Array.from({ length: 60 }, (_, i) => thread(i + 1)))).toEqual({ kept: MAX_THREADS });
+    expect(saveThreads(store, Array.from({ length: 60 }, (_, i) => thread(i + 1)))).toEqual({
+      dropped: Array.from({ length: 60 - MAX_THREADS }, (_, i) => MAX_THREADS + i + 1),
+    });
     const saved = JSON.parse(store.items.get(storageKey)!);
     expect(saved).toHaveLength(50);
     expect(saved[0].id).toBe(1);
@@ -114,13 +117,132 @@ describe("saving threads", () => {
   it("drops the oldest threads until the rest fit, and says when even one doesn't", () => {
     const one = JSON.stringify(storedThreads([thread(1)])).length;
     const store = memory(one * 2 + 10);
-    expect(saveThreads(store, [thread(1), thread(2), thread(3), thread(4)])).toEqual({ kept: 2 });
+    expect(saveThreads(store, [thread(1), thread(2), thread(3), thread(4)])).toEqual({ dropped: [3, 4] });
     expect(JSON.parse(store.items.get(storageKey)!).map((t: { id: number }) => t.id)).toEqual([1, 2]);
-    expect(saveThreads(memory(10), [thread(1), thread(2)])).toEqual({ kept: 1, problem: "full" });
+    // Nothing written: nothing is said dropped, so nothing leaves memory.
+    expect(saveThreads(memory(10), [thread(1), thread(2)])).toEqual({ dropped: [], problem: "full" });
   });
 
   it("says storage is unavailable on any other failure", () => {
     const store = { setItem: () => { throw new Error("denied"); } };
-    expect(saveThreads(store, [thread(1)])).toEqual({ kept: 1, problem: "unavailable" });
+    expect(saveThreads(store, [thread(1), thread(2)])).toEqual({ dropped: [], problem: "unavailable" });
   });
+});
+
+it("never gives a new thread the id of one deleted", () => {
+  const first = nextThreadId([{ id: 1 }]);
+  expect(first).toBeGreaterThan(1);
+  // The newest deleted at once: its id still isn't given again.
+  expect(nextThreadId([{ id: 1 }])).toBeGreaterThan(first);
+  expect(nextThreadId([{ id: Date.now() + 1000 }])).toBe(Date.now() + 1001);
+});
+
+describe("numbering outputs", () => {
+  it("numbers new outputs after the highest so far, in turn order", () => {
+    expect(newNumbers(undefined, [["a", "b"], ["c"]])).toEqual({ a: 1, b: 2, c: 3 });
+    expect(newNumbers({ a: 1, b: 2 }, [["a", "b"], ["c", "d"]])).toEqual({ c: 3, d: 4 });
+  });
+
+  it("keeps a gap for a batch gone, and never moves a number once given", () => {
+    // #2 was in a batch since deleted: the next one is #4, not #2.
+    expect(newNumbers({ a: 1, b: 2, c: 3 }, [["a"], [], ["c", "d"]])).toEqual({ d: 4 });
+  });
+
+  it("waits for a batch still loading so a later one doesn't take its numbers", () => {
+    expect(newNumbers({}, [["a"], null, ["c"]])).toEqual({ a: 1 });
+  });
+});
+
+describe("conversation context", () => {
+  const turn = (message: string, extra: Partial<Turn> = {}): Turn => ({ message, reply: "ok", ...extra });
+  const withTurns = (turns: Turn[], locks: string[] = []) => ({ ...newThread(1, DEFAULT_FORM), turns, locks });
+
+  it("puts the history first and what changes between requests after it", () => {
+    const text = conversationContext(withTurns([turn("make it rain")], ["Prompt"]), DEFAULT_FORM, undefined, "1girl, rain");
+    expect(text.indexOf("User: make it rain")).toBeLessThan(text.indexOf("Generation:"));
+    expect(text.indexOf("User: make it rain")).toBeLessThan(text.indexOf("Locked: Prompt"));
+    expect(text.indexOf("Generation:")).toBeLessThan(text.indexOf("Selected image prompt: 1girl, rain"));
+  });
+
+  it("starts the same when a turn is added, so the prefix can be reused", () => {
+    const turns = [turn("hat"), turn("smile")];
+    const before = conversationContext(withTurns(turns), DEFAULT_FORM);
+    const after = conversationContext(withTurns([...turns, turn("rain")]), { ...DEFAULT_FORM, width: 1024 }, undefined, "x");
+    const history = before.slice(0, before.indexOf("Now:"));
+    expect(after.startsWith(history)).toBe(true);
+  });
+
+  it("cuts a very long turn and still reads the ones before it", () => {
+    const text = conversationContext(withTurns([
+      turn("first wish: keep it rainy"), turn("x".repeat(20000)), turn("a"), turn("b"), turn("c"),
+    ]), DEFAULT_FORM);
+    expect(text).toContain("User: first wish: keep it rainy");
+    expect(text).toContain("User: xxx");
+    expect(text.length).toBeLessThanOrEqual(16000);
+  });
+
+  it("sums up the earlier turns that don't fit, the first ones kept", () => {
+    const turns = Array.from({ length: 80 }, (_, i) => turn(`wish ${i} ` + "y".repeat(400)));
+    const text = conversationContext(withTurns(turns), DEFAULT_FORM, undefined, "z".repeat(5000));
+    expect(text.length).toBeLessThanOrEqual(16000);
+    expect(text).toMatch(/^Earlier turns, in short \(\d+\):\n- User: wish 0 /);
+    expect(text).toContain("User: wish 79 ");
+    expect(text).toContain("Selected image prompt: zzz");
+  });
+
+  it("keeps the latest turns and the selected image when they are long", () => {
+    const turns = [turn("a".repeat(5000)), turn("b".repeat(5000)), turn("c".repeat(5000))];
+    const text = conversationContext(withTurns(turns), DEFAULT_FORM, undefined, "z".repeat(5000));
+    expect(text.length).toBeLessThanOrEqual(16000);
+    for (const c of ["User: aaa", "User: bbb", "User: ccc", "Generation:", "Selected image prompt: zzz"]) expect(text).toContain(c);
+  });
+
+  it("gives a rendered prompt once, then what changed from the batch before", () => {
+    const batch = (id: number, prompt: string) => turn("", {
+      reply: "", batch: { id, created: id, recipe: { ...DEFAULT_FORM, prompt } },
+    });
+    const text = conversationContext(withTurns([
+      batch(1, "1girl, hat, rain"), batch(2, "1girl, hat, rain"), batch(3, "1girl, rain, smile"),
+    ]), DEFAULT_FORM);
+    expect(text).toContain("Rendered prompt: 1girl, hat, rain");
+    expect(text).toContain("Rendered the same prompt as the last batch");
+    expect(text).toContain("Rendered the last batch's prompt with +smile, −hat");
+  });
+
+  it("names library images by file, not their whole id", () => {
+    const text = conversationContext(withTurns([turn("find beach", { images: ["2:outputs/2026/beach_001.png"] })]), DEFAULT_FORM);
+    expect(text).toContain("Shown from the library: beach_001.png");
+    expect(text).not.toContain("outputs/2026");
+  });
+});
+
+it("tells the model of LoRA strength and switch, prefix, layers, outfit and struck identity tags", () => {
+  const before = {
+    ...DEFAULT_FORM, characters: ["alice"], prefix: { id: "p", text: "masterpiece, best quality" },
+    blocks: [...DEFAULT_FORM.blocks, { kind: "text" as const, id: "t", text: "rain" }],
+    loras: [{ name: "style.safetensors", strength: 0.8 }],
+    outfits: { alice: { id: "o1", name: "Casual", tags: ["hat", "scarf"], dropped: [] } },
+    identityOff: {}, loraOff: [],
+  };
+  const after = {
+    ...before, prefix: { id: "p", text: "masterpiece" },
+    blocks: [...DEFAULT_FORM.blocks, { kind: "text" as const, id: "t", text: "rain, fog" }],
+    loras: [{ name: "style.safetensors", strength: 1, off: true }],
+    outfits: { alice: { id: "o1", name: "Casual", tags: ["hat", "scarf"], dropped: ["scarf"] } },
+    identityOff: { alice: ["red_eyes"] }, loraOff: ["alice"],
+  };
+  expect(recipeEdits(before, after)).toEqual([
+    "Prefix −best_quality",
+    "Other layers +fog",
+    "alice outfit −scarf",
+    "alice identity tags −red_eyes",
+    "alice LoRA off",
+    "LoRA style.safetensors strength 0.8 → 1",
+    "LoRA style.safetensors off",
+  ]);
+  expect(recipeEdits(before, { ...before, outfits: { alice: { id: "o2", name: "Swimsuit", tags: [], dropped: [] } } }))
+    .toEqual(["alice outfit Casual → Swimsuit"]);
+  // A character just picked: only the Characters line, not what the page filled in.
+  expect(recipeEdits(before, { ...before, characters: ["alice", "bob"], outfits: { ...before.outfits, bob: { id: "o3", name: "Coat", tags: [], dropped: [] } } }))
+    .toEqual(["Characters +bob"]);
 });

@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GenerateForm } from "../lib/generateForm";
-import { MAX_THREADS, readThreads, saveThreads, type Thread } from "../components/conversationState";
+import { browserStorage, MAX_THREADS, readThreads, saveThreads, type SaveResult, type Thread } from "../components/conversationState";
 
 const SAVE_DELAY = 500;
 
 export type ThreadPatch = Partial<Thread> | ((t: Thread) => Partial<Thread>);
 
+/** Why saving failed, or how many old conversations went to make room
+ * (kept until a reload: the user may not look at once). */
+export type StorageNote = "full" | "unavailable" | { dropped: number };
+
 /** Conversation's threads, most recently used first: the first is the one
  * shown, its draft the form Generate owns (inactive threads keep their own
  * copies). Saved a moment after the last change, and at once when the page
- * hides or Conversation closes. `storage`, why saving failed. */
+ * hides or Conversation closes, and while hidden too (an answer arriving
+ * after a switch to Manual). `storage`, why saving failed. */
 export function useThreads(form: GenerateForm, visible: boolean) {
   const [threads, setThreads] = useState(() => readThreads(form));
   const thread = threads[0];
-  const [storage, setStorage] = useState<"full" | "unavailable">();
+  const [storage, setStorage] = useState<StorageNote>();
 
   const unsaved = useRef<Thread[] | null>(null);
   const timer = useRef<number>(undefined);
@@ -23,19 +28,26 @@ export function useThreads(form: GenerateForm, visible: boolean) {
     const save = unsaved.current;
     unsaved.current = null;
     if (!save) return;
-    const { kept, problem } = saveThreads(localStorage, save);
+    const store = browserStorage();
+    const { dropped, problem }: SaveResult = store ? saveThreads(store, save) : { dropped: [], problem: "unavailable" };
     if (!mounted.current) return;
-    setStorage(problem);
-    // What no longer fits goes from memory too, as it will on a reload.
-    if (kept < save.length) setThreads(prev => prev.slice(0, Math.max(kept, 1)));
+    setStorage(prev => problem ?? (dropped.length
+      ? { dropped: (typeof prev === "object" ? prev.dropped : 0) + dropped.length }
+      : typeof prev === "object" ? prev : undefined));
+    // What didn't fit goes from memory too, as it would on a reload. Never
+    // the one shown, and only once the rest were written.
+    if (dropped.length) setThreads(prev => prev.filter((t, i) => i === 0 || !dropped.includes(t.id)));
   }, []);
-  // Only while shown: hidden, the form is Manual's, not this thread's draft.
+  // Hidden, the form is Manual's: the shown thread keeps the draft it had
+  // when Conversation was last shown, and only thread changes are saved.
+  const shownForm = visible ? form : null;
+  const lastShown = useRef<GenerateForm | null>(null);
   useEffect(() => {
-    if (!visible) return;
-    unsaved.current = [{ ...threads[0], draft: form }, ...threads.slice(1)];
+    if (shownForm) lastShown.current = shownForm;
+    unsaved.current = [{ ...threads[0], draft: lastShown.current ?? threads[0].draft }, ...threads.slice(1)];
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(flush, SAVE_DELAY);
-  }, [threads, form, visible, flush]);
+  }, [threads, shownForm, flush]);
   useEffect(() => { if (!visible) flush(); }, [visible, flush]);
   useEffect(() => {
     mounted.current = true;

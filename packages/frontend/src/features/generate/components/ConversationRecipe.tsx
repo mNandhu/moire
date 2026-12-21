@@ -28,8 +28,8 @@ export type RecipeProps = {
 };
 
 export function ConversationRecipe({
-  image, imageSeed, portrait, number, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest,
-}: RecipeProps & { imageSeed?: ImageSeed; portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; image: string; locks: string[]; toggle: (key: string) => void }) {
+  image, imageSeed, portrait, number, index, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest,
+}: RecipeProps & { imageSeed?: ImageSeed; portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; index: number; image: string; locks: string[]; toggle: (key: string) => void }) {
   const panel = useRef<HTMLElement>(null);
   const [imageOpen, setImageOpen] = useState(true);
   const preview = useRef<HTMLDialogElement>(null);
@@ -119,8 +119,8 @@ export function ConversationRecipe({
           </h2>
           <div className="flex items-center gap-1">
             <span className="text-xs text-muted">{imageSize}</span>
-            <Button size="iconSm" variant="ghost" aria-label="Previous image" disabled={number === 1} onClick={() => select(number - 2)}><ChevronLeft size={16} /></Button>
-            <Button size="iconSm" variant="ghost" aria-label="Next image" disabled={number === count} onClick={() => select(number)}><ChevronRight size={16} /></Button>
+            <Button size="iconSm" variant="ghost" aria-label="Previous image" disabled={index <= 0} onClick={() => select(index - 1)}><ChevronLeft size={16} /></Button>
+            <Button size="iconSm" variant="ghost" aria-label="Next image" disabled={index >= count - 1} onClick={() => select(index + 1)}><ChevronRight size={16} /></Button>
           </div>
         </div>
         {imageOpen && <button aria-label="Enlarge active image" onClick={() => preview.current?.showModal()}

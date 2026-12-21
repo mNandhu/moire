@@ -1,6 +1,7 @@
 import type { Feedback, ToolCall } from "@/features/llm/lib/llmApi";
 import { castChanges, type Change } from "@/features/llm/lib/promptChanges";
 import type { GenerateForm } from "../lib/generateForm";
+import { wornTags } from "@/features/characters/lib/outfit";
 import { loadDraft } from "../lib/generateDraft";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { lockable, protectedBy, type Proposal, type Section, type Suggestion } from "./conversationLocks";
@@ -56,10 +57,35 @@ export type Thread = {
   pending?: { options: Proposal[]; base: GenerateForm; option: number; skipped: number[] };
   /** When its latest turn was added (ms), else when it was started. */
   last?: number;
+  /** Each output's number (#N) by image id, given once when its batch is
+   * first read: a batch gone, imported late or hidden leaves a gap rather
+   * than moving the later ones. */
+  numbers?: Record<string, number>;
 };
 export const NEW_THREAD_NAME = "New conversation";
+/** An id no thread has had: a deleted one's id is never given again (the
+ * Describe box keeps proposals by thread id). */
+let lastThreadId = 0;
+export function nextThreadId(threads: Pick<Thread, "id">[]) {
+  lastThreadId = Math.max(Date.now(), lastThreadId + 1, ...threads.map(t => t.id + 1));
+  return lastThreadId;
+}
 export function newThread(id: number, draft: GenerateForm): Thread {
   return { id, name: NEW_THREAD_NAME, draft, locks: [], turns: [], text: "", last: Date.now() };
+}
+
+/** Numbers for the outputs not numbered yet, after the highest so far:
+ * `batches`, each batch's output ids in turn order, null for one still
+ * loading (numbering waits there, so an earlier batch never comes after a
+ * later one). Pure. */
+export function newNumbers(known: Record<string, number> | undefined, batches: (string[] | null)[]): Record<string, number> {
+  let next = Math.max(0, ...Object.values(known ?? {})) + 1;
+  const added: Record<string, number> = {};
+  for (const ids of batches) {
+    if (!ids) break;
+    for (const id of ids) if (known?.[id] == null && added[id] == null) added[id] = next++;
+  }
+  return added;
 }
 
 /** `threads` as the list shows them: latest turn first (those saved before
@@ -78,7 +104,7 @@ export function threadName(message: string, options: Proposal[]) {
 export const storageKey = "moire.generate.conversations.v1";
 export function readThreads(form: GenerateForm): Thread[] {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    const saved = JSON.parse(browserStorage()?.getItem(storageKey) ?? "null");
     if (Array.isArray(saved) && saved.length && saved.every(t => t && Array.isArray(t.turns) && Array.isArray(t.locks))) {
       // Only tags and the sections a proposal can change take a lock.
       const held = (key: string) => key.startsWith("tag:") || lockable.includes(key as Section);
@@ -106,21 +132,35 @@ function isQuotaError(e: unknown) {
     || e.code === 22 || e.code === 1014);
 }
 
+/** What a save did: the threads left out to make room (ids), and
+ * `problem` when nothing was written: the store is full even for the
+ * current thread alone, or unavailable. */
+export type SaveResult = { dropped: number[]; problem?: "full" | "unavailable" };
+
 /** Saves the threads (most recently used first). When the store is full the
- * oldest go until the rest fit; `kept`, how many were saved. `problem`: the
- * store is full even for the current thread alone, or unavailable. */
-export function saveThreads(storage: Pick<Storage, "setItem">, threads: Thread[]): { kept: number; problem?: "full" | "unavailable" } {
+ * oldest go until the rest fit. */
+export function saveThreads(storage: Pick<Storage, "setItem">, threads: Thread[]): SaveResult {
   let kept = storedThreads(threads);
+  const dropped = () => {
+    const stored = new Set(kept.map(t => t.id));
+    return threads.filter(t => !stored.has(t.id)).map(t => t.id);
+  };
   for (;;) {
     try {
       storage.setItem(storageKey, JSON.stringify(kept));
-      return { kept: kept.length };
+      return { dropped: dropped() };
     } catch (e) {
-      if (!isQuotaError(e)) return { kept: kept.length, problem: "unavailable" };
-      if (kept.length <= 1) return { kept: kept.length, problem: "full" };
+      if (!isQuotaError(e)) return { dropped: [], problem: "unavailable" };
+      if (kept.length <= 1) return { dropped: [], problem: "full" };
       kept = kept.slice(0, -1);
     }
   }
+}
+
+/** The browser's store, or null where even reaching it throws (storage
+ * blocked for the site). */
+export function browserStorage(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
 }
 
 /** The edit route's answers as proposals: prompt and negative changes, and
@@ -190,35 +230,120 @@ function insightsText(fb: Feedback) {
   ].filter(Boolean).join("\n").slice(0, 3000);
 }
 
+/** The most the request's conversation takes (the backend's limit). */
+const CONTEXT_MAX = 16000;
+/** The most one turn takes in full: a longer one is cut. */
+const TURN_MAX = 2500;
+/** The latest turns, kept in full whatever their length (cut to share the
+ * room when they must be). The open proposal is the last of them. */
+const RECENT = 3;
+/** Older turns go into the summary this many at a time, so the start of
+ * the history stays the same from one request to the next (what a
+ * provider's prompt cache reuses). */
+const BLOCK = 8;
+/** The most the summary of earlier turns takes. */
+const SUMMARY_MAX = 3000;
+
+const clip = (text: string, max: number) => text.length > max ? text.slice(0, Math.max(0, max - 1)) + "…" : text;
+const changeList = (cs?: Suggestion[]) => cs?.map(c => c.field + " " + (!c.before ? "+" + c.after : !c.after ? "−" + c.before : c.before + " → " + c.after)).join(", ");
+/** A library image as the model reads it: its file name (the id is the
+ * library and the whole path, and the model can't use it again). */
+const imageName = (id: string) => id.split(/[\\/:]/).pop() || id;
+
+/** What a batch rendered: the prompt in full, or after an earlier batch,
+ * only what changed from it. */
+function rendered(prompt: string, before: string | undefined) {
+  if (before === undefined) return "Rendered prompt: " + clip(prompt, 1500);
+  return listEdit("Rendered the last batch's prompt with", terms(before), terms(prompt)) ?? "Rendered the same prompt as the last batch";
+}
+
+/** A turn in full, as the model reads it. `before`, the prompt of the
+ * batch before (in the lines given). */
+function turnText(turn: Turn, before?: string) {
+  const changes = changeList(turn.changes);
+  const declined = changeList(turn.declined);
+  const held = changeList(turn.held);
+  return clip([turn.message && (turn.auto ? "(Insights arrived) " : "User: ") + turn.message,
+    turn.reply && "Assistant: " + turn.reply,
+    turn.edits?.length && "User edited the recipe: " + turn.edits.join("; "),
+    turn.images?.length && "Shown from the library: " + turn.images.map(imageName).join(", "),
+    changes && (turn.revised ? "Assistant's suggestion, still open (not applied) when the user's next message refined it: "
+      : turn.dismissed ? "User dismissed the suggestion, nothing applied: " : "User applied: ") + changes,
+    declined && "User turned down: " + declined,
+    held && "Held by a lock: " + held,
+    turn.batch && rendered(turn.batch.recipe.prompt, before)].filter(Boolean).join("\n"), TURN_MAX);
+}
+
+/** A turn in one short line, for the summary of earlier ones. */
+function briefText(turn: Turn) {
+  const said = turn.message && !turn.auto ? "User: " + clip(turn.message, 120)
+    : turn.edits?.length ? "User edited the recipe: " + clip(turn.edits.join("; "), 120)
+    : turn.batch ? "Rendered a batch"
+    : turn.reply ? "Assistant: " + clip(turn.reply, 120) : "";
+  const changes = changeList(turn.changes);
+  const outcome = changes && (turn.revised ? "refined: " : turn.dismissed ? "dismissed: " : "applied: ") + clip(changes, 120);
+  return "- " + [said, outcome].filter(Boolean).join("; ");
+}
+
+/** The turns that no longer fit in full, a line each, the oldest first
+ * (where the user's lasting wishes tend to be). */
+function earlier(turns: Turn[]) {
+  if (!turns.length) return "";
+  const lines = [`Earlier turns, in short (${turns.length}):`];
+  let size = lines[0].length;
+  for (const [i, turn] of turns.entries()) {
+    const line = briefText(turn);
+    if (size + line.length + 1 > SUMMARY_MAX - 40) {
+      lines.push(`- and ${turns.length - i} more`);
+      break;
+    }
+    lines.push(line);
+    size += line.length + 1;
+  }
+  return lines.join("\n");
+}
+
+/** `turns` from `start` in full, each batch's prompt against the batch
+ * before it there (the first one there in full). */
+function fullTurns(turns: Turn[], start: number) {
+  let prompt: string | undefined;
+  return turns.slice(start).map(turn => {
+    const line = turnText(turn, prompt);
+    if (turn.batch) prompt = turn.batch.recipe.prompt;
+    return line;
+  });
+}
+
+const lengthOf = (lines: string[]) => lines.reduce((n, l) => n + l.length + 1, 0);
+
+/** The conversation's turns in `room` characters: the latest in full, and
+ * when they don't all fit, the earlier ones summarized, a block at a time.
+ * A long turn is cut, never the end of the walk. */
+function historyText(turns: Turn[], room: number) {
+  const last = Math.max(0, turns.length - RECENT);
+  let start = 0;
+  const fits = () => earlier(turns.slice(0, start)).length + 1 + lengthOf(fullTurns(turns, start)) <= room;
+  while (start < last && !fits()) start = Math.min(start + BLOCK, last);
+  const summary = earlier(turns.slice(0, start));
+  let kept = fullTurns(turns, start);
+  const left = room - (summary ? summary.length + 1 : 0);
+  // The latest turns alone are too long: each gets an even share.
+  if (lengthOf(kept) > left) kept = kept.map(l => clip(l, Math.floor(left / kept.length) - 1));
+  return [summary, ...kept].filter(Boolean).join("\n");
+}
+
+/** The conversation as the model reads it: the history first, which only
+ * grows, then what changes from one request to the next (locks, settings,
+ * the selected image and its check), so the start can be reused. */
 export function conversationContext(t: Thread, form: GenerateForm, feedback?: Feedback, activePrompt?: string) {
-  const header = [
+  const now = ["Now:",
     t.locks.length > 0 && "Locked: " + t.locks.join(", "),
     "Generation: " + [form.checkpoint, form.width + "x" + form.height, JSON.stringify(form.sampling)].join(" "),
-    activePrompt && "Selected image prompt: " + activePrompt,
+    activePrompt && "Selected image prompt: " + clip(activePrompt, 3000),
     feedback && "Selected image check (AI Insights):\n" + insightsText(feedback),
   ].filter(Boolean).join("\n");
-  const recent: string[] = [];
-  let remaining = 16000 - header.length;
-  for (let i = t.turns.length - 1; i >= 0; i--) {
-    const turn = t.turns[i];
-    const list = (cs?: Suggestion[]) => cs?.map(c => c.field + " " + (!c.before ? "+" + c.after : !c.after ? "−" + c.before : c.before + " → " + c.after)).join(", ");
-    const changes = list(turn.changes);
-    const declined = list(turn.declined);
-    const held = list(turn.held);
-    const line = [turn.message && (turn.auto ? "(Insights arrived) " : "User: ") + turn.message,
-      turn.reply && "Assistant: " + turn.reply,
-      turn.edits?.length && "User edited the recipe: " + turn.edits.join("; "),
-      turn.images?.length && "Shown from the library: " + turn.images.join(", "),
-      changes && (turn.revised ? "Assistant's suggestion, still open (not applied) when the user's next message refined it: "
-        : turn.dismissed ? "User dismissed the suggestion, nothing applied: " : "User applied: ") + changes,
-      declined && "User turned down: " + declined,
-      held && "Held by a lock: " + held,
-      turn.batch && "Rendered prompt: " + turn.batch.recipe.prompt].filter(Boolean).join("\n");
-    remaining -= line.length + 1;
-    if (remaining < 0) break;
-    recent.unshift(line);
-  }
-  return [header, ...recent].join("\n").slice(0, 16000);
+  const history = historyText(t.turns, CONTEXT_MAX - now.length - 1);
+  return (history ? history + "\n" + now : now).slice(0, CONTEXT_MAX);
 }
 
 const terms = (text: string) => promptTerms(text).filter(t => t.kind !== "noise").map(t => t.weight && t.weight !== 1 ? `${t.name}:${t.weight}` : t.name);
@@ -233,10 +358,48 @@ function listEdit(label: string, before: string[], after: string[]): string | nu
 const was = (label: string, a: unknown, b: unknown, show = (v: unknown) => String(v ?? "default")) =>
   a === b ? null : `${label} ${show(a)} → ${show(b)}`;
 
+/** The words of the layers besides Prefix, Character, Prompt and Style:
+ * free text, presets (their text when picked), embeddings. */
+const otherLayers = (f: GenerateForm) => f.blocks.flatMap(b =>
+  b.kind === "text" ? terms(b.text) : b.kind === "preset" ? terms(b.preset?.text ?? "")
+    : b.kind === "embedding" && b.name ? ["embedding:" + b.name] : []);
+
+/** Each style LoRA kept on both sides whose strength or switch changed. */
+function loraEdits(before: GenerateForm, after: GenerateForm) {
+  return after.loras.flatMap(l => {
+    const b = before.loras.find(x => x.name === l.name);
+    if (!b) return [];
+    return [
+      was(`LoRA ${l.name} strength`, b.strength, l.strength),
+      !b.off !== !l.off ? `LoRA ${l.name} ${l.off ? "off" : "on"}` : null,
+    ];
+  });
+}
+
+/** What changed for each character picked on both sides: outfit, the
+ * identity tags struck, their LoRA switched off. One just picked is left
+ * out: the page fills those in, and the Characters line says it came. */
+function characterEdits(before: GenerateForm, after: GenerateForm) {
+  return after.characters.filter(c => before.characters.includes(c) && !before.fresh.includes(c) && !after.fresh.includes(c))
+    .flatMap(c => {
+      const old = before.outfits[c];
+      const now = after.outfits[c];
+      const outfit = (old?.id ?? null) !== (now?.id ?? null)
+        ? `${c} outfit ${old?.name ?? "none"} → ${now?.name ?? "none"}`
+        : listEdit(`${c} outfit`, wornTags(old), wornTags(now));
+      // Struck is "−", given back "+".
+      const identity = listEdit(`${c} identity tags`, after.identityOff[c] ?? [], before.identityOff[c] ?? []);
+      const lora = before.loraOff.includes(c) !== after.loraOff.includes(c)
+        ? `${c} LoRA ${after.loraOff.includes(c) ? "off" : "on"}` : null;
+      return [outfit, identity, lora];
+    });
+}
+
 /** What changed in the recipe from `before` to `after`, one line per part
- * (prompt and negative by tag, characters, LoRAs, checkpoint, size,
- * sampling, seed, workflow). Batch size, count and name are left out: the
- * model has no use for them. Pure. */
+ * (prompt, prefix, other layers and negative by tag, characters and what
+ * each wears, LoRAs with strength and switch, checkpoint, size, sampling,
+ * seed, workflow). Batch size, count and name are left out: the model has
+ * no use for them. Pure. */
 export function recipeEdits(before: GenerateForm, after: GenerateForm): string[] {
   const seed = (f: GenerateForm) => f.seed.mode === "fixed" && f.seed.value != null ? String(f.seed.value) : "random";
   const negative = (f: GenerateForm) => terms([f.negativePreset?.text, f.negative].filter(Boolean).join(", "));
@@ -244,9 +407,13 @@ export function recipeEdits(before: GenerateForm, after: GenerateForm): string[]
     .map(k => was(k[0].toUpperCase() + k.slice(1), before.sampling[k], after.sampling[k]));
   return [
     listEdit("Prompt", terms(before.prompt), terms(after.prompt)),
+    listEdit("Prefix", terms(before.prefix?.text ?? ""), terms(after.prefix?.text ?? "")),
+    listEdit("Other layers", otherLayers(before), otherLayers(after)),
     listEdit("Negative", negative(before), negative(after)),
     listEdit("Characters", before.characters, after.characters),
+    ...characterEdits(before, after),
     listEdit("LoRAs", before.loras.map(l => l.name), after.loras.map(l => l.name)),
+    ...loraEdits(before, after),
     // From unset, a default the page filled in, not the user's pick.
     before.workflow ? was("Workflow", before.workflow, after.workflow) : null,
     before.checkpoint ? was("Checkpoint", before.checkpoint, after.checkpoint) : null,

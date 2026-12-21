@@ -537,3 +537,27 @@ it("switches between drafts, and tells the model what was turned down or held by
   expect(body.conversation).toContain("User turned down: Prompt +fog");
   expect(body.conversation).toContain("Held by a lock: Prompt +sky");
 });
+
+it("numbers images once and keeps the gaps: a hidden one or a batch gone moves none of the rest", async () => {
+  localStorage.setItem(storageKey, JSON.stringify([{
+    id: 1, name: "Numbers", draft: DEFAULT_FORM, text: "", locks: [],
+    // #1 was in a batch since deleted.
+    numbers: { gone: 1 },
+    turns: [
+      { message: "", reply: "", batch: { id: 26, created: 100, recipe: DEFAULT_FORM } },
+      { message: "", reply: "", batch: { id: 27, created: 123, recipe: DEFAULT_FORM } },
+    ],
+  }]));
+  const outputs = [
+    { image_id: "hidden", in_library: true, hidden: true, width: 768, height: 1152, thumb_url: "/thumb/hidden" },
+    ...batch.requests[0].outputs,
+  ];
+  mount(url => url.endsWith("/batches/26") ? new Response("", { status: 404 })
+    : url.endsWith("/batches/27") ? { ...batch, requests: [{ ...batch.requests[0], outputs }] } : undefined);
+  expect(await screen.findByLabelText("Select image #3")).toBeInTheDocument();
+  expect(screen.getByLabelText("Select image #4")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Select image #1")).toBeNull();
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].numbers).toEqual({ gone: 1, hidden: 2, first: 3, second: 4 }));
+  sendAs("use #4");
+  expect(screen.getByText("Using the prompt, settings and seed of #4")).toBeInTheDocument();
+});
