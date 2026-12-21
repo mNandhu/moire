@@ -215,6 +215,7 @@ node scripts/uv-backend.mjs run python $PWD/bench/llm/strengths_eval.py         
 node scripts/uv-backend.mjs run python $PWD/bench/llm/feedback_eval.py --images 120 --ablate 40 --repeat 25
 node scripts/uv-backend.mjs run python $PWD/bench/llm/writer_eval.py --checkpoints 3 --runs 3
 node scripts/uv-backend.mjs run python $PWD/bench/llm/look_eval.py --pairs 80            # --no-llm for adherence only
+node scripts/uv-backend.mjs run python $PWD/bench/llm/brief_eval.py --danbooru <danbooru-tags.csv> --reps 3   # no snapshot needed
 ```
 
 - The scripts read the `LLM_*` environment, not the connection saved in Settings (the snapshot has its own settings rows). `LLM_PROVIDER` is one of `client.PROVIDERS` (`openai`, `anthropic`, `ollama`, `openai_compatible`); with only `LLM_BASE_URL` set it is `openai_compatible`.
@@ -223,6 +224,7 @@ node scripts/uv-backend.mjs run python $PWD/bench/llm/look_eval.py --pairs 80   
 - **`feedback_eval.py`** plants tags with a known answer in the feedback check's "missed" list. Truth is a fresh tagger run at its extremes. It calls the app's own `feedback.judge`. Its ablations show what the image itself adds (`blind`: no image) and what the TAGGER SAW list gives away (`noseen`).
 - **`look_eval.py`** sets both possible quality judges against the user's ratings: the tagger's adherence (rank correlation, no LLM), and the LLM picking the better of two rated images from one checkpoint, asked in both orders.
 - **`writer_eval.py`** runs the prompt writer with and without the target checkpoint's strengths note: an A/B test of whether the LLM uses what Moiré learned.
+- **`brief_eval.py`** runs Conversation's working brief (capture, the brief check, reply reconciliation, branch steering) through the app's own chat write and edit paths on synthetic fixtures only: its own scratch DB under `$W/llm-brief`, a drawn test image, no library data, no generation. It grades each answer raw (the model's output) and validated (what the app returns), with the checks in `brief_grade.py`, which also regrades a stored run. Findings are in `docs/dev/llm-brief-eval.md`.
 - Each script runs from the repo root through `uv-backend.mjs`, so pass it an absolute path. The LLM server must be one you may send library images to: results and calls hold tag names and thumbnails.
 - Results (JSONL as they come, then a summary) hold tag and checkpoint names. They stay under `$W/llm/results`.
 

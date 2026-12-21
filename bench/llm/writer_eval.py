@@ -39,20 +39,57 @@ from moire.services.llm import client, strengths, writer  # noqa: E402
 
 #: (request, must-have concepts: each a set of tags any one of which counts)
 REQUESTS: list[tuple[str, list[set[str]]]] = [
-    ("a girl reading in a sunny library", [{"book", "reading", "holding_book", "open_book"}, {"library", "bookshelf"}]),
-    ("a knight resting by a campfire at night", [{"armor", "knight"}, {"campfire", "fire"}, {"night", "night_sky"}]),
-    ("a girl in a hat at a summer festival", [{"hat", "straw_hat", "sun_hat"}, {"summer_festival", "festival", "yukata"}]),
-    ("a boy in a dress shirt and tie on a rooftop at sunset", [{"dress_shirt", "collared_shirt", "shirt"}, {"necktie"}, {"rooftop"}, {"sunset"}]),
-    ("a girl with a belt and boots walking through a desert town", [{"belt"}, {"boots"}, {"desert", "sand"}]),
-    ("a smiling girl in a winter coat in the snow", [{"coat", "winter_coat"}, {"snow", "snowing"}, {"smile"}]),
-    ("a girl sitting at a cafe table with coffee", [{"sitting"}, {"cafe"}, {"coffee", "cup", "coffee_mug"}]),
-    ("a dramatic low-angle shot of a swordswoman", [{"from_below"}, {"sword", "katana", "holding_sword"}]),
-    ("a girl in a long sleeved sweater by a rainy window", [{"sweater"}, {"rain"}, {"window"}]),
-    ("a girl with earrings and a necklace at a night party", [{"earrings"}, {"necklace", "jewelry"}, {"night"}]),
+    (
+        "a girl reading in a sunny library",
+        [{"book", "reading", "holding_book", "open_book"}, {"library", "bookshelf"}],
+    ),
+    (
+        "a knight resting by a campfire at night",
+        [{"armor", "knight"}, {"campfire", "fire"}, {"night", "night_sky"}],
+    ),
+    (
+        "a girl in a hat at a summer festival",
+        [{"hat", "straw_hat", "sun_hat"}, {"summer_festival", "festival", "yukata"}],
+    ),
+    (
+        "a boy in a dress shirt and tie on a rooftop at sunset",
+        [
+            {"dress_shirt", "collared_shirt", "shirt"},
+            {"necktie"},
+            {"rooftop"},
+            {"sunset"},
+        ],
+    ),
+    (
+        "a girl with a belt and boots walking through a desert town",
+        [{"belt"}, {"boots"}, {"desert", "sand"}],
+    ),
+    (
+        "a smiling girl in a winter coat in the snow",
+        [{"coat", "winter_coat"}, {"snow", "snowing"}, {"smile"}],
+    ),
+    (
+        "a girl sitting at a cafe table with coffee",
+        [{"sitting"}, {"cafe"}, {"coffee", "cup", "coffee_mug"}],
+    ),
+    (
+        "a dramatic low-angle shot of a swordswoman",
+        [{"from_below"}, {"sword", "katana", "holding_sword"}],
+    ),
+    (
+        "a girl in a long sleeved sweater by a rainy window",
+        [{"sweater"}, {"rain"}, {"window"}],
+    ),
+    (
+        "a girl with earrings and a necklace at a night party",
+        [{"earrings"}, {"necklace", "jewelry"}, {"night"}],
+    ),
 ]
 
 
-def score(result: dict, s: strengths.Strengths, ckpt: str, must: list[set[str]]) -> dict:
+def score(
+    result: dict, s: strengths.Strengths, ckpt: str, must: list[set[str]]
+) -> dict:
     v = result["variants"][0]
     terms = [t for t in v["terms"]]
     tags = set()
@@ -65,7 +102,9 @@ def score(result: dict, s: strengths.Strengths, ckpt: str, must: list[set[str]])
     n = max(1, len(tags))
     return {
         "terms": len(terms),
-        "grounded": round(sum(t["status"] != "unknown" for t in terms) / max(1, len(terms)), 3),
+        "grounded": round(
+            sum(t["status"] != "unknown" for t in terms) / max(1, len(terms)), 3
+        ),
         "render": round(statistics.mean(rates), 3) if rates else None,
         "with_data": len(rates),
         "reliable": round(len(tags & reliable) / n, 3),
@@ -79,39 +118,76 @@ def summarize(lines: list[dict]) -> dict:
     out = {}
     for ck in sorted({ln["ckpt"] for ln in lines}):
         for arm in ("off", "on"):
-            rows = [ln["score"] for ln in lines if ln["ckpt"] == ck and ln["arm"] == arm and "score" in ln]
+            rows = [
+                ln["score"]
+                for ln in lines
+                if ln["ckpt"] == ck and ln["arm"] == arm and "score" in ln
+            ]
             if not rows:
                 continue
             agg = {}
             for k in ("terms", "grounded", "render", "reliable", "dropped", "kept"):
                 xs = [r[k] for r in rows if r[k] is not None]
                 if xs:
-                    agg[k] = {"mean": round(statistics.mean(xs), 3), "sd": round(statistics.pstdev(xs), 3)}
+                    agg[k] = {
+                        "mean": round(statistics.mean(xs), 3),
+                        "sd": round(statistics.pstdev(xs), 3),
+                    }
             # Spread of the per-run means: how much one run's average varies.
             runs = sorted({ln["run"] for ln in lines})
-            per_run = [statistics.mean([ln["score"]["render"] for ln in lines if ln["ckpt"] == ck and ln["arm"] == arm and ln["run"] == r and ln.get("score", {}).get("render") is not None] or [0]) for r in runs]
+            per_run = [
+                statistics.mean(
+                    [
+                        ln["score"]["render"]
+                        for ln in lines
+                        if ln["ckpt"] == ck
+                        and ln["arm"] == arm
+                        and ln["run"] == r
+                        and ln.get("score", {}).get("render") is not None
+                    ]
+                    or [0]
+                )
+                for r in runs
+            ]
             agg["render_by_run"] = [round(x, 3) for x in per_run]
             agg["prompts"] = len(rows)
-            agg["errors"] = sum(1 for ln in lines if ln["ckpt"] == ck and ln["arm"] == arm and "error" in ln)
+            agg["errors"] = sum(
+                1
+                for ln in lines
+                if ln["ckpt"] == ck and ln["arm"] == arm and "error" in ln
+            )
             out[f"{ck}/{arm}"] = agg
     return out
 
 
 async def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--checkpoints", type=int, default=2, help="the N biggest checkpoints with a profile")
+    ap.add_argument(
+        "--checkpoints",
+        type=int,
+        default=2,
+        help="the N biggest checkpoints with a profile",
+    )
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--requests", type=int, default=len(REQUESTS))
     ap.add_argument("--summarize")
     a = ap.parse_args()
     if a.summarize:
-        print(json.dumps(summarize([json.loads(x) for x in open(a.summarize)]), indent=1))
+        print(
+            json.dumps(summarize([json.loads(x) for x in open(a.summarize)]), indent=1)
+        )
         return
     await ensure_schema()
     if client.config() is None:
-        raise SystemExit("Set LLM_BASE_URL (and LLM_CA_BUNDLE for a self-signed server)")
+        raise SystemExit(
+            "Set LLM_BASE_URL (and LLM_CA_BUNDLE for a self-signed server)"
+        )
     s = await strengths.strengths()
-    ckpts = [k for k in sorted(s.images, key=lambda k: -s.images[k]) if s.profile(k)["dropped"]][: a.checkpoints]
+    ckpts = [
+        k
+        for k in sorted(s.images, key=lambda k: -s.images[k])
+        if s.profile(k)["dropped"]
+    ][: a.checkpoints]
     path = benv.RESULTS / f"writer-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     print(f"{ckpts} -> {path}", flush=True)
     lines = []
@@ -123,9 +199,13 @@ async def main() -> None:
                         line = {"ckpt": ck, "arm": arm, "run": run, "request": i}
                         started = time.time()
                         try:
-                            got = await writer.write(req, checkpoint=ck if arm == "on" else None)
+                            got = await writer.write(
+                                req, checkpoint=ck if arm == "on" else None
+                            )
                             line["score"] = score(got, s, ck, must)
-                            line["prompt"] = [t["tag"] for t in got["variants"][0]["terms"]]
+                            line["prompt"] = [
+                                t["tag"] for t in got["variants"][0]["terms"]
+                            ]
                         except Exception as e:  # recorded, not fatal
                             line["error"] = str(e)[:300]
                         line["secs"] = round(time.time() - started, 1)
@@ -134,7 +214,9 @@ async def main() -> None:
                         lines.append(line)
             print(f"run {run + 1}/{a.runs}", flush=True)
     summary = summarize(lines)
-    Path(str(path).replace(".jsonl", ".summary.json")).write_text(json.dumps(summary, indent=1))
+    Path(str(path).replace(".jsonl", ".summary.json")).write_text(
+        json.dumps(summary, indent=1)
+    )
     print(json.dumps(summary, indent=1))
 
 

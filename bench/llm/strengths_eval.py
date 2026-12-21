@@ -57,11 +57,25 @@ async def observations() -> list[tuple[str, float, str, str, bool]]:
     prompted tag on an image with a checkpoint and AI tags."""
     im, gt = t.images, t.image_gen_terms
     p, a = t.image_tags.alias("p"), t.image_tags.alias("a")
-    weighted = sa.select(gt.c.image_id).where(gt.c.image_id == p.c.image_id, gt.c.term == p.c.base, gt.c.weight != 1).exists()
+    weighted = (
+        sa.select(gt.c.image_id)
+        .where(gt.c.image_id == p.c.image_id, gt.c.term == p.c.base, gt.c.weight != 1)
+        .exists()
+    )
     stmt = (
         sa.select(im.c._id, im.c.mtime, im.c.gen_model, p.c.base, a.c.tag.is_not(None))
-        .select_from(p.join(im, im.c._id == p.c.image_id).outerjoin(a, sa.and_(a.c.image_id == p.c.image_id, a.c.tag == p.c.base)))
-        .where(p.c.tag.like("prompt:%"), im.c.gen_model.is_not(None), im.c.has_ai_tags, ~im.c.quarantined, ~weighted)
+        .select_from(
+            p.join(im, im.c._id == p.c.image_id).outerjoin(
+                a, sa.and_(a.c.image_id == p.c.image_id, a.c.tag == p.c.base)
+            )
+        )
+        .where(
+            p.c.tag.like("prompt:%"),
+            im.c.gen_model.is_not(None),
+            im.c.has_ai_tags,
+            ~im.c.quarantined,
+            ~weighted,
+        )
     )
     async with async_conn() as conn:
         return [tuple(r) for r in (await conn.execute(stmt)).all()]
@@ -150,7 +164,12 @@ async def main() -> None:
 
     # Report: 1+2 -> 3.
     s = fit(obs, third[0] | third[1], taggable)
-    report = {"picked_on_validation": f"m{picked[0]}_mix{picked[1]}", "app": f"m{st.PRIOR}_mix0.5", "validation": validation, "checkpoints": {}}
+    report = {
+        "picked_on_validation": f"m{picked[0]}_mix{picked[1]}",
+        "app": f"m{st.PRIOR}_mix0.5",
+        "validation": validation,
+        "checkpoints": {},
+    }
     for rank, ck in enumerate(sorted(tested, key=lambda k: -tested[k]), 1):
         own = s.by_ckpt.get(ck, {})
         loss = defaultdict(list)
@@ -164,7 +183,9 @@ async def main() -> None:
             tr = own.get(tag)
             loss["global"].append(ll(s.base, seen))
             loss["tag"].append(ll(s.pooled(tag), seen))
-            loss["ckpt_raw"].append(ll((tr.seen + 1) / (tr.n + 2) if tr else s.pooled(tag), seen))
+            loss["ckpt_raw"].append(
+                ll((tr.seen + 1) / (tr.n + 2) if tr else s.pooled(tag), seen)
+            )
             loss["app"].append(ll(r["rate"] if r else s.prior(tag), seen))
             loss["picked"].append(ll(variant(s, ck, tag, *picked), seen))
         prof = s.profile(ck, limit=1000)
@@ -173,20 +194,32 @@ async def main() -> None:
         def held(rows):
             xs = [per_tag[r["tag"]] for r in rows if per_tag[r["tag"]][0] >= 3]
             n = sum(x[0] for x in xs)
-            return {"tags": len(rows), "tested": len(xs), "trials": n, "test_rate": round(sum(x[1] for x in xs) / n, 3) if n else None}
+            return {
+                "tags": len(rows),
+                "tested": len(xs),
+                "trials": n,
+                "test_rate": round(sum(x[1] for x in xs) / n, 3) if n else None,
+            }
 
         report["checkpoints"][f"ckpt{rank}"] = {
             "name": ck,
             "images": tested[ck],
             "test_trials": len(loss["global"]),
             "logloss": {k: round(sum(v) / len(v), 4) for k, v in loss.items()},
-            "spearman": spearman([own[tg].seen / own[tg].n for tg in common], [per_tag[tg][1] / per_tag[tg][0] for tg in common]),
+            "spearman": spearman(
+                [own[tg].seen / own[tg].n for tg in common],
+                [per_tag[tg][1] / per_tag[tg][0] for tg in common],
+            ),
             "spearman_tags": len(common),
             "reliable": held(prof["reliable"]),
             "dropped": held(prof["dropped"]),
         }
-        print(f"ckpt{rank}", json.dumps(report["checkpoints"][f"ckpt{rank}"]), flush=True)
-    print("validation", json.dumps(validation), "picked", report["picked_on_validation"])
+        print(
+            f"ckpt{rank}", json.dumps(report["checkpoints"][f"ckpt{rank}"]), flush=True
+        )
+    print(
+        "validation", json.dumps(validation), "picked", report["picked_on_validation"]
+    )
     path = benv.RESULTS / f"strengths-{time.strftime('%Y%m%d-%H%M%S')}.json"
     path.write_text(json.dumps(report, indent=1))
     print(path)

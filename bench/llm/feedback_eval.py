@@ -60,9 +60,33 @@ from moire.services.llm import client, feedback  # noqa: E402
 from moire.services.llm.vocab import grounding  # noqa: E402
 
 PRESENT, ABSENT = 0.85, 0.01
-SUFFIXES = ("_hair", "_eyes", "_background", "_dress", "_skirt", "_shirt", "_footwear", "_legwear", "_gloves", "_headwear", "_jacket", "_sky")
+SUFFIXES = (
+    "_hair",
+    "_eyes",
+    "_background",
+    "_dress",
+    "_skirt",
+    "_shirt",
+    "_footwear",
+    "_legwear",
+    "_gloves",
+    "_headwear",
+    "_jacket",
+    "_sky",
+)
 #: Tags that say nothing about a look: counts, framing words and meta tags.
-SKIP = {"solo", "1girl", "1boy", "2girls", "multiple_girls", "highres", "absurdres", "commentary", "simple_background", "white_background"}
+SKIP = {
+    "solo",
+    "1girl",
+    "1boy",
+    "2girls",
+    "multiple_girls",
+    "highres",
+    "absurdres",
+    "commentary",
+    "simple_background",
+    "white_background",
+}
 
 
 def stamp() -> str:
@@ -76,8 +100,12 @@ async def sample(n: int, rng: random.Random) -> list[dict]:
     async with async_conn() as conn:
         rows = (
             await conn.execute(
-                sa.select(im.c._id, im.c.gen_model, im.c.thumb_key, im.c.gen)
-                .where(im.c.gen_model.is_not(None), im.c.has_prompt_tags, im.c.thumb_key.is_not(None), ~im.c.quarantined)
+                sa.select(im.c._id, im.c.gen_model, im.c.thumb_key, im.c.gen).where(
+                    im.c.gen_model.is_not(None),
+                    im.c.has_prompt_tags,
+                    im.c.thumb_key.is_not(None),
+                    ~im.c.quarantined,
+                )
             )
         ).all()
     by = defaultdict(list)
@@ -95,7 +123,15 @@ async def sample(n: int, rng: random.Random) -> list[dict]:
     for r in picked:
         gen = r.gen if isinstance(r.gen, dict) else json.loads(r.gen or "{}")
         if benv.copy_thumb(r.thumb_key):
-            out.append({"id": r._id, "ckpt": r.gen_model, "thumb": r.thumb_key, "prompt": gen.get("prompt") or "", "negative": gen.get("negative") or ""})
+            out.append(
+                {
+                    "id": r._id,
+                    "ckpt": r.gen_model,
+                    "thumb": r.thumb_key,
+                    "prompt": gen.get("prompt") or "",
+                    "negative": gen.get("negative") or "",
+                }
+            )
     return out
 
 
@@ -104,14 +140,20 @@ async def common_tags(vocab: set[str], limit: int = 400) -> list[str]:
     async with async_conn() as conn:
         rows = (
             await conn.execute(
-                sa.select(it.c.base, sa.func.count()).where(it.c.tag.like("prompt:%")).group_by(it.c.base).order_by(sa.func.count().desc()).limit(3000)
+                sa.select(it.c.base, sa.func.count())
+                .where(it.c.tag.like("prompt:%"))
+                .group_by(it.c.base)
+                .order_by(sa.func.count().desc())
+                .limit(3000)
             )
         ).all()
     return [b for b, _ in rows if b in vocab and b not in SKIP][:limit]
 
 
 def plant(probs: dict[str, float], common: list[str], boiler, rng: random.Random):
-    present = [x for x, p in probs.items() if p >= PRESENT and x not in SKIP and not boiler(x)]
+    present = [
+        x for x, p in probs.items() if p >= PRESENT and x not in SKIP and not boiler(x)
+    ]
     if len(present) < 4:
         return None
     rng.shuffle(present)
@@ -120,7 +162,11 @@ def plant(probs: dict[str, float], common: list[str], boiler, rng: random.Random
     for x in present:
         for suf in SUFFIXES:
             if x.endswith(suf):
-                alts = [y for y, p in probs.items() if y.endswith(suf) and p <= ABSENT and y not in sib]
+                alts = [
+                    y
+                    for y, p in probs.items()
+                    if y.endswith(suf) and p <= ABSENT and y not in sib
+                ]
                 if alts:
                     sib.append(rng.choice(sorted(alts)))
                 break
@@ -128,8 +174,12 @@ def plant(probs: dict[str, float], common: list[str], boiler, rng: random.Random
             break
     plaus = [y for y in common if probs.get(y, 1) <= ABSENT and y not in sib]
     rng.shuffle(plaus)
-    decoys = [(y, "sibling") for y in sib] + [(y, "plausible") for y in plaus[: 4 - len(sib)]]
-    planted = [(x, "present", "present") for x in pres] + [(y, "absent", kind) for y, kind in decoys]
+    decoys = [(y, "sibling") for y in sib] + [
+        (y, "plausible") for y in plaus[: 4 - len(sib)]
+    ]
+    planted = [(x, "present", "present") for x in pres] + [
+        (y, "absent", kind) for y, kind in decoys
+    ]
     rng.shuffle(planted)
     return planted
 
@@ -137,7 +187,10 @@ def plant(probs: dict[str, float], common: list[str], boiler, rng: random.Random
 async def blind(cfg, text: str) -> dict:
     return await client.chat_json(
         cfg,
-        [{"role": "system", "content": feedback.SYSTEM}, {"role": "user", "content": text}],
+        [
+            {"role": "system", "content": feedback.SYSTEM},
+            {"role": "user", "content": text},
+        ],
         schema=feedback.SCHEMA,
         hint=feedback.HINT,
         name="feedback",
@@ -145,8 +198,15 @@ async def blind(cfg, text: str) -> dict:
 
 
 def grade(planted, out) -> list[dict]:
-    got = {m.get("tag"): m.get("verdict") for m in out.get("missed", []) if isinstance(m, dict)}
-    return [{"tag": x, "truth": truth, "kind": kind, "verdict": got.get(x)} for x, truth, kind in planted]
+    got = {
+        m.get("tag"): m.get("verdict")
+        for m in out.get("missed", [])
+        if isinstance(m, dict)
+    }
+    return [
+        {"tag": x, "truth": truth, "kind": kind, "verdict": got.get(x)}
+        for x, truth, kind in planted
+    ]
 
 
 def summarize(lines: list[dict]) -> dict:
@@ -165,36 +225,77 @@ def summarize(lines: list[dict]) -> dict:
         out[cond] = {
             "images": sum(1 for ln in lines if ln["condition"] == cond),
             "verdicts": len(rows),
-            "unanswered": round(sum(g["verdict"] is None for g in rows) / max(1, len(rows)), 3),
+            "unanswered": round(
+                sum(g["verdict"] is None for g in rows) / max(1, len(rows)), 3
+            ),
             # Present tags called there (tagger_missed) or partly there.
-            "recall_present": share(pres, lambda g: g["verdict"] in ("tagger_missed", "partial")),
-            "recall_present_strict": share(pres, lambda g: g["verdict"] == "tagger_missed"),
+            "recall_present": share(
+                pres, lambda g: g["verdict"] in ("tagger_missed", "partial")
+            ),
+            "recall_present_strict": share(
+                pres, lambda g: g["verdict"] == "tagger_missed"
+            ),
             # Absent tags called there or partly there: the costly error.
-            "false_present": share(absn, lambda g: g["verdict"] in ("tagger_missed", "partial")),
-            "false_present_sibling": share([g for g in absn if g["kind"] == "sibling"], lambda g: g["verdict"] in ("tagger_missed", "partial")),
-            "false_present_plausible": share([g for g in absn if g["kind"] == "plausible"], lambda g: g["verdict"] in ("tagger_missed", "partial")),
-            "accuracy": share(rows, lambda g: (g["verdict"] == "absent") == (g["truth"] == "absent")),
-            "confusion": {f"{a}/{b}/{c}": v for (a, b, c), v in sorted(conf.items(), key=str)},
+            "false_present": share(
+                absn, lambda g: g["verdict"] in ("tagger_missed", "partial")
+            ),
+            "false_present_sibling": share(
+                [g for g in absn if g["kind"] == "sibling"],
+                lambda g: g["verdict"] in ("tagger_missed", "partial"),
+            ),
+            "false_present_plausible": share(
+                [g for g in absn if g["kind"] == "plausible"],
+                lambda g: g["verdict"] in ("tagger_missed", "partial"),
+            ),
+            "accuracy": share(
+                rows, lambda g: (g["verdict"] == "absent") == (g["truth"] == "absent")
+            ),
+            "confusion": {
+                f"{a}/{b}/{c}": v for (a, b, c), v in sorted(conf.items(), key=str)
+            },
             "secs_p50": float(np.percentile(secs, 50)) if secs else None,
             "secs_p95": float(np.percentile(secs, 95)) if secs else None,
-            "errors": sum(1 for ln in lines if ln["condition"] == cond and ln.get("error")),
+            "errors": sum(
+                1 for ln in lines if ln["condition"] == cond and ln.get("error")
+            ),
         }
         if cond == "app":
-            fixes = [f for ln in lines if ln["condition"] == cond for f in ln.get("fixes", [])]
+            fixes = [
+                f
+                for ln in lines
+                if ln["condition"] == cond
+                for f in ln.get("fixes", [])
+            ]
             out[cond]["fixes"] = len(fixes)
-            out[cond]["fixes_grounded"] = round(sum(f != "unknown" for f in fixes) / len(fixes), 3) if fixes else None
+            out[cond]["fixes_grounded"] = (
+                round(sum(f != "unknown" for f in fixes) / len(fixes), 3)
+                if fixes
+                else None
+            )
             by = defaultdict(list)
             for ln in lines:
                 if ln["condition"] == cond:
                     by[ln["ckpt"]] += ln["graded"]
             out[cond]["accuracy_by_checkpoint"] = {
-                f"ckpt{i + 1}": share(v, lambda g: (g["verdict"] == "absent") == (g["truth"] == "absent"))
-                for i, (_, v) in enumerate(sorted(by.items(), key=lambda kv: -len(kv[1])))
+                f"ckpt{i + 1}": share(
+                    v, lambda g: (g["verdict"] == "absent") == (g["truth"] == "absent")
+                )
+                for i, (_, v) in enumerate(
+                    sorted(by.items(), key=lambda kv: -len(kv[1]))
+                )
             }
-    first = {ln["id"]: {g["tag"]: g["verdict"] for g in ln["graded"]} for ln in lines if ln["condition"] == "app"}
+    first = {
+        ln["id"]: {g["tag"]: g["verdict"] for g in ln["graded"]}
+        for ln in lines
+        if ln["condition"] == "app"
+    }
     again = [ln for ln in lines if ln["condition"] == "repeat"]
     if again:
-        same = [first[ln["id"]].get(g["tag"]) == g["verdict"] for ln in again for g in ln["graded"]]
+        same = [
+            first[ln["id"]].get(g["tag"]) == g["verdict"]
+            for ln in again
+            for g in ln["graded"]
+        ]
         out["repeat_agreement"] = round(sum(same) / len(same), 3)
     return out
 
@@ -205,8 +306,14 @@ async def main() -> None:
     ap.add_argument("--ablate", type=int, default=30)
     ap.add_argument("--repeat", type=int, default=20)
     ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--limit", type=int, help="grade only the first N planned images (same plan for the same seed)")
-    ap.add_argument("--system", help="a file whose text replaces feedback.SYSTEM: to try a wording")
+    ap.add_argument(
+        "--limit",
+        type=int,
+        help="grade only the first N planned images (same plan for the same seed)",
+    )
+    ap.add_argument(
+        "--system", help="a file whose text replaces feedback.SYSTEM: to try a wording"
+    )
     ap.add_argument("--summarize", help="re-summarize an existing jsonl")
     a = ap.parse_args()
     if a.summarize:
@@ -218,7 +325,9 @@ async def main() -> None:
     await ensure_schema()
     cfg = client.config()
     if cfg is None:
-        raise SystemExit("Set LLM_BASE_URL (and LLM_CA_BUNDLE for a self-signed server)")
+        raise SystemExit(
+            "Set LLM_BASE_URL (and LLM_CA_BUNDLE for a self-signed server)"
+        )
     cap = await client.probe(cfg)
     if not cap["vision"]:
         raise SystemExit("The model can't see images: nothing to evaluate")
@@ -238,24 +347,46 @@ async def main() -> None:
     with path.open("w") as fh:
 
         async def call(img, cond, planted, probs):
-            seen = [(x, p) for x, p in sorted(probs.items(), key=lambda kv: -kv[1]) if p >= 0.35 and x not in {pt[0] for pt in planted if pt[1] == "present"} and not g.boilerplate(x)]
+            seen = [
+                (x, p)
+                for x, p in sorted(probs.items(), key=lambda kv: -kv[1])
+                if p >= 0.35
+                and x not in {pt[0] for pt in planted if pt[1] == "present"}
+                and not g.boilerplate(x)
+            ]
             names = [pt[0] for pt in planted]
             prompt = img["prompt"].rstrip(", \n") + ", " + ", ".join(names)
-            text = feedback.prompt_text(prompt, img["negative"], [] if cond == "noseen" else seen, names)
+            text = feedback.prompt_text(
+                prompt, img["negative"], [] if cond == "noseen" else seen, names
+            )
             if cond == "noseen":
                 text = text.replace("TAGGER SAW: \n\n", "")
             started = time.time()
-            line = {"id": img["id"], "ckpt": img["ckpt"], "condition": cond, "model": cap["model"]}
+            line = {
+                "id": img["id"],
+                "ckpt": img["ckpt"],
+                "condition": cond,
+                "model": cap["model"],
+            }
             try:
                 if cond == "blind":
                     out = await blind(cfg, text)
                 else:
-                    out = await feedback.judge(cfg, (benv.THUMBS / img["thumb"]).read_bytes(), "image/webp", text)
+                    out = await feedback.judge(
+                        cfg,
+                        (benv.THUMBS / img["thumb"]).read_bytes(),
+                        "image/webp",
+                        text,
+                    )
             except Exception as e:  # recorded, not fatal: a run is long
                 out, line["error"] = {}, str(e)[:300]
             line["secs"] = round(time.time() - started, 1)
             line["graded"] = grade(planted, out)
-            line["fixes"] = [g.status(f["tag"])["status"] for f in out.get("fixes", []) if isinstance(f, dict) and f.get("tag")]
+            line["fixes"] = [
+                g.status(f["tag"])["status"]
+                for f in out.get("fixes", [])
+                if isinstance(f, dict) and f.get("tag")
+            ]
             fh.write(json.dumps(line) + "\n")
             fh.flush()
             lines.append(line)
@@ -264,7 +395,9 @@ async def main() -> None:
         for img in images:
             from PIL import Image
 
-            res = tg.predict(image=Image.open(benv.THUMBS / img["thumb"]).convert("RGB"), params=allp)
+            res = tg.predict(
+                image=Image.open(benv.THUMBS / img["thumb"]).convert("RGB"), params=allp
+            )
             probs = dict(res["general_tags"])
             planted = plant(probs, common, g.boilerplate, rng)
             if planted:
@@ -279,8 +412,16 @@ async def main() -> None:
             if (i + 1) % 10 == 0:
                 print(f"{i + 1}/{len(plan)}", flush=True)
     summary = summarize(lines)
-    summary["setup"] = {"images": len(plan), "present_at": PRESENT, "absent_at": ABSENT, "seed": a.seed, "model": cap["model"]}
-    Path(str(path).replace(".jsonl", ".summary.json")).write_text(json.dumps(summary, indent=1))
+    summary["setup"] = {
+        "images": len(plan),
+        "present_at": PRESENT,
+        "absent_at": ABSENT,
+        "seed": a.seed,
+        "model": cap["model"],
+    }
+    Path(str(path).replace(".jsonl", ".summary.json")).write_text(
+        json.dumps(summary, indent=1)
+    )
     print(json.dumps(summary, indent=1))
 
 
