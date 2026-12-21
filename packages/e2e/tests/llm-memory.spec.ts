@@ -1,0 +1,265 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { API, connectFakeLlm, resetLlm, sandbox, SANDBOX_DIR } from "./helpers";
+
+// Settings > LLM > Memory: what the user saved, and where it may go. The
+// memory starts untouched (the sandbox's DB is new) and is put back after.
+const MEMORY = `${API}/llm/memory`;
+
+test.afterEach(async ({ request }) => {
+  await request.delete(MEMORY);
+  await request.put(`${MEMORY}/settings`, {
+    data: { paused: false, text_local: true, text_hosted: false, pixels_local: true, pixels_hosted: false },
+  });
+  await resetLlm(request);
+});
+
+const toggle = (page: Page, name: string) => page.getByRole("switch", { name, exact: true });
+const saved = (page: Page) => page.getByRole("list", { name: "Saved memories" });
+const withheld = async (request: APIRequestContext) =>
+  (await (await request.post(`${MEMORY}/preview`, { data: {} })).json()).withheld as string | null;
+
+async function pick(page: Page, picker: string, option: string) {
+  await page.getByRole("button", { name: picker, exact: true }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
+// First: it reads the sharing defaults before anything has written them.
+test("Memory sharing starts off for hosted providers, and each switch and Pause are kept", async ({ page, request }) => {
+  await connectFakeLlm(request);
+  await page.goto("/settings?section=llm#llm-memory");
+  await expect(page.getByRole("heading", { name: "Memory", exact: true })).toBeInViewport();
+
+  const all = ["Notes: Your server", "Notes: Hosted", "Example images: Your server", "Example images: Hosted"];
+  const shows = async (on: boolean[]) => {
+    for (const [i, name] of all.entries()) await expect(toggle(page, name)).toHaveAttribute("aria-checked", String(on[i]));
+  };
+  await expect(toggle(page, "Pause memory")).toHaveAttribute("aria-checked", "false");
+  await shows([true, false, true, false]);
+  await expect(page.getByRole("group", { name: "What memory may send" }).getByText("In use")).toBeVisible();
+
+  // Each on its own: hosted notes on and local notes off leave the images be.
+  await toggle(page, "Notes: Hosted").click();
+  await shows([true, true, true, false]);
+  await toggle(page, "Notes: Your server").click();
+  await shows([false, true, true, false]);
+  await expect.poll(() => withheld(request)).toBe("sharing_off");
+  await toggle(page, "Example images: Hosted").click();
+  await shows([false, true, true, true]);
+  await toggle(page, "Example images: Your server").click();
+  await shows([false, true, false, true]);
+  await page.reload();
+  await shows([false, true, false, true]);
+
+  await toggle(page, "Pause memory").click();
+  await expect(toggle(page, "Pause memory")).toHaveAttribute("aria-checked", "true");
+  for (const name of all) await expect(toggle(page, name)).toBeDisabled();
+  await expect.poll(() => withheld(request)).toBe("paused");
+  await page.reload();
+  await expect(toggle(page, "Pause memory")).toHaveAttribute("aria-checked", "true");
+  await shows([false, true, false, true]);
+  // Paused, Settings can still add a note.
+  await page.getByRole("textbox", { name: "Note", exact: true }).fill("Written while paused");
+  await page.getByRole("button", { name: "Remember" }).click();
+  await expect(saved(page).getByText("Written while paused")).toBeVisible();
+});
+
+test("notes are added with a scope and aspect, edited, forgotten and cleared", async ({ page }) => {
+  await page.goto("/settings?section=llm#llm-memory");
+  await expect(page.getByText("Nothing saved yet")).toBeVisible();
+  const note = page.getByRole("textbox", { name: "Note", exact: true });
+  const remember = page.getByRole("button", { name: "Remember" });
+  await expect(remember).toBeDisabled();
+  await note.fill("Keep the grain and the empty space");
+  await pick(page, "Applies to", "A style");
+  await expect(remember).toBeDisabled();
+  await page.getByLabel("Style", { exact: true }).fill("Film_Noir");
+  await pick(page, "Aspect", "Texture");
+  await remember.click();
+  await expect(note).toHaveValue("");
+
+  await note.fill("Leave room around the subject");
+  await remember.click();
+  const items = saved(page).getByRole("listitem");
+  await expect(items).toHaveCount(2);
+  const grain = items.filter({ hasText: "grain" });
+  await expect(grain).toContainText("Style: film noir");
+  await expect(grain.getByText("texture", { exact: true })).toBeVisible();
+  await expect(grain).toContainText("Added here");
+  await expect(items.filter({ hasText: "Leave room" })).toContainText("Always");
+
+  await page.reload();
+  await expect(items).toHaveCount(2);
+  await expect(grain).toContainText("Style: film noir");
+
+  // The row is found by its place from here: editing swaps its text for a box.
+  const first = items.first();
+  await expect(first).toContainText("Leave room");
+  await first.getByRole("button", { name: "Edit" }).click();
+  await first.getByRole("button", { name: "Applies to" }).click();
+  await page.getByRole("option", { name: "A checkpoint", exact: true }).click();
+  await expect(first.getByRole("button", { name: "Save" })).toBeDisabled();
+  await first.getByLabel("Checkpoint", { exact: true }).fill("SDXL/e2e_model.safetensors");
+  await first.getByRole("textbox", { name: "Note", exact: true }).fill("Leave wide room around the subject");
+  await first.getByRole("button", { name: "Save" }).click();
+  const wide = items.filter({ hasText: "wide room" });
+  await expect(wide).toContainText("Checkpoint: e2e_model");
+  await expect(wide).toContainText("edited");
+  await page.reload();
+  await expect(wide).toContainText("edited");
+
+  // Forget asks first; Cancel keeps it.
+  await wide.getByRole("button", { name: "Forget" }).click();
+  const one = page.getByRole("dialog", { name: "Forget this?" });
+  await one.getByRole("button", { name: "Cancel" }).click();
+  await expect(items).toHaveCount(2);
+  await wide.getByRole("button", { name: "Forget" }).click();
+  await one.getByRole("button", { name: "Forget" }).click();
+  await expect(items).toHaveCount(1);
+  await page.reload();
+  await expect(items).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Forget all" }).click();
+  await page.getByRole("dialog", { name: "Forget everything?" }).getByRole("button", { name: "Forget all" }).click();
+  await expect(page.getByText("Nothing saved yet")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Nothing saved yet")).toBeVisible();
+});
+
+test("an edit of a note that changed elsewhere is refused, not written over it", async ({ page, request }) => {
+  const made = await (await request.post(MEMORY, { data: { text: "Soft light" } })).json();
+  await page.goto("/settings?section=llm#llm-memory");
+  const row = saved(page).getByRole("listitem").first();
+  await row.getByRole("button", { name: "Edit" }).click();
+  await row.getByRole("textbox", { name: "Note", exact: true }).fill("Softer light");
+  await expect(await request.patch(`${MEMORY}/${made.id}`, { data: { text: "Hard light", revision: made.revision } })).toBeOK();
+  // Any write here reads the list again, under the open edit.
+  await toggle(page, "Pause memory").click();
+  await expect(toggle(page, "Pause memory")).toHaveAttribute("aria-checked", "true");
+  const conflict = page.waitForResponse((r) => r.url().endsWith(`/${made.id}`) && r.request().method() === "PATCH");
+  await row.getByRole("button", { name: "Save" }).click();
+  expect((await conflict).status()).toBe(409);
+  await expect(page.getByText(/This memory changed since you opened it/)).toBeVisible();
+  await row.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toContainText("Hard light");
+});
+
+test("Memory lands below the header and fits a small phone", async ({ page, request }) => {
+  await connectFakeLlm(request);
+  await request.post(MEMORY, { data: { text: `long_${"x".repeat(200)}`, scope: "style", scope_key: "y".repeat(100), facet: "proportions" } });
+  await page.setViewportSize({ width: 360, height: 660 });
+  await page.goto("/settings?section=llm#llm-memory");
+  const fits = async () => {
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    for (const c of await page.getByRole("switch").or(saved(page).getByRole("button")).all()) {
+      const box = (await c.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(360);
+    }
+  };
+  await expect(saved(page)).toBeVisible();
+  const heading = page.getByRole("heading", { name: "Memory", exact: true });
+  await expect.poll(async () => Math.abs(((await heading.boundingBox())?.y ?? -1) - 88)).toBeLessThan(24);
+  const scope = saved(page).getByText(/^Style:/);
+  await expect.poll(() => scope.evaluate((e) => e.getBoundingClientRect().right)).toBeLessThanOrEqual(360);
+  await fits();
+  await saved(page).getByRole("button", { name: "Edit" }).click();
+  await fits();
+});
+
+for (const state of ["visible", "hidden", "missing"] as const) {
+  test(`a ${state} visual example can be edited and forgotten`, async ({ page, request }) => {
+    const dir = mkdtempSync(path.join(SANDBOX_DIR, "memory-example-"));
+    const file = path.join(dir, "example.png");
+    const original = readFileSync(path.join(sandbox().dir, "filler", "filler_000.png"));
+    let libraryUrl: string | undefined;
+    try {
+      writeFileSync(file, original);
+      const library = await request.post(`${API}/libraries`, { data: { path: dir, name: "Memory example" } });
+      await expect(library).toBeOK();
+      const { _id: libraryId } = await library.json();
+      libraryUrl = `${API}/libraries/${encodeURIComponent(libraryId)}`;
+      const imageId = `${libraryId}:example.png`;
+      const imageUrl = `${API}/images/${encodeURIComponent(imageId)}`;
+      await expect.poll(async () => (await request.get(imageUrl)).status(), { timeout: 30_000 }).toBe(200);
+
+      const created = await request.post(MEMORY, {
+        data: { kind: "example", image_id: imageId, text: "Soft edges" },
+      });
+      await expect(created).toBeOK();
+      const { id } = await created.json();
+      const readExample = async () => {
+        const response = await request.get(MEMORY);
+        await expect(response).toBeOK();
+        return (await response.json()).items.find((item: { id: string }) => item.id === id);
+      };
+      const { image: { thumb_url: thumbnail } } = await readExample();
+      expect(thumbnail).toBeTruthy();
+      if (state === "hidden") {
+        await expect(await request.post(`${imageUrl}/quarantine`, { data: { quarantined: true } })).toBeOK();
+      }
+      if (state === "missing") {
+        await expect(await request.post(`${imageUrl}/purge`, { data: { confirm: true } })).toBeOK();
+        expect((await request.get(imageUrl)).status()).toBe(404);
+        expect(existsSync(file)).toBe(false);
+      }
+
+      const thumbnailRequests: string[] = [];
+      page.on("request", (req) => {
+        if (new URL(req.url()).pathname === new URL(thumbnail, req.url()).pathname) thumbnailRequests.push(req.url());
+      });
+      const row = saved(page).getByRole("listitem", { name: "Example" });
+      const checkImage = async () => {
+        const stored = await readExample();
+        expect(stored.image_id).toBe(imageId);
+        if (state === "visible") {
+          expect(stored.image).toEqual({ state: "ok", thumb_url: thumbnail });
+          const img = row.locator("img");
+          await expect(img).toHaveAttribute("src", thumbnail);
+          await expect.poll(() => img.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
+        } else {
+          expect(stored.image).toEqual({ state });
+          await expect(row.getByLabel(state === "hidden" ? "Image hidden" : "Image gone")).toBeVisible();
+          await expect(row.locator("img")).toHaveCount(0);
+          expect(thumbnailRequests).toEqual([]);
+        }
+        return stored;
+      };
+
+      await page.goto("/settings?section=llm#llm-memory");
+      await expect(row).toContainText("Soft edges");
+      await checkImage();
+      await row.getByRole("button", { name: "Edit" }).click();
+      await row.getByRole("textbox", { name: "Why this image" }).fill("Soft edges around the subject");
+      await row.getByRole("button", { name: "Aspect", exact: true }).click();
+      await page.getByRole("option", { name: "Texture", exact: true }).click();
+      await row.getByRole("button", { name: "Save" }).click();
+      await expect(row).toContainText("edited");
+      await page.reload();
+      await expect(row).toContainText("Soft edges around the subject");
+      await expect(row.getByText("texture", { exact: true })).toBeVisible();
+      expect(await checkImage()).toMatchObject({ kind: "example", revision: 2, facet: "texture" });
+
+      await row.getByRole("button", { name: "Forget" }).click();
+      await page.getByRole("dialog", { name: "Forget this?" }).getByRole("button", { name: "Forget" }).click();
+      await expect(page.getByText("Nothing saved yet")).toBeVisible();
+      await page.reload();
+      await expect(page.getByText("Nothing saved yet")).toBeVisible();
+      expect(await readExample()).toBeUndefined();
+
+      if (state === "hidden") {
+        expect(thumbnailRequests).toEqual([]);
+        await expect(await request.post(`${imageUrl}/quarantine`, { data: { quarantined: false } })).toBeOK();
+      }
+      if (state !== "missing") {
+        await expect(await request.get(imageUrl)).toBeOK();
+        await expect(await request.get(thumbnail)).toBeOK();
+        expect(readFileSync(file)).toEqual(original);
+      }
+    } finally {
+      if (libraryUrl) await expect(await request.delete(libraryUrl)).toBeOK();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}

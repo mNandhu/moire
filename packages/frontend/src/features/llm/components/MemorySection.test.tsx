@@ -1,0 +1,127 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/components/ui/Toasts";
+import type { Memory, MemorySettings } from "../lib/memoryApi";
+import { MemorySection } from "./MemorySection";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const SETTINGS: MemorySettings = {
+  paused: false, text_local: true, text_hosted: false, pixels_local: true, pixels_hosted: false, hosted: false, configured: true,
+};
+const NOTE: Memory = {
+  id: "n1", kind: "note", scope: "style", scope_key: "film noir", facet: "light", text: "Hard shadows, no glow",
+  image_id: null, source: { kind: "chat", thread: "t1" }, revision: 2, created_at: 1, updated_at: 2,
+};
+const EXAMPLE: Memory = {
+  id: "e1", kind: "example", scope: "global", scope_key: "", facet: "", text: "",
+  image_id: "L1:gone.png", source: { kind: "image" }, revision: 1, created_at: 1, updated_at: 1, image: { state: "missing" },
+};
+
+/** A fake memory server: records each write and answers the list. */
+function serve(items: Memory[] = [NOTE, EXAMPLE], settings = SETTINGS) {
+  const calls: { method: string; url: string; body?: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (method !== "GET") calls.push({ method, url, body });
+    if (method === "GET") return Response.json({ items, settings });
+    if (url.endsWith("/settings")) return Response.json({ ...settings, ...body });
+    return Response.json({ ok: true });
+  }));
+  return calls;
+}
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><ToastProvider><MemorySection /></ToastProvider></QueryClientProvider>);
+  return client;
+}
+
+it("lists notes and examples with where they apply and where they came from", async () => {
+  serve();
+  show();
+  const list = await screen.findByRole("list", { name: "Saved memories" });
+  const note = within(list).getByRole("listitem", { name: "Note" });
+  expect(note).toHaveTextContent("Hard shadows, no glow");
+  expect(note).toHaveTextContent("Style: film noir");
+  expect(note).toHaveTextContent("light");
+  expect(note).toHaveTextContent("From a chat");
+  expect(within(list).getByLabelText("Image gone")).toBeTruthy();
+});
+
+it("adds a scoped note", async () => {
+  const calls = serve([]);
+  show();
+  expect(await screen.findByText("Nothing saved yet")).toBeTruthy();
+  const remember = screen.getByRole("button", { name: "Remember" });
+  expect(remember).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Keep the grain" } });
+  fireEvent.click(screen.getByRole("button", { name: "Applies to" }));
+  fireEvent.mouseDown(screen.getByRole("option", { name: /A style/ }));
+  expect(screen.getByRole("button", { name: "Remember" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Style"), { target: { value: "rainy street" } });
+  fireEvent.click(screen.getByRole("button", { name: "Remember" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({
+    method: "POST",
+    url: "/api/v1/llm/memory",
+    body: { kind: "note", text: "Keep the grain", scope: "style", scope_key: "rainy street", facet: "", source: { kind: "settings" } },
+  });
+});
+
+it("keeps the edit revision when the list refreshes with a concurrent change", async () => {
+  const calls = serve();
+  const client = show();
+  const note = await screen.findByRole("listitem", { name: "Note" });
+  fireEvent.click(within(note).getByRole("button", { name: "Edit" }));
+  fireEvent.change(within(note).getByLabelText("Note"), { target: { value: "Hard shadows" } });
+  act(() => {
+    client.setQueryData(["llm", "memory"], {
+      items: [{ ...NOTE, text: "Soft light", revision: 3 }, EXAMPLE],
+      settings: { ...SETTINGS, paused: true },
+    });
+  });
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Pause memory" })).toBeChecked());
+  fireEvent.click(within(note).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({ method: "PATCH", url: "/api/v1/llm/memory/n1", body: { text: "Hard shadows", revision: 2 } });
+});
+
+it("forgets one memory and clears all only once confirmed", async () => {
+  const calls = serve();
+  const ask = vi.fn(() => false);
+  vi.stubGlobal("confirm", ask);
+  show();
+  const note = await screen.findByRole("listitem", { name: "Note" });
+  fireEvent.click(within(note).getByRole("button", { name: "Forget" }));
+  await waitFor(() => expect(ask).toHaveBeenCalled());
+  expect(calls).toHaveLength(0);
+  ask.mockReturnValue(true);
+  fireEvent.click(within(note).getByRole("button", { name: "Forget" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({ method: "DELETE", url: "/api/v1/llm/memory/n1" });
+  fireEvent.click(screen.getByRole("button", { name: "Forget all" }));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1]).toMatchObject({ method: "DELETE", url: "/api/v1/llm/memory" });
+});
+
+it("keeps hosted sharing off at first and sets text and pixels apart", async () => {
+  const calls = serve();
+  show();
+  const hostedNotes = await screen.findByRole("switch", { name: "Notes: Hosted" });
+  expect(hostedNotes).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByRole("switch", { name: "Example images: Hosted" })).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByRole("switch", { name: "Notes: Your server" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(hostedNotes);
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({ method: "PUT", url: "/api/v1/llm/memory/settings", body: { text_hosted: true } });
+});
+
+it("pausing turns the sharing switches off", async () => {
+  serve([], { ...SETTINGS, paused: true });
+  show();
+  expect(await screen.findByRole("switch", { name: "Pause memory" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("switch", { name: "Notes: Your server" })).toBeDisabled();
+});

@@ -46,6 +46,8 @@ def test_expected_tables_exist():
         "llm_checks",
         "llm_feedback",
         "llm_seen",
+        "llm_memories",
+        "llm_memory_revisions",
     }
 
 

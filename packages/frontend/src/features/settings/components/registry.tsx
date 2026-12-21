@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Tags, FileText, Plug, Palette, ShieldCheck, Info, ScanFace, Tag, Wand2, EyeOff, Highlighter, GalleryHorizontal, Bell, Sparkles } from "lucide-react";
+import { Tags, FileText, Plug, Palette, ShieldCheck, Info, ScanFace, Tag, Wand2, EyeOff, Highlighter, GalleryHorizontal, Bell, Sparkles, Brain } from "lucide-react";
 import type { ComponentType } from "react";
 import { lazyPage } from "@/lib/lazyPage";
 
@@ -91,6 +91,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     icon: Sparkles,
     description: "The language model behind image feedback and prompt writing.",
     Component: panel("LlmSection"),
+    parts: [{ id: "llm-memory", label: "Memory", icon: Brain }],
   },
   {
     id: "about",

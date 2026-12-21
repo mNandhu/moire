@@ -634,8 +634,55 @@ llm_checks = sa.Table(
     sa.Column("ended_at", sa.Float, nullable=True),
 )
 
+# LLM memory (services/llm/memory.py): notes and visual examples the user
+# saved on purpose, kept apart from any chat. A note is text; an example
+# links one library image (never a copy of its pixels), its reason optional.
+# No foreign key on `image_id`: a deleted or hidden image is dropped when
+# memory is read, and the record keeps where it came from.
+llm_memories = sa.Table(
+    "llm_memories",
+    metadata,
+    sa.Column("_id", sa.Text, primary_key=True),
+    # "note" or "example".
+    sa.Column("kind", sa.Text, nullable=False),
+    # "global", "style", "checkpoint" or "character"; `scope_key` names the
+    # style, checkpoint or character ("" for global), lowercased.
+    sa.Column("scope", sa.Text, nullable=False),
+    sa.Column("scope_key", sa.Text, nullable=False, server_default=""),
+    # "" for any, else one aspect (light, framing, ...).
+    sa.Column("facet", sa.Text, nullable=False, server_default=""),
+    sa.Column("text", sa.Text, nullable=False, server_default=""),
+    sa.Column("image_id", _BINARY, nullable=True),
+    # Where it came from: {"kind": "settings" | "chat" | ..., thread, ...}.
+    sa.Column("source", sa.JSON, nullable=False),
+    sa.Column("revision", sa.Integer, nullable=False, server_default="1"),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("updated_at", sa.Float, nullable=False),
+)
+
+# Earlier revisions of a memory, for its history. Forgetting a memory
+# removes these with it, so nothing it said can come back.
+llm_memory_revisions = sa.Table(
+    "llm_memory_revisions",
+    metadata,
+    sa.Column(
+        "memory_id",
+        sa.Text,
+        sa.ForeignKey("llm_memories._id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("revision", sa.Integer, primary_key=True),
+    sa.Column("scope", sa.Text, nullable=False),
+    sa.Column("scope_key", sa.Text, nullable=False),
+    sa.Column("facet", sa.Text, nullable=False),
+    sa.Column("text", sa.Text, nullable=False),
+    sa.Column("image_id", _BINARY, nullable=True),
+    sa.Column("at", sa.Float, nullable=False),
+)
+
 
 # --- Indexes ------------------------------------------------------------------
+sa.Index("ix_llm_memories_scope", llm_memories.c.scope, llm_memories.c.scope_key)
 # The search's `drawn:` term looks a tag up.
 sa.Index("ix_llm_seen_tag", llm_seen.c.tag)
 

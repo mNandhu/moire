@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronsUpDown, Ellipsis, FileUp, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { Section } from "@/components/ui/Card";
 import { Badge, Button, Input, Picker, Tooltip } from "@/components/ui";
@@ -208,12 +208,13 @@ function Connection() {
   // Follow the stored connection only when it changes (a save, a first load):
   // a refetch must not wipe what is being typed.
   // Another connection switched to is its own form, even with the same fields.
-  const synced = useRef<{ id: string; c: LlmConnection } | null>(null);
-  useEffect(() => {
-    if (!data || (synced.current && synced.current.id === data.id && same(synced.current.c, data))) return;
-    synced.current = { id: data.id, c: pick(data) };
-    setForm(pick(data));
-  }, [data]);
+  // Sync before committing the layout so a Memory link lands below the full form.
+  const [synced, setSynced] = useState<{ id: string; connection: LlmConnection } | null>(null);
+  if (data && (!synced || synced.id !== data.id || !same(synced.connection, data))) {
+    const connection = pick(data);
+    setSynced({ id: data.id, connection });
+    setForm(connection);
+  }
 
   const providers = data?.providers ?? [];
   const p = providers.find((x) => x.id === form.provider);
