@@ -44,3 +44,11 @@ it("gives each new turn the next id, keeping the ones turns have", () => {
   expect(withTurnIds(all)).toBe(all);
   expect(withTurnIds([{ message: "", reply: "" }])[0].id).toBe(1);
 });
+
+it("gives a private message and its exclusions back to the box as private", () => {
+  const t = { ...newThread(1, DEFAULT_FORM), turns: [
+    { id: 1, message: "Make it rain", reply: "Sure.", private: true, ignoredMemories: ["a"] },
+  ] };
+  expect(takeBack({ ...t, draftMemory: { ignoreMemories: ["b"] } }, 1).draftMemory)
+    .toEqual({ private: true, ignoreMemories: ["a", "b"] });
+});

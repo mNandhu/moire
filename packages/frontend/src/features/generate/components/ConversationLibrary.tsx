@@ -1,3 +1,4 @@
+import { SaveExample } from "./ConversationMemory";
 import { Link, useLocation } from "react-router-dom";
 import { withBackgroundLocation } from "@/lib/backgroundLocation";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
@@ -18,6 +19,7 @@ function Shot({ id, n, take }: { id: string; n: number; take?: Take }) {
         className="block h-40 overflow-hidden rounded-lg bg-raised hover:ring-2 hover:ring-brand-400">
         {url ? <img src={url} loading="lazy" alt={name} className="h-full w-full object-cover" /> : <Skeleton className="h-full w-full" />}
       </Link>
+      {take && <SaveExample image={id} />}
       {take && (
         <DropdownMenu variant="link" size="sm" label="Use image" aria-label={`Use library image ${n}`} items={[
           { label: "Settings and seed", onClick: () => take(id, false) },

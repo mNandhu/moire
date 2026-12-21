@@ -15,6 +15,10 @@ export type Turn = {
   message: string;
   reply: string;
   diagnostics?: string[];
+  usedMemories?: string[];
+  ignoredMemories?: string[];
+  private?: boolean;
+  reference?: string;
   /** What the reply proposed: applied, or only suggested when `dismissed`. */
   changes?: Suggestion[];
   dismissed?: boolean;
@@ -74,9 +78,11 @@ export type Thread = {
    * logged as their edits. */
   seen?: GenerateForm;
   pending?: Pending;
+  /** Memory options for the composer, including drafts restored by Edit. */
+  draftMemory?: { private?: boolean; ignoreMemories?: string[] };
   /** A typed message on its way, saved so that a reload doesn't lose it:
    * found with no answer coming, it was interrupted. */
-  sending?: { message: string };
+  sending?: { message: string; private?: boolean; reference?: string; ignoreMemories?: string[] };
   /** When its latest turn was added (ms), else when it was started. */
   last?: number;
   /** Each output's number (#N) by image id, given once when its batch is
@@ -387,7 +393,7 @@ export function conversationContext(t: Thread, form: GenerateForm, feedback?: Fe
     activePrompt && "Selected image prompt: " + clip(activePrompt, 3000),
     feedback && "Selected image check (AI Insights):\n" + insightsText(feedback),
   ].filter(Boolean).join("\n");
-  const history = historyText(t.turns, CONTEXT_MAX - now.length - 1);
+  const history = historyText(t.turns.filter(turn => !turn.private && !turn.reference && !turn.usedMemories?.length), CONTEXT_MAX - now.length - 1);
   return (history ? history + "\n" + now : now).slice(0, CONTEXT_MAX);
 }
 

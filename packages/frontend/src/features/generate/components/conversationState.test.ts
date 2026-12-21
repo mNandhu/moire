@@ -249,3 +249,18 @@ it("tells the model of LoRA strength and switch, prefix, layers, outfit and stru
   expect(recipeEdits(before, { ...before, characters: ["alice", "bob"], outfits: { ...before.outfits, bob: { id: "o3", name: "Coat", tags: [], dropped: [] } } }))
     .toEqual(["Characters +bob"]);
 });
+
+it("keeps replies influenced by memory, private turns and explicit references out of subsequent context", () => {
+  const thread = newThread(1, DEFAULT_FORM);
+  const context = conversationContext({
+    ...thread,
+    turns: [
+      { message: "Earlier direction", reply: "Ordinary reply" },
+      { message: "Try a new look", reply: "SECRET SAVED TASTE", usedMemories: ["id"] },
+      { message: "SECRET PRIVATE INPUT", reply: "Private response", private: true },
+      { message: "Look at this", reply: "SECRET PIXEL DETAILS", reference: "L1:x.png" },
+    ],
+  }, DEFAULT_FORM);
+  expect(context).toContain("Ordinary reply");
+  expect(context).not.toContain("SECRET");
+});

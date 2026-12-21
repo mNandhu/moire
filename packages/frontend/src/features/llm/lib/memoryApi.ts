@@ -5,7 +5,7 @@ import { api, apiJson } from "@/lib/api";
  * visual examples the user saved, and what may leave the device. */
 
 export type MemoryScope = "global" | "style" | "checkpoint" | "character";
-type MemoryFacet = "" | "light" | "framing" | "texture" | "colour" | "proportions" | "mood" | "subject" | "other";
+export type MemoryFacet = "" | "light" | "framing" | "texture" | "colour" | "proportions" | "mood" | "subject" | "other";
 
 export interface Memory {
   id: string;
@@ -51,7 +51,7 @@ function useMemoryWrite<A, R>(fn: (arg: A) => Promise<R>) {
 }
 
 export const useAddMemory = () =>
-  useMemoryWrite((body: MemoryFields) => apiJson<Memory>(BASE, "POST", { kind: "note", ...body, source: { kind: "settings" } }));
+  useMemoryWrite((body: MemoryFields) => apiJson<Memory>(BASE, "POST", { kind: "note", ...body }));
 
 export const useEditMemory = () =>
   useMemoryWrite(({ id, revision, ...body }: MemoryFields & { id: string; revision: number }) =>
@@ -65,3 +65,20 @@ export const useClearMemory = () => useMemoryWrite(() => apiJson<{ forgotten: nu
 export const useSaveMemorySettings = () =>
   useMemoryWrite((patch: Partial<Omit<MemorySettings, "hosted" | "configured">>) =>
     apiJson<MemorySettings>(`${BASE}/settings`, "PUT", patch));
+
+export const useChatMemorySave = () =>
+  useMemoryWrite((body: { message: string; thread: string; private: boolean }) =>
+    apiJson<Memory>(`${BASE}/chat`, "POST", body));
+
+export const useExampleSave = () =>
+  useMemoryWrite((body: { image_id: string; text: string; facet: MemoryFacet }) =>
+    apiJson<Memory>(`${BASE}/example`, "POST", body));
+
+export function previewTurnMemory(body: {
+  text: string; characters: string[]; checkpoint: string; workflow: string;
+  private: boolean; attach: string[]; ignore_memories?: string[];
+}) {
+  return apiJson<{ text: string; attach: string[]; hosted: boolean; withheld?: string }>(
+    `${BASE}/preview`, "POST", body,
+  );
+}

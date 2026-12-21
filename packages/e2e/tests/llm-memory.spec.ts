@@ -184,11 +184,12 @@ for (const state of ["visible", "hidden", "missing"] as const) {
       const imageUrl = `${API}/images/${encodeURIComponent(imageId)}`;
       await expect.poll(async () => (await request.get(imageUrl)).status(), { timeout: 30_000 }).toBe(200);
 
-      const created = await request.post(MEMORY, {
-        data: { kind: "example", image_id: imageId, text: "Soft edges" },
+      const created = await request.post(`${MEMORY}/example`, {
+        data: { image_id: imageId, text: "Soft edges" },
       });
       await expect(created).toBeOK();
-      const { id } = await created.json();
+      const { id, source } = await created.json();
+      expect(source).toEqual({ kind: "image", image: imageId });
       const readExample = async () => {
         const response = await request.get(MEMORY);
         await expect(response).toBeOK();
@@ -263,3 +264,82 @@ for (const state of ["visible", "hidden", "missing"] as const) {
     }
   });
 }
+
+for (const phone of [false, true]) {
+  test(`Chat memory sharing, retry and Undo on ${phone ? "phone" : "desktop"}`, async ({ page, request }) => {
+    test.setTimeout(90_000);
+    if (phone) await page.setViewportSize({ width: 360, height: 660 });
+    await connectFakeLlm(request);
+    await page.goto("/generate?mode=conversation");
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await message.fill("Remember this: leave ample empty space");
+    await send.click();
+    await expect(page.getByText("This stays after deleting the thread.", { exact: false })).toBeVisible();
+
+    await message.fill("A smiling person in a garden");
+    await page.getByRole("button", { name: /Memory options/ }).click();
+    await page.getByRole("menuitem", { name: "Preview memory sharing" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "leave ample empty space" })).toBeVisible();
+    await send.click();
+    await expect(page.getByText("Used memories (1)", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.getByText("Used memories (1)", { exact: true }).click();
+    await page.getByRole("button", { name: "Retry without these memories" }).click();
+    await expect(page.getByRole("button", { name: "Apply changes" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByText("Used memories (1)", { exact: true })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Memory options", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Use private turn" }).click();
+    await expect(page.getByRole("button", { name: "Memory options (private turn)" })).toBeVisible();
+    await message.fill("Describe the current draft");
+    await page.getByRole("button", { name: /Memory options/ }).click();
+    await page.getByRole("menuitem", { name: "Preview memory sharing" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "No memory text" })).toBeVisible();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.poll(async () => (await (await request.get(MEMORY)).json()).items.length).toBe(0);
+  });
+}
+
+test("Editing an interrupted private turn preserves exclusions across reloads", async ({ page, request }) => {
+  await connectFakeLlm(request);
+  await page.goto("/generate?mode=conversation");
+  const message = page.getByRole("textbox", { name: "Message", exact: true });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  const memoryOptions = page.getByRole("button", { name: /Memory options/ });
+  const asks = /\/llm\/(write|edit)$/;
+
+  await message.fill("Remember this: leave ample empty space");
+  await send.click();
+  await expect(page.getByText("This stays after deleting the thread.", { exact: false })).toBeVisible();
+  const { items: [{ id }] } = await (await request.get(MEMORY)).json();
+  await message.fill("A smiling person in a garden");
+  await send.click();
+  await page.getByText("Used memories (1)", { exact: true }).click();
+  await page.getByRole("button", { name: "Ignore for next turn" }).click();
+  await memoryOptions.click();
+  await page.getByRole("menuitem", { name: "Use private turn" }).click();
+
+  await page.route(asks, () => { /* Leave the request in flight until reload. */ });
+  await message.fill("Private synthetic draft");
+  const original = page.waitForRequest(asks);
+  await send.click();
+  expect((await original).postDataJSON()).toMatchObject({ private: true, ignore_memories: [id] });
+  await page.reload();
+  await page.getByRole("group", { name: "Interrupted message" }).getByRole("button", { name: "Edit" }).click();
+  await message.fill("Edited private synthetic draft");
+  await page.reload();
+
+  await expect(memoryOptions).toHaveAccessibleName("Memory options (private turn)");
+  await expect(page.getByText("Skipping 1 memory on the next turn.")).toBeVisible();
+  await expect(message).toHaveValue("Edited private synthetic draft");
+  await page.unroute(asks);
+  const resend = page.waitForRequest(asks);
+  await send.click();
+  expect((await resend).postDataJSON()).toMatchObject({ private: true, ignore_memories: [id], capture: false });
+  await expect(memoryOptions).toHaveAccessibleName("Memory options", { timeout: 30_000 });
+
+  await message.fill("Start a different draft");
+  const next = page.waitForRequest(asks);
+  await send.click();
+  expect((await next).postDataJSON().conversation).not.toContain("Edited private synthetic draft");
+});

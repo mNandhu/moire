@@ -26,12 +26,16 @@ export function withoutReopens(turns: Turn[]): Turn[] {
 export function takeBack(t: Thread, id: number): Partial<Thread> {
   const i = turnAt(t.turns, id);
   if (i < 0) return {};
-  const { message, reopens } = t.turns[i];
+  const { message, reopens, private: privateTurn, ignoredMemories } = t.turns[i];
+  const draftMemory = privateTurn || ignoredMemories?.length || t.draftMemory ? {
+    private: privateTurn || t.draftMemory?.private,
+    ignoreMemories: [...new Set([...(ignoredMemories ?? []), ...(t.draftMemory?.ignoreMemories ?? [])])].slice(0, 100),
+  } : undefined;
   const before = t.turns.slice(0, i);
   const at = turnAt(before, reopens?.turn.id);
-  if (!reopens || at < 0) return { text: message, pending: undefined, turns: before };
+  if (!reopens || at < 0) return { text: message, ...(draftMemory ? { draftMemory } : {}), pending: undefined, turns: before };
   return {
-    text: message, pending: reopens.pending,
+    text: message, ...(draftMemory ? { draftMemory } : {}), pending: reopens.pending,
     turns: [...before.slice(0, at), ...before.slice(at + 1), reopens.turn],
   };
 }

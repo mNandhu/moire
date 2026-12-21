@@ -252,6 +252,8 @@ class WriteBody(BaseModel):
     brief: brief_mod.Brief | None = None
     #: Read what the message adds to the brief: not for the app's own.
     capture: bool = True
+    private: bool = False
+    ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
     reference_id: str | None = None
     text: str = Field(min_length=1, max_length=1000)
     current: str | None = Field(default=None, max_length=4000)
@@ -301,6 +303,8 @@ async def _write(body: WriteBody) -> dict:
         checkpoint=await _target(body.checkpoint, body.workflow),
         brief=body.brief,
         capture=body.capture,
+        private=body.private,
+        ignore_memories=body.ignore_memories,
     )
 
 
@@ -310,6 +314,8 @@ class EditBody(BaseModel):
     conversation: str = Field(default="", max_length=16000)
     brief: brief_mod.Brief | None = None
     capture: bool = True
+    private: bool = False
+    ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
     negative_tags: list[str] = Field(default_factory=list, max_length=1000)
     reference_id: str | None = None
     text: str = Field(min_length=1, max_length=1000)

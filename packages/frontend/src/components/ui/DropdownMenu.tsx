@@ -145,6 +145,7 @@ export function DropdownMenu({
         </button>
       ) : (
       <Button
+        type="button"
         variant={icon ? "ghost" : variant === "link" ? "secondary" : variant}
         size={icon ? (size === "sm" ? "iconSm" : "icon") : size}
         onClick={() => setOpen((v) => !v)}
@@ -182,6 +183,7 @@ export function DropdownMenu({
             )}
             {item.divider && <div className="my-1 border-t border-line" />}
             <button
+              type="button"
               role="menuitem"
               className={cn(
                 "w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors text-left",

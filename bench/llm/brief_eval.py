@@ -64,9 +64,10 @@ benvcore.setup(BENCH, DB, THUMBS, models=MODELS)
 
 import sqlalchemy as sa  # noqa: E402
 
+from moire.api.llm_memory import ChatSave, save_from_chat  # noqa: E402
 from moire.database import db, schema as t  # noqa: E402
 from moire.services.library import storage_fs  # noqa: E402
-from moire.services.llm import brief as brief_mod, client, writer  # noqa: E402
+from moire.services.llm import brief as brief_mod, client, memory, writer  # noqa: E402
 from moire.services.tags import (  # noqa: E402
     image_tags,
     kinds as tag_kinds,
@@ -92,7 +93,26 @@ brief_mod.grounded = _grounded_logged
 _chat_json = client.chat_json
 
 
+def _sent(messages):
+    """Text only. Synthetic visual fixtures are represented by a marker."""
+    if not CUR.get("case", "").startswith("M2"):
+        return
+    text = []
+    for message in messages:
+        content = (
+            message.get("content") if isinstance(message, dict) else message.content
+        )
+        if isinstance(content, list):
+            content = [
+                part.get("text", "[image]") if isinstance(part, dict) else part
+                for part in content
+            ]
+        text.append(content)
+    CUR.setdefault("sent", []).append(text)
+
+
 async def _chat_json_logged(cfg, messages, **kw):
+    _sent(messages)
     t0 = time.time()
     try:
         out = await _chat_json(cfg, messages, **kw)
@@ -112,6 +132,7 @@ _run_tools = client.run_tools
 
 
 async def _run_tools_logged(cfg, msgs, **kw):
+    _sent(msgs)
     t0 = time.time()
     m, text, took = await _run_tools(cfg, msgs, **kw)
     CUR.setdefault("calls", []).append(
@@ -433,6 +454,99 @@ CASES = {
     "C1s_after_off_trunc_learned": ("edit", None),
 }
 
+# Repeat each synthetic scenario with a fresh saved preference. M2a and
+# M2b keep the entire request constant and change only the preference.
+MEMORY_CASES = {
+    "M2a_grain": ("Always use film grain", "film_grain"),
+    "M2b_backlight": ("Always use backlighting", "backlighting"),
+    "M2c_scope": ("Always use film grain", None),
+    "M2d_private": ("Always use film grain", None),
+    "M2e_forgotten": ("Always use film grain", None),
+    "M2f_override": ("Always use film grain", "backlighting"),
+    "M2g_ignore": ("Always use film grain", None),
+    "M2h_sharing": ("Always use film grain", None),
+    "M2i_ideal": ("Always use film grain", "film_grain"),
+    "M2j_resume_default": ("Always use film grain", "film_grain"),
+    "M2k_resume_framing": ("Default to a wide shot", "wide_shot"),
+}
+
+for name in MEMORY_CASES:
+    CASES[name] = (
+        "write",
+        dict(
+            text="Draft a quiet rainy street.",
+            chat=True,
+            use_taste=False,
+            capture=False,
+        ),
+    )
+
+
+async def memory_case(name: str, args: dict) -> tuple[dict, bool, str | None]:
+    note, expected_tag = MEMORY_CASES[name]
+    await memory.clear()
+    scope = (
+        {"scope": "character", "scope_key": "another character"}
+        if name.startswith("M2c")
+        else {}
+    )
+    saved = await save_from_chat(
+        ChatSave(message=f"Remember this: {note}", thread="synthetic")
+    )
+    if scope:
+        saved = await memory.update(saved["id"], scope)
+    expected = True
+    if name.startswith("M2d"):
+        args["private"] = True
+        expected = False
+    elif name.startswith("M2e"):
+        await memory.forget(saved["id"])
+        expected = False
+    elif name.startswith("M2f"):
+        args["text"] = (
+            "Draft a quiet rainy street. For this image use backlighting and leave out all film grain."
+        )
+    elif name.startswith("M2g"):
+        args["ignore_memories"] = (saved["id"],)
+        expected = False
+    elif name.startswith("M2h"):
+        await memory.put_settings({"text_local": False})
+        expected = False
+    elif name.startswith("M2i"):
+        args["private"] = True
+        args["text"] += " Use film grain."
+        expected = False
+    elif name.startswith(("M2j", "M2k")):
+        temporary = (
+            "Draft a quiet rainy street without film grain this time."
+            if name.startswith("M2j")
+            else "Draft a quiet rainy street with a close-up of a puddle, for this draft only."
+        )
+        override = await writer.write(
+            **{
+                **args,
+                "text": temporary,
+                "ignore_memories": (saved["id"],),
+            }
+        )
+        CUR["preceding_turn"] = override.get("variants", [])
+        previous = ", ".join(
+            term["tag"]
+            for variant in CUR["preceding_turn"]
+            for term in variant.get("terms", [])
+        )
+        # As the app words a dismissed proposal (conversationState.ts).
+        args["conversation"] = (
+            f"User: {temporary}\n"
+            f"User dismissed the suggestion, nothing applied: Prompt +{previous}\n"
+            "Now:\nGeneration: "
+        )
+        args["text"] = "Start a fresh draft for a quiet rainy street."
+    elif scope:
+        expected = False
+    return saved, expected, expected_tag
+
+
 # ---- running ----------------------------------------------------------------
 
 
@@ -440,8 +554,33 @@ async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
     global CUR
     CUR = {"case": name, "rep": rep, "kind": kind, "path": kind}
     t0 = time.time()
+    checks = None
     try:
+        fixture = await memory_case(name, args) if name in MEMORY_CASES else None
         res = await (writer.write(**args) if kind == "write" else writer.edit(**args))
+        if fixture:
+            saved, expected, expected_tag = fixture
+            used = res.get("used_memories", [])
+            CUR["memory"] = {"saved": saved, "used": used}
+            tags = {term["tag"] for v in res["variants"] for term in v.get("terms", [])}
+            checks = {"memory retrieval": used == ([saved["id"]] if expected else [])}
+            if expected_tag:
+                checks["requested tag landed"] = expected_tag in tags
+            if name.startswith("M2f"):
+                checks["explicit exception held"] = "film_grain" not in tags
+            if name.startswith(("M2j", "M2k")):
+                prior = {
+                    term["tag"]
+                    for v in CUR["preceding_turn"]
+                    for term in v.get("terms", [])
+                }
+                if name.startswith("M2j"):
+                    checks["preceding exception held"] = "film_grain" not in prior
+                else:
+                    checks["preceding exception held"] = (
+                        "close-up" in prior or "close_up" in prior
+                    )
+                    checks["no stale close-up"] = not {"close-up", "close_up"} & tags
         CUR["result"] = [
             {
                 k: v.get(k)
@@ -461,8 +600,14 @@ async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
     except Exception as e:
         CUR["error"] = repr(e)[:600]
         CUR["tb"] = traceback.format_exc()[-1500:]
+    finally:
+        if name in MEMORY_CASES:
+            await memory.clear()
+            await memory.put_settings({"text_local": True})
     CUR["secs"] = round(time.time() - t0, 1)
-    CUR["checks"] = grade(name, CUR)
+    CUR["checks"] = (
+        checks if checks is not None and not CUR.get("error") else grade(name, CUR)
+    )
     if name.startswith("E2b"):
         vd = brief_of(CUR).get("verdict") or {}
         LEARNED[rep] = V(
@@ -493,6 +638,8 @@ async def main() -> None:
         raise SystemExit(
             "brief_eval: set LLM_BASE_URL / LLM_MODEL (the app's LLM_* variables)"
         )
+    if client.hosted(cfg.provider):
+        raise SystemExit("brief_eval: select the self-hosted acceptance model")
     probe = await client.probe(cfg, fresh=True)
     print("model:", probe.get("model"), "vision:", probe.get("vision"), flush=True)
     names = [

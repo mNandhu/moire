@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ..services.llm import client, memory
+from ..services.llm import client, memory, strengths
 
 router = APIRouter()
 
@@ -34,13 +34,6 @@ async def list_memory() -> dict:
     return {"items": await memory.list_all(), "settings": await _settings()}
 
 
-class Source(BaseModel):
-    kind: str = Field(default="settings", max_length=20)
-    thread: str | None = Field(default=None, max_length=200)
-    message: str | None = Field(default=None, max_length=200)
-    image: str | None = Field(default=None, max_length=1000)
-
-
 class CreateBody(BaseModel):
     kind: str = Field(default="note", max_length=20)
     text: str = Field(default="", max_length=2000)
@@ -48,15 +41,54 @@ class CreateBody(BaseModel):
     scope_key: str = Field(default="", max_length=500)
     facet: str = Field(default="", max_length=40)
     image_id: str | None = Field(default=None, max_length=1000)
-    source: Source = Field(default_factory=Source)
 
 
 @router.post("")
 async def create(body: CreateBody) -> dict:
+    return await _create(body.model_dump())
+
+
+async def _create(body: dict) -> dict:
     try:
-        return await memory.create(body.model_dump())
+        return await memory.create(body)
     except (memory.Invalid, memory.NotFound, memory.Paused) as e:
         raise _fail(e) from e
+
+
+class ChatSave(BaseModel):
+    message: str = Field(max_length=1000)
+    thread: str = Field(max_length=200)
+    private: bool = False
+
+
+@router.post("/chat")
+async def save_from_chat(body: ChatSave) -> dict:
+    prefix, separator, preference = body.message.partition(":")
+    if body.private or not separator or prefix.strip().casefold() != "remember this":
+        raise HTTPException(422, "Use Remember this: followed by a lasting preference")
+    return await _create(
+        {
+            "text": preference,
+            "source": {"kind": "chat", "thread": body.thread},
+        }
+    )
+
+
+class ImageSave(BaseModel):
+    image_id: str = Field(min_length=1, max_length=1000)
+    facet: str = Field(default="", max_length=40)
+    text: str = Field(default="", max_length=500)
+
+
+@router.post("/example")
+async def save_example(body: ImageSave) -> dict:
+    return await _create(
+        {
+            **body.model_dump(),
+            "kind": "example",
+            "source": {"kind": "image", "image": body.image_id},
+        }
+    )
 
 
 @router.delete("")
@@ -89,6 +121,9 @@ class PreviewBody(BaseModel):
     characters: list[str] = Field(default_factory=list, max_length=20)
     facets: list[str] = Field(default_factory=list, max_length=10)
     private: bool = False
+    text: str | None = Field(default=None, max_length=1000)
+    workflow: str | None = Field(default=None, max_length=200)
+    ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
     #: Images the user picked to attach: which of them may go.
     attach: list[str] = Field(default_factory=list, max_length=8)
 
@@ -97,13 +132,25 @@ class PreviewBody(BaseModel):
 async def preview(body: PreviewBody) -> dict:
     """What a request about this would carry to the connection in use,
     without asking any model."""
+    hosted = client.hosted()
     ctx = memory.Context(
         styles=tuple(body.styles),
         checkpoint=body.checkpoint,
         characters=tuple(body.characters),
         facets=tuple(body.facets),
         private=body.private,
+        hosted=hosted,
     )
+    if body.text is not None:
+        checkpoint = await strengths.target(body.checkpoint, body.workflow)
+        ctx = memory.turn_context(
+            body.text,
+            checkpoint,
+            body.characters,
+            private=body.private,
+            ignore=body.ignore_memories,
+            hosted=hosted,
+        )
     got = await memory.retrieve(ctx)
     return {**got.public(), "attach": await memory.attachable(body.attach, ctx)}
 

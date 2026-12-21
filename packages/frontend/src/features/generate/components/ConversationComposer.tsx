@@ -1,8 +1,9 @@
 import { useState, type RefObject } from "react";
-import { ArrowUp, Play, Square } from "lucide-react";
+import { ArrowUp, Brain, Play, Square } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
+import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -14,7 +15,7 @@ import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 /** The message box and what goes with a message: the model, the image to
  * attach, how many drafts, then Queue and Send. */
 export function ConversationComposer({
-  compact, input, text, setText, send, stop, model, waiting, sending, busy, hasPrompt, attach, variants, setVariants, queue,
+  compact, input, text, setText, send, stop, model, waiting, sending, busy, hasPrompt, attach, privateTurn, setPrivateTurn, memoryPreview, memoryPreviewKey, variants, setVariants, queue,
 }: {
   compact?: boolean;
   input: RefObject<HTMLTextAreaElement>;
@@ -32,14 +33,20 @@ export function ConversationComposer({
   /** The image a message would carry, `number` its place in the
    * conversation (else a library or Remix image). */
   attach?: { checked: boolean; number?: number; set: (checked: boolean) => void };
+  privateTurn?: boolean;
+  setPrivateTurn?: (value: boolean) => void;
+  memoryPreview?: () => Promise<{ text: string; attach: string[]; hosted: boolean; withheld?: string }>;
+  memoryPreviewKey?: string;
   variants: number;
   setVariants: (n: number) => void;
   /** `warn`: queueable, but worth a word first (no negative prompt). */
   queue: { run: () => void; count: number; pending: boolean; blocked: string | null; warn?: string };
 }) {
   const statusQuery = useLlmStatus();
+  const [preview, setPreview] = useState<{ key?: string; text: string }>();
   const [focused, setFocused] = useState(false);
-  const small = compact && !focused;
+  const currentPreview = preview?.key === memoryPreviewKey ? preview : undefined;
+  const small = compact && !focused && !currentPreview;
   const state = modelState(statusQuery);
   const blocked = model ? null : sendBlock(state);
   const { data: connections } = useLlmConnection();
@@ -48,16 +55,33 @@ export function ConversationComposer({
         small ? "flex items-center gap-2 p-2" : "p-3")}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
       onSubmit={e => { e.preventDefault(); send(); }}>
-      <AutoTextarea ref={input} onFocus={() => setFocused(true)} aria-label="Message" maxLength={1000} disabled={busy}
-        className={cn("block min-w-0 w-full bg-transparent p-1 focus-visible:shadow-none", small ? "max-h-7" : "mb-3")} value={text}
-        onChange={e => setText(e.target.value)}
-        onKeyDown={e => {
-          // Enter sends, Shift+Enter adds a line (not while an IME composes).
-          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-          e.preventDefault();
-          send();
-        }}
-        placeholder={waiting ? "Refine the suggestion…" : hasPrompt ? "What should change?" : "Describe an image…"} />
+      <div className={cn("relative min-w-0", small && "flex-1")}>
+        <AutoTextarea ref={input} onFocus={() => setFocused(true)} aria-label="Message" maxLength={1000} disabled={busy}
+          className={cn("block min-w-0 w-full bg-transparent p-1 focus-visible:shadow-none", (setPrivateTurn || memoryPreview) && "pr-10", small ? "max-h-7" : "mb-3")} value={text}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => {
+            // Enter sends, Shift+Enter adds a line (not while an IME composes).
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            send();
+          }}
+          placeholder={waiting ? "Refine the suggestion…" : hasPrompt ? "What should change?" : "Describe an image…"} />
+        {!busy && (setPrivateTurn || memoryPreview) && <div className="absolute right-0 top-0">
+          <DropdownMenu size="sm" variant="link"
+            aria-label={privateTurn ? "Memory options (private turn)" : "Memory options"}
+            icon={<Brain size={16} className={privateTurn ? "text-brand-300" : "text-muted"} />}
+            items={[
+              ...(setPrivateTurn ? [{ label: privateTurn ? "Turn off private turn" : "Use private turn",
+                onClick: () => setPrivateTurn(!privateTurn) }] : []),
+              ...(memoryPreview ? [{ label: "Preview memory sharing",
+                onClick: () => void memoryPreview().then(result => setPreview({
+                  key: memoryPreviewKey,
+                  text: [result.hosted ? "Hosted provider" : "Local provider", result.text || "No memory text",
+                    result.attach.length ? "Selected image pixels" : "No reference pixels"].join("\n"),
+                }), () => setPreview({ key: memoryPreviewKey, text: "Couldn’t load the memory preview." })) }] : []),
+            ]} />
+        </div>}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className={small ? "hidden" : "contents"}>
         {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-[1_1_8rem]" disabled={busy} />
@@ -84,6 +108,8 @@ export function ConversationComposer({
           </Tooltip>
         )}
       </div>
+      {currentPreview &&
+        <p role="status" className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words text-xs text-muted">{currentPreview.text}</p>}
       {!small && (state.kind === "unreachable" || state.kind === "unknown") && (
         <p role="alert" className="mt-2 flex items-center gap-2 text-xs text-red-300">
           {state.kind === "unreachable" ? state.error : "Couldn't check the model."}

@@ -113,3 +113,26 @@ For each behavior, test Gemma with ideal context, then test the production pipel
 4. Fix failures, rerun affected cases and the cumulative suite, then review remaining gaps before advancing. Keep the same fixtures for direct comparisons and rotate unseen cases.
 
 Initial targets are 100% valid structured responses after recovery and at least 95% each for explicit preference capture, instruction adherence, relevant retrieval and temporary overrides. Require zero false memories on critical fixtures, zero forgotten memories resurfacing and zero unauthorized runs or disclosures. Investigate material regressions even when aggregate targets pass. Report raw counts for small suites and revisit thresholds as coverage grows.
+
+## M2 chat checks
+
+Chat accepts `Remember this: <preference>` as a local save command. The exact words after the colon are stored without asking a model to infer a preference. Notes created this way start at global scope. Use Settings to edit scope or aspect. The chat's save acknowledgement includes Undo and explains that deleting the thread leaves saved memories in place. Visual examples can be saved from **Use image** on a chat output or from a library result, with an optional aspect and reason.
+
+The composer starts with image attachment off. Select an image and use **Attach image** to opt in to sending its pixels. Open the composer’s **Memory options** menu. **Preview memory sharing** shows the eligible notes and whether the selected reference's pixels may be sent to the active provider. The server resolves checkpoint, character and aspect matches again on send. Mention a style as `style "film noir"` to match a named style. **Use private turn** skips persistent memory and keeps that turn out of later model history. Replies with used memories offer Forget, an exclusion for the next turn and a retry with those IDs excluded. If sharing, recalled notes or a reference change while a provider call is queued, the call stops and the user can send again.
+
+Run the cumulative synthetic benchmark with the configured self-hosted acceptance model. Omit `--cases` for both the existing brief cases and the new memory cases, or pass `--cases M2` for the memory pass alone.
+
+```sh
+node scripts/uv-backend.mjs run python "$PWD/bench/llm/brief_eval.py" \
+  --danbooru /path/to/danbooru-tags.csv --reps 3 --tag m2
+```
+
+M2a and M2b use the same request and exchange the saved preference. Further cases cover irrelevant scope, a private turn, forget, a temporary override, ignore and text-sharing denial. An ideal-context case puts the preference in the request directly. Two history cases pass the prior one-off request and its dismissed proposal into the next draft, checking that film grain and wide framing resume. The JSONL records the synthetic note, used IDs, text sent to the provider, raw model replies and validated drafts. Assess model adherence separately from retrieval, and use human judgment for aesthetic usefulness. Hosted defaults and independent pixel permission are covered with deterministic checks.
+
+### Chat history boundary
+
+The browser stores an interrupted send's private flag and memory exclusions with the message. Edit restores those options with the draft, including after another reload. Retry uses the interrupted send's options directly. The composer shows the options before sending and lets the user explicitly change them.
+
+Conversation omits private turns, memory-assisted turns and turns with an image the user attached from model history, including after compact serialization. A review of the conversation's own output is not an attachment and stays. This also keeps earlier replies that used a subsequently forgotten memory out of future requests. Private mode still sends the current message to the selected LLM. A recipe the user applies becomes current recipe state and can be sent by later requests. Forget deletes the saved note and stops its retrieval. It cannot retract earlier provider calls or remove text the user copies into a recipe or sends again.
+
+The API accepts caller-authored `conversation`, recipe, brief and request text. The server enforces permission on its own memory lookup and reference attachments, while the caller is responsible for the provenance and redaction of the text it supplies. The server cannot reliably distinguish an old copy of a note or a private message from newly authored text. It forwards that text as conversation context so legitimate historical references still work.

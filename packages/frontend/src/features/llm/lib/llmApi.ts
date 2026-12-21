@@ -96,7 +96,7 @@ export interface Written {
   hidden: number;
 }
 /** `failed`: how many of the drafts asked for failed (left out). */
-export interface WriteResult { model: string; secs: number; variants: Written[]; failed?: number }
+export interface WriteResult { model: string; secs: number; variants: Written[]; failed?: number; used_memories?: string[] }
 
 const enc = (id: string) => id.split("/").map(encodeURIComponent).join("/");
 
@@ -348,6 +348,8 @@ type Target = {
   chat?: boolean; conversation?: string; brief?: BriefPayload;
   /** Read what the message adds to the brief (false for the app's own messages). */
   capture?: boolean;
+  private?: boolean;
+  ignore_memories?: string[];
   checkpoint?: string | null; workflow?: string;
 };
 
@@ -408,7 +410,7 @@ interface EditVariant {
   dropped?: string[];
   brief?: BriefUpdate;
 }
-export interface EditResult { variants: EditVariant[]; failed?: number }
+export interface EditResult { variants: EditVariant[]; failed?: number; used_memories?: string[] }
 
 /** `onCall`: the answer streams, each lookup heard as it happens. */
 export function useEditPrompt() {

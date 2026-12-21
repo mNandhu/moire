@@ -18,6 +18,10 @@ type About = { shot: Shot; feedback?: Feedback };
 
 export type AskOptions = {
   message: string;
+  private?: boolean;
+  ignoreMemories?: string[];
+  /** Explicit attachment saved with an interrupted or retried turn. */
+  reference?: string;
   /** The model's own turn on new Insights: no message shown. */
   auto?: boolean;
   about?: About;
@@ -112,21 +116,31 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
     abort.current = control;
     const deadline = window.setTimeout(() => control.abort("late"), TURN_DEADLINE);
     setError("");
-    if (typed || resent) updateThread(id, { ...(typed ? { text: "" } : {}), sending: { message } });
+    // The image the user attached: saved with the message, for Retry. A
+    // review's image is the conversation's own output (`about`), not this.
+    const attached = o.private || auto ? undefined
+      : replaces != null || resent || !typed ? o.reference : include ? reference : undefined;
+    if (typed || resent) updateThread(id, {
+      ...(typed ? { text: "", draftMemory: undefined } : {}),
+      sending: { message, private: o.private || undefined, reference: attached,
+        ignoreMemories: o.ignoreMemories?.length ? o.ignoreMemories : undefined },
+    });
     try {
       const about = o.about ?? await readAbout?.();
       // The image asked about: the one picked for review, else the one viewed.
       const fb = about ? about.feedback : viewed.feedback;
-      const image = about ? about.shot.image._id : reference;
+      const image = !o.private && about ? about.shot.image._id : attached;
       const base = replaces != null ? upTo(thread.turns, replaces) : settled(thread);
+      const previous = base[base.length - 1];
       const common = {
         text: message, characters: form.characters, checkpoint: form.checkpoint, workflow: form.workflow,
-        variants, reference_id: model?.vision && (about || include) ? image : undefined, chat: true,
-        conversation: conversationContext({ ...thread, turns: [...base, ...edits] }, form, fb,
-          (about?.shot ?? viewed.shot)?.run.recipe.prompt),
+        variants, reference_id: model?.vision ? image : undefined, chat: true,
+        private: o.private, ignore_memories: o.ignoreMemories,
+        conversation: conversationContext({ ...thread, turns: [...base, ...edits] }, form, o.private ? undefined : fb,
+          o.private ? undefined : (about?.shot ?? viewed.shot)?.run.recipe.prompt),
         brief: briefPayload(branch.brief, branch.baseline, image => imageLabel(thread, image)),
         // The app's own message says nothing of what the user wants.
-        capture: !auto,
+        capture: !auto && !o.private,
         signal: control.signal,
         // Each lookup shown as it happens, in the reply's place.
         onCall: (call: LiveCall) => setAsking(a => a && { ...a, calls: withCall(a.calls ?? [], call) }),
@@ -135,16 +149,20 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       // What the user's message adds to the brief: one answer's (the first
       // that says), for the turn, whichever option is picked.
       let noted: BriefUpdate | undefined;
+      let usedMemories: string[] | undefined;
       if (form.prompt.trim() || form.characters.length) {
         const result = await edit.mutateAsync({
           ...common, ...editContext(form.prompt, board),
           negative_tags: promptTerms(fullNegative(form)).filter(t => t.kind === "tag").map(t => t.name),
-          open_suggestion: replaces == null && !!thread.pending,
+          open_suggestion: replaces == null && !!thread.pending &&
+            !previous?.private && !previous?.reference && !previous?.usedMemories?.length,
         });
+        usedMemories = result.used_memories;
         noted = result.variants.find(v => v.brief)?.brief;
         options = toProposals(result.variants, form.characters);
       } else {
         const result = await write.mutateAsync(common);
+        usedMemories = result.used_memories;
         noted = result.variants.find(v => v.brief)?.brief;
         options = result.variants.map(writtenProposal);
       }
@@ -175,10 +193,12 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         return {
           ...briefed,
           name: t.name === NEW_THREAD_NAME ? threadName(message, options) : t.name,
-          follow: undefined, seen: form, sending: undefined,
+          follow: undefined, seen: form,
+          ...(typed || resent ? { sending: undefined } : {}),
           turns: [...before, ...logged, {
             id: turnId, message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
             ...(reopens ? { reopens } : {}),
+            usedMemories, ignoredMemories: o.ignoreMemories, private: o.private, reference: attached,
             diagnostics: proposes ? undefined : said.diagnostics,
             reply: proposes ? "" : said.reply || "I have nothing to change for that.",
             ...(!proposes && said.images.length ? { images: said.images } : {}),
@@ -195,7 +215,9 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       if (why === "late") setError(`No answer after ${TURN_DEADLINE / 60_000} minutes. Try again.`);
       else if (why !== "stop") setError(llmErrorText(e));
       // The message goes back to the box, to send again.
-      if (typed) updateThread(id, { text: message, sending: undefined });
+      if (typed) updateThread(id, { text: message, sending: undefined,
+        draftMemory: { private: o.private, ignoreMemories: o.ignoreMemories },
+      });
       return false;
     } finally {
       window.clearTimeout(deadline);
@@ -223,9 +245,9 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
   /** Ask a turn's message again: the latest one is replaced, an older one
    * asked again at the end. A review is asked about the same image, with
    * its check as it is now. */
-  function retry(turn: Turn) {
+  function retry(turn: Turn, ignoreMemories?: string[]) {
     const latest = thread.turns[thread.turns.length - 1] === turn;
-    const o = { message: turn.message, auto: !!turn.auto, typed: false, replaces: latest ? turn.id : undefined };
+    const o = { message: turn.message, private: turn.private, reference: turn.reference, ignoreMemories: [...new Set([...(turn.ignoredMemories ?? []), ...(ignoreMemories ?? [])])], auto: !!turn.auto, typed: false, replaces: latest ? turn.id : undefined };
     if (!claim(o)) return;
     const shot = turn.about ? shots.find(s => s.image._id === turn.about) : undefined;
     void answer(o, async () => shot && {

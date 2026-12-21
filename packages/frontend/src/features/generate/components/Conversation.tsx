@@ -1,3 +1,5 @@
+import { SavedMemory, UsedMemories } from "./ConversationMemory";
+import { useChatMemorySave, previewTurnMemory } from "@/features/llm/lib/memoryApi";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ArrowDown, ChevronUp, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -67,6 +69,12 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const update = (patch: ThreadPatch) => updateThread(thread.id, patch);
   const [error, setError] = useState("");
   const [variants, setVariants] = useState(1);
+  const ignoreMemories = thread.draftMemory?.ignoreMemories ?? [];
+  const privateTurn = !!thread.draftMemory?.private;
+  const setPrivateTurn = (value: boolean) => update(t => ({ draftMemory: { ...t.draftMemory, private: value } }));
+  const setIgnoreMemories = (ids: string[]) => update(t => ({ draftMemory: { ...t.draftMemory, ignoreMemories: ids } }));
+  const [savedMemory, setSavedMemory] = useState<{ id: string; thread: number }>();
+  const saveMemory = useChatMemorySave();
   const [attach, setAttach] = useState<{ id: string; checked: boolean }>();
   const assistant = useContext(AssistantContext);
   // Each thread is a draft: the Describe box keeps its proposals apart.
@@ -89,7 +97,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const activeId = active?.image._id;
   const original = useOutputUrl(activeId);
   const reference = activeId ?? form.remix?.image ?? assistant?.reference;
-  const include = attach && attach.id === reference ? attach.checked : !activeId || !!assistant?.settings?.attach_latest;
+  // The user's own tick for this image, else Settings' "attach the latest
+  // output"; a private turn never carries one.
+  const include = !privateTurn && (attach && attach.id === reference ? attach.checked : !!llmSettings?.attach_latest);
   const feedback = useFeedback(activeId ?? "", !!activeId && !!model?.vision, true);
   const input = useRef<HTMLTextAreaElement>(null);
   const toggle = (key: string) => update(t => ({ locks: t.locks.includes(key) ? t.locks.filter(k => k !== key) : [...t.locks, key] }));
@@ -105,7 +115,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   // A library image being read into the recipe: claimed at once, like a turn.
   const [taking, setTaking] = useState(false);
   const takingRef = useRef(false);
-  const busy = !!asking || queuePending || taking;
+  const busy = !!asking || queuePending || taking || saveMemory.isPending;
   // What a wait (the library take) finds when it ends.
   const latest = useRef({ id: thread.id, visible, form, edits: editsTurn });
   useEffect(() => { latest.current = { id: thread.id, visible, form, edits: editsTurn }; });
@@ -250,6 +260,23 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   function submit() {
     if (!model || busy || !text.trim()) return;
     const message = text.trim();
+    if (/^remember this(?=[:\s.!?]|$)/i.test(message)) {
+      if (privateTurn) { setError("Turn off Private turn to save a memory."); return; }
+      if (!/^remember this:\s*\S/i.test(message)) {
+        setError("Use “Remember this: …” and include the preference to save.");
+        return;
+      }
+      setError("");
+      const id = thread.id;
+      saveMemory.mutate({ message, thread: String(id), private: privateTurn }, {
+        onSuccess: item => {
+          setSavedMemory({ id: item.id, thread: id });
+          updateThread(id, { text: "" });
+        },
+        onError: error => setError(error.message),
+      });
+      return;
+    }
     const jump = /^(?:go back to|restore|use) (?:image )?#(\d+)$/i.exec(message);
     if (jump) {
       const n = Number(jump[1]);
@@ -260,7 +287,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       else setJumping({ thread: thread.id, n, message });
       return;
     }
-    void ask({ message });
+    void ask({ message, private: privateTurn, ignoreMemories });
   }
 
   /** Pick the newest batch's image for the model to review (and view it). */
@@ -283,6 +310,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const retakable = !busy && lastTurn?.message && !lastTurn.auto && !lastTurn.batch && !lastTurn.recipe ? lastTurn.id : undefined;
   /** Take the last message back into the box, dropping the model's turn. */
   function editLast(id: number) {
+    setAttach(undefined);
     update(t => takeBack(t, id));
     input.current?.focus();
   }
@@ -424,6 +452,14 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                           onClick={() => editLast(retakable)}><Pencil size={13} /></Button>}
                         <p className="w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{turn.message}</p>
                       </div>}
+                      {!!turn.usedMemories?.length && <UsedMemories ids={turn.usedMemories}
+                        ignoreNext={id => {
+                          if (!ignoreMemories.includes(id) && ignoreMemories.length < 100) {
+                            setIgnoreMemories([...ignoreMemories, id]);
+                          }
+                        }}
+                        ignore={!busy && model && (!pending || i === turns.length - 1)
+                          ? () => retry(turn, turn.usedMemories) : undefined} />}
                       <ConversationReply turn={turn}
                         retry={turn.message && !turn.recipe && !pending && !busy && model ? () => retry(turn) : undefined}
                         library={turn.images?.length ? <ConversationLibrary ids={turn.images} take={busy ? undefined : takeLibrary} /> : undefined}
@@ -460,11 +496,15 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                     <div className="flex items-center justify-end gap-1 text-muted" role="group" aria-label="Interrupted message">
                       <span className="mr-1">Interrupted</span>
                       <Button size="sm" variant="ghost" disabled={busy || !model}
-                        onClick={() => void ask({ message: interrupted.message, typed: false, resent: true })}>
+                        onClick={() => void ask({ ...interrupted, typed: false, resent: true })}>
                         <RotateCcw size={13} />Retry
                       </Button>
                       <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
-                        update(t => ({ text: t.sending?.message ?? t.text, sending: undefined }));
+                        setAttach(undefined);
+                        update({ text: interrupted.message, sending: undefined, draftMemory: {
+                          private: interrupted.private || privateTurn,
+                          ignoreMemories: [...new Set([...(interrupted.ignoreMemories ?? []), ...ignoreMemories])].slice(0, 100),
+                        } });
                         input.current?.focus();
                       }}><Pencil size={13} />Edit</Button>
                     </div>
@@ -489,9 +529,20 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             {storage === "full" ? "Browser storage is full." : "Browser storage unavailable."} Changes are only in memory.
           </p>}
           {error && <p className="max-h-20 overflow-auto text-red-300" role="alert">{error}</p>}
+          {savedMemory?.thread === thread.id && <SavedMemory id={savedMemory.id} undone={() => setSavedMemory(undefined)} />}
+          {ignoreMemories.length > 0 && <p role="status" className="text-xs text-muted">
+            Skipping {ignoreMemories.length} {ignoreMemories.length === 1 ? "memory" : "memories"} on the next turn.
+            <Button type="button" size="sm" variant="ghost" onClick={() => setIgnoreMemories([])}>Clear exclusions</Button>
+          </p>}
           <ConversationComposer compact={phone && timeline.away} input={input} text={text} setText={value => update({ text: value })} send={submit}
             model={model} waiting={!!pending} sending={!!asking} stop={stop} busy={busy} hasPrompt={!!form.prompt}
-            attach={model?.vision && reference ? {
+            privateTurn={privateTurn} setPrivateTurn={setPrivateTurn}
+            memoryPreview={model ? () => previewTurnMemory({
+              text, characters: form.characters, checkpoint: form.checkpoint ?? "", workflow: form.workflow,
+              private: privateTurn, ignore_memories: ignoreMemories, attach: include && reference && model.vision ? [reference] : [],
+            }) : undefined}
+            memoryPreviewKey={JSON.stringify([thread.id, text, form.characters, form.checkpoint, form.workflow, privateTurn, ignoreMemories, include, reference, model?.model])}
+            attach={model?.vision && reference && !privateTurn ? {
               checked: include, number: active ? number(active) : undefined, set: checked => setAttach({ id: reference, checked }),
             } : undefined}
             variants={variants} setVariants={setVariants}

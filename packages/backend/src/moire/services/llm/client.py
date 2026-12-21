@@ -36,7 +36,7 @@ import re
 import ssl
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -67,6 +67,21 @@ class NotSetUp(LlmError):
 
     def __init__(self) -> None:
         super().__init__("No LLM is set up")
+
+
+class ContextChanged(LlmError):
+    """A turn's approved context changed while it was waiting to send."""
+
+
+before_send: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
+    "llm_before_send", default=None
+)
+
+
+async def _check_send() -> None:
+    check = before_send.get()
+    if check is not None:
+        await check()
 
 
 class LlmUnreachable(LlmError):
@@ -434,6 +449,9 @@ def _build(cfg: LlmConfig, model: str, temperature: float | None, max_tokens: in
 
     kw: dict[str, Any] = {} if temperature is None else {"temperature": temperature}
     lc = PROVIDERS[cfg.provider]["lc"]
+    if before_send.get() is not None and lc in ("openai", "anthropic", "google_genai"):
+        # A provider SDK retry would bypass the permission check in the slot.
+        kw["max_retries"] = 0
     if lc == "openai":
         kw.update(max_tokens=max_tokens, timeout=120)
         if cfg.base_url:
@@ -466,7 +484,8 @@ def chat_model(cfg: LlmConfig, model: str, *, temperature: float, max_tokens: in
     """A LangChain chat model for ``cfg`` (kept: a model holds its HTTP
     client). No temperature for a model that refused one."""
     temp = None if (cfg, model) in _no_temperature else temperature
-    key = (cfg, model, temp, max_tokens)
+    guarded = before_send.get() is not None
+    key = (cfg, model, temp, max_tokens, guarded)
     if key in _chat_cache:
         return _chat_cache[key]
     if not installed(cfg.provider):
@@ -869,6 +888,7 @@ async def _chat_json_on(
     for method in _METHODS[cfg.provider]:
         try:
             async with slots.slot():
+                await _check_send()
                 if method is None:
                     raw = await model.ainvoke(msgs)
                     parsed = None
@@ -878,7 +898,7 @@ async def _chat_json_on(
                     ).ainvoke(msgs)
                     raw, parsed = got.get("raw"), got.get("parsed")
             _log_usage(mid, raw)
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, ContextChanged):
             raise
         except Exception as e:
             _note_temperature(cfg, mid, e)
@@ -938,9 +958,10 @@ async def _run_tools_on(
             bound = model.bind_tools(tools, tool_choice="auto")
         try:
             async with slots.slot():
+                await _check_send()
                 ai = await bound.ainvoke(msgs)
             _log_usage(mid, ai)
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, ContextChanged):
             raise
         except Exception as e:
             try:

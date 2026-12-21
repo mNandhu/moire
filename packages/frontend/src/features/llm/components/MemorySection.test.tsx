@@ -67,7 +67,7 @@ it("adds a scoped note", async () => {
   expect(calls[0]).toMatchObject({
     method: "POST",
     url: "/api/v1/llm/memory",
-    body: { kind: "note", text: "Keep the grain", scope: "style", scope_key: "rainy street", facet: "", source: { kind: "settings" } },
+    body: { kind: "note", text: "Keep the grain", scope: "style", scope_key: "rainy street", facet: "" },
   });
 });
 

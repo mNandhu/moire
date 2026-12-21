@@ -23,7 +23,7 @@ from typing import Any
 
 import httpx
 
-from . import brief as brief_mod, client, library, progress, strengths
+from . import brief as brief_mod, client, library, memory, progress, strengths
 from .recommend import recommend
 from .creative import alternatives, open_facet, open_request, scene_request
 from .tools import SPECS as TOOL_SPECS, Session
@@ -650,7 +650,8 @@ def _history(conversation: str, brief: str = "") -> str:
         return brief + "\n" if brief else ""
     return (
         "The conversation so far, to resolve references. Do not repeat unrelated "
-        "requests. When the latest message refers back (like ‘add the tags’), use "
+        "requests or carry over a past one-off unless the latest request renews it. "
+        "When the latest message refers back (like ‘add the tags’), use "
         "every item in the most recent relevant user request, even if the assistant "
         "only mentioned some. "
         "Its closing Now: block is the current state (locks, settings, the selected "
@@ -658,6 +659,58 @@ def _history(conversation: str, brief: str = "") -> str:
         "locked tags and sections unchanged.\n"
         + brief_mod.with_brief(conversation, brief)
         + "\n"
+    )
+
+
+async def _turn_memory(
+    cfg, text, checkpoint, characters, private, ignore, reference_id, vision
+):
+    ctx = memory.turn_context(
+        text,
+        checkpoint,
+        characters,
+        private=private,
+        ignore=tuple(ignore),
+        hosted=client.hosted(cfg.provider),
+    )
+    while True:
+        retrieved = await memory.retrieve(ctx)
+        allowed = await memory.attachable([reference_id] if reference_id else [], ctx)
+        visual = []
+        if allowed and vision:
+            # Pixel sharing does not also authorize the original prompt.
+            ref = await _reference(allowed[0], vision=True)
+            if ref:
+                visual = ref[0]
+            allowed = await memory.attachable(allowed, ctx)
+        if retrieved.generation == memory.generation():
+            break
+
+    attached = allowed[0] if allowed and visual else None
+    block = memory.render(retrieved)
+
+    async def check():
+        # Called inside the provider slot, including for tool rounds and
+        # structured-output fallbacks. Drop the turn rather than replaying
+        # assistant/tool messages influenced by context that has changed.
+        fresh = await memory.retrieve(ctx)
+        reference_ok = not attached or await memory.attachable([attached], ctx)
+        if (
+            client.config() != cfg
+            or fresh.fingerprint != retrieved.fingerprint
+            or fresh.generation != memory.generation()
+            or not reference_ok
+        ):
+            raise client.ContextChanged(
+                "Memory sharing or the selected reference changed. Send the turn again."
+            )
+
+    return (
+        retrieved,
+        attached,
+        visual if attached else [],
+        block,
+        check if block or attached else None,
     )
 
 
@@ -674,6 +727,8 @@ async def write(
     chat: bool = False,
     brief: brief_mod.Brief | None = None,
     capture: bool = True,
+    private: bool = False,
+    ignore_memories: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """A prompt written from ``text``. In a chat, the ``brief`` is sent and
     (``capture``) what the message adds to it read beside the drafts."""
@@ -694,10 +749,25 @@ async def write(
     if note:
         system += "\n\n" + note
     picked = list(characters or [])
+    recalled = check = None
+    visual = []
+    memories = ""
+    if chat:
+        recalled, reference_id, visual, memories, check = await _turn_memory(
+            cfg,
+            text,
+            checkpoint,
+            picked,
+            private,
+            ignore_memories,
+            reference_id,
+            cap["vision"],
+        )
+
     weights = _weights(current or "")
     # The same in the message: the history, the recipe, the image, then
     # the request and what is drawn at random for it.
-    lines: list[str] = []
+    lines = [memories] if memories else []
     block = brief_mod.render(brief) if chat else ""
     if conversation or block:
         lines.append(_history(conversation, block))
@@ -717,7 +787,9 @@ async def write(
     if lines:
         content.append({"type": "text", "text": "\n\n".join(lines)})
     if reference_id:
-        content.extend(await visual_context(reference_id, cap["vision"]))
+        content.extend(
+            visual if chat else await visual_context(reference_id, cap["vision"])
+        )
     asked = [f"Request: {text}"]
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
@@ -734,7 +806,12 @@ async def write(
     n = max(1, min(4, variants))
     temps = [0.7] if n == 1 else [0.9] * n
     # What the message adds to the brief, read beside the drafts.
-    capturing = brief_mod.Capture(cfg, text, brief) if chat and capture else None
+    capturing = (
+        brief_mod.Capture(cfg, text, brief)
+        if chat and capture and not private
+        else None
+    )
+    guard = client.before_send.set(check)
     try:
         results = await _some(
             [
@@ -755,12 +832,14 @@ async def write(
                 if update:
                     v["brief"] = update
     finally:
+        client.before_send.reset(guard)
         if capturing:
             capturing.cancel()
     return {
         "model": cap["model"],
         "secs": round(time.time() - started, 1),
         **_short(results, n, chat),
+        **({"used_memories": memory.used_ids(recalled)} if recalled else {}),
     }
 
 
@@ -1934,6 +2013,8 @@ async def edit(
     open_suggestion: bool = False,
     brief: brief_mod.Brief | None = None,
     capture: bool = True,
+    private: bool = False,
+    ignore_memories: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Proposed edits of a prompt. ``open_suggestion``: the conversation's
     last suggestion is still open and this message refines it, so the whole
@@ -1946,11 +2027,27 @@ async def edit(
     g = await grounding()
     negative_tags = negative_tags or []
     note, _ = await checkpoint_note(checkpoint)
+    vision = (await client.probe(cfg))["vision"] if reference_id else False
+    recalled = check = None
+    visual = []
+    memories = ""
+    if chat:
+        recalled, reference_id, visual, memories, check = await _turn_memory(
+            cfg,
+            text,
+            checkpoint,
+            characters,
+            private,
+            ignore_memories,
+            reference_id,
+            vision,
+        )
     slots = dict(enumerate(characters, 1))
     # In the recipe, which the facet and cast shortcuts read too.
     block = brief_mod.render(brief) if chat else ""
     recipe = (
-        _history(conversation, block)
+        (memories + "\n\n" if memories else "")
+        + _history(conversation, block)
         + f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\n"
         f"Prompt: {current}\nEditable tags: {', '.join(tags)}\n"
         f"Existing negative tags: {negative_tags}"
@@ -1965,13 +2062,18 @@ async def edit(
             "The prompt doesn't say yet (a note, not a list to fill): "
             + ", ".join(SCENE_PARTS[k] for k in missing)
         )
-    visual: list[dict[str, Any]] = []
     if reference_id:
-        visual = await visual_context(reference_id, (await client.probe(cfg))["vision"])
+        if not chat:
+            visual = await visual_context(reference_id, vision)
         asked.append(COMPARE)
     messages = _edit_messages(recipe, asked, visual, note, chat)
     # What the message adds to the brief, read beside the answer.
-    cap = brief_mod.Capture(cfg, text, brief) if chat and capture else None
+    cap = (
+        brief_mod.Capture(cfg, text, brief)
+        if chat and capture and not private
+        else None
+    )
+    guard = client.before_send.set(check)
     try:
         result = await _edit_answer(
             cfg,
@@ -1997,8 +2099,11 @@ async def edit(
             if update:
                 for v in result["variants"]:
                     v["brief"] = update
+        if recalled:
+            result["used_memories"] = memory.used_ids(recalled)
         return result
     finally:
+        client.before_send.reset(guard)
         if cap:
             cap.cancel()
 

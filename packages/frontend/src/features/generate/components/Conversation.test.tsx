@@ -379,7 +379,7 @@ it("reviews a batch's only image without being asked to pick it", async () => {
     image_id: "first", model: "m", secs: 1, at: 1, summary: "A plain test picture.", unchecked: [], matched: [],
     missed: [], unwanted: [], fixes: [],
   };
-  mount((url, body) => url.includes("/feedback/first") ? insights
+  const fetch = mount((url, body) => url.includes("/feedback/first") ? insights
     : url.endsWith("/llm/settings") ? { check_generated: true, attach_latest: false, check_all: false, use_taste: false }
     : url.endsWith("/batches/27") ? one
     : url.endsWith("/edit") && /came in/.test(body.text ?? "") ? { variants: [{ reply: "Looks right.", changes: [], characters: [] }] }
@@ -390,6 +390,30 @@ it("reviews a batch's only image without being asked to pick it", async () => {
   expect(await screen.findByText("Looks right.")).toBeInTheDocument();
   expect(screen.queryByLabelText("Waiting for the check")).toBeNull();
   expect(screen.queryByRole("button", { name: "Review this one" })).toBeNull();
+  // The review carries the image and its prompt, and stays in later history:
+  // its image is not one the user attached.
+  const review = fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))
+    .map(([, init]) => JSON.parse(String(init?.body))).find(b => /came in/.test(b.text));
+  expect(review.reference_id).toBe("first");
+  expect(review.conversation).toContain("Selected image prompt: sky");
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.slice(-1)[0]?.auto).toBe(true));
+  expect(readThreads(DEFAULT_FORM)[0].turns.slice(-1)[0]?.reference).toBeUndefined();
+});
+
+it("keeps a private turn private when its send fails and is sent again", async () => {
+  let fail = true;
+  const fetch = mount(url => url.endsWith("/write") && fail ? new Response("no", { status: 500 }) : undefined);
+  fireEvent.click(screen.getByRole("button", { name: "Memory options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Use private turn" }));
+  sendAs("A sunset");
+  await screen.findByRole("alert");
+  expect(screen.getByLabelText("Message")).toHaveValue("A sunset");
+  expect(screen.getByRole("button", { name: "Memory options (private turn)" })).toBeInTheDocument();
+  fail = false;
+  fireEvent.click(screen.getByLabelText("Send"));
+  await screen.findByText("Apply changes");
+  const asked = fetch.mock.calls.filter(([url]) => url.endsWith("/write")).map(([, init]) => JSON.parse(String(init?.body)));
+  expect(asked.map(b => [b.private, b.capture])).toEqual([[true, false], [true, false]]);
 });
 
 it("sends no image on its own review with checks off and Attach off, and lets Review this one through", async () => {
