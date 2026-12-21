@@ -12,7 +12,7 @@ import { feedbackCounts, modelName, PART_IDS, seenTags, shortModel, verdicts, ty
 import { FIX_OP } from "../lib/fixOps";
 import { formatTag } from "@/features/tags/lib/tags";
 import { TabActions, TAB_ACTION } from "@/features/images/components/viewer/TabActions";
-import { useFeedback, useFeedbackReady, useFeedbackRun, type Feedback } from "../lib/llmApi";
+import { useCheck, useFeedback, useFeedbackReady, type Feedback } from "../lib/llmApi";
 
 /** The adherence bar's parts, in reading order (`PART_IDS`). */
 const PARTS: { id: PartId; label: string; color: string }[] = [
@@ -358,7 +358,7 @@ function Pending() {
 export function FeedbackPanel({ imageId }: { imageId: string }) {
   const ready = useFeedbackReady();
   const { data: fb } = useFeedback(imageId, ready);
-  const { start, busy, error } = useFeedbackRun(imageId);
+  const { start, busy, error } = useCheck(imageId, ready);
   const startRemix = useStartRemix(imageId);
   const toast = useToast();
   if (!ready) return null;

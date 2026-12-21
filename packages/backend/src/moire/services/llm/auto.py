@@ -408,19 +408,19 @@ async def stop() -> None:
 
 
 async def state(image_id: str) -> dict[str, Any]:
-    """Whether the image's check is waiting, and why its last queued one
-    failed ("": it didn't)."""
+    """Whether the image's check waits or runs (a queued one, or one asked
+    for by hand), and why its last queued one failed ("": it didn't)."""
     c = t.llm_checks.c
+    ids = id_candidates(image_id)
     async with async_conn() as conn:
         row = (
             await conn.execute(
-                sa.select(c.state, c.reason)
-                .where(c.image_id.in_(id_candidates(image_id)))
-                .limit(1)
+                sa.select(c.state, c.reason).where(c.image_id.in_(ids)).limit(1)
             )
         ).first()
     return {
-        "pending": row is not None and row.state == "waiting",
+        "pending": any(feedback.running(i) for i in ids)
+        or (row is not None and row.state == "waiting"),
         "failed": (row.reason or "")
         if row is not None and row.state == "failed"
         else "",

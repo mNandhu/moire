@@ -361,6 +361,22 @@ it("starts the picked image's check when nothing else will", async () => {
     String(url).includes("/llm/pending/") && (init as RequestInit | undefined)?.method === "POST")).toBe(true));
 });
 
+it("shows a check running elsewhere on the image's Check button, and takes no click", async () => {
+  const fetch = mount(url => url.includes("/llm/pending/") ? { pending: true }
+    : url.includes("/feedback/") ? {
+      image_id: "first", model: "m", secs: 1, at: 1, summary: "", unchecked: [], matched: [],
+      missed: [], unwanted: [], fixes: [], outdated: true,
+    } : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  const check = await screen.findByRole("button", { name: "Checking…" });
+  expect(check).toBeDisabled();
+  fireEvent.click(check);
+  expect(fetch.mock.calls.some(([url, init]) =>
+    String(url).includes("/llm/feedback/") && (init as RequestInit | undefined)?.method === "POST")).toBe(false);
+});
+
 it("offers to check again when the picked image's check failed", async () => {
   mount(url => url.includes("/llm/pending/") ? { pending: false, failed: "The check failed" }
     : url.includes("/feedback/") ? {

@@ -17,6 +17,9 @@ test("a self-hosted server is saved and tested, and stays saved", async ({ page 
   // No server there to list its models: the name is typed.
   const model = page.getByRole("textbox", { name: "Model" });
   await model.fill("local-model");
+  // Past the bound: the most it takes.
+  await page.getByLabel("Calls at once").fill("40");
+  await expect(page.getByLabel("Calls at once")).toHaveValue("32");
   await expect(page.getByText("Unsaved changes")).toBeVisible();
 
   await page.getByRole("button", { name: "Save and test" }).click();
@@ -27,6 +30,7 @@ test("a self-hosted server is saved and tested, and stays saved", async ({ page 
   await expect(page.getByRole("button", { name: "Provider" })).toHaveText(/OpenAI-compatible server/);
   await expect(page.getByLabel("Address", { exact: true })).toHaveValue("http://127.0.0.1:9/v1");
   await expect(page.getByRole("textbox", { name: "Model" })).toHaveValue("local-model");
+  await expect(page.getByLabel("Calls at once")).toHaveValue("32");
   await expect(page.getByRole("button", { name: "Test" })).toBeEnabled();
 });
 

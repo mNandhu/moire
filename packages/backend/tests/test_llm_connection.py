@@ -406,16 +406,16 @@ async def test_max_parallel_is_kept_until_dropped(client):
         await client.put("/llm/connection", json={**body, "max_parallel": 3})
     ).json()
     assert saved["max_parallel"] == 3 and llm._slots.size == 3
-    # The Settings form doesn't send it: a save keeps it.
+    # A save without it keeps it.
     saved = (await client.put("/llm/connection", json=body)).json()
     assert saved["max_parallel"] == 3 and llm._slots.size == 3
     saved = (
         await client.put("/llm/connection", json={**body, "max_parallel": 0})
     ).json()
     assert saved["max_parallel"] is None and llm._slots.size == llm.LOCAL_PARALLEL
-    r = await client.put("/llm/connection", json={**body, "max_parallel": 9})
+    r = await client.put("/llm/connection", json={**body, "max_parallel": 33})
     assert r.status_code == 422
-    assert connection.clean({"max_parallel": 50}, {})["max_parallel"] == 8
+    assert connection.clean({"max_parallel": 50}, {})["max_parallel"] == 32
     assert "max_parallel" not in connection.clean({"max_parallel": "4"}, {})
 
 

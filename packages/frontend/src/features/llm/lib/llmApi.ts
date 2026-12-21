@@ -81,7 +81,13 @@ export interface LlmConnection {
   /** Masked (KEY_MASK) when one is stored: sending the mask back keeps it. */
   api_key: string;
   ca_bundle: string;
+  /** Model calls at once; null: the default (1 for a server you run, 4 for
+   * a hosted API). Sending 0 drops a saved one. */
+  max_parallel: number | null;
 }
+
+/** The most model calls at once a connection takes (the server's bound). */
+export const MAX_PARALLEL = 32;
 /** A saved connection, by name, with its default model. */
 interface LlmProfile {
   id: string;
@@ -248,11 +254,11 @@ export function useFeedbackRun(id: string) {
 export function useFeedbackTab(id: string, hasGen: boolean) {
   const ready = useFeedbackReady();
   const { data: fb, isError } = useFeedback(id, ready && !!id && hasGen);
-  const run = useFeedbackRun(id);
+  const none = fb === null || isError;
+  const run = useCheck(id, ready && !!id && hasGen && none);
   // A click while the kept result loads waits for it: the model is asked
   // only once it's known there is none.
   const [asked, setAsked] = useState<string | null>(null);
-  const none = fb === null || isError;
   const { start } = run;
   useEffect(() => {
     if (asked !== id || (fb === undefined && !isError)) return;
@@ -369,6 +375,15 @@ export function usePendingCheck(id: string, enabled: boolean) {
     refetchInterval: (query) => query.state.data?.pending || query.state.dataUpdateCount <= 1 ? 3000 : false,
     staleTime: 0,
   });
+}
+
+/** Starting a check, and whether one is on its way: started here, queued,
+ * or running for another view (the server joins a second ask to it). A
+ * Check button shows it and takes no second click meanwhile. */
+export function useCheck(id: string, enabled: boolean) {
+  const run = useFeedbackRun(id);
+  const pending = usePendingCheck(id, enabled).data?.pending;
+  return { ...run, busy: run.busy || !!pending };
 }
 
 /** Queue one image's check (whatever the auto-check setting): it waits

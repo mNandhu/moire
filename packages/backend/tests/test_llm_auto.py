@@ -198,6 +198,13 @@ async def test_an_asked_check_is_queued_with_the_setting_off(quiet, monkeypatch)
     assert await auto.state("a") == {"pending": True, "failed": ""}
 
 
+async def test_a_check_under_way_reads_as_pending(quiet, monkeypatch):
+    # One asked for by hand, from another view: its Check buttons wait too.
+    monkeypatch.setitem(feedback._running, "L1:a\\b.png", Mock())
+    assert await auto.state("L1:a/b.png") == {"pending": True, "failed": ""}
+    assert await auto.state("L1:c.png") == {"pending": False, "failed": ""}
+
+
 @pytest.mark.parametrize(
     "check_all, conversation, queued",
     [(False, False, ["c"]), (True, False, ["a", "b"]), (False, True, ["a", "b"])],

@@ -33,9 +33,10 @@ export function OutputInsights({ id, fixes = [] }: { id: string; fixes?: RemixFi
 }
 
 function Insights({ id, auto }: { id: string; auto: boolean }) {
-  const pending = usePendingCheck(id, auto);
+  // A check asked for by hand elsewhere shows here too.
+  const pending = usePendingCheck(id, true);
   const run = useFeedbackRun(id);
-  const waiting = auto && (pending.isLoading || pending.data?.pending);
+  const waiting = (auto && pending.isLoading) || !!pending.data?.pending;
   const result = useFeedback(id, !waiting, auto);
   const fb = result.data;
   const error = run.error || result.error;

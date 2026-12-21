@@ -6,7 +6,7 @@ import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { errorText } from "@/lib/api";
 import { imageFileUrl, resolveMediaUrl } from "@/lib/media";
 import type { StepItem } from "@/lib/stepList";
-import { useFeedback, useFeedbackRun, usePendingCheck } from "@/features/llm/lib/llmApi";
+import { useCheck, useFeedback } from "@/features/llm/lib/llmApi";
 import { feedbackCounts, suggestedRemoval } from "@/features/llm/lib/feedback";
 
 export function useOutputUrl(id?: string) {
@@ -30,8 +30,7 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
   pick?: { picked: boolean; onPick: () => void };
 }) {
   const { data: feedback } = useFeedback(image._id, vision, active);
-  const run = useFeedbackRun(image._id);
-  const pending = usePendingCheck(image._id, vision && !feedback).data?.pending;
+  const run = useCheck(image._id, vision);
   const original = useOutputUrl(image.thumb_url ? undefined : image._id);
   const counts = feedback && !feedback.outdated ? feedbackCounts(feedback) : null;
   const matched = counts ? counts.tagger + counts.llm : 0;
@@ -91,10 +90,11 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
             select();
             fix(feedback.fixes.map(f => `${f.op} ${f.tag} in ${f.where}`).join(", "));
           }}>Refine with fixes</button>}
-          <Button size="sm" variant="ghost" className="px-0" pending={run.busy} onClick={run.start}>Check again</Button>
+          <Button size="sm" variant="ghost" className="px-0" pending={run.busy} onClick={run.start}>{run.busy ? "Checking…" : "Check again"}</Button>
         </>}
-        {vision && !counts && <button disabled={run.busy || pending} onClick={run.start} className="block text-brand-300 hover:underline">
-          {run.busy || pending ? "Checking…" : feedback ? "Check again" : "Check image"}
+        {vision && !counts && <button disabled={run.busy} aria-busy={run.busy || undefined} onClick={run.start}
+          className="block text-brand-300 hover:underline disabled:cursor-default disabled:text-muted disabled:no-underline">
+          {run.busy ? "Checking…" : feedback ? "Check again" : "Check image"}
         </button>}
         {run.error && <p role="alert">{errorText(run.error)}</p>}
       </div>

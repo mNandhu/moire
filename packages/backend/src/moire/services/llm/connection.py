@@ -23,7 +23,7 @@ FIELDS = ("provider", "model", "base_url", "api_key", "ca_bundle")
 MAX_PROFILES = 20
 #: Bounds on a profile's ``max_parallel`` (model calls at once; unset: the
 #: client's default for a local server or a hosted API).
-MAX_PARALLEL = 8
+MAX_PARALLEL = 32
 
 
 def _parallel(v: Any) -> int | None:

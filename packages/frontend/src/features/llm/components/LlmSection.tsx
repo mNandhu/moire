@@ -24,15 +24,17 @@ import {
   type ConnectionInfo,
   type LlmConnection,
   type LlmProvider,
+  MAX_PARALLEL,
 } from "../lib/llmApi";
 
-const EMPTY: LlmConnection = { provider: "", model: "", base_url: "", api_key: "", ca_bundle: "" };
+const EMPTY: LlmConnection = { provider: "", model: "", base_url: "", api_key: "", ca_bundle: "", max_parallel: null };
 const pick = (c: LlmConnection): LlmConnection => ({
   provider: c.provider,
   model: c.model,
   base_url: c.base_url,
   api_key: c.api_key,
   ca_bundle: c.ca_bundle,
+  max_parallel: c.max_parallel ?? null,
 });
 const same = (a: LlmConnection, b: LlmConnection) => JSON.stringify(pick(a)) === JSON.stringify(pick(b));
 
@@ -229,7 +231,7 @@ function Connection() {
       if (!ok) return;
       setHostedOk((ids) => [...ids, p.id]);
     }
-    connect.mutate(dirty ? form : null, {
+    connect.mutate(dirty ? { ...form, max_parallel: form.max_parallel ?? 0 } : null, {
       onSuccess: ({ saved, status }) => {
         const prefix = saved ? "Saved. " : "";
         if (!status.configured) toast.push(saved ? "Saved" : "Not set up", saved ? "success" : "error");
@@ -280,7 +282,7 @@ function Connection() {
                   // Back to the saved provider: its saved fields (and key) again.
                   if (data && id === data.provider) return setForm(pick(data));
                   const next = providers.find((x) => x.id === id);
-                  set({ provider: id, model: "", api_key: "", ca_bundle: "", base_url: next?.default_address ?? "" });
+                  set({ provider: id, model: "", api_key: "", ca_bundle: "", max_parallel: null, base_url: next?.default_address ?? "" });
                 }}
               />
             </div>
@@ -362,6 +364,27 @@ function Connection() {
           )}
           {p?.address && (https || !!form.ca_bundle) && (
             <Certificate value={form.ca_bundle} onChange={(ca_bundle) => set({ ca_bundle })} />
+          )}
+          {p && (
+            <div>
+              <label htmlFor="llm-parallel" className="mb-1.5 block text-xs font-medium text-muted">
+                <Tooltip content="Model calls sent together. A server you run often answers one at a time.">
+                  <span>Calls at once</span>
+                </Tooltip>
+              </label>
+              <Input
+                id="llm-parallel"
+                inputMode="numeric"
+                autoComplete="off"
+                value={form.max_parallel ?? ""}
+                placeholder={p.address ? "1" : "4"}
+                onChange={(e) => {
+                  const n = parseInt(e.target.value.replace(/\D/g, ""), 10);
+                  set({ max_parallel: n > 0 ? Math.min(n, MAX_PARALLEL) : null });
+                }}
+                className="w-24 tabular-nums"
+              />
+            </div>
           )}
           <div className="flex justify-end gap-2">
             {dirty && data && (

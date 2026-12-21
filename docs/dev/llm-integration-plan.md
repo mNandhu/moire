@@ -322,7 +322,7 @@ In order. Tick when done.
 
 0. **Settings** (connection done 2026-12-20, see Provider-agnostic connection):
    - Settings > LLM: provider, address, key, certificate, a model Picker fed by the provider, Save and test, "Sees images" or "Text only".
-   - Done (2026-12-21): a per-connection limit (`max_parallel`, 1 local, 4 hosted by default), foreground calls ahead of background ones; `packages/backend/scripts/build_tag_descriptions.py` runs on the shared client.
+   - Done (2026-12-21): a per-connection limit (`max_parallel`, 1 local, 4 hosted by default, Calls at once in Settings up to 32), foreground calls ahead of background ones; `packages/backend/scripts/build_tag_descriptions.py` runs on the shared client.
 1. **Tests:**
    - Done (2026-12-20): `packages/e2e/servers/fake_llm_server.py`, an OpenAI-compatible fake the e2e suite starts on :8192. It gives canned replies by schema name, can switch vision off, and can return a cut-off reply (`finish_reason: length`) and errors (`POST /fake/mode`). `llm-feedback.spec.ts` drives the Feedback tab with it, and the same fake's specs drive Conversation.
    - Unit tests for `parse_json`, the `chat_json` fallback chain, `Grounding.status` and the taste split.

@@ -49,9 +49,9 @@ class ConnectionBody(BaseModel):
     api_key: str = Field(default="", max_length=500)
     #: A CA certificate: PEM text, or a file's path.
     ca_bundle: str = Field(default="", max_length=20000)
-    #: Model calls at once (no UI): None keeps the saved value, 0 drops it
+    #: Model calls at once: None keeps the saved value, 0 drops it
     #: for the default (one for a local server, a few for a hosted API).
-    max_parallel: int | None = Field(default=None, ge=0, le=8)
+    max_parallel: int | None = Field(default=None, ge=0, le=connection.MAX_PARALLEL)
 
 
 class SaveBody(ConnectionBody):
