@@ -561,3 +561,34 @@ it("numbers images once and keeps the gaps: a hidden one or a batch gone moves n
   sendAs("use #4");
   expect(screen.getByText("Using the prompt, settings and seed of #4")).toBeInTheDocument();
 });
+
+it("numbers a batch that loads late before the ones after it", async () => {
+  localStorage.setItem(storageKey, JSON.stringify([{
+    id: 1, name: "Order", draft: DEFAULT_FORM, text: "", locks: [],
+    turns: [
+      { message: "", reply: "", batch: { id: 26, created: 100, recipe: DEFAULT_FORM } },
+      { message: "", reply: "", batch: { id: 27, created: 123, recipe: DEFAULT_FORM } },
+    ],
+  }]));
+  let release!: () => void;
+  const late = new Promise<void>(resolve => { release = resolve; });
+  const early = { ...batch, _id: 26, created_at: 100, requests: [{ ...batch.requests[0], outputs: batch.requests[0].outputs.map(o => ({
+    ...o, image_id: "early-" + o.image_id,
+  })) }] };
+  const fetch = mount(async url => {
+    if (!url.endsWith("/batches/26")) return undefined;
+    await late;
+    return early;
+  });
+  // The later batch has loaded, but waits for its numbers.
+  await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith("/batches/27"))).toBe(true));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(screen.getByText("Test batch")).toBeInTheDocument();
+  expect(screen.queryByLabelText(/^Select image #/)).toBeNull();
+  release();
+  expect(await screen.findByLabelText("Select image #1")).toBeInTheDocument();
+  expect(screen.getByLabelText("Select image #4")).toBeInTheDocument();
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].numbers).toEqual({
+    "early-first": 1, "early-second": 2, first: 3, second: 4,
+  }));
+});
