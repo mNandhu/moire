@@ -25,7 +25,7 @@ from ..characters import pages as characters
 from ..generate import recipes
 from ..tags import categories as tag_categories, sensitivity_filter
 from ..tags.names import display_tag
-from . import library
+from . import library, progress
 
 SPECS: list[dict[str, Any]] = [
     {
@@ -145,9 +145,13 @@ class Session:
     found: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     async def call(self, name: str, args: dict[str, Any]) -> Any:
-        self.calls.append({"name": name, "args": args})
+        entry: dict[str, Any] = {"name": name, "args": args}
+        self.calls.append(entry)
+        did = described(name, args)
+        progress.started(did)
         result = await self._call(name, args)
-        self.calls[-1]["result"] = outcome(name, result)
+        entry["result"] = outcome(name, result)
+        progress.done(did, entry["result"])
         return result
 
     async def _call(self, name: str, args: dict[str, Any]) -> Any:

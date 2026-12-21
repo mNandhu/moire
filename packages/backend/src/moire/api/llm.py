@@ -3,13 +3,25 @@ background), prompt writing and editing, checkpoint strengths."""
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 import httpx
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, create_model
 
-from ..services.llm import auto, client, connection, feedback, strengths, writer
+from ..services.llm import (
+    auto,
+    client,
+    connection,
+    feedback,
+    progress,
+    strengths,
+    writer,
+)
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -195,7 +207,41 @@ async def ask_check(image_id: str) -> dict:
     return await auto.state(image_id)
 
 
+def _streamed(run: Callable[[], Awaitable[dict]]) -> StreamingResponse:
+    """``run``'s answer as newline-delimited JSON: each lookup as it starts
+    and ends (:mod:`progress`), then ``{"result": ...}``, or ``{"error",
+    "status"}`` as the plain route would have failed."""
+    queue: asyncio.Queue[dict] = asyncio.Queue()
+
+    async def work() -> None:
+        with progress.listen(queue.put_nowait):
+            try:
+                queue.put_nowait({"result": await run()})
+            except (client.LlmError, httpx.HTTPError) as e:
+                err = _fail(e)
+                queue.put_nowait({"error": err.detail, "status": err.status_code})
+            except Exception:
+                log.exception("LLM answer failed")
+                queue.put_nowait({"error": "LLM: the answer failed", "status": 500})
+
+    async def lines() -> AsyncIterator[str]:
+        task = asyncio.create_task(work())
+        try:
+            while True:
+                item = await queue.get()
+                yield json.dumps(item) + "\n"
+                if "result" in item or "error" in item:
+                    break
+        finally:
+            # The client gone: the answer nobody waits for stops.
+            task.cancel()
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
 class WriteBody(BaseModel):
+    #: The answer as a stream: lookups as they happen, then the result.
+    stream: bool = False
     chat: bool = False
     conversation: str = Field(default="", max_length=16000)
     reference_id: str | None = None
@@ -220,29 +266,36 @@ async def _target(checkpoint: str | None, workflow: str | None) -> str | None:
         return checkpoint
 
 
-@router.post("/write")
-async def write(body: WriteBody) -> dict:
+@router.post("/write", response_model=None)
+async def write(body: WriteBody) -> dict | StreamingResponse:
+    if body.stream:
+        return _streamed(lambda: _write(body))
     try:
-        return await writer.write(
-            body.text,
-            current=body.current,
-            conversation=body.conversation,
-            chat=body.chat,
-            variants=body.variants,
-            use_taste=(
-                (await auto.get_settings())["use_taste"]
-                if body.use_taste is None
-                else body.use_taste
-            ),
-            reference_id=body.reference_id,
-            characters=body.characters,
-            checkpoint=await _target(body.checkpoint, body.workflow),
-        )
+        return await _write(body)
     except (client.LlmError, httpx.HTTPError) as e:
         raise _fail(e) from e
 
 
+async def _write(body: WriteBody) -> dict:
+    return await writer.write(
+        body.text,
+        current=body.current,
+        conversation=body.conversation,
+        chat=body.chat,
+        variants=body.variants,
+        use_taste=(
+            (await auto.get_settings())["use_taste"]
+            if body.use_taste is None
+            else body.use_taste
+        ),
+        reference_id=body.reference_id,
+        characters=body.characters,
+        checkpoint=await _target(body.checkpoint, body.workflow),
+    )
+
+
 class EditBody(BaseModel):
+    stream: bool = False
     chat: bool = False
     conversation: str = Field(default="", max_length=16000)
     negative_tags: list[str] = Field(default_factory=list, max_length=1000)
@@ -257,14 +310,20 @@ class EditBody(BaseModel):
     workflow: str | None = Field(default=None, max_length=200)
 
 
-@router.post("/edit")
-async def edit(body: EditBody) -> dict:
-    args = body.model_dump(exclude={"workflow"})
-    args["checkpoint"] = await _target(body.checkpoint, body.workflow)
+@router.post("/edit", response_model=None)
+async def edit(body: EditBody) -> dict | StreamingResponse:
+    if body.stream:
+        return _streamed(lambda: _edit(body))
     try:
-        return await writer.edit(**args)
+        return await _edit(body)
     except (client.LlmError, httpx.HTTPError) as e:
         raise _fail(e) from e
+
+
+async def _edit(body: EditBody) -> dict:
+    args = body.model_dump(exclude={"workflow", "stream"})
+    args["checkpoint"] = await _target(body.checkpoint, body.workflow)
+    return await writer.edit(**args)
 
 
 @router.get("/strengths")

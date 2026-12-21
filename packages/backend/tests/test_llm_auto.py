@@ -405,3 +405,40 @@ async def test_a_batch_cancelled_at_its_tail_checks_its_last_made_image(
     assert r.status_code == 200, r.text
     await tick()
     assert sorted(rows()) == [made[-1]]
+
+
+async def test_an_edit_streams_its_lookups_as_they_happen(client, monkeypatch):
+    import json
+
+    from moire.services.llm import progress, writer
+
+    async def edit(**kwargs):
+        progress.started("Searched your library · hat")
+        progress.done("Searched your library · hat", "2 images · 5, 4 stars")
+        return {"variants": [{"changes": []}]}
+
+    monkeypatch.setattr(writer, "edit", edit)
+    body = {
+        "text": "my best",
+        "current": "hat",
+        "tags": ["hat"],
+        "layers": "",
+        "stream": True,
+    }
+    r = await client.post("/llm/edit", json=body)
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/x-ndjson")
+    lines = [json.loads(x) for x in r.text.splitlines()]
+    assert lines == [
+        {"did": "Searched your library · hat"},
+        {"did": "Searched your library · hat", "got": "2 images · 5, 4 stars"},
+        {"result": {"variants": [{"changes": []}]}},
+    ]
+
+    async def failing(**kwargs):
+        raise llm_client.LlmError("The reply ran past its token limit")
+
+    monkeypatch.setattr(writer, "edit", failing)
+    r = await client.post("/llm/edit", json=body)
+    (last,) = [json.loads(x) for x in r.text.splitlines()]
+    assert last["status"] == 502 and "token limit" in last["error"]

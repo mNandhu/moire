@@ -20,7 +20,7 @@ import { useConversationRuns, type Shot } from "../hooks/useConversationRuns";
 import { useConversationAsk } from "../hooks/useConversationAsk";
 import { useAutoReview } from "../hooks/useAutoReview";
 import { remixTarget } from "./Remix";
-import { ConversationReply, EditsNote } from "./ConversationReply";
+import { ConversationReply, EditsNote, ToolCalls } from "./ConversationReply";
 import { ConversationLibrary } from "./ConversationLibrary";
 import { ConversationRecipe, type RecipeProps } from "./ConversationRecipe";
 import { useOutputUrl } from "./ConversationOutput";
@@ -295,6 +295,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                     <div className="flex gap-2">
                       <Sparkles size={15} className="mt-0.5 shrink-0 animate-pulse text-brand-300" />
                       <div className="flex-1 space-y-2 pt-1">
+                        <ToolCalls calls={shown.calls} />
                         <Skeleton className="h-3 w-4/5" />
                         <Skeleton className="h-3 w-3/5" />
                       </div>

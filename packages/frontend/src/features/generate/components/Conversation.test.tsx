@@ -36,6 +36,7 @@ function mount(answer?: (url: string, body: { text?: string }) => unknown, visio
   client.setQueryData(["llm", "status"], { configured: true, ok: true, vision, model: "Test" });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const given = await answer?.(url, init?.body ? JSON.parse(String(init.body)) : {});
+    if (given instanceof Response) return given;
     if (given) return Response.json(given);
     if (url.endsWith("/write")) return Response.json({ variants: [{
       title: "Sunset", terms: [{ tag: "sky", status: "known" }], characters: [], dropped: [],
@@ -148,6 +149,29 @@ it("refines an open proposal with a message: its answer replaces it", async () =
   fireEvent.click(screen.getByText("Apply changes"));
   expect(screen.getByRole("status")).toHaveTextContent("blush");
   expect(screen.getByRole("status")).not.toHaveTextContent("smile");
+});
+
+it("shows each lookup while the answer is on its way", async () => {
+  let finish = () => {};
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      const line = (x: unknown) => c.enqueue(new TextEncoder().encode(JSON.stringify(x) + "\n"));
+      line({ did: "Searched your library · hat" });
+      finish = () => {
+        line({ did: "Searched your library · hat", got: "1 image · 5 stars" });
+        line({ result: { variants: [{ title: "", terms: [], characters: [], dropped: [], reply: "Found it." }] } });
+        c.close();
+      };
+    },
+  });
+  mount((url, sent) => !url.endsWith("/write") ? undefined
+    : (expect((sent as { stream?: boolean }).stream).toBe(true),
+      new Response(body, { headers: { "content-type": "application/x-ndjson" } })));
+  sendAs("Show my best");
+  const waiting = await screen.findByLabelText("Waiting for the reply");
+  expect(await within(waiting).findByText("Searched your library · hat")).toBeInTheDocument();
+  finish();
+  expect(await screen.findByText("Found it.")).toBeInTheDocument();
 });
 
 it("answers a question sent over an open proposal, leaving the proposal as not applied", async () => {

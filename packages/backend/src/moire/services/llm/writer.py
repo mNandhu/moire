@@ -22,7 +22,7 @@ from typing import Any
 
 import httpx
 
-from . import client, library, strengths
+from . import client, library, progress, strengths
 from .recommend import recommend
 from .creative import alternatives, open_facet, open_request
 from .tools import SPECS as TOOL_SPECS, Session, described
@@ -353,6 +353,7 @@ async def _one(
     ]
     if clashed:
         calls.append(("Removed clashing tags", ", ".join(clashed)))
+        progress.done(*calls[-1])
     return {
         # The rewrite of invented tags keeps the first answer's reply.
         **(
@@ -1039,7 +1040,10 @@ class _Edit:
         wanted = out.get("find_images") or _library_terms(out)
         if not isinstance(wanted, dict) or not wanted:
             return out, {}, []
+        did = library.described(wanted)
+        progress.started(did)
         result = await library.find_images(wanted)
+        progress.done(did, library.outcome(result))
         found = {im["id"]: im for im in result.get("images", [])}
         follow = LIBRARY_FOLLOW.format(result=json.dumps(result))
         out = await self.ask(
@@ -1049,7 +1053,7 @@ class _Edit:
                 {"role": "user", "content": follow},
             ]
         )
-        return out, found, [(library.described(wanted), library.outcome(result))]
+        return out, found, [(did, library.outcome(result))]
 
     def _retry(self, out: dict[str, Any], found: dict[str, Any]):
         """What to look up when the answer asked for no search: for an
@@ -1103,15 +1107,16 @@ class _Edit:
         if not queries:
             return out, _asked(out), False
         g = self.g
+        did = "Looked up tags · " + ", ".join(str(q) for q in queries[:8])
+        progress.started(did)
         lookup = await asyncio.to_thread(tag_options, g, queries)
-        calls.append(
-            (
-                "Looked up tags · " + ", ".join(str(q) for q in queries[:8]),
-                ", ".join(re.sub(r" \(\d+\)$", "", x) for x in lookup.split(", ")[:12])
-                if lookup
-                else "Nothing found",
-            )
+        got = (
+            ", ".join(re.sub(r" \(\d+\)$", "", x) for x in lookup.split(", ")[:12])
+            if lookup
+            else "Nothing found"
         )
+        progress.done(did, got)
+        calls.append((did, got))
         counts = {t: g.danbooru.tags[t][1] for t in self.tags if t in g.danbooru.tags}
         follow = (
             f"Existing tags and their local post counts: {counts}. "
@@ -1158,6 +1163,7 @@ class _Edit:
         removed = [t for t in drop if t not in added and self.tags.count(t) == 1]
         if undone or removed:
             calls.append(("Removed clashing tags", ", ".join([*undone, *removed])))
+            progress.done(*calls[-1])
         return [c for c in changes if c["after"] not in undone] + [
             {"before": t, "after": ""} for t in removed
         ]

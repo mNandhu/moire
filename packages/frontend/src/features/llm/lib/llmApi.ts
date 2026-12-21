@@ -1,11 +1,47 @@
 import { useEffect, useState } from "react";
 import { type QueryClient, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, apiJson, isNotFound } from "@/lib/api";
+import { api, ApiError, apiJson, apiRaw, isNotFound, jsonInit } from "@/lib/api";
 import { escapeParens, formatTag, formatWeight } from "@/features/tags/lib/tags";
 import type { Change } from "./promptChanges";
 
 /** One lookup the model made, as the chat shows it. */
 export type ToolCall = { did: string; got: string };
+/** A lookup as it happens: `got` once it is back. */
+export type LiveCall = { did: string; got?: string };
+/** Called with each lookup as it starts and again as it ends. */
+type OnCall = (call: LiveCall) => void;
+
+/** An answer asked for as a stream: `onCall` hears each lookup as it starts
+ * and ends, then the result comes. A plain JSON reply is the result. */
+async function streamed<T>(url: string, body: object, onCall: OnCall): Promise<T> {
+  const r = await apiRaw(url, jsonInit("POST", { ...body, stream: true }));
+  if (!r.headers.get("content-type")?.includes("ndjson") || !r.body) return r.json();
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    rest += decoder.decode(value, { stream: !done });
+    const lines = rest.split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const item = JSON.parse(line);
+      if ("result" in item) return item.result as T;
+      if ("error" in item) throw new ApiError(String(item.error), Number(item.status) || 502);
+      onCall(item as LiveCall);
+    }
+    if (done) throw new Error("The answer stopped before it was done.");
+  }
+}
+
+/** `calls` with `call` taken in: a new lookup added, one coming back filled
+ * in. Pure. */
+export function withCall(calls: LiveCall[], call: LiveCall): LiveCall[] {
+  const i = calls.findIndex((c) => c.did === call.did && c.got === undefined);
+  if (call.got === undefined) return calls.some((c) => c.did === call.did) ? calls : [...calls, call];
+  return i < 0 ? [...calls, call] : calls.map((c, j) => (j === i ? call : c));
+}
 
 export type LlmStatus =
   | { configured: false }
@@ -303,9 +339,12 @@ type Target = { chat?: boolean; conversation?: string; checkpoint?: string | nul
 
 export type WriteRequest = Target & { text: string; reference_id?: string; current?: string; variants?: number; characters?: string[] };
 
+/** `onCall`: the answer streams, each lookup heard as it happens. */
 export function useWritePrompt() {
   return useMutation({
-    mutationFn: (body: WriteRequest) => apiJson<WriteResult>("/api/v1/llm/write", "POST", body),
+    mutationFn: ({ onCall, ...body }: WriteRequest & { onCall?: OnCall }) => onCall
+      ? streamed<WriteResult>("/api/v1/llm/write", body, onCall)
+      : apiJson<WriteResult>("/api/v1/llm/write", "POST", body),
   });
 }
 
@@ -349,9 +388,12 @@ interface EditVariant {
 }
 export interface EditResult { variants: EditVariant[] }
 
+/** `onCall`: the answer streams, each lookup heard as it happens. */
 export function useEditPrompt() {
   return useMutation({
-    mutationFn: (body: EditRequest) => apiJson<EditResult>("/api/v1/llm/edit", "POST", body),
+    mutationFn: ({ onCall, ...body }: EditRequest & { onCall?: OnCall }) => onCall
+      ? streamed<EditResult>("/api/v1/llm/edit", body, onCall)
+      : apiJson<EditResult>("/api/v1/llm/edit", "POST", body),
   });
 }
 

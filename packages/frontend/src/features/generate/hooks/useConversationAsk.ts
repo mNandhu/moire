@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorText } from "@/lib/api";
-import { feedbackOf, useEditPrompt, useWritePrompt, type Feedback } from "@/features/llm/lib/llmApi";
+import { feedbackOf, useEditPrompt, useWritePrompt, withCall, type Feedback, type LiveCall } from "@/features/llm/lib/llmApi";
 import { editContext } from "@/features/llm/lib/promptChanges";
 import type { GenerateForm } from "../lib/generateForm";
 import type { BoardLayer } from "../lib/promptBoard";
@@ -30,7 +30,7 @@ export type AskOptions = {
 };
 
 /** A turn on its way, shown in place of the answer to come. */
-export type Asking = { message: string; thread: number; replaces?: number };
+export type Asking = { message: string; thread: number; replaces?: number; calls?: LiveCall[] };
 
 /** One model turn at a time for the thread shown. `ask` resolves whether
  * an answer came, or null when another turn was already on its way. */
@@ -84,6 +84,8 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         variants, reference_id: model?.vision && (about || include) ? image : undefined, chat: true,
         conversation: conversationContext({ ...thread, turns: [...base, ...edits] }, form, fb,
           (about?.shot ?? viewed.shot)?.run.recipe.prompt),
+        // Each lookup shown as it happens, in the reply's place.
+        onCall: (call: LiveCall) => setAsking(a => a && { ...a, calls: withCall(a.calls ?? [], call) }),
       };
       let options: Proposal[];
       if (form.prompt.trim() || form.characters.length) {

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { ChevronRight, PencilLine, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
+import { ChevronRight, Loader2, PencilLine, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import type { ToolCall } from "@/features/llm/lib/llmApi";
+import type { LiveCall } from "@/features/llm/lib/llmApi";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
 import { displayName } from "@/features/characters/lib/character";
 import { useCharacterLookup } from "@/features/characters/lib/queries";
@@ -23,8 +23,8 @@ export function CharacterTag({ tag }: { tag: string }) {
 }
 
 /** What the model looked up for a reply: one quiet line each, opening on
- * what came back. */
-function ToolCalls({ calls }: { calls?: ToolCall[] }) {
+ * what came back; one still on its way spins. */
+export function ToolCalls({ calls }: { calls?: LiveCall[] }) {
   if (!calls?.length) return null;
   return (
     <ul className="space-y-0.5 text-xs text-faint" aria-label="Looked up">
@@ -32,7 +32,7 @@ function ToolCalls({ calls }: { calls?: ToolCall[] }) {
         <li key={i}>
           <details className="group">
             <summary className="flex w-fit cursor-pointer list-none items-center gap-2 hover:text-muted">
-              <Wrench size={12} className="shrink-0" />
+              {c.got === undefined ? <Loader2 size={12} className="shrink-0 animate-spin" /> : <Wrench size={12} className="shrink-0" />}
               {c.did}
               {c.got && <ChevronRight size={12} className="shrink-0 group-open:rotate-90" />}
             </summary>
@@ -45,7 +45,7 @@ function ToolCalls({ calls }: { calls?: ToolCall[] }) {
 }
 
 /** The model's words: the sparkle, then what it looked up and what it said. */
-export function ModelSays({ calls, reply }: { calls?: ToolCall[]; reply?: string }) {
+export function ModelSays({ calls, reply }: { calls?: LiveCall[]; reply?: string }) {
   if (!calls?.length && !reply) return null;
   return (
     <div className="flex min-w-0 gap-2 text-sm leading-relaxed text-neutral-200">
