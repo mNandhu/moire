@@ -83,8 +83,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const takingRef = useRef(false);
   const busy = !!asking || queuePending || taking;
   // What a wait (the library take) finds when it ends.
-  const latest = useRef({ id: thread.id, visible, form });
-  useEffect(() => { latest.current = { id: thread.id, visible, form }; });
+  const latest = useRef({ id: thread.id, visible, form, edits: editsTurn });
+  useEffect(() => { latest.current = { id: thread.id, visible, form, edits: editsTurn }; });
   // Queueable all the same: said on Queue and Generate.
   const noNegative = !form.negativePreset && !form.negative.trim() ? "No negative prompt set" : undefined;
   const review = useAutoReview({
@@ -135,9 +135,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   /** `took` added to the thread after the edits so far, the recipe now
    * `next`. A proposal still waiting stays the last turn: Apply and Dismiss
    * settle it. */
-  const logged = (took: Turn, next: GenerateForm) => (t: Thread) => {
+  const logged = (took: Turn, next: GenerateForm, edits = editsTurn) => (t: Thread) => {
     const before = t.pending ? t.turns.slice(0, -1) : t.turns;
-    return { seen: next, turns: [...before, ...editsTurn, took, ...(t.pending ? [t.turns[t.turns.length - 1]] : [])] };
+    return { seen: next, turns: [...before, ...edits, took, ...(t.pending ? [t.turns[t.turns.length - 1]] : [])] };
   };
   /** Take an output's settings and seed into the draft, and its prompt too
    * when asked. Count and batch size stay as they are. */
@@ -166,7 +166,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       if (!here()) return;
       const remix = remixTarget(generators, doc);
       if (!remix) throw new Error("No workflow is set up to make this image");
-      // The form as it is now: edits made while it loaded stay.
+      // The form as it is now: edits made while it loaded stay, and are logged.
       const now = latest.current.form;
       // Asked for its seed: kept, even where another workflow may not repeat it.
       const recipe = formFromRemix(doc, remix.target, "same", now, remix.own);
@@ -174,7 +174,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       setForm(next);
       const took = { message: "", recipe: true, images: [id],
         reply: withPrompt ? "Using the prompt, settings and seed of this image" : "Using the settings and seed of this image" };
-      updateThread(owner, logged(took, next));
+      updateThread(owner, logged(took, next, latest.current.edits));
     } catch (e) {
       if (here()) setError(errorText(e));
     } finally {
