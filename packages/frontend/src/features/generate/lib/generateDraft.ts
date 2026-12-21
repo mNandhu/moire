@@ -6,7 +6,7 @@ import { unescapeParens } from "@/features/tags/lib/tags";
  */
 import { compose } from "./compose";
 import type { StyleLora } from "./generate";
-import { DEFAULT_BLOCKS, DEFAULT_FORM, type Block, type COMPOSER_KEYS, type GenerateForm, type PresetRef, type RemixFix } from "./generateForm";
+import { DEFAULT_BLOCKS, freshForm, type Block, type COMPOSER_KEYS, type GenerateForm, type PresetRef, type RemixFix } from "./generateForm";
 import { MAX_CHARACTERS, PER_REQUEST_MAX } from "./generationLimits";
 import { keepPicked, validOutfits } from "@/features/characters/lib/outfit";
 import { isStr, samplingOf } from "./sampling";
@@ -159,10 +159,10 @@ const DRAFT_KEY = "moire.generate.draft";
 export function loadDraft(storage: Pick<Storage, "getItem"> | null = safeStorage()): GenerateForm {
   try {
     const raw = storage?.getItem(DRAFT_KEY);
-    if (!raw) return DEFAULT_FORM;
+    if (!raw) return freshForm();
     const d = JSON.parse(raw);
-    if (!d || typeof d !== "object" || Array.isArray(d)) return DEFAULT_FORM;
-    const out: GenerateForm = { ...DEFAULT_FORM, ...composerFrom(d) };
+    if (!d || typeof d !== "object" || Array.isArray(d)) return freshForm();
+    const out: GenerateForm = { ...freshForm(), ...composerFrom(d) };
     if (!("prompt" in d) && ("base" in d || "extra" in d)) Object.assign(out, migrated(d));
     if (isStr(d.checkpoint) || d.checkpoint === null) out.checkpoint = d.checkpoint;
     out.sampling = samplingOf(d.sampling);
@@ -190,7 +190,7 @@ export function loadDraft(storage: Pick<Storage, "getItem"> | null = safeStorage
     }
     return firstCast(unescapeCast(out), MAX_CHARACTERS);
   } catch {
-    return DEFAULT_FORM;
+    return freshForm();
   }
 }
 

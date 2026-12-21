@@ -32,16 +32,23 @@ export function ToolCalls({ calls }: { calls?: LiveCall[] }) {
     <ul className="space-y-0.5 text-xs text-faint" aria-label="Looked up">
       {calls.map((c, i) => (
         <li key={c.id ?? i}>
-          <details className="group">
-            <summary className="flex w-fit cursor-pointer list-none items-center gap-2 hover:text-muted">
+          {c.got && !c.failed ? (
+            <details className="group">
+              <summary className="flex w-fit cursor-pointer list-none items-center gap-2 hover:text-muted">
+                <Wrench size={12} className="shrink-0" />
+                {drafts && `Option ${(c.draft ?? 0) + 1} · `}{c.did}
+                <ChevronRight size={12} className="shrink-0 group-open:rotate-90" />
+              </summary>
+              <p className="pl-5 pt-0.5 text-muted">{c.got}</p>
+            </details>
+          ) : (
+            <span className="flex w-fit items-center gap-2">
               {c.failed ? <CircleAlert size={12} className="shrink-0 text-amber-300" />
                 : c.got === undefined ? <Loader2 size={12} className="shrink-0 animate-spin" />
                 : <Wrench size={12} className="shrink-0" />}
               {drafts && `Option ${(c.draft ?? 0) + 1} · `}{c.did}
-              {c.got && <ChevronRight size={12} className="shrink-0 group-open:rotate-90" />}
-            </summary>
-            {c.got && <p className="pl-5 pt-0.5 text-muted">{c.got}</p>}
-          </details>
+            </span>
+          )}
         </li>
       ))}
     </ul>

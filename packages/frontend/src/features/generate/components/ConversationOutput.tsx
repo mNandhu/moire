@@ -1,3 +1,4 @@
+import { fixText } from "../lib/fixText";
 import type { ReactNode } from "react";
 import { Sparkles } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -75,7 +76,7 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
           ))}
           {feedback.unwanted.map((m, i) => <p key={i}>Unexpected · {m.what}{m.note && ": " + m.note}</p>)}
           {feedback.fixes.map((f, i) => (
-            <p key={i}><span className="text-brand-300">{f.op} {f.tag.replace(/_/g, " ")} · {f.where}</span> {f.why}</p>
+            <p key={i}><span className="text-brand-300">{fixText(f)}</span> {f.why}</p>
           ))}
           {counts.llm > 0 && <div>
             <p className="mb-1 text-emerald-300">Tagger missed · {counts.llm}</p>
@@ -88,7 +89,7 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
           </div>}
           {feedback.fixes.length > 0 && <button className="block text-brand-300 hover:underline" onClick={() => {
             select();
-            fix(feedback.fixes.map(f => `${f.op} ${f.tag} in ${f.where}`).join(", "));
+            fix(feedback.fixes.map(fixText).join("; "));
           }}>Refine with fixes</button>}
           <Button size="sm" variant="ghost" className="px-0" pending={run.busy} onClick={run.start}>{run.busy ? "Checking…" : "Check again"}</Button>
         </>}

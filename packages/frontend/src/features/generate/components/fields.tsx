@@ -8,6 +8,7 @@ import { InlineRename } from "@/components/ui/InlineRename";
 import { useSizePresets } from "@/features/images/hooks/useSizePresets";
 import { Picker, Tooltip, type PickerOption } from "@/components/ui";
 import { PER_REQUEST_MAX } from "@/features/generate/lib/generationLimits";
+import { COUNT_MAX } from "@/features/generate/lib/generateForm";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 
 export function FieldLabel({ children, htmlFor }: { children: React.ReactNode; htmlFor?: string }) {
@@ -305,9 +306,6 @@ export function SeedControl({ value, onChange, hideLabel }: { value: SeedValue; 
     </div>
   );
 }
-
-/** The most images or runs one batch queues. */
-const COUNT_MAX = 500;
 
 /** Images (batch size mapped), with the "2 runs of 2" split under it, or Runs. */
 export function CountStepper({

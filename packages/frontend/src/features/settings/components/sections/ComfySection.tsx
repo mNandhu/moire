@@ -22,6 +22,9 @@ import {
   type LoraMatch,
 } from "@/features/generate/lib/generate";
 import { useToast } from "@/components/ui/Toasts";
+import { NumberStepper } from "@/features/generate/components/fields";
+import { COUNT_MAX, DEFAULT_COUNT_KEY, DEFAULT_FORM } from "@/features/generate/lib/generateForm";
+import { useLocalPref } from "@/hooks/useLocalPref";
 import { PER_REQUEST_MAX } from "@/features/generate/lib/generationLimits";
 
 type HeaderRow = { name: string; value: string };
@@ -112,6 +115,7 @@ export function ComfySection() {
   const [outputPath, setOutputPath] = useState("");
   const [outputRoot, setOutputRoot] = useState("");
   const [perRequest, setPerRequest] = useState(1);
+  const [defaultImages, setDefaultImages] = useLocalPref(DEFAULT_COUNT_KEY, DEFAULT_FORM.count);
 
   const resetConnection = (s: ComfySettings) => {
     setAddress(s.address);
@@ -338,19 +342,22 @@ export function ComfySection() {
 
       <WorkflowsList />
 
-      <Section title="Built-in workflow">
-        <label className="flex items-center justify-between gap-4 text-sm">
-          <span className="text-neutral-200">Images per run</span>
-          <Input
-            type="number"
+      <Section title="Defaults">
+        <div className="flex gap-4">
+          <NumberStepper label="Images" value={defaultImages} onChange={setDefaultImages} step={1} min={1} max={COUNT_MAX} compact />
+          <NumberStepper
+            label="Per request"
+            value={perRequest}
+            onChange={(n) => {
+              setPerRequest(n);
+              if (n !== settings?.builtin_per_request) save.mutate({ builtin_per_request: n });
+            }}
+            step={1}
             min={1}
             max={PER_REQUEST_MAX}
-            value={perRequest}
-            onChange={(e) => setPerRequest(Number(e.target.value) || 1)}
-            onBlur={() => perRequest !== settings?.builtin_per_request && save.mutate({ builtin_per_request: perRequest })}
-            className="w-20 text-right tabular-nums"
+            compact
           />
-        </label>
+        </div>
       </Section>
 
       <Section

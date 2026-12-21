@@ -87,8 +87,8 @@ export function ConversationRecipe({
     Style: [form.prefix ? "Prefix" : "No prefix", ...styles].join(" · "),
     Negative: [form.negativePreset?.text, form.negative].filter(Boolean).join(", ") || "Not set",
     // Size, steps, CFG and seed are in the quick row: not said twice.
-    Settings: [sample.sampler && samplerLabel(sample.sampler), sample.scheduler?.replace(/_/g, " ")].filter(Boolean).join(" · ") || "Sampler & batch name",
-    Extras: extraCount ? extraCount + " added · Preview" : "Layers & preview",
+    Settings: [sample.sampler && samplerLabel(sample.sampler), sample.scheduler?.replace(/_/g, " ")].filter(Boolean).join(" · ") || form.name || autoName,
+    Extras: extraCount ? extraCount + " added" : "",
   };
   const lock = (key: string) => {
     const held = locks.includes(key);

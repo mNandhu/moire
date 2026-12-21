@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   replaceCharacter,
   DEFAULT_BLOCKS,
+  DEFAULT_COUNT_KEY,
   DEFAULT_FORM,
+  defaultCount,
+  freshForm,
   insertBlock,
   previewText,
   removeBlock,
@@ -187,4 +190,22 @@ it("reads the negative as sent: the preset's text, then the extra", () => {
   expect(fullNegative({ negativePreset: { id: "n", text: "lowres" }, negative: "blurry" })).toBe("lowres, blurry");
   expect(fullNegative({ negativePreset: null, negative: "blurry" })).toBe("blurry");
   expect(fullNegative({ negativePreset: null, negative: "" })).toBe("");
+});
+
+describe("default Images", () => {
+  afterEach(() => localStorage.removeItem(DEFAULT_COUNT_KEY));
+  it("is Settings' number for a new draft, the built-in when unset or unusable", () => {
+    expect(freshForm().count).toBe(DEFAULT_FORM.count);
+    localStorage.setItem(DEFAULT_COUNT_KEY, "12");
+    expect(freshForm().count).toBe(12);
+    expect(loadDraft(null).count).toBe(12);
+    for (const bad of ["0", "9999", "x", "2.5"]) {
+      localStorage.setItem(DEFAULT_COUNT_KEY, bad);
+      expect(defaultCount()).toBe(DEFAULT_FORM.count);
+    }
+  });
+  it("leaves a saved draft's own count", () => {
+    localStorage.setItem(DEFAULT_COUNT_KEY, "12");
+    expect(loadDraft({ getItem: () => JSON.stringify({ count: 3 }) }).count).toBe(3);
+  });
 });

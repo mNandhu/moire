@@ -323,8 +323,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                       <Sparkles size={15} className="mt-0.5 shrink-0 animate-pulse text-brand-300" />
                       <div className="flex-1 space-y-2 pt-1">
                         <ToolCalls calls={shown.calls} />
-                        <Skeleton className="h-3 w-4/5" />
-                        <Skeleton className="h-3 w-3/5" />
+                        {!shown.calls?.length && <Skeleton className="h-3 w-4/5" />}
                       </div>
                     </div>
                   </div>

@@ -5,7 +5,7 @@
 import { batchCast } from "./batches";
 import { compose } from "./compose";
 import type { BatchInputs, Generator, RemixDoc, Sampling, StyleLora } from "./generate";
-import { DEFAULT_FORM, type GenerateForm, type PresetRef } from "./generateForm";
+import { DEFAULT_FORM, freshForm, type GenerateForm, type PresetRef } from "./generateForm";
 import { composerFrom, keepLoraOff, keepOff, presetRef, unescapeCast, validLoras } from "./generateDraft";
 import { MAX_CHARACTERS } from "./generationLimits";
 import { pickFromInput, type OutfitPick } from "@/features/characters/lib/outfit";
@@ -38,7 +38,7 @@ export function formFromBatch(i: BatchInputs, name: string | null, workflow = "b
   const c = i.composer && (i.composer as { v?: unknown }).v === 2 ? composerFrom(i.composer) : null;
   const chars = batchCast(i);
   return unescapeCast({
-    ...DEFAULT_FORM,
+    ...freshForm(),
     ...(c ?? {
       prompt: compose(i.base ?? "", i.extra ?? []),
       negative: compose(i.negative_base ?? "", i.negative_extra ?? []),
@@ -106,7 +106,7 @@ export function formFromRemix(
     if (!exposed || exposed.includes(k)) sampling[k] = v;
   }
   return {
-    ...DEFAULT_FORM,
+    ...freshForm(),
     workflow: target._id,
     prompt: doc.prompt,
     negative: doc.negative,

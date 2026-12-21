@@ -19,6 +19,7 @@
  *   moire.imageView.batches      useBatchPlacement: the batch's own row or in the feed ("row"/"feed")
  *   viewer:outfits-open          WornOutfits: panel open ("1"/"0")
  *   moire.generate.boardFolded   PromptBoard: board folded ("1"/"0")
+ *   moire.generate.defaultCount  Settings: Images a new Generate draft starts with
  *   generate:output-cleared-at   OutputFeed: newest batch's created_at when cleared, and the queued ones kept (JSON)
  *   libraries:collapsedFolders   LibrariesPage: JSON array of folder keys
  *   rules:collapsedWorkflows     RulesPage: JSON array of workflow keys

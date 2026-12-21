@@ -62,3 +62,16 @@ test("the ComfyUI section takes no typing until its settings load", async ({ pag
   await expect(folder).toBeEnabled();
   await expect(page.getByLabel("Address", { exact: true })).not.toHaveValue("");
 });
+
+// The Images default is a device preference: a fresh Generate draft starts
+// with it. (Per request is the server's setting; not changed here.)
+test("the Images default in Settings is what a new Generate draft starts with", async ({ page }) => {
+  await page.goto("/settings?section=comfyui");
+  await page.evaluate(() => localStorage.removeItem("moire.generate.draft"));
+  const images = page.getByRole("spinbutton", { name: "Images" });
+  await images.fill("7");
+  await images.blur();
+  await page.goto("/generate");
+  await expect(page.getByRole("spinbutton", { name: /^(Images|Runs)$/ })).toHaveValue("7");
+  await page.evaluate(() => localStorage.removeItem("moire.generate.defaultCount"));
+});

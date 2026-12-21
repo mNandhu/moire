@@ -7,6 +7,7 @@
  * A preset is referenced with a snapshot of its text, so a deleted preset
  * still sends what it said.
  */
+import { readLocalPref } from "@/lib/localPref";
 import { composeParts, embeddingWord, promptTerms } from "./compose";
 import type {
   CharacterInput,
@@ -103,6 +104,22 @@ export const DEFAULT_FORM: GenerateForm = {
   name: null,
   remix: null,
 };
+
+/** The most Images the count takes (the Generate control's own limit). */
+export const COUNT_MAX = 500;
+/** Where Settings keeps the Images a new draft starts with. */
+export const DEFAULT_COUNT_KEY = "moire.generate.defaultCount";
+
+/** What Settings says a new draft's Images are; the built-in 4 when unset or unusable. */
+export function defaultCount(): number {
+  const n = Number(readLocalPref(DEFAULT_COUNT_KEY));
+  return Number.isInteger(n) && n >= 1 && n <= COUNT_MAX ? n : DEFAULT_FORM.count;
+}
+
+/** A blank draft: the defaults, with Settings' Images. */
+export function freshForm(): GenerateForm {
+  return { ...DEFAULT_FORM, count: defaultCount() };
+}
 
 /** The characters with row `i` changed to `tag` (null removes it); a tag
  * already picked elsewhere moves here instead of showing twice. Pure. */
