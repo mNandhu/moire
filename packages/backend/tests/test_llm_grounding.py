@@ -243,13 +243,7 @@ async def test_an_invented_tag_is_looked_up_and_what_landed_kept(monkeypatch):
         ],
         "reason": "",
     }
-    second = {
-        "changes": [
-            {"before": "", "after": "rope"},
-            {"before": "", "after": "rope_cocoon"},
-        ],
-        "reason": "",
-    }
+    second = {"choices": [1]}
     monkeypatch.setattr(client, "chat_json", AsyncMock(side_effect=[first, second]))
     looked = Mock(return_value="rope (9000)")
     monkeypatch.setattr(writer, "tag_options", looked)
@@ -259,11 +253,9 @@ async def test_an_invented_tag_is_looked_up_and_what_landed_kept(monkeypatch):
     assert looked.call_args.args[1] == ["rope_wrapped_body"]
     v = out["variants"][0]
     assert v["changes"] == [
-        {"before": "", "after": "rope"},
         {"before": "gift", "after": ""},
+        {"before": "", "after": "rope"},
     ]
-    # What the retry still invented is shown as left out; what it replaced isn't.
-    assert v["dropped"] == ["rope_cocoon"]
 
 
 @pytest.mark.asyncio

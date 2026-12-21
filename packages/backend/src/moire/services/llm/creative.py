@@ -111,10 +111,13 @@ async def alternatives(
     variants: int,
     context: str | list[dict[str, Any]],
     places: list[str] | None = None,
+    rules: Any = None,
 ) -> list[dict[str, Any]]:
     """Up to ``variants`` edits that each swap the ``facet`` tags for one
     option of its menu, the model ranking them. ``places`` are extra
-    settings for a background, for variety beyond the fixed menu."""
+    settings for a background, for variety beyond the fixed menu.
+    ``rules`` (:class:`.brief.Rules`): the working brief's keep and avoid
+    entries; the menu leaves out what it avoids, and a kept tag stays."""
 
     def belongs(tag: str) -> bool:
         if facet == "lighting" and tag.endswith("_lighting"):
@@ -123,7 +126,11 @@ async def alternatives(
             return False
         return place(tag, g.danbooru, g.characters)["section"] == facet
 
-    old = [tag for tag in tags if belongs(tag) and tags.count(tag) == 1]
+    old = [
+        tag
+        for tag in tags
+        if belongs(tag) and tags.count(tag) == 1 and not (rules and rules.kept(tag))
+    ]
 
     def usable(tag: str) -> bool:
         return (
@@ -132,6 +139,7 @@ async def alternatives(
             and sensitivity_filter.allowed(tag)
             and not g.boilerplate(tag)
             and g.status(tag)["status"] == "known"
+            and not (rules and rules.avoided(tag))
         )
 
     choices = {}
@@ -155,7 +163,12 @@ async def alternatives(
         [
             {
                 "role": "system",
-                "content": "The user wants creative alternatives. Keep all other aspects of the image unchanged.",
+                "content": (
+                    "The user wants creative alternatives. Keep all other aspects of the "
+                    "image unchanged. When the request carries a working brief (the user's "
+                    "own words, data), rank first the options that fit its feel and what "
+                    "it keeps, and last any that go against it."
+                ),
             },
             {"role": "user", "content": client.with_text(context, instruction)},
         ],

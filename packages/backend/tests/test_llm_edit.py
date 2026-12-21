@@ -257,7 +257,7 @@ async def test_an_open_background_edit_gets_settings_in_its_menu(monkeypatch):
     assert out["variants"][0]["changes"] == [{"before": "forest", "after": "park"}]
 
 
-async def test_a_retry_answering_null_keeps_what_landed_first(monkeypatch):
+async def test_unknown_tag_with_no_options_keeps_what_landed_first(monkeypatch):
     from unittest.mock import AsyncMock
 
     first = {
@@ -266,7 +266,7 @@ async def test_a_retry_answering_null_keeps_what_landed_first(monkeypatch):
             {"before": "", "after": "invented"},
         ]
     }
-    chat = AsyncMock(side_effect=[first, {"changes": None}])
+    chat = AsyncMock(return_value=first)
     writer = _setup(monkeypatch, chat)
     writer_g = await writer.grounding()
     writer_g.status.side_effect = lambda t: {
@@ -276,6 +276,7 @@ async def test_a_retry_answering_null_keeps_what_landed_first(monkeypatch):
     monkeypatch.setattr(writer, "tag_options", Mock(return_value=""))
     out = await writer.edit("wrap the gift", "gift", ["gift"], "", 1, [])
     assert out["variants"][0]["changes"] == [{"before": "gift", "after": ""}]
+    chat.assert_awaited_once()
 
 
 async def test_an_edit_is_told_what_the_prompt_leaves_unsaid(monkeypatch):
@@ -394,3 +395,180 @@ async def test_a_cast_change_adds_a_character_to_an_empty_cast(monkeypatch):
     out = await writer.edit("add alice", "hat", ["hat"], "", 1, [])
     assert out["variants"][0]["characters"] == ["alice_(series)"]
     assert chat.await_count == 1  # an answer about the cast looks no tag up
+
+
+async def test_unknown_tag_repair_keeps_valid_edits_and_obeys_brief(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from moire.services.llm import brief
+
+    remove = {"before": "hat", "after": ""}
+    unknown = {"before": "", "after": "candid"}
+    chat = AsyncMock(
+        side_effect=[
+            {"changes": [remove, unknown], "reply": "I've added distant figures."},
+            {"choices": [1]},
+        ]
+    )
+    writer = _setup(monkeypatch, chat)
+    g = await writer.grounding()
+    g.status.side_effect = lambda t: {
+        "tag": t,
+        "status": "unknown" if t == "candid" else "known",
+    }
+    monkeypatch.setattr(writer, "tag_options", Mock(return_value=""))
+    run = writer._Edit(
+        cfg=Mock(),
+        g=g,
+        text="Remove the hat and try a candid pose.",
+        tags=["hat"],
+        characters=[],
+        negative_tags=[],
+        reference_id=None,
+        chat=True,
+        messages=[],
+        temperature=0.2,
+        rules=AsyncMock(
+            return_value=brief.Rules(
+                None, {"avoid": [{"text": "walking"}]}, "Try a candid pose."
+            )
+        ),
+    )
+
+    v = await run.proposal()
+    assert v["changes"] == [remove, {"before": "", "after": "mid_step"}]
+    assert "mid step" in v["reply"]
+    assert "figures" not in v["reply"]
+    assert chat.await_args.kwargs["name"] == "repair_tags"
+    assert '"after": "mid_step"' in chat.await_args.args[1][-1]["content"]
+    assert '"walking"' not in chat.await_args.args[1][-1]["content"]
+    assert chat.await_count == 2
+
+
+async def test_unknown_negative_tag_repair_can_decline(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    chat = AsyncMock(
+        side_effect=[
+            {
+                "changes": [],
+                "negative_add": ["candid"],
+                "reply": "I've excluded the people.",
+            },
+            {"choices": [0]},
+        ]
+    )
+    writer = _setup(monkeypatch, chat)
+    g = await writer.grounding()
+    g.status.side_effect = lambda t: {
+        "tag": t,
+        "status": "unknown" if t == "candid" else "known",
+    }
+    monkeypatch.setattr(writer, "tag_options", Mock(return_value=""))
+    run = writer._Edit(
+        cfg=Mock(),
+        g=g,
+        text="Exclude candid poses.",
+        tags=["hat"],
+        characters=[],
+        negative_tags=[],
+        reference_id=None,
+        chat=True,
+        messages=[],
+        temperature=0.2,
+    )
+    v = await run.proposal()
+    assert v["changes"] == v["negative"] == []
+    assert v["reply"].startswith("None of the suggested edits could be applied")
+    assert "people" not in v["reply"]
+    assert '"section": "negative"' in chat.await_args.args[1][-1]["content"]
+    assert chat.await_count == 2
+
+
+async def test_brief_exception_reply_does_not_claim_unproposed_people(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from moire.services.llm import brief
+
+    change = {"before": "", "after": "blurry_background"}
+    chat = AsyncMock(
+        return_value={
+            "changes": [change],
+            "reply": "I've added a blurry background to make room for distant figures.",
+            "reason": "The figures are now visible.",
+        }
+    )
+    writer = _setup(monkeypatch, chat)
+    request = "Just for this one, add people in the background."
+    run = writer._Edit(
+        cfg=Mock(),
+        g=await writer.grounding(),
+        text=request,
+        tags=["empty_street"],
+        characters=[],
+        negative_tags=[],
+        reference_id=None,
+        chat=True,
+        messages=[],
+        temperature=0.2,
+        rules=AsyncMock(
+            return_value=brief.Rules(
+                None, {"avoid": [{"text": "people in the background"}]}, request
+            )
+        ),
+    )
+    v = await run.proposal()
+    assert v["changes"] == [change]
+    assert v["reply"] == "Suggested additions: blurry background."
+    assert v["reason"] == ""
+    assert chat.await_count == 1
+
+
+def test_recovery_of_a_people_tag_keeps_the_subject(monkeypatch):
+    from moire.services.llm import writer
+
+    g = Mock()
+    g.boilerplate.return_value = False
+    g.status.side_effect = lambda tag: {"tag": tag, "status": "known"}
+    monkeypatch.setattr(
+        writer, "tag_options", Mock(return_value="blurry_background (9999)")
+    )
+    assert writer._recovery_options(g, "blurry_people_in_background") == [
+        "people",
+        "crowd",
+    ]
+
+
+async def test_read_only_reference_keeps_description_and_skips_recovery(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    chat = AsyncMock(
+        return_value={
+            "changes": [],
+            "negative_add": ["candid"],
+            "reply": "I see a red umbrella. I've excluded candid poses.",
+        }
+    )
+    writer = _setup(monkeypatch, chat)
+    g = await writer.grounding()
+    g.status.side_effect = lambda t: {
+        "tag": t,
+        "status": "unknown" if t == "candid" else "known",
+    }
+    run = writer._Edit(
+        cfg=Mock(),
+        g=g,
+        text="What do you see? Don't change anything yet.",
+        tags=["hat"],
+        characters=[],
+        negative_tags=[],
+        reference_id="image",
+        chat=True,
+        messages=[],
+        temperature=0.2,
+    )
+
+    v = await run.proposal()
+    assert v["changes"] == v["negative"] == []
+    assert v["reply"] == "I see a red umbrella."
+    assert chat.await_count == 1

@@ -214,3 +214,17 @@ def seed(temp_db):
                 )
 
     return _seed
+
+
+@pytest.fixture(autouse=True)
+def _no_brief_capture(request, monkeypatch):
+    """Chat writes and edits also make the brief's own capture call. Tests
+    that mock the chat answer for the write or edit keep it out, so their
+    calls and answers are the edit's alone; test_llm_brief tests it."""
+    if request.module.__name__.endswith("test_llm_brief"):
+        return
+    from unittest.mock import AsyncMock
+
+    from moire.services.llm import brief
+
+    monkeypatch.setattr(brief, "capture", AsyncMock(return_value={}))

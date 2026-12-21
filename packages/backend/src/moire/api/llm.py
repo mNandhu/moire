@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, create_model
 
 from ..services.llm import (
     auto,
+    brief as brief_mod,
     client,
     connection,
     feedback,
@@ -247,6 +248,10 @@ class WriteBody(BaseModel):
     stream: bool = False
     chat: bool = False
     conversation: str = Field(default="", max_length=16000)
+    #: The conversation branch's working brief (a chat only).
+    brief: brief_mod.Brief | None = None
+    #: Read what the message adds to the brief: not for the app's own.
+    capture: bool = True
     reference_id: str | None = None
     text: str = Field(min_length=1, max_length=1000)
     current: str | None = Field(default=None, max_length=4000)
@@ -294,6 +299,8 @@ async def _write(body: WriteBody) -> dict:
         reference_id=body.reference_id,
         characters=body.characters,
         checkpoint=await _target(body.checkpoint, body.workflow),
+        brief=body.brief,
+        capture=body.capture,
     )
 
 
@@ -301,6 +308,8 @@ class EditBody(BaseModel):
     stream: bool = False
     chat: bool = False
     conversation: str = Field(default="", max_length=16000)
+    brief: brief_mod.Brief | None = None
+    capture: bool = True
     negative_tags: list[str] = Field(default_factory=list, max_length=1000)
     reference_id: str | None = None
     text: str = Field(min_length=1, max_length=1000)
@@ -327,7 +336,8 @@ async def edit(body: EditBody) -> dict | StreamingResponse:
 
 
 async def _edit(body: EditBody) -> dict:
-    args = body.model_dump(exclude={"workflow", "stream"})
+    args = body.model_dump(exclude={"workflow", "stream", "brief"})
+    args["brief"] = body.brief
     args["checkpoint"] = await _target(body.checkpoint, body.workflow)
     return await writer.edit(**args)
 

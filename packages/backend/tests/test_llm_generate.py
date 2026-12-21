@@ -72,20 +72,23 @@ async def test_diagnostic_retry_keeps_reference_and_separates_negative_tags(
     g.danbooru.tags = {"criss-cross_halter": (0, 34431), "cross_swimsuit": (0, 42)}
     g.tagger = set()
     g.boilerplate.return_value = False
+    g.section.return_value = "attire"
     g.status.side_effect = lambda t: {
         "tag": t,
-        "status": "unknown" if t == "invented" else "known",
+        "status": "unknown" if t == "cross_wrapped_swimsuit" else "known",
     }
     monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
     swap = {"before": "cross_swimsuit", "after": "criss-cross_halter"}
     chat = AsyncMock(
         side_effect=[
-            {"changes": [{"before": "cross_swimsuit", "after": "invented"}]},
             {
-                "changes": [swap],
+                "changes": [
+                    {"before": "cross_swimsuit", "after": "cross_wrapped_swimsuit"}
+                ],
                 "negative_add": ["cross", "smile", "rain"],
                 "reason": "The symbol is unintended.",
             },
+            {"choices": [1]},
         ]
     )
     monkeypatch.setattr(client, "chat_json", chat)
@@ -99,22 +102,15 @@ async def test_diagnostic_retry_keeps_reference_and_separates_negative_tags(
         reference_id="sample",
         negative_tags=["rain"],
     )
-    # The lookup round carries the first answer: the request with its
-    # image, the answer, then the lookup.
+    # The correction keeps the original image and names the rejected operation.
     msgs = chat.call_args.args[1]
     assert msgs[1]["content"][1] == image
-    assert "invented" in msgs[2]["content"]
-    assert "criss-cross_halter (34431)" in msgs[-1]["content"]
-    assert "cross_swimsuit (42)" not in msgs[-1]["content"]
-    assert result["variants"] == [
-        {
-            "changes": [swap],
-            "negative": [{"before": "", "after": "cross"}],
-            "characters": [],
-            "reason": "The symbol is unintended.",
-            "dropped": [],
-        }
-    ]
+    assert "cross_wrapped_swimsuit" in msgs[-1]["content"]
+    assert '"after": "criss-cross_halter"' in msgs[-1]["content"]
+    assert '"after": "cross_swimsuit"' not in msgs[-1]["content"]
+    (variant,) = result["variants"]
+    assert variant["changes"] == [swap]
+    assert variant["negative"] == [{"before": "", "after": "cross"}]
 
 
 @pytest.mark.asyncio

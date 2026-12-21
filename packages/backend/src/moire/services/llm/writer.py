@@ -18,11 +18,12 @@ import random
 import re
 import time
 from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 
-from . import client, library, progress, strengths
+from . import brief as brief_mod, client, library, progress, strengths
 from .recommend import recommend
 from .creative import alternatives, open_facet, open_request, scene_request
 from .tools import SPECS as TOOL_SPECS, Session
@@ -640,7 +641,13 @@ async def clashes(cfg, tags: list[str], intent: str) -> list[str]:
     return list(dict.fromkeys(drop)) if len(drop) < len(tags) else []
 
 
-def _history(conversation: str) -> str:
+def _history(conversation: str, brief: str = "") -> str:
+    """The conversation for the request, the rendered ``brief`` between
+    its history and its closing Now: block: what grows first, then what
+    changes now and then, then what changes each turn. The brief alone
+    without a conversation."""
+    if not conversation:
+        return brief + "\n" if brief else ""
     return (
         "The conversation so far, to resolve references. Do not repeat unrelated "
         "requests. When the latest message refers back (like ‘add the tags’), use "
@@ -648,7 +655,9 @@ def _history(conversation: str) -> str:
         "only mentioned some. "
         "Its closing Now: block is the current state (locks, settings, the selected "
         "image). The current recipe and latest request take precedence. Leave "
-        "locked tags and sections unchanged.\n" + conversation + "\n"
+        "locked tags and sections unchanged.\n"
+        + brief_mod.with_brief(conversation, brief)
+        + "\n"
     )
 
 
@@ -663,7 +672,11 @@ async def write(
     conversation: str = "",
     checkpoint: str | None = None,
     chat: bool = False,
+    brief: brief_mod.Brief | None = None,
+    capture: bool = True,
 ) -> dict[str, Any]:
+    """A prompt written from ``text``. In a chat, the ``brief`` is sent and
+    (``capture``) what the message adds to it read beside the drafts."""
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
@@ -672,7 +685,9 @@ async def write(
     # What stays across turns first, so a provider can reuse the prefix:
     # the rules and the chat, the answer's shape, then taste (a setting)
     # and the checkpoint's note.
-    system = "\n\n".join([RULES, *([CHAT] if chat else []), _output(chat)])
+    system = "\n\n".join(
+        [RULES, *([CHAT, brief_mod.INSTRUCTIONS] if chat else []), _output(chat)]
+    )
     if use_taste:
         system += "\n\n" + profile_text(_taste(g))
     note, render = await checkpoint_note(checkpoint)
@@ -683,8 +698,9 @@ async def write(
     # The same in the message: the history, the recipe, the image, then
     # the request and what is drawn at random for it.
     lines: list[str] = []
-    if conversation:
-        lines.append(_history(conversation))
+    block = brief_mod.render(brief) if chat else ""
+    if conversation or block:
+        lines.append(_history(conversation, block))
     if picked:
         lines.append(
             "Already in the Character slot (they stay, unless the request swaps them): "
@@ -703,6 +719,9 @@ async def write(
     if reference_id:
         content.extend(await visual_context(reference_id, cap["vision"]))
     asked = [f"Request: {text}"]
+    gist = brief_mod.steer(brief) if chat else ""
+    if gist:
+        asked.append(gist)
     if not current and not reference_id:
         places = sparks(g)
         if places:
@@ -714,19 +733,87 @@ async def write(
     started = time.time()
     n = max(1, min(4, variants))
     temps = [0.7] if n == 1 else [0.9] * n
-    results = await _some(
-        [
-            _drafted(
-                i, _one(cfg, g, system, content, t, picked, render, weights, chat, text)
-            )
-            for i, t in enumerate(temps)
-        ]
-    )
+    # What the message adds to the brief, read beside the drafts.
+    capturing = brief_mod.Capture(cfg, text, brief) if chat and capture else None
+    try:
+        results = await _some(
+            [
+                _drafted(
+                    i,
+                    _one(
+                        cfg, g, system, content, t, picked, render, weights, chat, text
+                    ),
+                )
+                for i, t in enumerate(temps)
+            ]
+        )
+        if capturing:
+            update = await capturing.update()
+            rules = brief_mod.Rules(brief, update, text)
+            for v in results:
+                _held_to(v, rules, g, [n["text"] for n in update.get("keep") or []])
+                if update:
+                    v["brief"] = update
+    finally:
+        if capturing:
+            capturing.cancel()
     return {
         "model": cap["model"],
         "secs": round(time.time() - started, 1),
         **_short(results, n, chat),
     }
+
+
+def _held_to(
+    variant: dict[str, Any],
+    rules: brief_mod.Rules,
+    g: Grounding,
+    keep: list[str] | None = None,
+) -> None:
+    """A written ``variant`` held to the brief: without the terms it avoids
+    (the message not asking for them), with what the message says to
+    ``keep`` that names a known tag the draft left out (an older keep may
+    not fit a new picture), its reply made to agree."""
+    held: dict[str, str] = {}
+    terms = []
+    for term in variant.get("terms", []):
+        why = rules.avoided(term["tag"]) if rules else None
+        if why:
+            held[term["tag"]] = f"the brief avoids {why}"
+        else:
+            terms.append(term)
+    kept = []
+    for text in keep or []:
+        want = set(brief_mod.content(text))
+        if any(want <= brief_mod.tag_words(t["tag"]) for t in terms):
+            continue
+        st = g.status(canonical_name(text))
+        tag = st["tag"]
+        if (
+            st["status"] in ("known", "fixed")
+            and "," not in tag
+            and not rules.avoided(tag)
+            and sensitivity_filter.allowed(tag)
+            and not g.boilerplate(tag)
+        ):
+            terms.append({"tag": tag, "status": "known"})
+            kept.append(tag)
+    if kept:
+        variant["calls"] = [
+            *variant.get("calls", []),
+            {"did": "Kept from the brief", "got": ", ".join(map(display_tag, kept))},
+        ]
+    if not held and not kept:
+        return
+    variant["terms"] = terms
+    if held and "reply" in variant:
+        variant["reply"] = reconciled(
+            variant["reply"],
+            list(held),
+            [{"before": "", "after": t["tag"]} for t in terms],
+            [],
+            held,
+        )
 
 
 async def _drafted(index: int, call):
@@ -848,6 +935,31 @@ def tag_options(g: Grounding, queries: list[str]) -> str:
         for _, count, tag, _ in matching[:8]:
             result[tag] = count
     return ", ".join(f"{tag} ({count})" for tag, count in result.items())
+
+
+# Visual directions whose usual wording has little overlap with tag names.
+_RECOVERY_TERMS = {
+    "candid": ("walking", "mid_step", "looking_to_the_side", "looking_back"),
+    "looking_away": ("looking_to_the_side", "looking_back", "looking_down"),
+}
+
+
+def _recovery_options(g: Grounding, tag: str) -> list[str]:
+    if "people" in _words(tag):
+        # A background or blur tag alone cannot carry the requested subject.
+        candidates = ("people", "crowd")
+    else:
+        related = _RECOVERY_TERMS.get(tag, ())
+        lexical = (item.split(" (", 1)[0] for item in tag_options(g, [tag]).split(", "))
+        candidates = (*related, *lexical)
+    return [
+        name
+        for name in dict.fromkeys(candidates)
+        if name
+        and g.status(name)["status"] == "known"
+        and sensitivity_filter.allowed(name)
+        and not g.boilerplate(name)
+    ][:12]
 
 
 EDIT_SCHEMA = {
@@ -1037,7 +1149,11 @@ def _edit_messages(
     the history and recipe, then the attached image, then the request and
     its notes (``asked``)."""
     system = "\n\n".join(
-        [EDIT_RULES, *([CHAT, EDIT_LIBRARY] if chat else []), *([note] if note else [])]
+        [
+            EDIT_RULES,
+            *([CHAT, EDIT_LIBRARY, brief_mod.INSTRUCTIONS] if chat else []),
+            *([note] if note else []),
+        ]
     )
     request = "\n".join(asked)
     content: str | list[dict[str, Any]] = (
@@ -1083,6 +1199,136 @@ def _trace(lines: list[str], label: str, value: Any) -> None:
     )
 
 
+def _pending(asked: list, tags: list[str]) -> set[str]:
+    """The tags an answer's changes add that the prompt doesn't have yet."""
+    return {
+        name
+        for c in asked
+        if isinstance(c, dict) and isinstance(c.get("after"), str)
+        for name, kind, _ in prompt_pieces(c["after"])
+        if kind == "tag" and name not in tags
+    }
+
+
+def _rebased(out: dict[str, Any], earlier: set[str], tags: list[str]) -> set[str]:
+    """``out``'s changes that edit a tag an earlier round only proposed
+    (in ``earlier``, not in ``tags``) made additions, in place: the tags
+    they named."""
+    changes = out.get("changes")
+    hit: set[str] = set()
+    for c in changes if isinstance(changes, list) else []:
+        before = c.get("before") if isinstance(c, dict) else None
+        if (
+            isinstance(before, str)
+            and before.strip() in earlier
+            and before.strip() not in tags
+        ):
+            hit.add(before.strip())
+            c["before"] = ""
+    return hit
+
+
+#: A sentence that says an edit was made.
+#: Wording that promises what an edit does ("this should", "it'll").
+_EFFECT = re.compile(
+    r"\b(?:should|will|would|help\w*|make[sd]?|making)\b|['’]ll\b", re.I
+)
+
+_CLAIM = re.compile(
+    r"\b(?:i|we)(?:'ve|’ve| have|'ll|’ll| will)?\s+(?:also\s+|just\s+|now\s+)?"
+    r"(?:add|remov|replac|swap|chang|includ|introduc|put|set|switch|brought|bring|"
+    r"incorporat|insert|drop|exclud|us(?:e|ed|ing)\b)\w*"
+    r"|^(?:added|removed|replaced|swapped|changed|included|introduced|excluded)\b",
+    re.I,
+)
+
+
+def _mentions(sentence: str, tag: str) -> bool:
+    words = brief_mod.tag_words(tag)
+    return bool(words) and words <= set(brief_mod.content(sentence))
+
+
+def reconciled(
+    reply: str,
+    proposed: list[str],
+    kept: list[dict[str, str]],
+    negative: list[dict[str, str]],
+    held: dict[str, str],
+    cast_changed: bool = False,
+    nothing: str = "Nothing was changed.",
+    spelled: dict[str, set[str]] | None = None,
+    failed: bool = False,
+) -> str:
+    """The reply made to agree with what survived: a sentence about a
+    ``proposed`` tag that didn't survive goes (unless it is about one that
+    did too), and so does one that claims an edit when none survived, or
+    one claiming an edit unrelated to every surviving one. Why ``held``
+    tags (tag: why) were left out is said after it: always for the brief,
+    else when the reply spoke of them. ``spelled``: the names the model
+    used for a tag validation read as another (``street_light`` for
+    lamppost), which speak of it too. ``failed``: edits were proposed and
+    none survived: the reply leads with ``nothing`` and keeps only its
+    questions, whatever its wording claims."""
+    surviving = {c["after"] for c in [*kept, *negative] if c.get("after")}
+    touched = surviving | {c["before"] for c in kept if c.get("before")}
+    # A tag as the reply may name it: its own spelling or the model's.
+    named = touched | {n for t in touched for n in (spelled or {}).get(t, ())}
+
+    def covered(t: str) -> bool:
+        """A surviving tag carries the gist of ``t`` (neon_sign for an
+        unknown dim_neon_signs)."""
+        mine = brief_mod.tag_words(t)
+        return any(
+            brief_mod.tag_words(s) and brief_mod.tag_words(s) <= mine for s in surviving
+        )
+
+    gone = [t for t in dict.fromkeys(proposed) if t not in surviving and not covered(t)]
+    words = set().union(*(brief_mod.tag_words(t) for t in named)) if named else set()
+    any_edit = bool(touched) or cast_changed
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+", reply.strip()) if x]
+    out = []
+    for sentence in sentences:
+        about_gone = any(_mentions(sentence, t) for t in gone)
+        about_kept = any(_mentions(sentence, t) for t in named)
+        claim = bool(_CLAIM.search(sentence))
+        # A claim about a tag that didn't survive goes, whatever else it
+        # names; another sentence only when it names nothing that survived.
+        if about_gone and (claim or not about_kept):
+            continue
+        if claim and not any_edit:
+            continue
+        if (
+            claim
+            and touched
+            and not cast_changed
+            and not words & set(brief_mod.content(sentence))
+        ):
+            continue
+        out.append(sentence)
+    # Why each was left out: always for the brief or when nothing
+    # survived, else when the reply spoke of it.
+    said = [
+        f"{display_tag(t)} ({why})"
+        for t, why in held.items()
+        if why.startswith("the brief")
+        or (t in gone and (failed or _mentions(reply, t)))
+    ]
+    if failed and not any_edit:
+        # Its questions and what it sees stay; a sentence promising what
+        # the edits would do goes with them.
+        out = [
+            nothing,
+            *(x for x in out if x.rstrip().endswith("?") or not _EFFECT.search(x)),
+        ]
+    text = " ".join(out)
+    if not text and (len(out) < len(sentences) or gone or held):
+        # Nothing of the reply is left: what survived speaks for itself.
+        text = "Here is what I'd change." if any_edit else nothing
+    if said:
+        text += " Left out: " + ", ".join(said) + "."
+    return text.strip()
+
+
 def _raw_edits(out: dict) -> dict:
     return {
         key: out[key]
@@ -1105,6 +1351,9 @@ class _Edit:
     chat: bool
     messages: list[dict[str, Any]]
     temperature: float
+    #: The brief's keep and avoid entries the edits are held to (awaited
+    #: once the answer is in: the message's own additions come in beside it).
+    rules: Callable[[], Awaitable[brief_mod.Rules | None]] | None = None
 
     async def ask(self, messages: list) -> dict[str, Any]:
         return await client.chat_json(
@@ -1132,6 +1381,14 @@ class _Edit:
         first_negative: list = []
         trace: list[str] = []
         direct = self.chat and _direct_edit(self.text)
+        read_only = self.chat and bool(
+            re.search(
+                r"(?:^|[.!?]\s+)(?:please )?(?:don['’]t|do not)\s+"
+                r"(?:change|edit|modify)\s+anything(?: yet)?[.!]?$",
+                self.text.strip(),
+                re.I,
+            )
+        )
         repaired = False
         closer = looked = False
         asked = _asked(out)
@@ -1148,6 +1405,7 @@ class _Edit:
             queries = self._queries(out)
             if (
                 direct
+                and not read_only
                 and not repaired
                 and not wanted
                 and not queries
@@ -1161,7 +1419,14 @@ class _Edit:
                     "in the structured fields. If nothing can change, explain why without claiming success."
                 )
                 _trace(trace, "Retry", "Explicit edit request received no operations")
-            elif not wanted and not queries and not closer and not self._settled(out):
+            elif (
+                not wanted
+                and not queries
+                and not closer
+                and not read_only
+                and not self._settled(out)
+                and not unknown_tags(_asked(out), g)
+            ):
                 queries, first, first_negative = self._retry(out, found)
                 closer = bool(queries)
             if wanted:
@@ -1181,7 +1446,19 @@ class _Edit:
                 {"role": "assistant", "content": json.dumps(out)},
                 {"role": "user", "content": "\n\n".join([*notes, self._next(last)])},
             ]
+            earlier = _pending(_asked(out), self.tags)
             out = await self.ask(msgs)
+            # A later round may edit what an earlier one proposed: that
+            # tag isn't in the prompt yet, so the edit is an addition.
+            rebased = _rebased(out, earlier, self.tags)
+            if rebased:
+                first = [
+                    c
+                    for c in first
+                    if not (isinstance(c, dict) and c.get("after") in rebased)
+                ]
+                if self.chat:
+                    _trace(trace, "Rebased on an earlier proposal", sorted(rebased))
             asked = _asked(out)
             show = self._show(out, found, show)
             if last:
@@ -1195,11 +1472,37 @@ class _Edit:
             again = out.get("changes")
             out["changes"] = [*(again if isinstance(again, list) else []), *first]
             out["negative_add"] = [*(out.get("negative_add") or []), *first_negative]
+        rules = await self.rules() if self.rules else None
+        if read_only and _raw_edits(out):
+            out = {
+                **out,
+                "changes": [],
+                "negative_add": [],
+                "cast_changes": [],
+                "recommend_slot": 0,
+                "reason": "",
+            }
+            asked = []
+            _trace(trace, "Edits held", "The user asked to leave the recipe alone")
+        recovery = (
+            not read_only
+            and bool(unknown_tags(_asked(out), g))
+            and not self._settled(out)
+        )
+        if recovery:
+            out = await self._recover(out, msgs, rules, trace)
         # Found images it didn't point at are shown only for an answer that
         # changes nothing (a search was the answer).
         shown = _shown({"show": show}, found, wrote=bool(_asked(out)))
         result = await self.finish(
-            out, asked, shown, session.said(), looked, trace if self.chat else None
+            out,
+            asked,
+            shown,
+            session.said(),
+            looked,
+            trace if self.chat else None,
+            rules=rules,
+            recovery=recovery,
         )
         if self.chat:
             if repaired and not _raw_edits(out) and not shown:
@@ -1278,18 +1581,123 @@ class _Edit:
             also=" and reply" if self.chat else "",
         )
 
+    async def _recover(self, out, messages, rules, trace):
+        """Give the model one choice per rejected tag, with zero meaning skip."""
+        g = self.g
+        changes = out.get("changes") or []
+        negative = out.get("negative_add") or []
+        kept, _ = brief_mod.check(validated_changes(changes, self.tags, g), rules)
+        menus = []
+        for operation in [*changes, *negative]:
+            positive = isinstance(operation, dict)
+            before = operation.get("before") if positive else ""
+            if not isinstance(before, str):
+                continue
+            before = before.strip()
+            missing = unknown_tags([operation], g)
+            for name in missing:
+                if len(menus) >= 6 or not sensitivity_filter.text_allowed(name):
+                    continue
+                # Preserve the source of a replacement only for its first tag.
+                after = operation["after"] if positive else operation
+                parts = [tag for tag, kind, _ in prompt_pieces(after) if kind == "tag"]
+                source = before if parts[0] == name and before not in parts else ""
+                if source and (
+                    not sensitivity_filter.text_allowed(source)
+                    or self.tags.count(source) != 1
+                    or any(c["before"] == source for c in kept)
+                ):
+                    continue
+                existing = self.tags if positive else [*self.tags, *self.negative_tags]
+                section = g.section(source) if source else None
+                options = []
+                for tag in await asyncio.to_thread(_recovery_options, g, name):
+                    if tag in existing:
+                        continue
+                    replace = (
+                        source
+                        and section not in {"other", "unknown", "library"}
+                        and section == g.section(tag)
+                        and _same_kind(source, tag)
+                    )
+                    candidate = {"before": source if replace else "", "after": tag}
+                    if not positive or brief_mod.check([candidate], rules)[0]:
+                        options.append(candidate)
+                if options:
+                    menus.append((positive, source, name, options))
+        if not menus:
+            return out
+
+        rows = [
+            {
+                "section": "positive" if positive else "negative",
+                "before": before,
+                "unknown": name,
+                "options": dict(enumerate(options, 1)),
+            }
+            for positive, before, name, options in menus
+        ]
+        try:
+            picks = await client.chat_json(
+                self.cfg,
+                [
+                    *messages,
+                    {
+                        "role": "user",
+                        "content": "Correct only these rejected tag operations for the original request. "
+                        "For each row choose one numbered option only if it preserves the intended "
+                        "visual detail, polarity and brief. An empty before field adds the tag "
+                        "while preserving the source, for example changing gaze while keeping "
+                        "the standing pose. Choose 0 when no option fits. "
+                        "Return one choice per row in order. The other edits are already handled. "
+                        + json.dumps(rows),
+                    },
+                ],
+                schema={
+                    "type": "object",
+                    "properties": {
+                        "choices": {
+                            "type": "array",
+                            "items": {"type": "integer"},
+                        }
+                    },
+                    "required": ["choices"],
+                    "additionalProperties": False,
+                },
+                name="repair_tags",
+                hint='{"choices":[0]}',
+                temperature=self.temperature,
+            )
+        except client.LlmError:
+            return out
+        choices = picks.get("choices")
+        if not isinstance(choices, list) or len(choices) != len(menus):
+            return out
+        added, exclusions = [], []
+        for (positive, _, _, options), pick in zip(menus, choices):
+            if type(pick) is not int or not 1 <= pick <= len(options):
+                continue
+            candidate = options[pick - 1]
+            if positive:
+                added.append(candidate)
+            else:
+                exclusions.append(candidate["after"])
+        _trace(
+            trace, "Corrective tag retry", {"changes": added, "negative": exclusions}
+        )
+        return {
+            **out,
+            "changes": [*changes, *added],
+            "negative_add": [*negative, *exclusions],
+        }
+
     def _retry(self, out: dict[str, Any], found: dict[str, Any]):
-        """What to look up when the answer asked for no search: for an
-        invented tag (ribbons_wrapped_around_body) a real one, and for
-        nothing usable a closer look, at the request's words and the tags it
-        names. With the changes and negative tags that already landed, kept
-        through the retry. Nothing to look up for a usable answer."""
+        """Look at the request's tags when the answer has no usable edit."""
         proposed = out.get("changes") or []
-        missing = unknown_tags(_asked(out), self.g)
         landed = validated_changes(proposed, self.tags, self.g)
         # In a chat an empty answer is one: a question needs no change.
         answered = self.chat and not proposed and (_reply(out) or found)
-        if not missing and (out.get("negative_add") or landed or answered):
+        if out.get("negative_add") or landed or answered:
             return [], [], []
         words = " ".join(re.findall(r"[a-z0-9]+", self.text.lower()))
         queries = [
@@ -1298,13 +1706,9 @@ class _Edit:
             if re.search(rf"\b{re.escape(t.replace('_', ' '))}\b", words)
         ]
         queries.extend(
-            missing
-            if landed
-            else [
-                c["after"]
-                for c in proposed
-                if isinstance(c, dict) and isinstance(c.get("after"), str)
-            ]
+            c["after"]
+            for c in proposed
+            if isinstance(c, dict) and isinstance(c.get("after"), str)
         )
         first = proposed if isinstance(proposed, list) else []
         return queries, first, out.get("negative_add") or []
@@ -1342,15 +1746,29 @@ class _Edit:
         calls: list,
         looked: bool,
         trace: list[str] | None = None,
+        *,
+        rules: brief_mod.Rules | None = None,
+        recovery: bool = False,
     ) -> dict[str, Any]:
         """The proposal from the final answer: changes grounded and checked,
         or a request for a character slot (``slot``) for the recommender.
         ``asked`` is what the last answer proposed, for the tags left out."""
         g, tags = self.g, self.tags
         reply = _reply(out) if self.chat else ""
+        #: Proposed tags left out, and why.
+        held: dict[str, str] = {}
+
+        def hold(changes: list[dict[str, str]]) -> list[dict[str, str]]:
+            kept, out_ = brief_mod.check(changes, rules)
+            for c, why in out_:
+                held[c["after"] or c["before"]] = why
+                if trace is not None:
+                    _trace(trace, "Rejected (" + why + ")", c)
+            return kept
+
         slot = out.get("recommend_slot", 0)
         if type(slot) is int and slot > 0:
-            changes = validated_changes(out.get("changes") or [], tags, g, trace)
+            changes = hold(validated_changes(out.get("changes") or [], tags, g, trace))
             return {
                 "calls": calls,
                 "slot": slot,
@@ -1364,7 +1782,7 @@ class _Edit:
         ops = out.get("cast_changes")
         if ops:
             cast = resolve_cast(self.characters, ops, await pages.listing())
-        changes = validated_changes(out.get("changes") or [], tags, g, trace)
+        changes = hold(validated_changes(out.get("changes") or [], tags, g, trace))
         positive = (set(tags) - {c["before"] for c in changes}) | {
             c["after"] for c in changes
         }
@@ -1379,10 +1797,12 @@ class _Edit:
             trace,
         )
         checked = await self.unclashed(changes, calls)
-        if trace is not None:
-            for c in changes:
-                if c not in checked:
+        for c in changes:
+            if c not in checked:
+                held.setdefault(c["after"] or c["before"], "it clashed with the prompt")
+                if trace is not None:
                     _trace(trace, "Rejected (conflict)", c)
+        if trace is not None:
             _trace(
                 trace,
                 "Validated",
@@ -1394,7 +1814,8 @@ class _Edit:
             )
         changes = checked
         reason = str(out.get("reason") or "")[:400]
-        if not sensitivity_filter.text_allowed(reason):
+        exception = bool(rules and rules.allows_avoid_exception() and _asked(out))
+        if recovery or exception or not sensitivity_filter.text_allowed(reason):
             reason = ""
         if not reason and (looked or self.reference_id) and changes:
             for change in changes:
@@ -1418,16 +1839,72 @@ class _Edit:
                 reason = "The proposed tags were unrecognized, already present, or not editable. Describe the intended visual detail."
             elif not reason:
                 reason = "Describe what appeared and what you wanted instead, or attach an example."
-        if (
-            self.chat
-            and not (changes or negative or cast != self.characters)
-            and (_asked(out) or ops)
-        ):
-            reply = "None of the suggested edits could be applied to this recipe."
         # What the model asked for that no tag list knows: shown, not added.
         dropped = [
             t for t in unknown_tags(asked, g) if sensitivity_filter.text_allowed(t)
         ]
+        if self.chat:
+            for t in unknown_tags(_asked(out), g):
+                held.setdefault(t, "not a tag the app knows")
+            # Read as validation reads them: an alias as its tag.
+            spelled: dict[str, set[str]] = {}
+            for c in _asked(out):
+                after = c.get("after", "") if isinstance(c, dict) else c
+                for name, kind, _ in prompt_pieces(
+                    after if isinstance(after, str) else ""
+                ):
+                    if kind == "tag":
+                        for tag in g.status(name)["tag"].split(", "):
+                            spelled.setdefault(tag, set()).add(name)
+            proposed = [t for t in spelled if t not in tags]
+            before = reply
+            describing_reference = (
+                self.reference_id
+                and not _direct_edit(self.text)
+                and not changes
+                and not negative
+                and not out.get("changes")
+            )
+            if exception or (recovery and not describing_reference):
+                # A selected tag establishes only the proposed recipe diff. It cannot
+                # substantiate the model's earlier description of the intended effect.
+                parts = [
+                    ", ".join(
+                        c["after"].replace("_", " ") for c in changes if c["after"]
+                    ),
+                    ", ".join(
+                        c["before"].replace("_", " ") for c in changes if c["before"]
+                    ),
+                    ", ".join(c["after"].replace("_", " ") for c in negative),
+                ]
+                reply = " ".join(
+                    f"{label} {part}."
+                    for label, part in zip(
+                        (
+                            "Suggested additions:",
+                            "Suggested removals:",
+                            "Suggested exclusions:",
+                        ),
+                        parts,
+                    )
+                    if part
+                )
+            # Proposed, and none of it survived: said so when nothing else
+            # of the reply is left.
+            none = "None of the suggested edits could be applied to this recipe."
+            reply = reconciled(
+                reply,
+                proposed,
+                changes,
+                negative,
+                held,
+                cast != self.characters,
+                none if _asked(out) or ops else "Nothing was changed.",
+                spelled,
+                failed=bool(_asked(out) or ops),
+            )
+            if reply != before and trace is not None:
+                _trace(trace, "Reply reconciled", "with the validated edits")
         return {
             **(
                 {"reply": reply, "images": shown, "calls": _calls(calls)}
@@ -1455,11 +1932,14 @@ async def edit(
     checkpoint: str | None = None,
     chat: bool = False,
     open_suggestion: bool = False,
+    brief: brief_mod.Brief | None = None,
+    capture: bool = True,
 ) -> dict[str, Any]:
     """Proposed edits of a prompt. ``open_suggestion``: the conversation's
     last suggestion is still open and this message refines it, so the whole
     suggestion comes back (the conversation history has it), never a
-    facet-only shortcut built from the prompt alone."""
+    facet-only shortcut built from the prompt alone. ``capture``: read what
+    the message adds to the ``brief`` (not for the app's own messages)."""
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
@@ -1467,13 +1947,18 @@ async def edit(
     negative_tags = negative_tags or []
     note, _ = await checkpoint_note(checkpoint)
     slots = dict(enumerate(characters, 1))
+    # In the recipe, which the facet and cast shortcuts read too.
+    block = brief_mod.render(brief) if chat else ""
     recipe = (
-        (_history(conversation) if conversation else "")
+        _history(conversation, block)
         + f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\n"
         f"Prompt: {current}\nEditable tags: {', '.join(tags)}\n"
         f"Existing negative tags: {negative_tags}"
     )
     asked = [f"Request: {text}"]
+    gist = brief_mod.steer(brief) if chat else ""
+    if gist:
+        asked.append(gist)
     missing = missing_parts(g, tags, layers)
     if missing:
         asked.append(
@@ -1485,7 +1970,59 @@ async def edit(
         visual = await visual_context(reference_id, (await client.probe(cfg))["vision"])
         asked.append(COMPARE)
     messages = _edit_messages(recipe, asked, visual, note, chat)
+    # What the message adds to the brief, read beside the answer.
+    cap = brief_mod.Capture(cfg, text, brief) if chat and capture else None
+    try:
+        result = await _edit_answer(
+            cfg,
+            g,
+            text,
+            tags,
+            layers,
+            variants,
+            characters,
+            reference_id,
+            negative_tags,
+            conversation,
+            chat,
+            open_suggestion,
+            brief,
+            block,
+            missing,
+            messages,
+            cap,
+        )
+        if cap:
+            update = await cap.update()
+            if update:
+                for v in result["variants"]:
+                    v["brief"] = update
+        return result
+    finally:
+        if cap:
+            cap.cancel()
 
+
+async def _edit_answer(
+    cfg,
+    g: Grounding,
+    text: str,
+    tags: list[str],
+    layers: str,
+    variants: int,
+    characters: list[str],
+    reference_id: str | None,
+    negative_tags: list[str],
+    conversation: str,
+    chat: bool,
+    open_suggestion: bool,
+    brief: brief_mod.Brief | None,
+    block: str,
+    missing: list[str],
+    messages: list[dict[str, Any]],
+    cap: brief_mod.Capture | None,
+) -> dict[str, Any]:
+    """:func:`edit`'s variants, once its request is built."""
     facet = open_facet(text)
     # An open request gets random settings, as a fresh write does; a
     # specific one, or one about another facet, keeps its scene. So does
@@ -1510,7 +2047,19 @@ async def edit(
             variants,
             messages[1]["content"],
             places,
+            # The menu leaves out what the brief avoids.
+            brief_mod.Rules(brief, None, text) if chat else None,
         )
+        if options and cap:
+            # And each option is held to it with what the message adds.
+            rules = await cap.rules()
+            for option in options:
+                option["changes"], held = brief_mod.check(option["changes"], rules)
+                if held:
+                    option["diagnostics"] = [
+                        f"Rejected ({why}) · {json.dumps(c)}" for c, why in held
+                    ]
+            options = [o for o in options if o["changes"]]
         if options:
             if chat:
                 for option in options:
@@ -1534,6 +2083,7 @@ async def edit(
         chat=chat,
         messages=messages,
         temperature=0.2 if variants == 1 else 0.7,
+        rules=cap.rules if cap else None,
     )
     proposals, tried = await _proposals(run.proposal, variants)
     if chat:
@@ -1542,6 +2092,10 @@ async def edit(
             proposal.setdefault("diagnostics", []).insert(
                 0, f"History sent · {len(history)} characters before current state"
             )
+            if block:
+                proposal["diagnostics"].insert(
+                    1, f"Brief sent · {len(block)} characters"
+                )
     request = next((p for p in proposals if "slot" in p), None)
     if request:
         proposals = await recommend(
