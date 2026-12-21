@@ -104,6 +104,7 @@ Done in "e2e: Conversation threads, locks and drafts; Describe box; outdated che
 - **G5** About 1,900 images saved through LoadDiskWorkflowJSON have no `gen_model`, so they feed no checkpoint strengths. Metadata extraction, not this branch: left open.
 
 - **G6** (from A1, done with this tracker's commit) A batch whose last request is cancelled or lost queues no "last image" check: `_finalize` doesn't run on those paths. Queue the latest finished output when a batch ends that way.
+- **G7** (deferred 2026-12-21) Model memory: the conversation's model saves, edits and forgets notes on the user's stated preferences ("no artist tags", "portrait sizes"), kept in a table and given to the writer and edit paths in the system prompt, with ids so it can update instead of piling up. Tools `remember`, `update_memory`, `forget` on the writer path; a field in the answer on the edit path (no tools there, like `find_images`). A Memories list in Settings → LLM to add, edit and delete; a "Remembered: ..." line in the chat with Undo. Local/hosted switch like the taste profile. Only lasting preferences the user states, not one-off asks; capped in count.
 
 ## Not done
 

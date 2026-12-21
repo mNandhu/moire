@@ -170,3 +170,59 @@ async def test_only_a_drawn_character_is_selected(cast):
         "In the Character slot: villain_(series), hero_(series); not found: nobody"
     )
     assert await s.call("nonsense", {}) == {"error": "Unknown tool nonsense"}
+
+
+@pytest.mark.asyncio
+async def test_a_search_says_what_sets_its_top_rated_images_apart(temp_db, seed):
+    for i in range(4):
+        seed(f"L1:top{i}.png", tags=("hat", "outdoors", "smile"), score=5)
+    for i in range(4):
+        seed(f"L1:low{i}.png", tags=("hat", "indoors", "smile"), score=2)
+    seed("L1:unrated.png", tags=("hat", "indoors"))
+
+    out = await library.find_images({"query": "hat", "sort": "newest"})
+    p = out["patterns"]
+    assert p["top_rated"] == 4 and p["rated_lower"] == 4
+    assert p["more_in_top_rated"] == ["outdoors 4/4 vs 0/4"]
+    assert p["less_in_top_rated"] == ["indoors 0/4 vs 4/4"]
+
+    few = await library.find_images({"query": "outdoors", "sort": "best"})
+    assert "patterns" not in few
+
+
+@pytest.mark.asyncio
+async def test_a_character_put_in_the_tag_lookup_searches_the_library(monkeypatch):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    g = Mock()
+    g.danbooru.tags = {}
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    found = {"images": [{"id": "L1:a.png", "score": 5, "size": "1x1", "prompt": "hat"}]}
+    search = AsyncMock(return_value=found)
+    monkeypatch.setattr(library, "find_images", search)
+    ask = AsyncMock(
+        side_effect=[
+            {
+                "reply": "",
+                "changes": [],
+                "search": ["character:hu_tao_(genshin_impact)"],
+            },
+            {
+                "reply": "Her best are outdoors.",
+                "changes": [],
+                "search": [],
+                "show": ["L1:a.png"],
+            },
+        ]
+    )
+    monkeypatch.setattr(client, "chat_json", ask)
+    out = await writer.edit(
+        "what scores best for her", "hat", ["hat"], "", 1, [], chat=True
+    )
+    (v,) = out["variants"]
+    search.assert_awaited_once_with(
+        {"query": "character:hu_tao_(genshin_impact)", "sort": "best"}
+    )
+    assert v["images"] == ["L1:a.png"]
+    assert [c["did"] for c in v["calls"]] == [
+        "Searched your library · character:hu_tao_(genshin_impact) · best"
+    ]

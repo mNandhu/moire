@@ -878,18 +878,47 @@ EDIT_RULES = (
 #: The edit path has no tools: a library search is asked for in the answer,
 #: run, and its results given back for the final one.
 EDIT_LIBRARY = (
-    "To search their library, set find_images to the search; it runs and you answer again "
-    "with what it found. Leave find_images out otherwise."
+    "To search their library, set find_images to the search ({} for none) and leave reply "
+    "empty; it runs and you answer again with what it found. A character, their images or what does well in the library is a "
+    "find_images search (character:name), never search, which only looks up tag names. "
+    "Never say you found or show images before a search has run. Leave find_images out otherwise."
 )
+#: After a library search: what the model does with what came back.
+LIBRARY_FOLLOW = (
+    "Library search results: {result}. Now the final answer: no find_images, the ids you "
+    "mean in show, and say in reply what you found. Asked what works or scores best, read "
+    "patterns: name the concrete things their top-rated images show more often (a setting, "
+    "a pose, an outfit, framing) and less often, then suggest one scene built on them, as "
+    "changes when there is a prompt to change. Say so when too few are rated to tell."
+)
+#: A term in the gallery's query language ("character:hu_tao_(genshin_impact)").
+_LIBRARY_TERM = re.compile(r"^[a-z-]+:\S")
+
+
+def _library_terms(out: dict[str, Any]) -> dict[str, Any] | None:
+    """A library search the answer put in ``search`` (a tag lookup) by
+    mistake, taken out of it: its query-language terms, best first."""
+    search = out.get("search")
+    if not isinstance(search, list):
+        return None
+    terms = [q for q in search if isinstance(q, str) and _LIBRARY_TERM.match(q.strip())]
+    if not terms:
+        return None
+    out["search"] = [q for q in search if q not in terms]
+    return {"query": " OR ".join(q.strip() for q in terms), "sort": "best"}
+
+
 CHAT_EDIT_SCHEMA = {
     **EDIT_SCHEMA,
+    # find_images first and required: the search is decided before a reply
+    # is written, so a reply can't speak of images no search found.
     "properties": {
+        "find_images": library.FIELD,
         "reply": {"type": "string"},
         **EDIT_SCHEMA["properties"],
-        "find_images": library.FIELD,
         "show": {"type": "array", "items": {"type": "string"}, "maxItems": 6},
     },
-    "required": ["reply", *EDIT_SCHEMA["required"]],
+    "required": ["find_images", "reply", *EDIT_SCHEMA["required"]],
 }
 EDIT_HINT = (
     '"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}],'
@@ -956,7 +985,8 @@ class _Edit:
             messages,
             schema=CHAT_EDIT_SCHEMA if self.chat else EDIT_SCHEMA,
             name="edit_prompt",
-            hint=('{"reply":"...","show":[],' if self.chat else "{") + EDIT_HINT,
+            hint=('{"find_images":{},"reply":"...","show":[],' if self.chat else "{")
+            + EDIT_HINT,
             temperature=self.temperature,
         )
 
@@ -976,15 +1006,14 @@ class _Edit:
     ) -> tuple[dict[str, Any], dict[str, Any], list[tuple[str, str]]]:
         """The answer after the library search it asks for (a chat only),
         the images found by id, and the search as the chat shows it."""
-        wanted = out.get("find_images") if self.chat else None
+        if not self.chat:
+            return out, {}, []
+        wanted = out.get("find_images") or _library_terms(out)
         if not isinstance(wanted, dict) or not wanted:
             return out, {}, []
         result = await library.find_images(wanted)
         found = {im["id"]: im for im in result.get("images", [])}
-        follow = (
-            f"Library search results: {json.dumps(result)}. Now the final answer: "
-            "no find_images, the ids you mean in show, and say in reply what you found."
-        )
+        follow = LIBRARY_FOLLOW.format(result=json.dumps(result))
         out = await self.ask(
             [
                 *self.messages,
@@ -1034,7 +1063,12 @@ class _Edit:
         and whether a lookup ran."""
         if out.get("recommend_slot") or out.get("swaps"):
             return out, _asked(out), False
-        queries = [q for q in out.get("search") or [] if isinstance(q, str)]
+        # A query-language term (character:...) is no tag name to look up.
+        queries = [
+            q
+            for q in out.get("search") or []
+            if isinstance(q, str) and not _LIBRARY_TERM.match(q.strip())
+        ]
         first, first_negative = [], []
         if not queries:
             queries, first, first_negative = self._retry(out, found)

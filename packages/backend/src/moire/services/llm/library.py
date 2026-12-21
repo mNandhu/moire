@@ -9,6 +9,7 @@ left out of what the model reads.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import sqlalchemy as sa
@@ -22,6 +23,8 @@ from ..tags import sensitivity_filter
 #: The orders the model may ask for, onto the feed's.
 SORTS = {"best": "top", "newest": "newest", "oldest": "oldest", "random": "shuffle"}
 LIMIT = 6
+#: How many of the search's rated images :func:`patterns` reads.
+POOL = 300
 
 #: The gallery's search language (services/images/query.py), as the model
 #: is told it. Scope kinds (library, model, workflow) are left out: the
@@ -46,9 +49,10 @@ SPEC: dict[str, Any] = {
         "description": (
             "Search the user's own image library: for 'one of my best images', "
             "'my latest Furina picture', something to remake. Returns image ids "
-            "with their score (0-5 stars), size and prompt. Show the ones you "
-            "mean by listing their ids in show. A query that doesn't parse "
-            "comes back as an error to fix."
+            "with their score (0-5 stars), size and prompt, and what sets the "
+            "search's 4-5 star images apart from the rest (patterns). Show the "
+            "ones you mean by listing their ids in show. A query that doesn't "
+            "parse comes back as an error to fix."
         ),
         "parameters": {
             "type": "object",
@@ -136,7 +140,7 @@ async def find_images(args: dict[str, Any]) -> dict[str, Any]:
                 )
             ).all()
         )
-    return {
+    out: dict[str, Any] = {
         "images": [
             {
                 "id": r["_id"],
@@ -146,4 +150,50 @@ async def find_images(args: dict[str, Any]) -> dict[str, Any]:
             }
             for r in rows
         ]
+    }
+    if found := await patterns(f):
+        out["patterns"] = found
+    return out
+
+
+async def patterns(f: feed.FeedFilter, top: int = 10) -> dict[str, Any] | None:
+    """What the search's top-rated images (4-5 stars) show more and less often
+    than its other rated ones, by what the tagger saw in them: "outdoors 9/12
+    vs 3/20". From up to :data:`POOL` rated images; None with too few on
+    either side to compare (3 each)."""
+    rows, _ = await feed.list_feed(
+        replace(f, sort="top", min_score=1), cursor=None, limit=POOL, offset=0
+    )
+    best = {r["_id"] for r in rows if (r.get("score") or 0) >= 4}
+    rest = {r["_id"] for r in rows} - best
+    if len(best) < 3 or len(rest) < 3:
+        return None
+    seen: dict[str, list[int]] = {}
+    async with async_conn() as conn:
+        result = await conn.execute(
+            sa.select(t.image_tags.c.image_id, t.image_tags.c.tag).where(
+                t.image_tags.c.image_id.in_([*best, *rest]),
+                ~t.image_tags.c.tag.contains(":"),
+            )
+        )
+        for image_id, tag in result:
+            counts = seen.setdefault(tag, [0, 0])
+            counts[0 if image_id in best else 1] += 1
+    lift = sorted(
+        (
+            (b / len(best) - r / len(rest), tag, b, r)
+            for tag, (b, r) in seen.items()
+            if b + r >= 3 and sensitivity_filter.allowed(tag)
+        ),
+        key=lambda x: (-abs(x[0]), x[1]),
+    )
+
+    def line(x: tuple[float, str, int, int]) -> str:
+        return f"{x[1]} {x[2]}/{len(best)} vs {x[3]}/{len(rest)}"
+
+    return {
+        "top_rated": len(best),
+        "rated_lower": len(rest),
+        "more_in_top_rated": [line(x) for x in lift if x[0] >= 0.15][:top],
+        "less_in_top_rated": [line(x) for x in lift if x[0] <= -0.15][: top // 2],
     }
