@@ -28,7 +28,8 @@ export function ConversationComposer({
   attach?: { checked: boolean; number?: number; set: (checked: boolean) => void };
   variants: number;
   setVariants: (n: number) => void;
-  queue: { run: () => void; count: number; pending: boolean; blocked: string | null };
+  /** `warn`: queueable, but worth a word first (no negative prompt). */
+  queue: { run: () => void; count: number; pending: boolean; blocked: string | null; warn?: string };
 }) {
   const { data: status } = useLlmStatus();
   const { data: connections } = useLlmConnection();
@@ -47,9 +48,10 @@ export function ConversationComposer({
           label={"Attach image" + (attach.number ? ` #${attach.number}` : "")} />}
         <Picker aria-label="Drafts" className="w-24" side="up" value={String(variants)} onChange={v => setVariants(Number(v))}
           options={[1, 2, 3].map(n => ({ value: String(n), label: `${n} draft${n > 1 ? "s" : ""}` }))} />
-        <Tooltip content={queue.blocked}>
+        <Tooltip content={queue.blocked ?? queue.warn}>
           <Button type="button" size="sm" aria-label="Queue" pending={queue.pending}
-            disabled={busy || waiting || !!queue.blocked} onClick={queue.run}><Play size={13} />Queue ×{queue.count}</Button>
+            disabled={busy || waiting || !!queue.blocked} onClick={queue.run}><Play size={13} />Queue ×{queue.count}
+            {queue.warn && !queue.blocked && <span aria-hidden className="size-1.5 rounded-full bg-amber-400" />}</Button>
         </Tooltip>
         <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={sending}
           disabled={busy || waiting || !model || !text.trim()}>

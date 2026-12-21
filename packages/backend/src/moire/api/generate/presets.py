@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from ...services.generate import lora_presets, preset_store, prompt_presets
+from ...services.generate import lora_presets, preset_store, prompt_presets, usual
 from ...services.generate.jobs import get_generation_manager
 from ...services.generate.lora_words import suggestions as lora_suggestions
 
@@ -61,3 +61,9 @@ async def lora_words(name: str, describe: bool = False):
     m = get_generation_manager()
     up = m.connected or m.error is None
     return await lora_suggestions(name, m.client if up else None, describe=describe)
+
+
+@router.get("/usual")
+async def usual_layers(checkpoint: str = ""):
+    """The prefix and negative usually used with ``checkpoint``, if any."""
+    return await usual.usual(checkpoint)

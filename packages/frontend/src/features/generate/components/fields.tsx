@@ -184,7 +184,12 @@ export function NumberStepper({
 export type Size = { width: number; height: number };
 
 /** Single pick of the gallery's size presets (shape + its usual pixels). */
-export function SizePicker({ value, onChange }: { value: Size; onChange: (s: Size) => void }) {
+export function SizePicker({ value, onChange, trigger }: {
+  value: Size;
+  onChange: (s: Size) => void;
+  /** A custom trigger (a chip) in place of the labelled field. */
+  trigger?: (open: boolean) => React.ReactNode;
+}) {
   const presets = useSizePresets();
   const key = `${value.width}x${value.height}`;
   const opts: PickerOption[] = presets.map((p) => ({
@@ -199,6 +204,13 @@ export function SizePicker({ value, onChange }: { value: Size; onChange: (s: Siz
   if (!opts.some((o) => o.value === key)) {
     opts.unshift({ value: key, label: `${value.width}×${value.height}`, icon: <ShapeIcon {...value} /> });
   }
+  const pick = (v: string) => {
+    const [w, h] = v.split("x").map(Number);
+    onChange({ width: w, height: h });
+  };
+  if (trigger) {
+    return <Picker aria-label="Image size" value={key} options={opts} onChange={pick} searchable portal trigger={({ open }) => trigger(open)} />;
+  }
   return (
     <div>
       <FieldLabel>Size</FieldLabel>
@@ -206,10 +218,7 @@ export function SizePicker({ value, onChange }: { value: Size; onChange: (s: Siz
         aria-label="Size"
         value={key}
         options={opts}
-        onChange={(v) => {
-          const [w, h] = v.split("x").map(Number);
-          onChange({ width: w, height: h });
-        }}
+        onChange={pick}
         searchable
         className="w-full"
         side="up"

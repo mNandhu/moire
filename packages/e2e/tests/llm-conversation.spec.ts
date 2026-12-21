@@ -154,3 +154,19 @@ test("Conversation threads: new, renamed, switched with their own draft and lock
   await expect(lakeView).toHaveCount(0);
   await expect(prompt).toHaveValue(kept);
 });
+
+test("Conversation's quick row, an empty negative said on its tile, no part called missing before a tag", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/generate?mode=conversation");
+  const { recipe } = conversation(page);
+  const quick = recipe.getByRole("group", { name: "Quick settings" });
+  const steps = quick.getByRole("button", { name: "Steps", exact: true });
+  const before = Number((await steps.textContent())?.match(/\d+/)?.[0]);
+  await steps.click();
+  await quick.getByRole("button", { name: "More Steps" }).click();
+  await expect(steps).toHaveText(`${before + 1} steps`);
+  await expect(recipe.getByRole("button", { name: /^Negative/ })).toContainText("Not set");
+  await expect(recipe.getByText("Missing", { exact: true })).toHaveCount(0);
+  await writeFirst(page);
+  await expect(recipe.getByText("Missing", { exact: true }).first()).toBeVisible();
+});

@@ -43,6 +43,7 @@ export function GroupBox({
   tone,
   describe,
   glow,
+  hush,
 }: {
   label: string;
   box: BoxKey;
@@ -64,6 +65,8 @@ export function GroupBox({
   /** Lights the box up once (a new value replays it): the app just wrote
    * its tags. */
   glow?: number;
+  /** No tags anywhere yet: an empty part isn't called missing. */
+  hush?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -92,7 +95,7 @@ export function GroupBox({
   // A character's own tag is filed under Subject but doesn't say how many.
   const flat = useContext(FlatLayers);
   const gap = terms.length === 0 && !covers.some((c) => c.terms.some((t) => !t.dropped && !t.self));
-  const missing = gap && BOXES.find((b) => b.key === box)?.expected;
+  const missing = !hush && gap && BOXES.find((b) => b.key === box)?.expected;
   return (
     <div
       ref={boxRef}

@@ -171,12 +171,16 @@ export function PromptBoard({
       tone={tone}
       describe={describe}
       glow={glow?.box === k ? glow.key : undefined}
+      hush={blank}
     />
   );
   const unknown = byBox.get("unknown")?.length ?? 0;
   const library = byBox.get("library")?.length ?? 0;
   const shown = BOXES.filter((b) => b.expected || b.always || byBox.has(b.key) || theirs.some((l) => l.terms.some((t) => t.box === b.key)));
-  const missing = BOXES.filter(
+  // A fresh prompt isn't a list of gaps: parts are called missing once
+  // there's something to go on.
+  const blank = !mine.length && !theirs.some((l) => l.terms.some((t) => !t.dropped));
+  const missing = blank ? [] : BOXES.filter(
     (b) => b.expected && !byBox.has(b.key) && !theirs.some((l) => l.terms.some((t) => t.box === b.key && !t.dropped && !t.self)),
   );
   return (

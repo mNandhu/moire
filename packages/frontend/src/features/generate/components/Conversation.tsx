@@ -79,6 +79,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     viewed: { shot: active, feedback: feedback.data?.outdated ? undefined : feedback.data ?? undefined },
   });
   const busy = !!asking || queuePending;
+  // Queueable all the same: said on Queue and Generate.
+  const noNegative = !form.negativePreset && !form.negative.trim() ? "No negative prompt set" : undefined;
   const review = useAutoReview({
     turns, runs, groups, batches, vision: !!model?.vision, number, ask,
     ready: visible && !!model && !busy && !pending,
@@ -268,7 +270,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                         retry={turn.message && !turn.recipe && !pending && !busy && model ? () => retry(turn) : undefined}
                         library={turn.images?.length ? <ConversationLibrary ids={turn.images} take={busy ? undefined : takeLibrary} /> : undefined}
                         action={last && (
-                          <Tooltip content={blocked}>
+                          <Tooltip content={blocked ?? noNegative}>
                             <Button size="sm" variant="primary" pending={queuePending} disabled={busy || !!blocked} onClick={queue}>
                               <Play size={13} />Generate
                             </Button>
@@ -317,7 +319,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
               checked: include, number: active ? number(active) : undefined, set: checked => setAttach({ id: reference, checked }),
             } : undefined}
             variants={variants} setVariants={setVariants}
-            queue={{ run: () => void queue(), count: form.count, pending: queuePending, blocked }} />
+            queue={{ run: () => void queue(), count: form.count, pending: queuePending, blocked, warn: noNegative }} />
         </section>
         {showRecipe && <ConversationRecipe number={active ? number(active) : 0} {...recipe}
           count={shots.length} select={i => { const shot = shots[i]; if (shot) select(shot); }}

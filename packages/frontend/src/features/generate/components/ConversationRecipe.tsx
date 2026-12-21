@@ -9,10 +9,13 @@ import { AddLayer } from "./Layers";
 import { insertBlock, type GenerateForm } from "../lib/generateForm";
 import type { ComfyModels, Generator } from "../lib/generate";
 import { runBarOf } from "../lib/generatorRunBar";
-import { CFG_RANGE, MAX_CHARACTERS, PER_REQUEST_MAX, STEPS_RANGE } from "../lib/generationLimits";
+import { MAX_CHARACTERS, PER_REQUEST_MAX } from "../lib/generationLimits";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { samplerLabel } from "../lib/sampling";
-import { BatchName, CheckpointPicker, FieldLabel, NumberStepper, SeedControl, SizePicker } from "./fields";
+import { BatchName, CheckpointPicker, FieldLabel, NumberStepper } from "./fields";
+import { ConversationQuick } from "./ConversationQuick";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { useUsualLayers } from "../lib/generate";
 
 export type RecipeProps = {
   layers: (part: InspectorPart) => ReactNode;
@@ -42,17 +45,14 @@ export function ConversationRecipe({
   const checkpoint = bar.checkpoint ? form.checkpoint : gen?.fixed.checkpoint;
   const controls = (
     <div className="grid grid-cols-2 items-end gap-x-3 gap-y-2.5 text-xs">
-      <div className="min-w-0">
+      <div className={cn("min-w-0", bar.size && "col-span-2")}>
         {bar.checkpoint ? (
           <CheckpointPicker value={form.checkpoint} options={models?.checkpoints ?? []}
             side="down" onChange={checkpoint => patch({ checkpoint })} />
         ) : <p className="break-words text-muted">Workflow checkpoint · {checkpoint}</p>}
       </div>
-      <div className="min-w-0">
-        {bar.size ? (
-          <SizePicker value={{ width: form.width, height: form.height }} onChange={({ width, height }) => patch({ width, height })} />
-        ) : <p className="text-muted">Workflow size · {size}</p>}
-      </div>
+      {/* Size, steps, CFG and seed: the quick row above, always in view. */}
+      {!bar.size && <p className="min-w-0 text-muted">Workflow size · {size}</p>}
       {bar.sampling ? <>
         {(["sampler", "scheduler"] as const).map(k => gen?.sampling[k] != null && (
           <div key={k} className="min-w-0">
@@ -64,16 +64,7 @@ export function ConversationRecipe({
                 .map(v => ({ value: v, label: k === "sampler" ? samplerLabel(v) : v.replace(/_/g, " ") }))} />
           </div>
         ))}
-        {gen?.sampling.steps != null && (
-          <NumberStepper label="Steps" value={sample.steps} onChange={n => sampling("steps", n)} step={1} min={STEPS_RANGE[0]} max={STEPS_RANGE[1]} />
-        )}
-        {gen?.sampling.cfg != null && (
-          <NumberStepper label="CFG" value={sample.cfg} onChange={n => sampling("cfg", n)} step={0.5} min={CFG_RANGE[0]} max={CFG_RANGE[1]} />
-        )}
       </> : <p className="col-span-2 text-muted">Sampling is set by this workflow.</p>}
-      <div className="col-span-2">
-        <SeedControl value={form.seed} onChange={seed => patch({ seed })} />
-      </div>
       <NumberStepper label={bar.batchSize ? "Images" : "Runs"} value={form.count} min={1} max={500} step={1} onChange={count => patch({ count })} />
       {bar.batchSize && <NumberStepper label="Per request" value={form.perRequest ?? defaultPerRequest} min={1} max={PER_REQUEST_MAX} step={1} onChange={perRequest => patch({ perRequest })} />}
       <div className={cn("min-w-0", bar.batchSize && "col-span-2")}>
@@ -84,11 +75,22 @@ export function ConversationRecipe({
   const tags = promptTerms(form.prompt).filter(t => t.kind !== "noise").map(t => tagKey(t.name));
   const extraCount = form.blocks.filter(b => "id" in b).length;
   const styles = form.loras.filter(l => !l.off).map(l => l.name.split("/").pop()?.replace(/\.safetensors$/, ""));
+  const noNegative = !form.negativePreset && !form.negative.trim();
+  // Asked for only while a layer it fills is empty.
+  const usual = useUsualLayers(checkpoint ?? null, noNegative || !form.prefix).data;
+  const fill = tab === "Negative" && noNegative && usual?.negative
+    ? { text: [usual.negative.preset?.text, usual.negative.text].filter(Boolean).join(", "),
+        run: () => usual.negative && patch({ negativePreset: usual.negative.preset, negative: usual.negative.text }) }
+    : tab === "Style" && !form.prefix && usual?.prefix
+      ? { text: usual.prefix.text, run: () => patch({ prefix: usual.prefix }) }
+      : null;
+  // An empty prefix or negative costs quality: said, never filled unasked.
+  const unset: Partial<Record<Section, boolean>> = { Style: !form.prefix, Negative: noNegative };
   const summaries = {
     Prompt: tags.length ? tags.length + " · " + tags.join(", ") : "No tags",
     Characters: form.characters.map(tagKey).join(", ") || "Add character",
-    Style: [form.prefix && "Prefix", ...styles].filter(Boolean).join(" · ") || "No preset or LoRA",
-    Negative: [form.negativePreset?.text, form.negative].filter(Boolean).join(", ") || "None",
+    Style: [form.prefix ? "Prefix" : "No prefix", ...styles].join(" · "),
+    Negative: [form.negativePreset?.text, form.negative].filter(Boolean).join(", ") || "Not set",
     Settings: [size, sample.steps && sample.steps + " steps", checkpoint?.split("/").pop()].filter(Boolean).join(" · "),
     Extras: extraCount ? extraCount + " added · Preview" : "Layers & preview",
   };
@@ -136,8 +138,15 @@ export function ConversationRecipe({
         </dialog>
         </>}
       </div>
-      <div className="sticky top-0 z-10 my-3">
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-surface p-1">
+      <div className="sticky top-0 z-10 my-3 rounded-xl bg-surface p-1">
+        <ConversationQuick
+          size={bar.size ? { width: form.width, height: form.height } : undefined}
+          onSize={({ width, height }) => patch({ width, height })}
+          steps={bar.sampling && gen?.sampling.steps != null ? sample.steps : undefined}
+          cfg={bar.sampling && gen?.sampling.cfg != null ? sample.cfg : undefined}
+          onSampling={sampling}
+          seed={form.seed} onSeed={seed => patch({ seed })} />
+        <div className="grid grid-cols-3 gap-1">
           {sections.map(s => (
             <button key={s} aria-pressed={tab === s} onClick={() => {
               if (tab === s) return;
@@ -150,7 +159,7 @@ export function ConversationRecipe({
               className={cn("min-w-0 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-raised",
                 tab === s && "bg-brand-500/15 text-brand-100 ring-1 ring-inset ring-brand-500/50")}>
               <span className="flex items-center gap-1 font-medium">{s}{locks.includes(s) && <Lock size={11} />}</span>
-              <span className="mt-0.5 block truncate text-2xs text-muted">{summaries[s]}</span>
+              <span className={cn("mt-0.5 block truncate text-2xs", unset[s] ? "text-amber-300" : "text-muted")}>{summaries[s]}</span>
             </button>
           ))}
         </div>
@@ -166,6 +175,11 @@ export function ConversationRecipe({
               onClick={() => setSelecting(!selecting)}>
               {selecting ? "Done" : "Lock tags"}{locked.size > 0 && ` (${locked.size})`}
             </Button>
+          )}
+          {fill && (
+            <Tooltip content={<span className="line-clamp-4 font-mono text-xs">{fill.text}</span>}>
+              <Button size="sm" variant="ghost" onClick={fill.run}>Use your usual</Button>
+            </Tooltip>
           )}
           {tab === "Extras" && (
             <AddLayer header

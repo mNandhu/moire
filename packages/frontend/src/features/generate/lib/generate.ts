@@ -6,6 +6,7 @@ import { testState } from "./generatorRunBar";
 import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, apiJson, httpError, isNotFound, jsonInit, retryUnlessNotFound } from "@/lib/api";
 import type { NewEstimate } from "./eta";
+import type { PresetRef } from "./generateForm";
 
 const BASE = "/api/v1/generate";
 
@@ -739,6 +740,23 @@ export const fetchRemix = (imageId: string) => api<RemixDoc>(remixUrl(imageId, t
 
 export function usePresets() {
   return useQuery({ queryKey: PRESETS_KEY, queryFn: ({ signal }) => api<Preset[]>(`${BASE}/presets`, { signal }) });
+}
+
+/** The prefix and negative usually used with a checkpoint (Moiré's batches,
+ * then the library's images for the negative), to fill an empty layer on
+ * asking. None: no clear habit. */
+export interface UsualLayers {
+  prefix: PresetRef;
+  negative: { preset: PresetRef; text: string } | null;
+}
+
+export function useUsualLayers(checkpoint: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: [...GEN_KEY, "usual", checkpoint ?? ""],
+    queryFn: ({ signal }) => api<UsualLayers>(`${BASE}/usual?checkpoint=${encodeURIComponent(checkpoint ?? "")}`, { signal }),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
 }
 
 /** Every character the AI tagger knows by name, in the library or not. */

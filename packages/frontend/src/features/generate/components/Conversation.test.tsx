@@ -392,6 +392,23 @@ it("offers to check again when the picked image's check failed", async () => {
   expect(within(line).getByRole("button", { name: "Check again" })).toBeInTheDocument();
 });
 
+it("keeps the seed a click away and fills an empty negative with the usual one on asking", async () => {
+  mount(url => url.includes("/generate/usual") ? {
+    prefix: null, negative: { preset: { id: "n1", text: "blurry" }, text: "grainy" },
+  } : undefined);
+  const quick = screen.getByRole("group", { name: "Quick settings" });
+  fireEvent.click(within(quick).getByRole("button", { name: "Seed" }));
+  fireEvent.click(within(quick).getByRole("button", { name: "Random" }));
+  expect(within(quick).getByRole("button", { name: "Seed" })).toHaveTextContent("Random seed");
+  // Said, not filled: the tile reads Not set until the user asks.
+  const negative = screen.getByRole("button", { name: /^Negative/ });
+  expect(negative).toHaveTextContent("Not set");
+  fireEvent.click(negative);
+  fireEvent.click(await screen.findByRole("button", { name: "Use your usual" }));
+  expect(negative).toHaveTextContent("blurry, grainy");
+  expect(screen.queryByRole("button", { name: "Use your usual" })).toBeNull();
+});
+
 it("deletes a conversation, keeping the others", async () => {
   vi.stubGlobal("confirm", () => true);
   mount();
