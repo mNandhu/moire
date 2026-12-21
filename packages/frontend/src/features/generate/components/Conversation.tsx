@@ -325,6 +325,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           count={shots.length} select={i => { const shot = shots[i]; if (shot) select(shot); }}
           size={active ? (active.image.width ?? active.run.recipe.width) + " × " + (active.image.height ?? active.run.recipe.height) : ""}
           image={original ?? active?.image.thumb_url ?? ""} portrait={!!active && (active.image.height ?? 0) > (active.image.width ?? 0)}
+          imageSeed={active && seeds.get(active.image._id) != null ? { number: number(active), seed: seeds.get(active.image._id)! } : undefined}
           locks={locks} toggle={toggle} />}
       </div>
     </div>

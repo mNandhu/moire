@@ -9,11 +9,11 @@ import { AddLayer } from "./Layers";
 import { insertBlock, type GenerateForm } from "../lib/generateForm";
 import type { ComfyModels, Generator } from "../lib/generate";
 import { runBarOf } from "../lib/generatorRunBar";
-import { MAX_CHARACTERS, PER_REQUEST_MAX } from "../lib/generationLimits";
+import { MAX_CHARACTERS } from "../lib/generationLimits";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { samplerLabel } from "../lib/sampling";
-import { BatchName, CheckpointPicker, FieldLabel, NumberStepper } from "./fields";
-import { ConversationQuick } from "./ConversationQuick";
+import { BatchName, FieldLabel } from "./fields";
+import { ConversationQuick, type ImageSeed } from "./ConversationQuick";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useUsualLayers } from "../lib/generate";
 
@@ -28,8 +28,8 @@ export type RecipeProps = {
 };
 
 export function ConversationRecipe({
-  image, portrait, number, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest,
-}: RecipeProps & { portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; image: string; locks: string[]; toggle: (key: string) => void }) {
+  image, imageSeed, portrait, number, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest,
+}: RecipeProps & { imageSeed?: ImageSeed; portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; image: string; locks: string[]; toggle: (key: string) => void }) {
   const panel = useRef<HTMLElement>(null);
   const [imageOpen, setImageOpen] = useState(true);
   const preview = useRef<HTMLDialogElement>(null);
@@ -39,20 +39,17 @@ export function ConversationRecipe({
   const bar = runBarOf(gen);
   const patch = (change: Partial<GenerateForm>) => setForm(f => ({ ...f, ...change }));
   const sample = { ...gen?.sampling, ...form.sampling };
-  const sampling = (key: keyof typeof sample, value: number | string) =>
-    patch({ sampling: { ...form.sampling, [key]: value } });
-  const size = bar.size ? `${form.width} × ${form.height}` : gen?.fixed.size;
+  const sampling = (key: keyof typeof sample, value: number | string | undefined) => {
+    const next: Record<string, unknown> = { ...form.sampling, [key]: value };
+    // Undefined: back to the workflow's own.
+    if (value === undefined) delete next[key];
+    patch({ sampling: next as GenerateForm["sampling"] });
+  };
   const checkpoint = bar.checkpoint ? form.checkpoint : gen?.fixed.checkpoint;
+  // Checkpoint, counts, size, steps, CFG and seed: the quick settings
+  // above, always in view.
   const controls = (
     <div className="grid grid-cols-2 items-end gap-x-3 gap-y-2.5 text-xs">
-      <div className={cn("min-w-0", bar.size && "col-span-2")}>
-        {bar.checkpoint ? (
-          <CheckpointPicker value={form.checkpoint} options={models?.checkpoints ?? []}
-            side="down" onChange={checkpoint => patch({ checkpoint })} />
-        ) : <p className="break-words text-muted">Workflow checkpoint · {checkpoint}</p>}
-      </div>
-      {/* Size, steps, CFG and seed: the quick row above, always in view. */}
-      {!bar.size && <p className="min-w-0 text-muted">Workflow size · {size}</p>}
       {bar.sampling ? <>
         {(["sampler", "scheduler"] as const).map(k => gen?.sampling[k] != null && (
           <div key={k} className="min-w-0">
@@ -65,9 +62,7 @@ export function ConversationRecipe({
           </div>
         ))}
       </> : <p className="col-span-2 text-muted">Sampling is set by this workflow.</p>}
-      <NumberStepper label={bar.batchSize ? "Images" : "Runs"} value={form.count} min={1} max={500} step={1} onChange={count => patch({ count })} />
-      {bar.batchSize && <NumberStepper label="Per request" value={form.perRequest ?? defaultPerRequest} min={1} max={PER_REQUEST_MAX} step={1} onChange={perRequest => patch({ perRequest })} />}
-      <div className={cn("min-w-0", bar.batchSize && "col-span-2")}>
+      <div className="col-span-2 min-w-0">
         <BatchName auto={autoName} custom={form.name} onChange={name => patch({ name })} />
       </div>
     </div>
@@ -92,7 +87,7 @@ export function ConversationRecipe({
     Style: [form.prefix ? "Prefix" : "No prefix", ...styles].join(" · "),
     Negative: [form.negativePreset?.text, form.negative].filter(Boolean).join(", ") || "Not set",
     // Size, steps, CFG and seed are in the quick row: not said twice.
-    Settings: [checkpoint?.split(/[\\/]/).pop()?.replace(/\.safetensors$/, ""), sample.sampler && samplerLabel(sample.sampler)].filter(Boolean).join(" · ") || "Checkpoint & sampler",
+    Settings: [sample.sampler && samplerLabel(sample.sampler), sample.scheduler?.replace(/_/g, " ")].filter(Boolean).join(" · ") || "Sampler & batch name",
     Extras: extraCount ? extraCount + " added · Preview" : "Layers & preview",
   };
   const lock = (key: string) => {
@@ -141,12 +136,16 @@ export function ConversationRecipe({
       </div>
       <div className="sticky top-0 z-10 my-3 rounded-xl bg-surface p-1">
         <ConversationQuick
-          size={bar.size ? { width: form.width, height: form.height } : undefined}
-          onSize={({ width, height }) => patch({ width, height })}
-          steps={bar.sampling && gen?.sampling.steps != null ? sample.steps : undefined}
-          cfg={bar.sampling && gen?.sampling.cfg != null ? sample.cfg : undefined}
+          checkpoint={{ value: checkpoint ?? null, options: bar.checkpoint ? models?.checkpoints ?? [] : undefined,
+            onChange: checkpoint => patch({ checkpoint }) }}
+          count={{ label: bar.batchSize ? "Images" : "Runs", value: form.count, onChange: count => patch({ count }) }}
+          perRequest={bar.batchSize ? { value: form.perRequest ?? defaultPerRequest, onChange: perRequest => patch({ perRequest }) } : undefined}
+          size={bar.size ? { value: { width: form.width, height: form.height }, onChange: ({ width, height }) => patch({ width, height }) }
+            : { fixed: gen?.fixed.size }}
+          steps={bar.sampling && gen?.sampling.steps != null && sample.steps != null ? { value: sample.steps, workflow: gen.sampling.steps } : undefined}
+          cfg={bar.sampling && gen?.sampling.cfg != null && sample.cfg != null ? { value: sample.cfg, workflow: gen.sampling.cfg } : undefined}
           onSampling={sampling}
-          seed={form.seed} onSeed={seed => patch({ seed })} />
+          seed={form.seed} onSeed={seed => patch({ seed })} imageSeed={imageSeed} />
         <div className="grid grid-cols-3 gap-1">
           {sections.map(s => (
             <button key={s} aria-pressed={tab === s} onClick={() => {

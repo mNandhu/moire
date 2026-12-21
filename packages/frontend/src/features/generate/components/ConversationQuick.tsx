@@ -1,14 +1,26 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Dices, Gauge, Layers, Pin } from "lucide-react";
+import { Box, Copy, Dices, Gauge, Images, Layers, Pin, SquareStack } from "lucide-react";
+import { Picker, Tooltip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useDismiss } from "@/hooks/useDismiss";
 import { ShapeIcon } from "@/features/images/components/SizeFilter";
-import { CFG_RANGE, STEPS_RANGE } from "../lib/generationLimits";
+import { stemOf } from "@/features/metadata/lib/modelNames";
+import { CFG_RANGE, PER_REQUEST_MAX, STEPS_RANGE } from "../lib/generationLimits";
 import { NumberStepper, SeedControl, SizePicker, type SeedValue, type Size } from "./fields";
 
+/** An output's seed, offered in the seed's control. */
+export type ImageSeed = { number: number; seed: number };
+
 /** The seed's control, dropped down from its cell: under the cell, moved
- * left only as far as keeps it inside the quick row. */
-function SeedDrop({ seed, onSeed, bounds }: { seed: SeedValue; onSeed: (s: SeedValue) => void; bounds: RefObject<HTMLElement | null> }) {
+ * left only as far as keeps it inside the quick settings. */
+function SeedDrop({ seed, onSeed, image, close, bounds }: {
+  seed: SeedValue;
+  onSeed: (s: SeedValue) => void;
+  /** The active output's seed: one click fixes it. */
+  image?: ImageSeed;
+  close: () => void;
+  bounds: RefObject<HTMLElement | null>;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
   // Every layout, as the row's width can change while it's open. Settles at
@@ -23,10 +35,19 @@ function SeedDrop({ seed, onSeed, bounds }: { seed: SeedValue; onSeed: (s: SeedV
     const next = Math.round(left - anchor.left);
     if (next !== shift) setShift(next);
   });
+  const taken = image && seed.mode === "fixed" && seed.value === image.seed;
   return (
     <div ref={ref} role="dialog" aria-label="Seed" style={{ transform: `translateX(${shift}px)` }}
-      className="absolute left-0 top-full z-30 mt-1 w-72 rounded-lg border border-line-strong bg-raised p-1.5 shadow-panel">
+      className="absolute left-0 top-full z-30 mt-1 w-72 space-y-1 rounded-lg border border-line-strong bg-raised p-1.5 shadow-panel">
       <SeedControl value={seed} onChange={onSeed} hideLabel />
+      {image && (
+        <button type="button" disabled={taken} onClick={() => { onSeed({ mode: "fixed", value: image.seed }); close(); }}
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-neutral-200 hover:bg-canvas disabled:cursor-default disabled:text-muted disabled:hover:bg-transparent">
+          <Copy size={13} className="shrink-0 text-faint" />
+          <span className="mr-auto">{taken ? `#${image.number}'s seed in use` : `Use #${image.number}'s seed`}</span>
+          <span className="truncate tabular-nums text-faint">{image.seed}</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -34,62 +55,130 @@ function SeedDrop({ seed, onSeed, bounds }: { seed: SeedValue; onSeed: (s: SeedV
 const CELL = "rounded-lg bg-canvas/50 px-2.5 py-1.5 text-neutral-100 transition-colors hover:bg-raised/70 focus-within:bg-raised/70";
 const VALUE = "mt-0.5 block truncate text-sm leading-6 tabular-nums";
 
-function Label({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return <span className="flex items-center gap-1 text-2xs uppercase tracking-wide text-faint">{icon}{children}</span>;
+/** A cell's label; `reset`: the value differs from the workflow's, and the
+ * dot puts that one back. */
+function Label({ icon, children, reset }: { icon: ReactNode; children: string; reset?: { to: number; run: () => void } }) {
+  return (
+    <span className="flex items-center gap-1 text-2xs uppercase tracking-wide text-faint">
+      {icon}{children}
+      {reset && (
+        <Tooltip content={`Back to the workflow's ${reset.to}`} bubble>
+          <button type="button" aria-label={`Reset ${children}`} onClick={reset.run}
+            className="group ml-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full hover:bg-brand-500/20">
+            <span className="h-1.5 w-1.5 rounded-full bg-brand-400 group-hover:bg-brand-200" />
+          </button>
+        </Tooltip>
+      )}
+    </span>
+  );
 }
+
+function StepperCell({ label, icon, value, onChange, step, range, reset }: {
+  label: string; icon: ReactNode; value: number; onChange: (n: number) => void;
+  step: number; range: readonly [number, number]; reset?: { to: number; run: () => void };
+}) {
+  return (
+    <div className={cn(CELL, "flex-none")}>
+      <Label icon={icon} reset={reset}>{label}</Label>
+      <div className="mt-0.5 flex items-center text-sm">
+        <NumberStepper label={label} bare value={value} onChange={onChange} step={step} min={range[0]} max={range[1]} />
+      </div>
+    </div>
+  );
+}
+
+/** A value the workflow sets itself: shown, not changed here. */
+function FixedCell({ label, icon, value, grow }: { label: string; icon: ReactNode; value: string; grow?: boolean }) {
+  return (
+    <Tooltip content="Set by this workflow" className={grow ? "flex min-w-0 flex-1" : "flex"}>
+      <div className={cn(CELL, "w-full hover:bg-canvas/50")}>
+        <Label icon={icon}>{label}</Label>
+        <span className={cn(VALUE, "text-muted")}>{value}</span>
+      </div>
+    </Tooltip>
+  );
+}
+
+type Sampled = { value: number; workflow?: number };
 
 /**
  * The settings a quick tweak reaches for, always in view above the recipe's
- * sections as a row of labelled cells, each changed where it shows: steps
- * and CFG step with - / +, size opens the size list, the seed its control
- * (random, or a fixed one typed or rolled). The Settings section keeps the
- * rest.
+ * sections as labelled cells, each changed where it shows. Above, what runs
+ * and how much: the checkpoint, the image count and images per request.
+ * Below, the image itself: size (its list), steps and CFG (- / +, a dot
+ * when off the workflow's own, which puts it back) and the seed (its
+ * control dropped down, with the active output's seed a click away). The
+ * Settings section keeps sampler, scheduler and the batch name.
  */
-export function ConversationQuick({ size, onSize, steps, cfg, onSampling, seed, onSeed }: {
-  /** Absent: the workflow fixes it. */
-  size?: Size;
-  onSize: (s: Size) => void;
-  steps?: number;
-  cfg?: number;
-  onSampling: (key: "steps" | "cfg", n: number) => void;
+export function ConversationQuick({ checkpoint, count, perRequest, size, steps, cfg, onSampling, seed, onSeed, imageSeed }: {
+  /** `options` absent: the workflow sets it (`value` shown, if known). */
+  checkpoint: { value: string | null; options?: readonly string[]; onChange: (v: string) => void };
+  count: { label: string; value: number; onChange: (n: number) => void };
+  /** Absent: the workflow makes one image a request. */
+  perRequest?: { value: number; onChange: (n: number) => void };
+  /** `onChange` absent: the workflow sets it. */
+  size: { value?: Size; fixed?: string | null; onChange?: (s: Size) => void };
+  steps?: Sampled;
+  cfg?: Sampled;
+  /** `value` undefined: back to the workflow's. */
+  onSampling: (key: "steps" | "cfg", n: number | undefined) => void;
   seed: SeedValue;
   onSeed: (s: SeedValue) => void;
+  imageSeed?: ImageSeed;
 }) {
   const fixed = seed.mode === "fixed" && seed.value != null;
   const [seedOpen, setSeedOpen] = useState(false);
   const seedRef = useRef<HTMLDivElement>(null);
-  const row = useRef<HTMLDivElement>(null);
+  const group = useRef<HTMLDivElement>(null);
   const seedDismiss = useDismiss(seedRef, () => setSeedOpen(false), seedOpen);
-  const stepper = (key: "steps" | "cfg", label: string, icon: ReactNode, value: number, step: number, range: readonly [number, number]) => (
-    <div className="flex-none" key={key}>
-      <div className={CELL}>
-        <Label icon={icon}>{label}</Label>
-        <div className="mt-0.5 flex items-center text-sm">
-          <NumberStepper label={label} bare value={value} onChange={(n) => onSampling(key, n)} step={step} min={range[0]} max={range[1]} />
-        </div>
-      </div>
-    </div>
-  );
+  const reset = (key: "steps" | "cfg", s: Sampled) =>
+    s.workflow != null && s.value !== s.workflow ? { to: s.workflow, run: () => onSampling(key, undefined) } : undefined;
+  const ckpt = checkpoint.value ? stemOf(checkpoint.value) : null;
   return (
-    <div ref={row} aria-label="Quick settings" role="group" className="flex gap-1 px-0.5 pb-1.5 pt-0.5">
-      {size && (
-        <SizePicker value={size} onChange={onSize} className="flex-none"
-          trigger={(on) => (
-            <span className={cn(CELL, "block w-full text-left", on && "bg-raised/70")}>
-              <Label icon={<ShapeIcon width={size.width} height={size.height} size={12} />}>Size</Label>
-              <span className={VALUE}>{size.width}×{size.height}</span>
-            </span>
-          )} />
-      )}
-      {steps != null && stepper("steps", "Steps", <Layers size={12} />, steps, 1, STEPS_RANGE)}
-      {cfg != null && stepper("cfg", "CFG", <Gauge size={12} />, cfg, 0.5, CFG_RANGE)}
-      <div ref={seedRef} onKeyDown={seedDismiss.onKeyDown} className="relative min-w-0 flex-1">
-        <button type="button" aria-label="Seed" aria-haspopup="dialog" aria-expanded={seedOpen} onClick={() => setSeedOpen((o) => !o)}
-          className={cn(CELL, "block w-full text-left", seedOpen && "bg-raised/70")}>
-          <Label icon={fixed ? <Pin size={12} /> : <Dices size={12} />}>Seed</Label>
-          <span className={VALUE}>{fixed ? seed.value : "Random"}</span>
-        </button>
-        {seedOpen && <SeedDrop seed={seed} onSeed={onSeed} bounds={row} />}
+    <div ref={group} aria-label="Quick settings" role="group" className="space-y-1 px-0.5 pb-1.5 pt-0.5">
+      <div className="flex gap-1">
+        {checkpoint.options ? (
+          <Picker aria-label="Checkpoint" value={checkpoint.value ?? ""} searchable portal fill className="min-w-0 flex-1"
+            options={checkpoint.options.map((n) => ({ value: n, label: stemOf(n), detail: n.includes("/") ? n : undefined }))}
+            onChange={checkpoint.onChange}
+            trigger={({ open }) => (
+              <span className={cn(CELL, "block w-full text-left", open && "bg-raised/70")}>
+                <Label icon={<Box size={12} />}>Checkpoint</Label>
+                <span className={cn(VALUE, !ckpt && "text-faint")}>{ckpt ?? "Choose a checkpoint"}</span>
+              </span>
+            )} />
+        ) : <FixedCell label="Checkpoint" icon={<Box size={12} />} value={ckpt ?? "In the workflow"} grow />}
+        <StepperCell label={count.label} icon={<Images size={12} />} value={count.value} onChange={count.onChange} step={1} range={[1, 500]} />
+        {perRequest && (
+          <StepperCell label="Per request" icon={<SquareStack size={12} />} value={perRequest.value} onChange={perRequest.onChange} step={1} range={[1, PER_REQUEST_MAX]} />
+        )}
+      </div>
+      <div className="flex gap-1">
+        {size.value && size.onChange ? (
+          <SizePicker value={size.value} onChange={size.onChange} className="flex-none"
+            trigger={(on) => (
+              <span className={cn(CELL, "block w-full text-left", on && "bg-raised/70")}>
+                <Label icon={<ShapeIcon width={size.value!.width} height={size.value!.height} size={12} />}>Size</Label>
+                <span className={VALUE}>{size.value!.width}×{size.value!.height}</span>
+              </span>
+            )} />
+        ) : size.fixed ? <FixedCell label="Size" icon={<ShapeIcon width={1} height={1} size={12} />} value={size.fixed.replace(/\s/g, "")} /> : null}
+        {steps && (
+          <StepperCell label="Steps" icon={<Layers size={12} />} value={steps.value} onChange={(n) => onSampling("steps", n)}
+            step={1} range={STEPS_RANGE} reset={reset("steps", steps)} />
+        )}
+        {cfg && (
+          <StepperCell label="CFG" icon={<Gauge size={12} />} value={cfg.value} onChange={(n) => onSampling("cfg", n)}
+            step={0.5} range={CFG_RANGE} reset={reset("cfg", cfg)} />
+        )}
+        <div ref={seedRef} onKeyDown={seedDismiss.onKeyDown} className="relative min-w-0 flex-1">
+          <button type="button" aria-label="Seed" aria-haspopup="dialog" aria-expanded={seedOpen} onClick={() => setSeedOpen((o) => !o)}
+            className={cn(CELL, "block w-full text-left", seedOpen && "bg-raised/70")}>
+            <Label icon={fixed ? <Pin size={12} /> : <Dices size={12} />}>Seed</Label>
+            <span className={VALUE}>{fixed ? seed.value : "Random"}</span>
+          </button>
+          {seedOpen && <SeedDrop seed={seed} onSeed={onSeed} image={imageSeed} close={() => setSeedOpen(false)} bounds={group} />}
+        </div>
       </div>
     </div>
   );

@@ -164,6 +164,14 @@ test("Conversation's quick row, an empty negative said on its tile, no part call
   const before = Number(await steps.inputValue());
   await quick.getByRole("button", { name: "More Steps" }).click();
   await expect(steps).toHaveValue(String(before + 1));
+  // Off the workflow's own: a dot that puts it back.
+  await quick.getByRole("button", { name: "Reset Steps" }).click();
+  await expect(steps).toHaveValue(String(before));
+  await expect(quick.getByRole("button", { name: "Reset Steps" })).toHaveCount(0);
+  // The image count is set here, and Queue says it.
+  const images = Number(await quick.getByLabel("Images", { exact: true }).inputValue());
+  await quick.getByRole("button", { name: "More Images" }).click();
+  await expect(page.getByRole("button", { name: "Queue" })).toHaveText(`Queue ×${images + 1}`);
   // The seed's control drops down from its cell.
   await quick.getByRole("button", { name: "Seed", exact: true }).click();
   await quick.getByRole("button", { name: "Fixed" }).click();
