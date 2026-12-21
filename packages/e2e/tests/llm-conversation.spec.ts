@@ -221,3 +221,40 @@ test("Phone Conversation scrolls settings away and keeps the draft across views"
   await page.getByRole("button", { name: "Chat", exact: true }).click();
   await expect(message).toHaveValue("Try another pose");
 });
+
+test("Phone recipe fits a narrow viewport with a long conversation name", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/generate?mode=conversation");
+  await page.getByRole("button", { name: "Rename conversation" }).click();
+  const name = page.getByLabel("Conversation name");
+  await name.fill("A long conversation about a garden in the mountains");
+  await name.press("Enter");
+  const toggle = page.getByRole("button", { name: "Recipe", exact: true });
+  await toggle.click();
+  const { recipe } = conversation(page);
+  await expect(recipe).toBeVisible();
+  await expect(toggle).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(await recipe.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
+test("Phone swipes between Chat and Recipe", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 720 });
+  await page.goto("/generate?mode=conversation");
+  const { message, recipe } = conversation(page);
+  await expect(message).toBeVisible();
+  const client = await page.context().newCDPSession(page);
+  const swipe = async (x: number, dx: number, dy = 0) => {
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: 360 }] });
+    for (let i = 1; i <= 5; i++) {
+      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * i / 5, y: 360 + dy * i / 5 }] });
+    }
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await swipe(280, -80, 140);
+  await expect(message).toBeVisible();
+  await swipe(280, -180);
+  await expect(recipe).toBeVisible();
+  await swipe(80, 180);
+  await expect(message).toBeVisible();
+});

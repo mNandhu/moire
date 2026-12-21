@@ -53,6 +53,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const [showRecipe, setShowRecipe] = useState(true);
   const phone = useMediaQuery("(max-width: 767px)");
   const [phoneView, setPhoneView] = useState<"chat" | "recipe">("chat");
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const phoneRecipe = phone && phoneView === "recipe";
   const { threads, thread, updateThread, switchThread, removeThread, storage } = useThreads(form, visible);
   const { text, locks, turns, pending } = thread;
@@ -288,20 +289,43 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     <div className="ml-auto flex shrink-0 rounded-xl border border-line bg-surface p-0.5" role="group" aria-label="View">
       {(["chat", "recipe"] as const).map(v => (
         <Button key={v} size="sm" variant="ghost" active={phoneView === v} aria-pressed={phoneView === v} onClick={() => setPhoneView(v)}>
-          {v === "recipe" && thumb && <img src={thumb} alt="" className="-my-1 h-6 w-6 rounded object-cover" />}
+          {v === "recipe" && thumb && <img src={thumb} alt="" className="-my-1 hidden h-6 w-6 rounded object-cover min-[380px]:block" />}
           {v === "chat" ? "Chat" : "Recipe"}
         </Button>
       ))}
     </div>
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col text-sm">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col text-sm"
+      onTouchStart={event => {
+        swipe.current = null;
+        if (!phone || event.touches.length !== 1) return;
+        const target = event.target as Element;
+        if (!event.currentTarget.contains(target) || target.closest("input, textarea, select, [contenteditable], [role=slider], dialog")) return;
+        // Leave horizontal carousels and strips to their own touch handling.
+        for (let el: Element | null = target; el && el !== event.currentTarget; el = el.parentElement) {
+          if (el.scrollWidth > el.clientWidth && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
+        }
+        const touch = event.touches[0];
+        swipe.current = { x: touch.clientX, y: touch.clientY };
+      }}
+      onTouchCancel={() => { swipe.current = null; }}
+      onTouchEnd={event => {
+        const start = swipe.current;
+        swipe.current = null;
+        if (!phone || !start || event.touches.length) return;
+        const touch = event.changedTouches[0];
+        const dx = touch.clientX - start.x;
+        if (Math.abs(dx) >= 60 && Math.abs(dx) > 2 * Math.abs(touch.clientY - start.y)) {
+          setPhoneView(dx < 0 ? "recipe" : "chat");
+        }
+      }}>
       <div className="flex min-h-0 flex-1 flex-col gap-1 pt-3 md:flex-row">
         <ConversationThreads threads={threads} busy={busy} open={switchTo} start={newConversation}
           rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
-        <section className={cn("mx-auto flex min-w-0 max-w-3xl flex-col px-3 pb-4 md:h-auto md:flex-1",
-          phoneRecipe ? "h-auto" : "h-[calc(100dvh-7.5rem)] w-full")}>
-          <div className="flex items-center gap-2 pb-2">
+        <section className={cn("mx-auto flex w-full min-w-0 max-w-3xl flex-col px-3 pb-4 md:h-auto md:flex-1",
+          phoneRecipe ? "h-auto" : "h-[calc(100dvh-7.5rem)]")}>
+          <div className="flex items-center gap-2 pb-2 max-sm:gap-1">
             {threads.length > 1 && <ConversationThreadPicker threads={threads} busy={busy} open={switchTo} />}
             <InlineRename className="min-w-0" textClassName="truncate font-semibold" label="conversation" value={thread.name}
               onCommit={name => { if (name) update({ name }); }} />
