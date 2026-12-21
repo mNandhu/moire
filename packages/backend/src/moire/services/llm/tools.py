@@ -17,6 +17,7 @@ the filtered one.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -145,13 +146,17 @@ class Session:
     found: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     async def call(self, name: str, args: dict[str, Any]) -> Any:
-        entry: dict[str, Any] = {"name": name, "args": args}
+        # The same call again (a small model looping) isn't run or shown:
+        # its answer is above.
+        key = (name, json.dumps(args, sort_keys=True, default=str))
+        if any(c["key"] == key for c in self.calls):
+            return {"error": "You already made this call; its result is above."}
+        entry: dict[str, Any] = {"name": name, "args": args, "key": key}
         self.calls.append(entry)
-        did = described(name, args)
-        progress.started(did)
-        result = await self._call(name, args)
-        entry["result"] = outcome(name, result)
-        progress.done(did, entry["result"])
+        entry["result"] = "Failed"
+        with progress.lookup(described(name, args)) as step:
+            result = await self._call(name, args)
+            entry["result"] = step.got = outcome(name, result)
         return result
 
     async def _call(self, name: str, args: dict[str, Any]) -> Any:

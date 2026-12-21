@@ -31,15 +31,44 @@ def test_edit_only_accepts_unambiguous_grounded_changes():
 
 
 def test_swap_resolves_library_name_without_reordering_other_slots():
-    from moire.services.llm.writer import resolve_swaps
+    from moire.services.llm.writer import resolve_cast
 
     rows = [{"tag": "hestia_(danmachi)", "aliases": []}]
     original = ["other", "nahida_(genshin_impact)"]
-    assert resolve_swaps(original, [{"slot": 2, "name": "Hestia"}], rows) == [
+    assert resolve_cast(original, [{"slot": 2, "name": "Hestia"}], rows) == [
         "other",
         "hestia_(danmachi)",
     ]
     assert original[1] == "nahida_(genshin_impact)"
+
+
+def test_cast_changes_add_remove_and_add_a_second():
+    import pytest
+
+    from moire.services.llm import client
+    from moire.services.llm.writer import resolve_cast
+
+    rows = [
+        {"tag": "alice_(series)", "aliases": [], "name": "Alice"},
+        {"tag": "bob_(series)", "aliases": ["bobby"], "name": None},
+    ]
+    # To an empty cast, beside one already there, and once only.
+    assert resolve_cast([], [{"slot": 0, "name": "Alice"}], rows) == ["alice_(series)"]
+    assert resolve_cast(["bob_(series)"], [{"slot": 2, "name": "alice"}], rows) == [
+        "bob_(series)",
+        "alice_(series)",
+    ]
+    assert resolve_cast(["bob_(series)"], [{"slot": 0, "name": "bobby"}], rows) == [
+        "bob_(series)"
+    ]
+    # Removed by an empty name; the others keep their order.
+    assert resolve_cast(
+        ["x", "bob_(series)", "y"], [{"slot": 1, "name": ""}], rows
+    ) == ["bob_(series)", "y"]
+    with pytest.raises(client.LlmError):
+        resolve_cast([], [{"slot": 1, "name": ""}], rows)
+    with pytest.raises(client.LlmError):
+        resolve_cast(["x"], [{"slot": 0, "name": "nobody"}], rows)
 
 
 def test_bundled_additions_keep_source_and_filter_each_tag():
@@ -279,3 +308,86 @@ async def test_an_edit_is_told_what_the_prompt_leaves_unsaid(monkeypatch):
     said = chat.await_args_list[0].args[1][1]["content"]
     assert "pose & action, framing, background, lighting" in said
     assert "library" in said
+
+
+async def test_a_refinement_of_an_open_suggestion_skips_the_facet_shortcut(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from moire.services.llm import creative
+
+    chat = AsyncMock(return_value={"changes": [], "reply": "Sitting, then."})
+    writer = _setup(monkeypatch, chat)
+    shortcut = AsyncMock(return_value=[{"changes": [], "characters": []}])
+    monkeypatch.setattr(writer, "alternatives", shortcut)
+    monkeypatch.setattr(creative, "place", lambda t, *_: {"section": "other"})
+    await writer.edit(
+        "another pose", "hat", ["hat"], "", 1, [], chat=True, open_suggestion=True
+    )
+    shortcut.assert_not_awaited()
+    assert chat.await_args.kwargs["name"] == "edit_prompt"
+    await writer.edit("another pose", "hat", ["hat"], "", 1, [], chat=True)
+    shortcut.assert_awaited_once()
+
+
+async def test_setting_ideas_only_when_the_request_asks_for_scene_content(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    chat = AsyncMock(return_value={"changes": [], "reply": "ok"})
+    writer = _setup(monkeypatch, chat)
+    g = await writer.grounding()
+    g.section.side_effect = lambda t: "other"
+    monkeypatch.setattr(writer, "sparks", lambda _g: ["library"])
+
+    await writer.edit(
+        "why did the eyes turn red?", "1girl", ["1girl"], "", 1, [], chat=True
+    )
+    said = chat.await_args_list[0].args[1][1]["content"]
+    assert "background" in said  # the missing parts are still said
+    assert "library" not in said and writer.BUILD not in said
+
+    chat.reset_mock()
+    await writer.edit("put her somewhere", "1girl", ["1girl"], "", 1, [], chat=True)
+    said = chat.await_args_list[0].args[1][1]["content"]
+    assert "library" in said and writer.BUILD in said
+
+
+async def test_fewer_options_than_asked_say_so(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from moire.services.llm import client
+
+    add = {"before": "", "after": "rain"}
+    chat = AsyncMock(
+        side_effect=[
+            {"changes": [add], "reply": "Rain."},
+            client.LlmError("boom"),
+            client.LlmError("boom"),
+        ]
+    )
+    writer = _setup(monkeypatch, chat)
+    out = await writer.edit("add rain", "hat", ["hat"], "", 3, [], chat=True)
+    assert len(out["variants"]) == 1 and out["failed"] == 2
+    assert out["variants"][0]["calls"][-1]["did"] == "Only 1 of 3 options came back"
+
+    chat = AsyncMock(return_value={"changes": [add]})
+    _setup(monkeypatch, chat)
+    out = await writer.edit("add rain", "hat", ["hat"], "", 2, [])
+    assert "failed" not in out and len(out["variants"]) == 2
+
+
+async def test_a_cast_change_adds_a_character_to_an_empty_cast(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    chat = AsyncMock(
+        return_value={"changes": [], "cast_changes": [{"slot": 0, "name": "Alice"}]}
+    )
+    writer = _setup(monkeypatch, chat)
+    rows = [{"tag": "alice_(series)", "aliases": [], "name": "Alice"}]
+    monkeypatch.setattr(writer.pages, "listing", AsyncMock(return_value=rows))
+    out = await writer.edit("add alice", "hat", ["hat"], "", 1, [])
+    assert out["variants"][0]["characters"] == ["alice_(series)"]
+    assert chat.await_count == 1  # an answer about the cast looks no tag up

@@ -85,6 +85,22 @@ def open_request(text: str) -> bool:
     return bool(open_facet(text) or _FRESH.search(text))
 
 
+# A request for scene content ("build it out", "put her somewhere", "add a
+# background"), not a question about one detail ("why are the eyes red?").
+_SCENE = re.compile(
+    r"\b(?:build|flesh|fill|round)\s+(?:\w+\s+){0,2}?out\b"
+    r"|\b(?:scene|setting|background|backdrop|bg|location|place|somewhere"
+    r"|environment|surroundings)\b",
+    re.I,
+)
+
+
+def scene_request(text: str) -> bool:
+    """Whether ``text`` asks for scene content: such an edit, on a prompt
+    with no setting, may be offered random settings."""
+    return bool(_SCENE.search(text))
+
+
 async def alternatives(
     cfg: client.LlmConfig,
     g: Grounding,

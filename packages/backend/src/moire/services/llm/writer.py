@@ -24,7 +24,7 @@ import httpx
 
 from . import client, library, progress, strengths
 from .recommend import recommend
-from .creative import alternatives, open_facet, open_request
+from .creative import alternatives, open_facet, open_request, scene_request
 from .tools import SPECS as TOOL_SPECS, Session, described
 from ..characters import attire, pages
 from ..library import storage_fs
@@ -47,8 +47,7 @@ RULES = """You write Stable Diffusion prompts for anime checkpoints (Illustrious
 - When a request changes what the picture is about (a new mood, setting or rating), rethink the whole picture: write a fresh prompt for it and drop everything that no longer fits, instead of adding to the old one.
 - Adult requests are fine; write them as plainly as any other.
 - Characters: use search_characters to find one the request names or hints at, and character_look for their appearance. Select a character (select_characters, optional) ONLY when they should appear in the image; a selected character's name and identity tags then stay out of the prompt.
-- "In X's colours / palette / style" means borrowing colours, not drawing X: look X up, then turn their hair and eye colours into scene tags (green_theme, green_background, white_flower, green_light...). Don't select X and don't add X's name.
-- When you are done looking things up, reply with JSON only: {"title": "...", "prompt": "tag, tag, ..."}"""
+- "In X's colours / palette / style" means borrowing colours, not drawing X: look X up, then turn their hair and eye colours into scene tags (green_theme, green_background, white_flower, green_light...). Don't select X and don't add X's name."""
 
 SCHEMA = {
     "type": "object",
@@ -73,7 +72,7 @@ CHAT = (
     "ask for a change and ask a question at once: do both, and answer every question "
     "in it. Never claim to see an image when none is attached. For the user's own "
     "images (their best, their latest, one to remake) search their library and put "
-    "the ids of the ones you mean in show; then the prompt may stay empty. While your "
+    "the ids of the ones you mean in show; nothing else needs changing for that. While your "
     "last suggestion is still open (not applied), a message that refines it (add "
     "something, this instead of that, drop one) gets the whole suggestion as it now "
     "stands: its changes that still fit plus the new ones, changed or dropped as asked, "
@@ -90,6 +89,14 @@ CHAT_SCHEMA = {
     },
 }
 CHAT_HINT = '{"reply": "...", "title": "...", "prompt": "tag, tag, ... (empty to just answer)", "show": ["image id", ...]}'
+
+
+def _output(chat: bool) -> str:
+    """The write path's answer, once, for its mode: the model answers in
+    text after its tool calls, so the shape is in the system prompt."""
+    return "When you are done looking things up, reply with JSON only: " + (
+        CHAT_HINT if chat else HINT
+    )
 
 
 def _calls(items) -> list[dict[str, str]]:
@@ -659,21 +666,22 @@ async def write(
         raise client.NotSetUp()
     g = await grounding()
     cap = await client.probe(cfg)
-    taste = _taste(g)
-    system = RULES + ("\n\n" + profile_text(taste) if use_taste else "")
-    if chat:
-        system += "\n\n" + CHAT + " Your JSON then also has reply: " + CHAT_HINT
+    # What stays across turns first, so a provider can reuse the prefix:
+    # the rules and the chat, the answer's shape, then taste (a setting)
+    # and the checkpoint's note.
+    system = "\n\n".join([RULES, *([CHAT] if chat else []), _output(chat)])
+    if use_taste:
+        system += "\n\n" + profile_text(_taste(g))
     note, render = await checkpoint_note(checkpoint)
     if note:
         system += "\n\n" + note
     picked = list(characters or [])
     weights = _weights(current or "")
+    # The same in the message: the history, the recipe, the image, then
+    # the request and what is drawn at random for it.
     lines: list[str] = []
     if conversation:
         lines.append(_history(conversation))
-    content: list[dict[str, Any]] = []
-    if reference_id:
-        content.extend(await visual_context(reference_id, cap["vision"]))
     if picked:
         lines.append(
             "Already in the Character slot (they stay, unless the request swaps them): "
@@ -686,29 +694,42 @@ async def write(
         )
     elif current:
         lines.append(f"The prompt as it is now:\n{current}")
-    lines.append(f"Request: {text}")
+    content: list[dict[str, Any]] = []
+    if lines:
+        content.append({"type": "text", "text": "\n\n".join(lines)})
+    if reference_id:
+        content.extend(await visual_context(reference_id, cap["vision"]))
+    asked = [f"Request: {text}"]
     if not current and not reference_id:
         places = sparks(g)
         if places:
-            lines.append(SPARKS + ", ".join(places))
+            asked.append(SPARKS + ", ".join(places))
         look = [] if picked else look_sparks(g)
         if look:
-            lines.append(LOOK_SPARKS + ", ".join(look))
-    content.append({"type": "text", "text": "\n\n".join(lines)})
+            asked.append(LOOK_SPARKS + ", ".join(look))
+    content.append({"type": "text", "text": "\n\n".join(asked)})
     started = time.time()
     n = max(1, min(4, variants))
     temps = [0.7] if n == 1 else [0.9] * n
     results = await _some(
         [
-            _one(cfg, g, system, content, t, picked, render, weights, chat, text)
-            for t in temps
+            _drafted(
+                i, _one(cfg, g, system, content, t, picked, render, weights, chat, text)
+            )
+            for i, t in enumerate(temps)
         ]
     )
     return {
         "model": cap["model"],
         "secs": round(time.time() - started, 1),
-        "variants": results,
+        **_short(results, n, chat),
     }
+
+
+async def _drafted(index: int, call):
+    """``call`` as draft ``index`` (0-based): its lookups say which."""
+    progress.draft(index)
+    return await call
 
 
 async def _some(calls: list) -> list:
@@ -717,15 +738,30 @@ async def _some(calls: list) -> list:
     return _kept(await asyncio.gather(*calls, return_exceptions=True))
 
 
-async def _proposals(run, n: int) -> list:
+def _short(variants: list[dict[str, Any]], asked: int, chat: bool) -> dict[str, Any]:
+    """The answer's variants, saying how many of the ``asked`` failed
+    (``failed``), and in a chat beside what each looked up."""
+    failed = asked - len(variants)
+    if failed <= 0:
+        return {"variants": variants}
+    if chat:
+        did = f"Only {len(variants)} of {asked} options came back"
+        for v in variants:
+            v["calls"] = [*v.get("calls", []), {"did": did, "got": ""}]
+    return {"variants": variants, "failed": failed}
+
+
+async def _proposals(run, n: int) -> tuple[list, int]:
     """``n`` edit proposals, the first on its own: one that asks for a
     character slot is the answer (the recommender ranks the picks), which
-    the others would only repeat."""
-    (head,) = await asyncio.gather(run(), return_exceptions=True)
+    the others would only repeat. With how many were asked for."""
+    (head,) = await asyncio.gather(_drafted(0, run()), return_exceptions=True)
     if n == 1 or (isinstance(head, dict) and "slot" in head):
-        return _kept([head])
-    rest = await asyncio.gather(*(run() for _ in range(n - 1)), return_exceptions=True)
-    return _kept([head, *rest])
+        return _kept([head]), 1
+    rest = await asyncio.gather(
+        *(_drafted(i, run()) for i in range(1, n)), return_exceptions=True
+    )
+    return _kept([head, *rest]), n
 
 
 def _kept(got: list) -> list:
@@ -830,7 +866,7 @@ EDIT_SCHEMA = {
         "reason": {"type": "string"},
         "negative_add": {"type": "array", "items": {"type": "string"}},
         "recommend_slot": {"type": "integer"},
-        "swaps": {
+        "cast_changes": {
             "type": "array",
             "items": {
                 "type": "object",
@@ -842,7 +878,7 @@ EDIT_SCHEMA = {
     },
     "required": [
         "changes",
-        "swaps",
+        "cast_changes",
         "recommend_slot",
         "search",
         "reason",
@@ -852,55 +888,85 @@ EDIT_SCHEMA = {
 }
 
 
+#: The standing edit rules: priorities, the operations (one per answer
+#: field), grounding. What only some requests need (an attached image, a
+#: scene to build, a lookup's results) is said beside the request.
 EDIT_RULES = (
-    "If asked to suggest, choose or find a better character for the scene, set recommend_slot "
-    "to the 1-based slot to replace (1 for an empty cast or unspecified slot). Leave swaps empty "
-    "and changes empty unless the user also explicitly requests scene edits. For all other requests "
-    "including a named replacement, set recommend_slot to 0. "
-    "Open-ended creative requests grant you freedom to choose a concrete alternative. "
-    "If asked to change an aspect without a destination, select a different one and replace "
-    "conflicting tags. Keep all unrelated details. "
-    "A complaint about a result or a misunderstood tag is a request to diagnose and fix it. "
-    "For complaints fill search with the problematic tag and related concrete garment, shape, object or "
-    "attribute words to look up. Compare the attached image with the intent when available. "
-    "Never claim to see an image without one. Explain likely ambiguity and the proposed solution in "
-    "reason (one short sentence, state assumptions). Replace ambiguous tags with familiar visual components. "
-    "Use negative_add only for specific unwanted elements that are visible or explicitly described. "
-    "When an unintended literal symbol is visible, suggest that symbol in negative_add. Do not negate the intended subject. "
-    "When the complaint is about something a read-only layer already asks for (a hair colour the Character layer sets came out wrong), "
-    "put the wrong result in negative_add (red_hair) and say so in reason. For straightforward edits leave search and reason empty. "
-    "Make only the requested changes to the editable anime prompt. Return a minimal list of changes. "
-    "A request to build out the scene (or parts of it) is not minimal: first picture one image "
-    "that suits the character and the request, a place and a moment where what they do, the shot "
-    "and the light follow from each other, then write the tags that show that picture. A part the "
-    "picture doesn't need stays empty; never add a tag only because a part has none. "
-    "Check each part of a multi-part request against your proposed edits. BG means background. "
-    "For an open-ended background change, choose a concrete setting consistent with the scene "
-    "and replace conflicting editable background tags. If any part cannot be addressed, "
-    "name it and briefly explain why in reason. "
-    "Each before is one exact editable tag, or empty for an addition. Each after is one real lowercase "
-    "Danbooru tag with underscores, or empty for removal. Use a single replacement for a swap. For additions use a separate change with empty before for each new tag. "
-    "Omit unchanged tags. For an explicit character replacement use swaps only for the character: "
-    "give the selected slot number and the new name as written by the user. With one selected character, "
-    "'change to NAME' replaces slot 1. Never put character names in changes. Do not change identity or "
-    "outfit tags to simulate a swap. Style references are not swaps. Use empty arrays for no changes."
+    "You edit a Stable Diffusion prompt of Danbooru tags for anime checkpoints.\n"
+    "Priorities: do what the request asks, every part of it; keep everything else. "
+    "Read-only layers and locked tags stay as they are.\n"
+    "Answer fields (empty when unused):\n"
+    "- changes: before is one exact editable tag, or empty to add; after is one real "
+    "Danbooru tag, lowercase with underscores, or empty to remove. A swap is one "
+    "change; each added tag is its own change; leave unchanged tags out.\n"
+    "- negative_add: tags for specific unwanted things that showed up or were named, "
+    "never the intended subject. When something a read-only layer asks for came out "
+    "wrong (the Character layer's hair came out red), the wrong result goes here (red_hair).\n"
+    "- cast_changes: named characters only. {slot, name} puts the name, as the user "
+    "wrote it, in that 1-based slot (with one character, 'change to NAME' is slot 1); "
+    "slot 0 adds one; an empty name removes the slot. A style or colour reference is "
+    "no cast change.\n"
+    "- recommend_slot: when asked to suggest, choose or find a character, the 1-based "
+    "slot to fill (1 for an empty cast); changes and cast_changes then stay empty unless "
+    "scene edits are asked too. 0 otherwise, a named character included.\n"
+    "- search: words to look up when unsure of a tag (a complaint about a result, a "
+    "misread tag): the problem tag and concrete garment, shape or object words.\n"
+    "- reason: one short sentence, assumptions stated: for a complaint, the likely "
+    "cause and the fix; for a part you can't do, which and why. Empty for a plain edit.\n"
+    "Requests: a specific change is minimal. An open one (a different pose, a new "
+    "background) picks one concrete option that suits the scene and replaces the tags "
+    "it conflicts with. A complaint is a request to diagnose and fix it, with familiar "
+    "visual tags in place of ambiguous ones. BG means background.\n"
+    "Grounding: only real Danbooru tags. Character names never go in changes, and "
+    "identity or outfit tags never change to fake a cast change. Speak of an image "
+    "only when one is attached."
+)
+#: Beside a request to build out the scene (or parts of it).
+BUILD = (
+    "Building out the scene is not a minimal edit: first picture one image that suits "
+    "the character and the request, a place and a moment where what they do, the shot "
+    "and the light follow from each other, then write the tags that show it. A part "
+    "the picture doesn't need stays empty; never add a tag only because a part has none."
+)
+#: Beside a request with an image attached.
+COMPARE = (
+    "Compare the attached image with the request. A literal symbol that shows but "
+    "wasn't meant goes in negative_add."
 )
 #: The edit path has no tools: a library search is asked for in the answer,
-#: run, and its results given back for the final one.
+#: run, and its results given back for the next one.
 EDIT_LIBRARY = (
-    "To search their library, set find_images to the search ({} for none) and leave reply "
-    "empty; it runs and you answer again with what it found. A character, their images or what does well in the library is a "
-    "find_images search (character:name), never search, which only looks up tag names. "
-    "Never say you found or show images before a search has run. Leave find_images out otherwise."
+    "To search their library, set find_images to the search and leave reply empty: it "
+    "runs and you answer again with what it found. find_images is {} when you don't "
+    "search. A character, their images or what does well in the library is a "
+    "find_images search (character:name); search only looks up tag names. Never say "
+    "you found or show images before a search has run."
 )
-#: After a library search: what the model does with what came back.
+#: After a library search: what came back and what to do with it.
 LIBRARY_FOLLOW = (
-    "Library search results: {result}. Now the final answer: no find_images, the ids you "
-    "mean in show, and say in reply what you found. Asked what works or scores best, read "
-    "patterns: name the concrete things their top-rated images show more often (a setting, "
-    "a pose, an outfit, framing) and less often, then suggest one scene built on them, as "
-    "changes when there is a prompt to change. Say so when too few are rated to tell."
+    "Library search results: {result}. Put the ids you mean in show and say in reply "
+    "what you found. Asked what works or scores best, read patterns: name the concrete "
+    "things their top-rated images show more often (a setting, a pose, an outfit, "
+    "framing) and less often, then suggest one scene built on them, as changes when "
+    "there is a prompt to change. Say so when too few are rated to tell."
 )
+LIBRARY_FAILED = (
+    "Library search failed: {error}. Fix the query and set find_images again, or "
+    "answer without it."
+)
+#: After a tag lookup.
+LOOKUP_FOLLOW = (
+    "Existing tags and their local post counts: {counts}. "
+    "Rare or unlisted does not mean nonexistent. "
+    "Local tag lookup (post counts, not model guarantees): {lookup}. "
+    "Now propose a concrete fix using these tags. Prefer widely used components over "
+    "obscure compounds. Preserve the core object or garment when replacing a compound "
+    "with a modifier. Keep unrelated tags. Explain the fix or what needs clarification "
+    "in reason{also}."
+)
+REPEATED = "You already ran that {what}; its results are above."
+#: Tool rounds (library searches and tag lookups) one edit answer may take.
+ROUNDS = 3
 #: A term in the gallery's query language ("character:hu_tao_(genshin_impact)").
 _LIBRARY_TERM = re.compile(r"^[a-z-]+:\S")
 
@@ -931,7 +997,7 @@ CHAT_EDIT_SCHEMA = {
     "required": ["find_images", "reply", *EDIT_SCHEMA["required"]],
 }
 EDIT_HINT = (
-    '"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}],'
+    '"changes":[{"before":"...","after":"..."}],"cast_changes":[{"slot":1,"name":"..."}],'
     '"recommend_slot":0,"search":[],"negative_add":[],"reason":""}'
 )
 
@@ -956,32 +1022,28 @@ def missing_parts(g: Grounding, tags: list[str], layers: str) -> list[str]:
 
 
 def _edit_messages(
-    text: str,
-    current: str,
-    tags: list[str],
-    layers: str,
-    characters: list[str],
-    negative_tags: list[str],
-    conversation: str,
+    recipe: str,
+    asked: list[str],
+    visual: list[dict[str, Any]],
     note: str,
     chat: bool,
 ) -> list[dict[str, Any]]:
-    """The system rules and the request, for an edit's first answer."""
-    slots = dict(enumerate(characters, 1))
-    system = (
-        EDIT_RULES
-        + ("\n\n" + CHAT + " " + EDIT_LIBRARY if chat else "")
-        + ("\n\n" + note if note else "")
+    """The system rules and the request, for an edit's first answer. In the
+    message what changes least comes first (a provider reuses the prefix):
+    the history and recipe, then the attached image, then the request and
+    its notes (``asked``)."""
+    system = "\n\n".join(
+        [EDIT_RULES, *([CHAT, EDIT_LIBRARY] if chat else []), *([note] if note else [])]
+    )
+    request = "\n".join(asked)
+    content: str | list[dict[str, Any]] = (
+        [{"type": "text", "text": recipe}, *visual, {"type": "text", "text": request}]
+        if visual
+        else recipe + "\n" + request
     )
     return [
         {"role": "system", "content": system},
-        {
-            "role": "user",
-            "content": (
-                (_history(conversation) if conversation else "")
-                + f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\nPrompt: {current}\nEditable tags: {', '.join(tags)}\nExisting negative tags: {negative_tags}\nRequest: {text}"
-            ),
-        },
+        {"role": "user", "content": content},
     ]
 
 
@@ -1020,40 +1082,148 @@ class _Edit:
         )
 
     async def proposal(self) -> dict[str, Any]:
-        """One proposal: the first answer, a library round and a lookup
-        round when it asks for them, then the checked result."""
-        out = await self.ask(self.messages)
-        out, found, calls = await self.library_round(out)
+        """One proposal: the answer after the library searches and tag
+        lookups it asks for (or a closer look it needs, :meth:`_retry`), in
+        one bounded loop that carries the whole transcript, then the checked
+        result."""
+        msgs = [*self.messages]
+        out = await self.ask(msgs)
+        found: dict[str, Any] = {}
+        calls: list[tuple[str, str]] = []
+        ran: set[str] = set()
+        show = self._show(out, found, [])
+        first: list = []
+        first_negative: list = []
+        closer = looked = False
+        asked = _asked(out)
+        for left in range(ROUNDS, 0, -1):
+            notes: list[str] = []
+            fresh = False
+            wanted = self._library(out)
+            queries = self._queries(out)
+            if not wanted and not queries and not closer and not self._settled(out):
+                queries, first, first_negative = self._retry(out, found)
+                closer = bool(queries)
+            if wanted:
+                key = "find_images " + json.dumps(wanted, sort_keys=True, default=str)
+                if key in ran:
+                    notes.append(REPEATED.format(what="search"))
+                else:
+                    ran.add(key)
+                    notes.append(await self._search(wanted, found, calls))
+                    fresh = True
+            if queries:
+                key = "search " + json.dumps(sorted(map(str, queries)))
+                if key in ran:
+                    notes.append(REPEATED.format(what="lookup"))
+                else:
+                    ran.add(key)
+                    notes.append(await self._look_up(queries, calls))
+                    fresh = looked = True
+            if not notes:
+                break
+            last = left == 1 or not fresh
+            msgs = [
+                *msgs,
+                {"role": "assistant", "content": json.dumps(out)},
+                {"role": "user", "content": "\n\n".join([*notes, self._next(last)])},
+            ]
+            out = await self.ask(msgs)
+            asked = _asked(out)
+            show = self._show(out, found, show)
+            if last:
+                break
+        if first:
+            # What landed before the closer look stays, whatever came after.
+            again = out.get("changes")
+            out["changes"] = [*(again if isinstance(again, list) else []), *first]
+            out["negative_add"] = [*(out.get("negative_add") or []), *first_negative]
         # Found images it didn't point at are shown only for an answer that
         # changes nothing (a search was the answer).
-        shown = _shown(out, found, wrote=bool(_asked(out)))
-        out, asked, looked = await self.lookup_round(out, found, calls)
+        shown = _shown({"show": show}, found, wrote=bool(_asked(out)))
         return await self.finish(out, asked, shown, calls, looked)
 
-    async def library_round(
-        self, out: dict[str, Any]
-    ) -> tuple[dict[str, Any], dict[str, Any], list[tuple[str, str]]]:
-        """The answer after the library search it asks for (a chat only),
-        the images found by id, and the search as the chat shows it."""
-        if not self.chat:
-            return out, {}, []
-        wanted = out.get("find_images") or _library_terms(out)
-        if not isinstance(wanted, dict) or not wanted:
-            return out, {}, []
-        did = library.described(wanted)
-        progress.started(did)
-        result = await library.find_images(wanted)
-        progress.done(did, library.outcome(result))
-        found = {im["id"]: im for im in result.get("images", [])}
-        follow = LIBRARY_FOLLOW.format(result=json.dumps(result))
-        out = await self.ask(
-            [
-                *self.messages,
-                {"role": "assistant", "content": json.dumps(out)},
-                {"role": "user", "content": follow},
-            ]
+    def _settled(self, out: dict[str, Any]) -> bool:
+        """An answer about the cast: no tag to look up."""
+        return bool(out.get("recommend_slot") or out.get("cast_changes"))
+
+    def _show(self, out: dict[str, Any], found: dict[str, Any], before: list) -> list:
+        """The found ids the answer lists in show, else those of an earlier
+        answer (``before``): a last round about tags may leave show out."""
+        ids = out.get("show")
+        ids = (
+            [i for i in ids if isinstance(i, str) and i in found]
+            if isinstance(ids, list)
+            else []
         )
-        return out, found, [(did, library.outcome(result))]
+        return ids or before
+
+    def _library(self, out: dict[str, Any]) -> dict[str, Any] | None:
+        """The library search the answer asks for (a chat only): in
+        find_images, else a query-language term put in search by mistake."""
+        if not self.chat:
+            return None
+        wanted = out.get("find_images")
+        if isinstance(wanted, dict) and any(
+            v not in (None, "") for v in wanted.values()
+        ):
+            return wanted
+        return _library_terms(out)
+
+    def _queries(self, out: dict[str, Any]) -> list[str]:
+        """The tag names the answer asks to look up (none for an answer about
+        the cast; a query-language term is no tag name)."""
+        if self._settled(out):
+            return []
+        return [
+            q.strip()
+            for q in out.get("search") or []
+            if isinstance(q, str) and q.strip() and not _LIBRARY_TERM.match(q.strip())
+        ]
+
+    def _next(self, last: bool) -> str:
+        """What the next answer is: final after the last round, else final
+        unless a search failed or another would help."""
+        none = "find_images {} and search []" if self.chat else "search []"
+        if last:
+            return f"No more searches: now the final answer, with {none}."
+        return f"Now the final answer, with {none}, unless a search failed and a fixed one would help."
+
+    async def _search(
+        self, wanted: dict[str, Any], found: dict[str, Any], calls: list
+    ) -> str:
+        """Run a library search: the images found by id, the call for the
+        chat, and what the model is told."""
+        did = library.described(wanted)
+        with progress.lookup(did) as step:
+            result = await library.find_images(wanted)
+            step.got = library.outcome(result)
+        calls.append((did, step.got))
+        for im in result.get("images", []):
+            found.setdefault(im["id"], im)
+        if result.get("error"):
+            return LIBRARY_FAILED.format(error=result["error"])
+        return LIBRARY_FOLLOW.format(result=json.dumps(result))
+
+    async def _look_up(self, queries: list[str], calls: list) -> str:
+        """Run a local tag lookup: the call for the chat and what the model
+        is told."""
+        g = self.g
+        did = "Looked up tags · " + ", ".join(queries[:8])
+        with progress.lookup(did) as step:
+            lookup = await asyncio.to_thread(tag_options, g, queries)
+            step.got = (
+                ", ".join(re.sub(r" \(\d+\)$", "", x) for x in lookup.split(", ")[:12])
+                if lookup
+                else "Nothing found"
+            )
+        calls.append((did, step.got))
+        counts = {t: g.danbooru.tags[t][1] for t in self.tags if t in g.danbooru.tags}
+        return LOOKUP_FOLLOW.format(
+            counts=counts,
+            lookup=lookup or "no matches",
+            also=" and reply" if self.chat else "",
+        )
 
     def _retry(self, out: dict[str, Any], found: dict[str, Any]):
         """What to look up when the answer asked for no search: for an
@@ -1085,63 +1255,6 @@ class _Edit:
         )
         first = proposed if isinstance(proposed, list) else []
         return queries, first, out.get("negative_add") or []
-
-    async def lookup_round(
-        self, out: dict[str, Any], found: dict[str, Any], calls: list
-    ) -> tuple[dict[str, Any], list, bool]:
-        """The answer after a local tag lookup, when it asks for a search or
-        needs a closer look (:meth:`_retry`), with what that answer itself
-        asked for (:func:`_asked`, before what landed first is added back),
-        and whether a lookup ran."""
-        if out.get("recommend_slot") or out.get("swaps"):
-            return out, _asked(out), False
-        # A query-language term (character:...) is no tag name to look up.
-        queries = [
-            q
-            for q in out.get("search") or []
-            if isinstance(q, str) and not _LIBRARY_TERM.match(q.strip())
-        ]
-        first, first_negative = [], []
-        if not queries:
-            queries, first, first_negative = self._retry(out, found)
-        if not queries:
-            return out, _asked(out), False
-        g = self.g
-        did = "Looked up tags · " + ", ".join(str(q) for q in queries[:8])
-        progress.started(did)
-        lookup = await asyncio.to_thread(tag_options, g, queries)
-        got = (
-            ", ".join(re.sub(r" \(\d+\)$", "", x) for x in lookup.split(", ")[:12])
-            if lookup
-            else "Nothing found"
-        )
-        progress.done(did, got)
-        calls.append((did, got))
-        counts = {t: g.danbooru.tags[t][1] for t in self.tags if t in g.danbooru.tags}
-        follow = (
-            f"Existing tags and their local post counts: {counts}. "
-            "Rare or unlisted does not mean nonexistent. "
-            f"Local tag lookup (post counts, not model guarantees): {lookup or 'no matches'}. "
-            "Now propose a concrete fix using these tags. Prefer widely used components over obscure compounds. Preserve the core object or garment when replacing a compound with a modifier. "
-            "Keep unrelated tags. Return empty search and explain the fix or what needs clarification in reason"
-            + (" and reply." if self.chat else ".")
-        )
-        system, request = self.messages
-        out = await self.ask(
-            [
-                system,
-                {
-                    "role": "user",
-                    "content": client.with_text(request["content"], follow),
-                },
-            ]
-        )
-        asked = _asked(out)
-        if first:
-            again = out.get("changes")
-            out["changes"] = [*(again if isinstance(again, list) else []), *first]
-            out["negative_add"] = [*(out.get("negative_add") or []), *first_negative]
-        return out, asked, True
 
     async def unclashed(
         self, changes: list[dict[str, str]], calls: list
@@ -1194,9 +1307,9 @@ class _Edit:
                 "images": shown,
             }
         cast = self.characters
-        swaps = out.get("swaps")
-        if swaps:
-            cast = resolve_swaps(self.characters, swaps, await pages.listing())
+        ops = out.get("cast_changes")
+        if ops:
+            cast = resolve_cast(self.characters, ops, await pages.listing())
         changes = validated_changes(out.get("changes") or [], tags, g)
         positive = (set(tags) - {c["before"] for c in changes}) | {
             c["after"] for c in changes
@@ -1266,37 +1379,47 @@ async def edit(
     conversation: str = "",
     checkpoint: str | None = None,
     chat: bool = False,
+    open_suggestion: bool = False,
 ) -> dict[str, Any]:
+    """Proposed edits of a prompt. ``open_suggestion``: the conversation's
+    last suggestion is still open and this message refines it, so the whole
+    suggestion comes back (the conversation history has it), never a
+    facet-only shortcut built from the prompt alone."""
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
     g = await grounding()
     negative_tags = negative_tags or []
     note, _ = await checkpoint_note(checkpoint)
-    messages = _edit_messages(
-        text, current, tags, layers, characters, negative_tags, conversation, note, chat
+    slots = dict(enumerate(characters, 1))
+    recipe = (
+        (_history(conversation) if conversation else "")
+        + f"Replaceable Character slots: {slots}\nRead-only layer details:\n{layers}\n"
+        f"Prompt: {current}\nEditable tags: {', '.join(tags)}\n"
+        f"Existing negative tags: {negative_tags}"
     )
+    asked = [f"Request: {text}"]
     missing = missing_parts(g, tags, layers)
     if missing:
-        messages[1]["content"] += (
-            "\nThe prompt doesn't say yet (a note, not a list to fill): "
+        asked.append(
+            "The prompt doesn't say yet (a note, not a list to fill): "
             + ", ".join(SCENE_PARTS[k] for k in missing)
         )
+    visual: list[dict[str, Any]] = []
     if reference_id:
-        parts = await visual_context(reference_id, (await client.probe(cfg))["vision"])
-        messages[1]["content"] = [
-            *parts,
-            {"type": "text", "text": messages[1]["content"]},
-        ]
+        visual = await visual_context(reference_id, (await client.probe(cfg))["vision"])
+        asked.append(COMPARE)
+    messages = _edit_messages(recipe, asked, visual, note, chat)
 
-    facet = open_facet(text)
+    facet = None if open_suggestion else open_facet(text)
     # An open request gets random settings, as a fresh write does; a
-    # specific one, or one about another facet, keeps its scene.
-    # So does one whose prompt has no setting yet, for when it asks for one.
+    # specific one, or one about another facet, keeps its scene. So does
+    # one that asks for scene content while the prompt has no setting.
+    scene = scene_request(text)
     places = (
         sparks(g)
         if facet in (None, "background")
-        and (open_request(text) or "background" in missing)
+        and (open_request(text) or ("background" in missing and scene))
         else []
     )
     if facet:
@@ -1316,6 +1439,8 @@ async def edit(
                 for option in options:
                     option["reply"] = _varied(facet, option["changes"])
             return {"variants": options}
+    if scene:
+        messages[1]["content"] = client.with_text(messages[1]["content"], BUILD)
     if places:
         messages[1]["content"] = client.with_text(
             messages[1]["content"], SPARKS + ", ".join(places)
@@ -1333,7 +1458,7 @@ async def edit(
         messages=messages,
         temperature=0.2 if variants == 1 else 0.7,
     )
-    proposals = await _proposals(run.proposal, variants)
+    proposals, tried = await _proposals(run.proposal, variants)
     request = next((p for p in proposals if "slot" in p), None)
     if request:
         proposals = await recommend(
@@ -1361,7 +1486,9 @@ async def edit(
                 p["reply"] = " ".join(
                     x for x in (request["reply"], p.get("reason") or "") if x
                 )
-    return {"variants": proposals}
+        # The recommender's picks are the answer, however many it found.
+        return {"variants": proposals}
+    return _short(proposals, tried, chat)
 
 
 def validated_changes(
@@ -1417,24 +1544,17 @@ def validated_changes(
     return result
 
 
-def resolve_swaps(
-    characters: list[str], swaps: list[dict], rows: list[dict]
-) -> list[str]:
-    """Match library names and aliases, keeping the original slot order."""
+def resolve_cast(characters: list[str], ops: list[dict], rows: list[dict]) -> list[str]:
+    """The cast after ``ops`` (``{slot, name}``): a name in a taken slot
+    replaces it, in slot 0 or past the last it is added, and an empty name
+    removes the slot. Names match library names and aliases; the other
+    slots keep their order."""
 
     def key(name: str) -> str:
         return "_".join(name.lower().split())
 
-    result = characters.copy()
-    for swap in swaps:
-        if not isinstance(swap, dict) or not isinstance(swap.get("name"), str):
-            raise client.LlmError(
-                "Invalid character change. Try naming both characters."
-            )
-        slot = swap.get("slot")
-        if type(slot) is not int or not 1 <= slot <= len(characters):
-            raise client.LlmError("Choose a character to replace first.")
-        target = key(swap["name"])
+    def match(name: str) -> str:
+        target = key(name)
         matches = set()
         for row in rows:
             names = [row["tag"], *row["aliases"], row.get("name") or ""]
@@ -1448,7 +1568,32 @@ def resolve_swaps(
             raise client.LlmError(
                 "Several characters match. Include the series in parentheses."
             )
-        result[slot - 1] = matches.pop()
-    if len(set(result)) != len(result):
+        return matches.pop()
+
+    result = characters.copy()
+    added: list[str] = []
+    for op in ops:
+        if not isinstance(op, dict) or not isinstance(op.get("name"), str):
+            raise client.LlmError(
+                "Invalid character change. Try naming the characters."
+            )
+        slot, name = op.get("slot"), op["name"].strip()
+        if type(slot) is not int or slot < 0:
+            raise client.LlmError(
+                "Invalid character change. Try naming the characters."
+            )
+        taken = 1 <= slot <= len(characters)
+        if not name:
+            if not taken:
+                raise client.LlmError("Choose a character to remove first.")
+            result[slot - 1] = ""
+            continue
+        tag = match(name)
+        if taken:
+            result[slot - 1] = tag
+        elif tag not in result and tag not in added:
+            added.append(tag)
+    cast = [c for c in [*result, *added] if c]
+    if len(set(cast)) != len(cast):
         raise client.LlmError("That character is already selected.")
-    return result
+    return cast

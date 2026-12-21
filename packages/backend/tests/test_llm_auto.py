@@ -413,8 +413,15 @@ async def test_an_edit_streams_its_lookups_as_they_happen(client, monkeypatch):
     from moire.services.llm import progress, writer
 
     async def edit(**kwargs):
-        progress.started("Searched your library · hat")
-        progress.done("Searched your library · hat", "2 images · 5, 4 stars")
+        did = "Searched your library · hat"
+        with progress.lookup(did) as step:
+            step.got = "2 images · 5, 4 stars"
+        progress.draft(1)
+        try:
+            with progress.lookup(did):
+                raise ValueError("a tool broke")
+        except ValueError:
+            pass
         return {"variants": [{"changes": []}]}
 
     monkeypatch.setattr(writer, "edit", edit)
@@ -429,9 +436,14 @@ async def test_an_edit_streams_its_lookups_as_they_happen(client, monkeypatch):
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("application/x-ndjson")
     lines = [json.loads(x) for x in r.text.splitlines()]
+    did = "Searched your library · hat"
+    # Each lookup by its own id and draft: the same search in two drafts
+    # stays two, and one that throws ends as failed.
     assert lines == [
-        {"did": "Searched your library · hat"},
-        {"did": "Searched your library · hat", "got": "2 images · 5, 4 stars"},
+        {"id": 1, "draft": 0, "did": did},
+        {"id": 1, "draft": 0, "did": did, "got": "2 images · 5, 4 stars"},
+        {"id": 2, "draft": 1, "did": did},
+        {"id": 2, "draft": 1, "did": did, "got": "Failed", "failed": True},
         {"result": {"variants": [{"changes": []}]}},
     ]
 

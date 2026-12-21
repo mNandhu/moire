@@ -209,7 +209,7 @@ async def ask_check(image_id: str) -> dict:
 
 def _streamed(run: Callable[[], Awaitable[dict]]) -> StreamingResponse:
     """``run``'s answer as newline-delimited JSON: each lookup as it starts
-    and ends (:mod:`progress`), then ``{"result": ...}``, or ``{"error",
+    and ends, or fails (:mod:`progress`), then ``{"result": ...}``, or ``{"error",
     "status"}`` as the plain route would have failed."""
     queue: asyncio.Queue[dict] = asyncio.Queue()
 
@@ -308,6 +308,9 @@ class EditBody(BaseModel):
     variants: int = Field(default=1, ge=1, le=3)
     checkpoint: str | None = Field(default=None, max_length=400)
     workflow: str | None = Field(default=None, max_length=200)
+    #: The conversation's last suggestion is still open and this message
+    #: refines it (the history has it).
+    open_suggestion: bool = False
 
 
 @router.post("/edit", response_model=None)

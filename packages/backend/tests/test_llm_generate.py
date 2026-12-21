@@ -39,12 +39,14 @@ async def test_reference_in_edit_and_write(monkeypatch):
         use_taste=False,
         conversation="User: keep the sky",
     )
+    # What changes least first: the history and the recipe, then the
+    # image, then the request.
     for content in (edit, write.call_args.args[3]):
-        assert content[0] == image
-        assert "original scene" in content[1]["text"]
-        assert "forest" in content[2]["text"]
-        text = content[2]["text"]
-        assert text.index("User: keep the sky") < text.index("Request: fix pose")
+        assert "User: keep the sky" in content[0]["text"]
+        assert "forest" in content[0]["text"]
+        assert content[1] == image
+        assert "original scene" in content[2]["text"]
+        assert content[-1]["text"].startswith("Request: fix pose")
 
 
 @pytest.mark.asyncio
@@ -97,10 +99,13 @@ async def test_diagnostic_retry_keeps_reference_and_separates_negative_tags(
         reference_id="sample",
         negative_tags=["rain"],
     )
-    content = chat.call_args.args[1][1]["content"]
-    assert content[0] == image
-    assert "criss-cross_halter (34431)" in content[-1]["text"]
-    assert "cross_swimsuit (42)" not in content[-1]["text"]
+    # The lookup round carries the first answer: the request with its
+    # image, the answer, then the lookup.
+    msgs = chat.call_args.args[1]
+    assert msgs[1]["content"][1] == image
+    assert "invented" in msgs[2]["content"]
+    assert "criss-cross_halter (34431)" in msgs[-1]["content"]
+    assert "cross_swimsuit (42)" not in msgs[-1]["content"]
     assert result["variants"] == [
         {
             "changes": [swap],
@@ -154,7 +159,7 @@ async def test_creative_pose_keeps_scene_and_fills_duplicate_picks(monkeypatch, 
         negative_tags=["kneeling"],
     )
     assert chat.await_count == 1
-    assert chat.call_args.args[1][1]["content"][0] == image
+    assert chat.call_args.args[1][1]["content"][1] == image
     options = result["variants"]
     assert len({v["changes"][0]["after"] for v in options}) == count
     for option in options:
@@ -174,3 +179,33 @@ def test_open_edits_leave_specific_and_compound_instructions_to_normal_writer():
         "Change the lighting, change the pose",
     ):
         assert open_facet(request) is None
+
+
+@pytest.mark.asyncio
+async def test_the_write_prompt_keeps_what_changes_least_first(monkeypatch):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(
+        client, "probe", AsyncMock(return_value={"vision": False, "model": "m"})
+    )
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=Mock()))
+    monkeypatch.setattr(writer, "_taste", Mock(return_value={}))
+    monkeypatch.setattr(writer, "profile_text", Mock(return_value="TASTE"))
+    monkeypatch.setattr(
+        writer, "checkpoint_note", AsyncMock(return_value=("CHECKPOINT", None))
+    )
+    one = AsyncMock(return_value={})
+    monkeypatch.setattr(writer, "_one", one)
+    for chat in (True, False):
+        await writer.write("a garden", current="hat", chat=chat)
+        system = one.call_args.args[2]
+        # One answer shape, after the rules (and the chat), before taste.
+        assert system.count("reply with JSON only") == 1
+        assert ('"reply"' in system) is chat
+        order = [RULE_END, writer._output(chat), "TASTE", "CHECKPOINT"]
+        if chat:
+            order.insert(1, writer.CHAT)
+        at = [system.index(x) for x in order]
+        assert at == sorted(at)
+
+
+RULE_END = writer.RULES[-40:]

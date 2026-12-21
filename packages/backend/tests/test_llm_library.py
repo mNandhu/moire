@@ -191,6 +191,26 @@ async def test_a_search_says_what_sets_its_top_rated_images_apart(temp_db, seed)
 
 
 @pytest.mark.asyncio
+async def test_patterns_sample_each_group_on_its_own(temp_db, seed, monkeypatch):
+    # More top-rated images than the sample takes: the lower group still
+    # gets its own sample, and both sizes are said.
+    for i in range(6):
+        seed(f"L1:top{i}.png", tags=("hat", "outdoors"), score=5)
+    for i in range(3):
+        seed(f"L1:low{i}.png", tags=("hat", "indoors"), score=1)
+    monkeypatch.setattr(library, "POOL", 4)
+
+    out = await library.find_images({"query": "hat", "sort": "best"})
+    p = out["patterns"]
+    assert p["top_rated"] == 4 and p["rated_lower"] == 3
+    assert p["more_in_top_rated"] == ["outdoors 4/4 vs 0/3"]
+
+    # Asked for 4+ stars only: nothing lower to compare with.
+    best = await library.find_images({"query": "hat", "sort": "best", "min_score": 4})
+    assert "patterns" not in best
+
+
+@pytest.mark.asyncio
 async def test_a_character_put_in_the_tag_lookup_searches_the_library(monkeypatch):
     monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
     g = Mock()
@@ -226,3 +246,121 @@ async def test_a_character_put_in_the_tag_lookup_searches_the_library(monkeypatc
     assert [c["did"] for c in v["calls"]] == [
         "Searched your library · character:hu_tao_(genshin_impact) · best"
     ]
+
+
+def _edit_with(monkeypatch, answers, results):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    g = Mock()
+    g.danbooru.tags = {"swimsuit": (0, 9000)}
+    g.tagger = set()
+    g.boilerplate.return_value = False
+    g.status.side_effect = lambda t: {"tag": t, "status": "known"}
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    search = AsyncMock(side_effect=results)
+    monkeypatch.setattr(library, "find_images", search)
+    ask = AsyncMock(side_effect=answers)
+    monkeypatch.setattr(client, "chat_json", ask)
+    return ask, search
+
+
+@pytest.mark.asyncio
+async def test_a_library_search_then_a_tag_lookup_keep_the_whole_round(monkeypatch):
+    found = {
+        "images": [{"id": "L1:a.png", "score": 5, "size": "1x1", "prompt": "beach"}]
+    }
+    ask, _ = _edit_with(
+        monkeypatch,
+        [
+            {
+                "reply": "",
+                "changes": [],
+                "find_images": {"query": "beach", "sort": "best"},
+            },
+            {
+                "reply": "",
+                "changes": [],
+                "find_images": {},
+                "search": ["swimsuit"],
+                "show": ["L1:a.png"],
+            },
+            {
+                "reply": "Matched to your best beach one.",
+                "changes": [{"before": "", "after": "swimsuit"}],
+                "find_images": {},
+                "search": [],
+            },
+        ],
+        [found],
+    )
+    monkeypatch.setattr(writer, "tag_options", Mock(return_value="swimsuit (9000)"))
+    out = await writer.edit(
+        "find my best beach pictures and fix the swimsuit tags to match",
+        "hat",
+        ["hat"],
+        "",
+        1,
+        [],
+        chat=True,
+    )
+    (v,) = out["variants"]
+    # The lookup round still reads the library's results.
+    last = ask.call_args_list[2].args[1]
+    assert "L1:a.png" in last[3]["content"] and "swimsuit (9000)" in last[-1]["content"]
+    assert v["changes"] == [{"before": "", "after": "swimsuit"}]
+    # Shown: the earlier answer's pick, the last one leaving show out.
+    assert v["images"] == ["L1:a.png"]
+    assert [c["did"] for c in v["calls"]] == [
+        "Searched your library · beach · best",
+        "Looked up tags · swimsuit",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_search_is_retried_and_a_repeat_is_not_run(monkeypatch):
+    found = {"images": [{"id": "L1:a.png", "score": 5, "size": "1x1", "prompt": "hat"}]}
+    bad = {"query": "(hat", "sort": "best"}
+    good = {"query": "hat", "sort": "best"}
+    ask, search = _edit_with(
+        monkeypatch,
+        [
+            {"reply": "", "changes": [], "find_images": bad},
+            {"reply": "", "changes": [], "find_images": good},
+            {"reply": "", "changes": [], "find_images": good},
+            {
+                "reply": "Here they are.",
+                "changes": [],
+                "find_images": {},
+                "show": ["L1:a.png"],
+            },
+        ],
+        [{"error": "Unclosed bracket"}, found],
+    )
+    out = await writer.edit("my hat pictures", "hat", ["hat"], "", 1, [], chat=True)
+    (v,) = out["variants"]
+    assert [c.args[0] for c in search.await_args_list] == [bad, good]
+    follow = [c.args[1][-1]["content"] for c in ask.call_args_list[1:]]
+    assert "Library search failed: Unclosed bracket" in follow[0]
+    assert "already ran" in follow[2] and "No more searches" in follow[2]
+    assert v["reply"] == "Here they are." and v["images"] == ["L1:a.png"]
+
+
+@pytest.mark.asyncio
+async def test_the_tool_rounds_are_bounded(monkeypatch):
+    answers = [
+        {"reply": "", "changes": [], "find_images": {"query": f"q{i}", "sort": "best"}}
+        for i in range(writer.ROUNDS + 1)
+    ]
+    ask, search = _edit_with(
+        monkeypatch, answers, [{"images": [], "note": "none"}] * writer.ROUNDS
+    )
+    await writer.edit("keep looking", "hat", ["hat"], "", 1, [], chat=True)
+    assert search.await_count == writer.ROUNDS
+    assert ask.await_count == writer.ROUNDS + 1
+    assert "No more searches" in ask.call_args.args[1][-1]["content"]
+
+
+async def test_a_repeated_tool_call_is_not_run_again(cast):
+    s = cast.Session()
+    first = await s.call("search_characters", {"query": "hero"})
+    again = await s.call("search_characters", {"query": "hero"})
+    assert first and "already" in again["error"] and len(s.calls) == 1

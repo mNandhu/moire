@@ -23,7 +23,8 @@ from ..tags import sensitivity_filter
 #: The orders the model may ask for, onto the feed's.
 SORTS = {"best": "top", "newest": "newest", "oldest": "oldest", "random": "shuffle"}
 LIMIT = 6
-#: How many of the search's rated images :func:`patterns` reads.
+#: How many of the search's top-rated images, and of its lower-rated ones,
+#: :func:`patterns` reads (each group on its own).
 POOL = 300
 
 #: The gallery's search language (services/images/query.py), as the model
@@ -159,13 +160,20 @@ async def find_images(args: dict[str, Any]) -> dict[str, Any]:
 async def patterns(f: feed.FeedFilter, top: int = 10) -> dict[str, Any] | None:
     """What the search's top-rated images (4-5 stars) show more and less often
     than its other rated ones, by what the tagger saw in them: "outdoors 9/12
-    vs 3/20". From up to :data:`POOL` rated images; None with too few on
-    either side to compare (3 each)."""
-    rows, _ = await feed.list_feed(
-        replace(f, sort="top", min_score=1), cursor=None, limit=POOL, offset=0
-    )
-    best = {r["_id"] for r in rows if (r.get("score") or 0) >= 4}
-    rest = {r["_id"] for r in rows} - best
+    vs 3/20". Each group sampled on its own, up to :data:`POOL` each (a big
+    collection's best would otherwise fill the whole sample); None with too
+    few on either side to compare (3 each)."""
+    low = f.min_score or 1
+
+    async def ids(lo: int, hi: int | None) -> set[str]:
+        if hi is not None and hi < lo:
+            return set()
+        band = replace(f, sort="shuffle", min_score=lo, max_score=hi)
+        rows, _ = await feed.list_feed(band, cursor=None, limit=POOL, offset=0)
+        return {r["_id"] for r in rows}
+
+    best = await ids(max(low, 4), None)
+    rest = await ids(low, 3)
     if len(best) < 3 or len(rest) < 3:
         return None
     seen: dict[str, list[int]] = {}

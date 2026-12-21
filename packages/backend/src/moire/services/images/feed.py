@@ -159,6 +159,8 @@ class FeedFilter:
     workflow_sig: str | None = None
     # Scored at least this (0..5), or (`unscored=1`) not scored at all.
     min_score: int | None = None
+    # Scored at most this (1..5): a rated band, with `min_score`.
+    max_score: int | None = None
     unscored: int | None = None
     # Not opened in the image view for this many days (or never, since views
     # were recorded).
@@ -198,8 +200,12 @@ class FeedFilter:
             )
         if self.min_score is not None and not 1 <= self.min_score <= 5:
             raise FeedFilterError("min_score must be 1 to 5")
-        if self.unscored == 1 and self.min_score is not None:
-            raise FeedFilterError("unscored=1 cannot be combined with min_score")
+        if self.max_score is not None and not 1 <= self.max_score <= 5:
+            raise FeedFilterError("max_score must be 1 to 5")
+        if self.unscored == 1 and (
+            self.min_score is not None or self.max_score is not None
+        ):
+            raise FeedFilterError("unscored=1 cannot be combined with a score")
         if self.unviewed_days is not None and not 1 <= self.unviewed_days <= 3650:
             raise FeedFilterError("unviewed_days must be 1 to 3650")
         if self.unviewed_days is not None and self.viewed_before is None:
@@ -432,6 +438,8 @@ def _score_conds(f: FeedFilter) -> list:
     conds: list = []
     if f.min_score is not None:
         conds.append(t.images.c.score >= f.min_score)
+    if f.max_score is not None:
+        conds.append(t.images.c.score <= f.max_score)
     if f.unscored == 1:
         conds.append(SCORE_KEY == 0)
     if f.viewed_before is not None:

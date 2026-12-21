@@ -203,12 +203,12 @@ async def chat(request: Request):
                     "reply": "Here is your best one." if searched else "",
                     "changes": [],
                     "negative_add": [],
-                    "swaps": [],
+                    "cast_changes": [],
                     "search": [],
                     "recommend_slot": 0,
                     "reason": "",
                     # Newest: an image this run made, so it has generation data to take.
-                    "find_images": None if searched else {"sort": "newest"},
+                    "find_images": {} if searched else {"sort": "newest"},
                     "show": found[:1],
                 },
             )
@@ -217,7 +217,7 @@ async def chat(request: Request):
                 "changes": [{"before": "", "after": "frost"}],
                 "reason": "",
                 "negative_add": [],
-                "swaps": [],
+                "cast_changes": [],
                 "search": [],
                 "recommend_slot": 0,
                 "reply": "Frost alone, then.",
@@ -229,7 +229,7 @@ async def chat(request: Request):
                 "changes": [{"before": "", "after": t} for t in added],
                 "reason": "For the setting",
                 "negative_add": [],
-                "swaps": [],
+                "cast_changes": [],
                 "search": [],
                 "recommend_slot": 0,
             }
@@ -241,7 +241,7 @@ async def chat(request: Request):
             "changes": [] if question else [{"before": "smile", "after": ""}],
             "reason": "" if question else "Remove the smile",
             "negative_add": [],
-            "swaps": [],
+            "cast_changes": [],
             "search": [],
             "recommend_slot": 0,
         }
