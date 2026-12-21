@@ -291,7 +291,7 @@ function turnText(turn: Turn, before?: string) {
   const declined = changeList(turn.declined);
   const held = changeList(turn.held);
   return clip([turn.message && (turn.auto ? "(Insights arrived) " : "User: ") + turn.message,
-    turn.reply && "Assistant: " + turn.reply,
+    !turn.changes && turn.reply && "Assistant: " + turn.reply,
     turn.edits?.length && "User edited the recipe: " + turn.edits.join("; "),
     turn.images?.length && "Shown from the library: " + turn.images.map(imageName).join(", "),
     changes && (turn.revised ? "Assistant's suggestion, still open (not applied) when the user's next message refined it: "
@@ -306,7 +306,7 @@ function briefText(turn: Turn) {
   const said = turn.message && !turn.auto ? "User: " + clip(turn.message, 120)
     : turn.edits?.length ? "User edited the recipe: " + clip(turn.edits.join("; "), 120)
     : turn.batch ? "Rendered a batch"
-    : turn.reply ? "Assistant: " + clip(turn.reply, 120) : "";
+    : !turn.changes && turn.reply ? "Assistant: " + clip(turn.reply, 120) : "";
   const changes = changeList(turn.changes);
   const outcome = changes && (turn.revised ? "refined: " : turn.dismissed ? "dismissed: " : "applied: ") + clip(changes, 120);
   return "- " + [said, outcome].filter(Boolean).join("; ");

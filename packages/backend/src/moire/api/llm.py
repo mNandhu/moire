@@ -63,6 +63,9 @@ class ConnectionBody(BaseModel):
     ca_bundle: str = Field(default="", max_length=20000)
     #: Model calls at once: None keeps the saved value, 0 drops it
     #: for the default (one for a local server, a few for a hosted API).
+    max_output_tokens: int | None = Field(
+        default=None, ge=0, le=connection.MAX_OUTPUT_TOKENS
+    )
     max_parallel: int | None = Field(default=None, ge=0, le=connection.MAX_PARALLEL)
 
 

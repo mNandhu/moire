@@ -263,3 +263,20 @@ def test_usage_logs_cached_tokens(caplog):
     with caplog.at_level("DEBUG", logger=llm.log.name):
         llm._log_usage("m", msg)
     assert "cached 80" in caplog.text and "input 100" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cap, expected", [(None, 1500), (4096, 4096)])
+async def test_connection_output_tokens(monkeypatch, cap, expected):
+    gate = asyncio.Event()
+    gate.set()
+    seen = []
+
+    def model(*args, **kwargs):
+        seen.append(kwargs["max_tokens"])
+        return _Slow(gate)
+
+    monkeypatch.setattr(llm, "chat_model", model)
+    cfg = llm.LlmConfig("openai_compatible", "m", "http://h/v1", max_output_tokens=cap)
+    await llm.chat_json(cfg, [{"role": "user", "content": "hi"}], schema={}, hint="{}")
+    assert seen == [expected]

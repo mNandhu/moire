@@ -122,7 +122,9 @@ it("talks: a question is answered, and a reply stays after Apply or Dismiss", as
   const body = JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))?.[1]?.body));
   expect(body.chat).toBe(true);
   sendAs("Make it cloudy");
-  fireEvent.click(await screen.findByText("Apply changes"));
+  expect(await screen.findByText("Prompt · Replace “sky” with “clouds”")).toBeVisible();
+  expect(screen.getByText("Clouds it is.")).not.toBeVisible();
+  fireEvent.click(screen.getByText("Apply changes"));
   expect(screen.getByText("Clouds it is.")).toBeInTheDocument();
   expect(screen.getAllByText("Recipe updated")).toHaveLength(2);
   sendAs("Anything else?");

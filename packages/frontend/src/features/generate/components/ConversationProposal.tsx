@@ -1,10 +1,23 @@
-import { RotateCcw, Sparkles } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { CharacterTag, ModelSays } from "./ConversationReply";
 import { ConversationLibrary } from "./ConversationLibrary";
 import { protectedBy, type Suggestion } from "./conversationLocks";
 import type { Pending } from "./conversationState";
+
+function describeSelection(selected: Suggestion[]) {
+  if (!selected.length) return "No changes selected.";
+  if (selected.length === 1) {
+    const { field, before, after } = selected[0];
+    const action = !before ? `Add “${after}”` : !after ? `Remove “${before}”` : `Replace “${before}” with “${after}”`;
+    return `${field} · ${action}`;
+  }
+  const add = selected.filter(c => !c.before).length;
+  const remove = selected.filter(c => !c.after).length;
+  const replace = selected.length - add - remove;
+  return [add && `Add ${add}`, remove && `Remove ${remove}`, replace && `Replace ${replace}`].filter(Boolean).join(" · ");
+}
 
 /** The model's proposal waiting on the user: its words, Option N between
  * drafts, a chip per change (untick to leave one out; a locked one is held),
@@ -23,15 +36,17 @@ export function ConversationProposal({ pending, locks, selected, stale, busy, se
   finish: (apply: boolean) => void;
 }) {
   const proposal = pending.options[pending.option];
+  // The model writes before validation, locks and user selections.
+  const summary = stale ? "The recipe changed. This suggestion is out of date."
+    : describeSelection(selected);
   const toggle = (i: number) => setPending({
     ...pending, skipped: pending.skipped.includes(i) ? pending.skipped.filter(n => n !== i) : [...pending.skipped, i],
   });
   return (
     <div className="space-y-2 py-1">
-      <ModelSays calls={proposal.calls} reply={proposal.reply} />
+      <ModelSays calls={proposal.calls} reply={summary} note={proposal.reply} />
       {proposal.images.length > 0 && <ConversationLibrary ids={proposal.images} take={busy ? undefined : takeLibrary} />}
       <div className="flex flex-wrap items-center gap-2">
-        {!proposal.reply && !proposal.calls.length && <Sparkles size={14} className="shrink-0 text-brand-300" />}
         {pending.options.length > 1 && pending.options.map((_, i) => (
           <Button key={i} size="sm" active={pending.option === i} disabled={busy}
             onClick={() => setPending({ ...pending, option: i, skipped: [] })}>Option {i + 1}</Button>

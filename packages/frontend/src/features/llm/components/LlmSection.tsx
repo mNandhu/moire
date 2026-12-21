@@ -28,13 +28,14 @@ import {
   MAX_PARALLEL,
 } from "../lib/llmApi";
 
-const EMPTY: LlmConnection = { provider: "", model: "", base_url: "", api_key: "", ca_bundle: "", max_parallel: null };
+const EMPTY: LlmConnection = { provider: "", model: "", base_url: "", api_key: "", ca_bundle: "", max_output_tokens: null, max_parallel: null };
 const pick = (c: LlmConnection): LlmConnection => ({
   provider: c.provider,
   model: c.model,
   base_url: c.base_url,
   api_key: c.api_key,
   ca_bundle: c.ca_bundle,
+  max_output_tokens: c.max_output_tokens ?? null,
   max_parallel: c.max_parallel ?? null,
 });
 const same = (a: LlmConnection, b: LlmConnection) => JSON.stringify(pick(a)) === JSON.stringify(pick(b));
@@ -48,6 +49,7 @@ function reachable(f: LlmConnection, p: LlmProvider | undefined): boolean {
 
 /** Whether the form can be saved: a hosted provider also needs its model. */
 const complete = (f: LlmConnection, p: LlmProvider | undefined) =>
+  (f.max_output_tokens == null || (Number.isInteger(f.max_output_tokens) && f.max_output_tokens > 0 && f.max_output_tokens <= 1048576)) &&
   reachable(f, p) && (!!p?.address || !!f.model.trim());
 
 /** The stored key goes only where it was saved for: same provider, same address. */
@@ -245,7 +247,7 @@ function Connection() {
       if (!ok) return;
       setHostedOk((ids) => [...ids, p.id]);
     }
-    connect.mutate(dirty ? { ...form, max_parallel: form.max_parallel ?? 0 } : null, {
+    connect.mutate(dirty ? { ...form, max_output_tokens: form.max_output_tokens ?? 0, max_parallel: form.max_parallel ?? 0 } : null, {
       onSuccess: ({ saved, status }) => {
         const prefix = saved ? "Saved. " : "";
         if (!status.configured) toast.push(saved ? "Saved" : "Not set up", saved ? "success" : "error");
@@ -296,7 +298,7 @@ function Connection() {
                   // Back to the saved provider: its saved fields (and key) again.
                   if (data && id === data.provider) return setForm(pick(data));
                   const next = providers.find((x) => x.id === id);
-                  set({ provider: id, model: "", api_key: "", ca_bundle: "", max_parallel: null, base_url: next?.default_address ?? "" });
+                  set({ provider: id, model: "", api_key: "", ca_bundle: "", max_output_tokens: null, max_parallel: null, base_url: next?.default_address ?? "" });
                 }}
               />
             </div>
@@ -383,6 +385,13 @@ function Connection() {
           {p?.address && (https || !!form.ca_bundle) && (
             <Certificate key={data?.id} value={form.ca_bundle} onChange={(ca_bundle) => set({ ca_bundle })} />
           )}
+          {p && <div className="space-y-1">
+            <label className="block text-xs font-medium text-muted" htmlFor="output-tokens">Max output tokens</label>
+            <Input id="output-tokens" type="number" min={1} max={1048576} step={1} className="w-40"
+              placeholder="Automatic" value={form.max_output_tokens ?? ""}
+              onChange={e => set({ max_output_tokens: e.target.value === "" ? null : Number(e.target.value) })} />
+            <p className="text-xs text-muted">Per model call on this connection. Leave blank for task defaults (1,500 for edits). The server may limit replies further.</p>
+          </div>}
           <div className="flex items-end gap-2">
             {p && (
               <div className="mr-auto">

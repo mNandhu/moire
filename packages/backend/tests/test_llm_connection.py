@@ -423,7 +423,9 @@ async def test_max_parallel_is_kept_until_dropped(client):
 async def test_profiles_switch_with_a_model_for_now(client):
     local = {"provider": "openai_compatible", "base_url": "http://a/v1", "model": "one"}
     assert (
-        await client.put("/llm/connection", json={**local, "name": "home"})
+        await client.put(
+            "/llm/connection", json={**local, "name": "home", "max_output_tokens": 4096}
+        )
     ).status_code == 200
     first = (await client.get("/llm/connection")).json()
     r = await client.post("/llm/connection/profiles", json={"name": "work"})
@@ -437,6 +439,7 @@ async def test_profiles_switch_with_a_model_for_now(client):
     other = {"provider": "openai_compatible", "base_url": "http://b/v1", "model": "two"}
     await client.put("/llm/connection", json=other)
     assert llm.config().model == "two"
+    assert llm.config().max_output_tokens is None
     assert (await client.get("/llm/connection")).json()["in_use"] == second["id"]
 
     # Back to the first, with another of its models for now: its default stays.
@@ -445,9 +448,14 @@ async def test_profiles_switch_with_a_model_for_now(client):
     )
     assert r.json()["current_model"] == "three" and r.json()["model"] == "one"
     assert (llm.config().base_url, llm.config().model) == ("http://a/v1", "three")
+    assert llm.config().max_output_tokens == 4096
     # Saving it from Settings brings its default back.
     await client.put("/llm/connection", json=local)
     assert llm.config().model == "one"
+    assert llm.config().max_output_tokens == 4096
+    saved = await client.put("/llm/connection", json={**local, "max_output_tokens": 0})
+    assert saved.json()["max_output_tokens"] is None
+    assert llm.config().max_output_tokens is None
 
     await client.patch(
         f"/llm/connection/profiles/{first['id']}", json={"name": "codex"}

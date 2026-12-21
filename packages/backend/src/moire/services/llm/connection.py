@@ -24,12 +24,13 @@ MAX_PROFILES = 20
 #: Bounds on a profile's ``max_parallel`` (model calls at once; unset: the
 #: client's default for a local server or a hosted API).
 MAX_PARALLEL = 32
+MAX_OUTPUT_TOKENS = 1048576
 
 
-def _parallel(v: Any) -> int | None:
+def _limit(v: Any, maximum: int) -> int | None:
     if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
         return None
-    return min(v, MAX_PARALLEL)
+    return min(v, maximum)
 
 
 def clean(patch: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
@@ -56,9 +57,13 @@ def clean(patch: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
         doc["api_key"] = ""
     if doc["provider"] and doc["provider"] not in client.PROVIDERS:
         doc["provider"] = ""
-    given = patch.get("max_parallel")
-    if n := _parallel(current.get("max_parallel") if given is None else given):
-        doc["max_parallel"] = n
+    for key, maximum in (
+        ("max_parallel", MAX_PARALLEL),
+        ("max_output_tokens", MAX_OUTPUT_TOKENS),
+    ):
+        given = patch.get(key)
+        if n := _limit(current.get(key) if given is None else given, maximum):
+            doc[key] = n
     return doc
 
 
@@ -120,6 +125,7 @@ def public(doc: dict[str, Any]) -> dict[str, Any]:
     return {
         **{k: doc.get(k) or "" for k in FIELDS},
         "api_key": MASK if doc.get("api_key") else "",
+        "max_output_tokens": doc.get("max_output_tokens"),
         "max_parallel": doc.get("max_parallel"),
     }
 
@@ -194,8 +200,8 @@ async def update(patch: dict[str, Any], name: str | None = None) -> dict[str, An
     if doc["provider"] and client.from_doc(doc) is None:
         raise Incomplete("The connection needs a model or an address")
     nxt = {
-        # ``doc`` has the profile's ``max_parallel`` already, or none.
-        **{k: v for k, v in cur.items() if k != "max_parallel"},
+        "id": cur["id"],
+        "name": cur["name"],
         **doc,
         **({"name": name.strip()[:60]} if name and name.strip() else {}),
     }

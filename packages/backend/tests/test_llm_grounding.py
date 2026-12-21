@@ -519,3 +519,28 @@ def test_taste_sorts_liked_tags_by_facet_inside_the_filter(monkeypatch, filter_o
         "characters": ["hero_(series)"],
         "artists": ["artist_one"],
     }
+
+
+@pytest.mark.asyncio
+async def test_rejected_edits_cannot_claim_success():
+    edit = writer._Edit(
+        cfg=None,
+        g=_grounding(),
+        text="Add rain",
+        tags=["rain"],
+        characters=[],
+        negative_tags=[],
+        reference_id=None,
+        chat=True,
+        messages=[],
+        temperature=0,
+    )
+    changes = [{"before": "", "after": "rain"}]
+    result = await edit.finish(
+        {"reply": "I added rain.", "changes": changes}, changes, [], [], False
+    )
+    assert result["changes"] == []
+    assert (
+        result["reply"]
+        == "None of the suggested edits could be applied to this recipe."
+    )

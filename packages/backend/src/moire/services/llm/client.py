@@ -148,6 +148,7 @@ class LlmConfig:
     base_url: str = ""
     api_key: str = ""
     ca_bundle: str = ""
+    max_output_tokens: int | None = None
 
 
 #: The stored connection (Settings), set by :func:`use`; None: none saved.
@@ -351,6 +352,7 @@ def from_doc(doc: dict[str, Any], *, need_model: bool = True) -> LlmConfig | Non
         model=model,
         base_url=base or spec.get("default_address", "") if spec["address"] else base,
         api_key=key,
+        max_output_tokens=doc.get("max_output_tokens"),
         ca_bundle=str(doc.get("ca_bundle") or "").strip(),
     )
 
@@ -808,6 +810,7 @@ async def chat_json(
     (``"..."``): an example with real values primes the model to repeat
     them."""
     mid = await model_id(cfg)
+    max_tokens = cfg.max_output_tokens or max_tokens
     args = (cfg, mid, messages, schema, hint, name, max_tokens, temperature)
     try:
         return await _chat_json(*args)
@@ -916,6 +919,7 @@ async def run_tools(
     and whether the server took tools at all: one that rejects them (400)
     gets the conversation back untouched, for the caller to go on without."""
     mid = await model_id(cfg)
+    max_tokens = cfg.max_output_tokens or max_tokens
     with _slots.pinned() as slots:
         return await _run_tools_on(
             slots, cfg, mid, messages, tools, call, max_rounds, max_tokens, temperature

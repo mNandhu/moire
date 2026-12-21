@@ -17,6 +17,7 @@ test("a self-hosted server is saved and tested, and stays saved", async ({ page 
   // No server there to list its models: the name is typed.
   const model = page.getByRole("textbox", { name: "Model" });
   await model.fill("local-model");
+  await page.getByLabel("Max output tokens").fill("4096");
   // Past the bound: the most it takes.
   const calls = page.getByLabel("Calls at once", { exact: true });
   await expect(calls).toHaveValue("1");
@@ -34,6 +35,7 @@ test("a self-hosted server is saved and tested, and stays saved", async ({ page 
   await expect(page.getByLabel("Address", { exact: true })).toHaveValue("http://127.0.0.1:9/v1");
   await expect(page.getByRole("textbox", { name: "Model" })).toHaveValue("local-model");
   await expect(page.getByLabel("Calls at once", { exact: true })).toHaveValue("32");
+  await expect(page.getByLabel("Max output tokens")).toHaveValue("4096");
   await expect(page.getByRole("button", { name: "Test" })).toBeEnabled();
 });
 

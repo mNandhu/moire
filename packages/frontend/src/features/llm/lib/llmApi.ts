@@ -124,6 +124,7 @@ export interface LlmConnection {
   /** Model calls at once; null: the default (1 for a server you run, 4 for
    * a hosted API). Sending 0 drops a saved one. */
   max_parallel: number | null;
+  max_output_tokens?: number | null;
 }
 
 /** The most model calls at once a connection takes (the server's bound). */

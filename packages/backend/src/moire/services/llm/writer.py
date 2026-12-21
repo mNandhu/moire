@@ -67,8 +67,9 @@ CHAT = (
     "no markdown, no lists of tags. If the message asks a question or wants advice "
     "(how to improve it, why something looks off, what to try), answer it, using the "
     "image and its check when given, and propose changes only where they are the clear "
-    "next step; to just answer, leave the changes empty. If it asks for changes, say "
-    "briefly what you changed and why, and name anything you left out. A message can "
+    "next step; to just answer, leave the changes empty. For edits, explain the rationale only. "
+    "The app lists validated changes separately. Never claim an edit was made or "
+    "promise what the proposal contains. A message can "
     "ask for a change and ask a question at once: do both, and answer every question "
     "in it. Never claim to see an image when none is attached. For the user's own "
     "images (their best, their latest, one to remake) search their library and put "
@@ -1329,6 +1330,12 @@ class _Edit:
                 reason = "The proposed tags were unrecognized, already present, or not editable. Describe the intended visual detail."
             elif not reason:
                 reason = "Describe what appeared and what you wanted instead, or attach an example."
+        if (
+            self.chat
+            and not (changes or negative or cast != self.characters)
+            and (_asked(out) or ops)
+        ):
+            reply = "None of the suggested edits could be applied to this recipe."
         # What the model asked for that no tag list knows: shown, not added.
         dropped = [
             t for t in unknown_tags(asked, g) if sensitivity_filter.text_allowed(t)

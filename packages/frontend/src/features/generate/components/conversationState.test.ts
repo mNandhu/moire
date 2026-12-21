@@ -39,6 +39,7 @@ it("tells the model which suggestions the user dismissed or turned down", () => 
   ] };
   const text = conversationContext(t, DEFAULT_FORM);
   expect(text).toContain("User dismissed the suggestion, nothing applied: Prompt +hat");
+  expect(text).not.toContain("Scarf and gloves");
   expect(text).toContain("User applied: Prompt +scarf");
   expect(text).toContain("User turned down: Prompt +gloves");
 });
