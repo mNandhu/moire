@@ -323,8 +323,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       <div className="flex min-h-0 flex-1 flex-col gap-1 pt-3 md:flex-row">
         <ConversationThreads threads={threads} busy={busy} open={switchTo} start={newConversation}
           rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
-        <section className={cn("mx-auto flex w-full min-w-0 max-w-3xl flex-col px-3 pb-4 md:h-auto md:flex-1",
-          phoneRecipe ? "h-auto" : "h-[calc(100dvh-7.5rem)]")}>
+        <section className={cn("mx-auto flex min-h-0 w-full min-w-0 max-w-3xl flex-col px-3 pb-4",
+          phoneRecipe ? "shrink-0 pb-0" : "flex-1")}>
           <div className="flex items-center gap-2 pb-2 max-sm:gap-1">
             {threads.length > 1 && <ConversationThreadPicker threads={threads} busy={busy} open={switchTo} />}
             <InlineRename className="min-w-0" textClassName="truncate font-semibold" label="conversation" value={thread.name}
@@ -444,7 +444,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             {storage === "full" ? "Browser storage is full." : "Browser storage unavailable."} Changes are only in memory.
           </p>}
           {error && <p className="max-h-20 overflow-auto text-red-300" role="alert">{error}</p>}
-          <ConversationComposer input={input} text={text} setText={value => update({ text: value })} send={submit}
+          <ConversationComposer compact={phone && timeline.away} input={input} text={text} setText={value => update({ text: value })} send={submit}
             model={model} waiting={!!pending} sending={!!asking} stop={stop} busy={busy} hasPrompt={!!form.prompt}
             attach={model?.vision && reference ? {
               checked: include, number: active ? number(active) : undefined, set: checked => setAttach({ id: reference, checked }),
@@ -453,7 +453,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             queue={{ run: () => void queue(), count: form.count, pending: queuePending, blocked, warn: noNegative }} />
           </>}
         </section>
-        {phone ? recipeShown && <div className="h-[calc(100dvh-11rem)] min-h-0 flex flex-col">{recipePanel}</div> : recipePanel}
+        {recipePanel}
       </div>
     </div>
   );

@@ -258,3 +258,31 @@ test("Phone swipes between Chat and Recipe", async ({ page }) => {
   await swipe(80, 180);
   await expect(message).toBeVisible();
 });
+
+test("Phone composer stays in view and compacts when reading earlier messages", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 640 });
+  await page.goto("/generate?mode=conversation");
+  const { message } = conversation(page);
+  const history = page.getByRole("region", { name: "Conversation history" });
+  const form = message.locator("xpath=ancestor::form");
+  await expect(form).toBeInViewport({ ratio: 1 });
+  await message.evaluate(el => el.blur());
+  // Give the history enough content to scroll without generating a long thread.
+  await history.evaluate(el => { (el.firstElementChild as HTMLElement).style.minHeight = "1800px"; });
+  await expect.poll(() => history.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  const full = await form.evaluate(el => el.clientHeight);
+  await history.evaluate(el => { el.scrollTop = 0; });
+  await expect.poll(() => form.evaluate(el => el.clientHeight)).toBeLessThan(full);
+  await expect(form).toBeInViewport({ ratio: 1 });
+  await message.focus();
+  await expect.poll(() => form.evaluate(el => el.clientHeight)).toBe(full);
+  await message.blur();
+  await page.getByRole("button", { name: "Scroll to bottom" }).click();
+  await expect.poll(() => form.evaluate(el => el.clientHeight)).toBe(full);
+  expect(await form.evaluate(el => {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY)) return false;
+    }
+    return true;
+  })).toBe(true);
+});

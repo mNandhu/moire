@@ -534,7 +534,7 @@ export default function GeneratePage() {
 
   return (
     <AssistantProvider form={form} setForm={setForm} layers={boardLayers}>
-      <div className={conversation ? "flex flex-col md:h-full" : "contents"}>
+      <div className={conversation ? "flex h-full flex-col" : "contents"}>
       {/* On the right: which Generator this page runs, then one status, with
           ComfyUI's state and the Generator's test run folded into a word. */}
       <PageHeader title="Generate" width={conversation ? "full" : "wide"}>
