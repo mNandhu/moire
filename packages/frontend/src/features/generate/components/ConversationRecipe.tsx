@@ -104,9 +104,35 @@ export function ConversationRecipe({
       </TagLocks.Provider>
     </FlatLayers.Provider>
   );
+  const actions = (at: Section) => <>
+          {at === "Prompt" && selecting && locked.size > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => locked.forEach(toggle)}>Unlock all</Button>
+          )}
+          {at === "Prompt" && (
+            <Button size="sm" variant="ghost" active={selecting} aria-pressed={selecting}
+              onClick={() => setSelecting(!selecting)}>
+              {selecting ? "Done" : "Lock tags"}{locked.size > 0 && ` (${locked.size})`}
+            </Button>
+          )}
+          {fill && (
+            <Tooltip content={<span className="line-clamp-4 font-mono text-xs">{fill.text}</span>}>
+              <Button size="sm" variant="ghost" onClick={fill.run}>Use your usual</Button>
+            </Tooltip>
+          )}
+          {at === "Extras" && (
+            <AddLayer header
+              onAdd={kind => patch({ blocks: insertBlock(form.blocks, form.blocks.length, kind) })}
+              onCharacter={form.characters.length < MAX_CHARACTERS ? () => setTab("Characters") : undefined}
+            />
+          )}
+          {at === "Settings" && bar.sampling && Object.keys(form.sampling).length > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => patch({ sampling: {} })}>Reset sampling</Button>
+          )}
+          {lockable.includes(at) && lock(at)}
+  </>;
   return (
     <aside ref={panel} aria-label="Generation recipe"
-      className="relative min-h-0 min-w-0 shrink-0 scroll-pt-32 overflow-y-auto border-line px-4 text-sm max-md:max-h-[80dvh] md:w-[38%] md:min-w-80 md:overscroll-contain md:border-l">
+      className="relative min-h-0 min-w-0 shrink-0 overflow-y-auto border-line px-4 text-sm max-md:flex-1 md:w-[38%] md:min-w-80 md:scroll-pt-32 md:overscroll-contain md:border-l">
       <div>
         {image && <>
         <div className="flex shrink-0 items-center justify-between py-2">
@@ -134,7 +160,7 @@ export function ConversationRecipe({
         </dialog>
         </>}
       </div>
-      <div className="sticky top-0 z-10 my-3 rounded-xl bg-surface p-1">
+      <div className="my-3 divide-y divide-line/60 rounded-xl border border-line/70 bg-surface md:sticky md:top-0 md:z-10">
         <ConversationQuick
           checkpoint={{ value: checkpoint ?? null, options: bar.checkpoint ? models?.checkpoints ?? [] : undefined,
             onChange: checkpoint => patch({ checkpoint }) }}
@@ -146,18 +172,18 @@ export function ConversationRecipe({
           cfg={bar.sampling && gen?.sampling.cfg != null && sample.cfg != null ? { value: sample.cfg, workflow: gen.sampling.cfg } : undefined}
           onSampling={sampling}
           seed={form.seed} onSeed={seed => patch({ seed })} imageSeed={imageSeed} />
-        <div className="grid grid-cols-3 gap-1">
-          {sections.map(s => (
+        <div className="grid grid-cols-3">
+          {sections.map((s, i) => (
             <button key={s} aria-pressed={tab === s} onClick={() => {
               if (tab === s) return;
               const el = panel.current;
               // Keep the preview where it is unless the editor has scrolled past its start.
               if (el) el.scrollTop = Math.min(el.scrollTop, el.firstElementChild?.clientHeight ?? 0);
               setSelecting(false);
-            setTab(s);
+              setTab(s);
             }}
-              className={cn("min-w-0 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-raised",
-                tab === s && "bg-brand-500/15 text-brand-100 ring-1 ring-inset ring-brand-500/50")}>
+                className={cn("min-w-0 px-3 py-1.5 text-left text-xs transition-colors hover:bg-raised/40", i % 3 && "border-l border-line/60", i >= 3 && "border-t border-line/60",
+                  tab === s ? "bg-brand-500/10 text-brand-100 shadow-[inset_0_-2px_0_theme(colors.brand.400)]" : "text-neutral-300")}>
               <span className="flex items-center gap-1 font-medium">{s}{locks.includes(s) && <Lock size={11} />}</span>
               <span className={cn("mt-0.5 block truncate text-2xs", unset[s] ? "text-amber-300" : "text-muted")}>{summaries[s]}</span>
             </button>
@@ -165,32 +191,9 @@ export function ConversationRecipe({
         </div>
       </div>
       <div key={tab} className="pb-6">
-        <div className="mb-2 flex items-center justify-between border-b border-line pb-1">
-          <h3 className="mr-auto font-medium">{tab}</h3>
-          {tab === "Prompt" && selecting && locked.size > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => locked.forEach(toggle)}>Unlock all</Button>
-          )}
-          {tab === "Prompt" && (
-            <Button size="sm" variant="ghost" active={selecting} aria-pressed={selecting}
-              onClick={() => setSelecting(!selecting)}>
-              {selecting ? "Done" : "Lock tags"}{locked.size > 0 && ` (${locked.size})`}
-            </Button>
-          )}
-          {fill && (
-            <Tooltip content={<span className="line-clamp-4 font-mono text-xs">{fill.text}</span>}>
-              <Button size="sm" variant="ghost" onClick={fill.run}>Use your usual</Button>
-            </Tooltip>
-          )}
-          {tab === "Extras" && (
-            <AddLayer header
-              onAdd={kind => patch({ blocks: insertBlock(form.blocks, form.blocks.length, kind) })}
-              onCharacter={form.characters.length < MAX_CHARACTERS ? () => setTab("Characters") : undefined}
-            />
-          )}
-          {tab === "Settings" && bar.sampling && Object.keys(form.sampling).length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => patch({ sampling: {} })}>Reset sampling</Button>
-          )}
-          {lockable.includes(tab) && lock(tab)}
+        <div className="mb-2 flex min-h-9 items-center justify-end border-b border-line pb-1">
+          <h3 className="sr-only">{tab}</h3>
+          {actions(tab)}
         </div>
         <div className="space-y-3">{contents(tab)}</div>
       </div>

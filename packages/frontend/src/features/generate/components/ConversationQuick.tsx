@@ -52,14 +52,14 @@ function SeedDrop({ seed, onSeed, image, close, bounds }: {
   );
 }
 
-const CELL = "rounded-lg bg-canvas/50 px-2.5 py-1.5 text-neutral-100 transition-colors hover:bg-raised/70 focus-within:bg-raised/70";
+const CELL = "px-3 py-1.5 text-neutral-100 transition-colors hover:bg-raised/40 focus-within:bg-raised/40";
 const VALUE = "mt-0.5 block truncate text-sm leading-6 tabular-nums";
 
 /** A cell's label; `reset`: the value differs from the workflow's, and the
  * dot puts that one back. */
 function Label({ icon, children, reset }: { icon: ReactNode; children: string; reset?: { to: number; run: () => void } }) {
   return (
-    <span className="flex items-center gap-1 text-2xs uppercase tracking-wide text-faint">
+    <span className={"flex items-center gap-1 whitespace-nowrap text-2xs text-faint [&>svg]:shrink-0"}>
       {icon}{children}
       {reset && (
         <Tooltip content={`Back to the workflow's ${reset.to}`} bubble>
@@ -74,14 +74,14 @@ function Label({ icon, children, reset }: { icon: ReactNode; children: string; r
   );
 }
 
-function StepperCell({ label, icon, value, onChange, step, range, reset }: {
+function StepperCell({ label, icon, value, onChange, step, range, reset, className }: {
   label: string; icon: ReactNode; value: number; onChange: (n: number) => void;
-  step: number; range: readonly [number, number]; reset?: { to: number; run: () => void };
+  step: number; range: readonly [number, number]; reset?: { to: number; run: () => void }; className?: string;
 }) {
   return (
-    <div className={cn(CELL, "flex-none")}>
+    <div className={cn(CELL, className)}>
       <Label icon={icon} reset={reset}>{label}</Label>
-      <div className="mt-0.5 flex items-center justify-center text-sm">
+      <div className={"mt-0.5 flex items-center text-sm -ml-1.5"}>
         <NumberStepper label={label} bare value={value} onChange={onChange} step={step} min={range[0]} max={range[1]} />
       </div>
     </div>
@@ -89,10 +89,10 @@ function StepperCell({ label, icon, value, onChange, step, range, reset }: {
 }
 
 /** A value the workflow sets itself: shown, not changed here. */
-function FixedCell({ label, icon, value, grow }: { label: string; icon: ReactNode; value: string; grow?: boolean }) {
+function FixedCell({ label, icon, value, grow, className }: { label: string; icon: ReactNode; value: string; grow?: boolean; className?: string }) {
   return (
-    <Tooltip content="Set by this workflow" className={grow ? "flex min-w-[11rem] flex-1" : "flex"}>
-      <div className={cn(CELL, "w-full hover:bg-canvas/50")}>
+    <Tooltip content="Set by this workflow" className={className ?? (grow ? "flex min-w-[11rem] flex-1" : "flex")}>
+      <div className={cn(CELL, "w-full", "hover:bg-transparent")}>
         <Label icon={icon}>{label}</Label>
         <span className={cn(VALUE, "text-muted")}>{value}</span>
       </div>
@@ -135,11 +135,18 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
   const reset = (key: "steps" | "cfg", s: Sampled) =>
     s.workflow != null && s.value !== s.workflow ? { to: s.workflow, run: () => onSampling(key, undefined) } : undefined;
   const ckpt = checkpoint.value ? stemOf(checkpoint.value) : null;
+  // The sheet's 12 columns: what runs above, the image below, each row's
+  // cells sharing the column lines.
+  const lower = 1 + (steps ? 1 : 0) + (cfg ? 1 : 0) + (size.value || size.fixed ? 1 : 0);
+  const span = (k: "ckpt" | "count" | "low") =>
+    k === "ckpt" ? "col-span-6 min-w-0 max-md:col-span-12" : k === "count" ? (perRequest ? "col-span-3 max-md:col-span-6" : "col-span-6")
+    : ({ 1: "col-span-12", 2: "col-span-6", 3: "col-span-4 max-md:col-span-6", 4: "col-span-3 max-md:col-span-6" } as Record<number, string>)[lower];
+  const row = "grid grid-cols-12 divide-x divide-line/60";
   return (
-    <div ref={group} aria-label="Quick settings" role="group" className="space-y-1 px-0.5 pb-1.5 pt-0.5">
-      <div className="flex flex-wrap gap-1">
+    <div ref={group} aria-label="Quick settings" role="group" className="divide-y divide-line/60">
+      <div className={row}>
         {checkpoint.options ? (
-          <Picker aria-label="Checkpoint" value={checkpoint.value ?? ""} searchable portal fill className="min-w-[11rem] flex-1"
+          <Picker aria-label="Checkpoint" value={checkpoint.value ?? ""} searchable portal fill className={span("ckpt")}
             options={checkpoint.options.map((n) => ({ value: n, label: stemOf(n), detail: n.includes("/") ? n : undefined }))}
             onChange={checkpoint.onChange}
             trigger={({ open }) => (
@@ -148,31 +155,31 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
                 <span className={cn(VALUE, !ckpt && "text-faint")}>{ckpt ?? "Choose a checkpoint"}</span>
               </span>
             )} />
-        ) : <FixedCell label="Checkpoint" icon={<Box size={12} />} value={ckpt ?? "In the workflow"} grow />}
-        <StepperCell label={count.label} icon={<Images size={12} />} value={count.value} onChange={count.onChange} step={1} range={[1, 500]} />
+        ) : <FixedCell label="Checkpoint" icon={<Box size={12} />} value={ckpt ?? "In the workflow"} grow className={span("ckpt")} />}
+        <StepperCell label={count.label} icon={<Images size={12} />} value={count.value} onChange={count.onChange} step={1} range={[1, 500]} className={span("count")} />
         {perRequest && (
-          <StepperCell label="Per request" icon={<SquareStack size={12} />} value={perRequest.value} onChange={perRequest.onChange} step={1} range={[1, PER_REQUEST_MAX]} />
+          <StepperCell label="Per request" icon={<SquareStack size={12} />} value={perRequest.value} onChange={perRequest.onChange} step={1} range={[1, PER_REQUEST_MAX]} className={span("count")} />
         )}
       </div>
-      <div className="flex flex-wrap gap-1">
+      <div className={row}>
         {size.value && size.onChange ? (
-          <SizePicker value={size.value} onChange={size.onChange} className="flex-none"
+          <SizePicker value={size.value} onChange={size.onChange} className={span("low")}
             trigger={(on) => (
               <span className={cn(CELL, "block w-full text-left", on && "bg-raised/70")}>
                 <Label icon={<ShapeIcon width={size.value!.width} height={size.value!.height} size={12} />}>Size</Label>
                 <span className={VALUE}>{size.value!.width}×{size.value!.height}</span>
               </span>
             )} />
-        ) : size.fixed ? <FixedCell label="Size" icon={<ShapeIcon width={1} height={1} size={12} />} value={size.fixed.replace(/\s/g, "")} /> : null}
+        ) : size.fixed ? <FixedCell label="Size" icon={<ShapeIcon width={1} height={1} size={12} />} value={size.fixed.replace(/\s/g, "")} className={span("low")} /> : null}
         {steps && (
           <StepperCell label="Steps" icon={<Layers size={12} />} value={steps.value} onChange={(n) => onSampling("steps", n)}
-            step={1} range={STEPS_RANGE} reset={reset("steps", steps)} />
+            step={1} range={STEPS_RANGE} reset={reset("steps", steps)} className={span("low")} />
         )}
         {cfg && (
           <StepperCell label="CFG" icon={<Gauge size={12} />} value={cfg.value} onChange={(n) => onSampling("cfg", n)}
-            step={0.5} range={CFG_RANGE} reset={reset("cfg", cfg)} />
+            step={0.5} range={CFG_RANGE} reset={reset("cfg", cfg)} className={span("low")} />
         )}
-        <div ref={seedRef} onKeyDown={seedDismiss.onKeyDown} className="relative min-w-[6.5rem] flex-1">
+        <div ref={seedRef} onKeyDown={seedDismiss.onKeyDown} className={cn("relative", span("low"))}>
           <button type="button" aria-label="Seed" aria-haspopup="dialog" aria-expanded={seedOpen} onClick={() => setSeedOpen((o) => !o)}
             className={cn(CELL, "block w-full text-left", seedOpen && "bg-raised/70")}>
             <Label icon={fixed ? <Pin size={12} /> : <Dices size={12} />}>Seed</Label>

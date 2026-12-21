@@ -204,3 +204,20 @@ test("Conversation's quick row, an empty negative said on its tile, no part call
   await writeFirst(page);
   await expect(recipe.getByText("Missing", { exact: true }).first()).toBeVisible();
 });
+
+test("Phone Conversation scrolls settings away and keeps the draft across views", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 568 });
+  await page.goto("/generate?mode=conversation");
+  const { recipe, message } = conversation(page);
+  await message.fill("Try another pose");
+  await page.getByRole("button", { name: "Recipe", exact: true }).click();
+  await expect(message).toBeHidden();
+  const quick = recipe.getByRole("group", { name: "Quick settings" });
+  await expect(quick).toBeVisible();
+  await recipe.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect.poll(() => quick.evaluate(el =>
+    el.getBoundingClientRect().top - el.closest("aside")!.getBoundingClientRect().top
+  )).toBeLessThan(-20);
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(message).toHaveValue("Try another pose");
+});

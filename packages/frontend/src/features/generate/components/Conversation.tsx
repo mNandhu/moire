@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { ArrowDown, ChevronUp, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
+import { cn } from "@/lib/cn";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -32,6 +33,7 @@ import { ConversationComposer } from "./ConversationComposer";
 import { applyProposal } from "./conversationLocks";
 import { finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, type Thread, type Turn } from "./conversationState";
 import { takeBack } from "./conversationTurns";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 type Props = RecipeProps & {
   visible: boolean;
@@ -49,6 +51,9 @@ const TIMELINE_PAGE = 40;
 export function Conversation({ visible, board, blocked, queuePending, enqueue, switchDraft, ...recipe }: Props) {
   const { form, setForm } = recipe;
   const [showRecipe, setShowRecipe] = useState(true);
+  const phone = useMediaQuery("(max-width: 767px)");
+  const [phoneView, setPhoneView] = useState<"chat" | "recipe">("chat");
+  const phoneRecipe = phone && phoneView === "recipe";
   const { threads, thread, updateThread, switchThread, removeThread, storage } = useThreads(form, visible);
   const { text, locks, turns, pending } = thread;
   const update = (patch: ThreadPatch) => updateThread(thread.id, patch);
@@ -103,7 +108,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     auto: !!llmSettings?.check_generated || !!llmSettings?.attach_latest,
     ready: visible && !!model && !busy && !pending,
   });
-  const timeline = useStickToBottom<HTMLDivElement>([thread.id, turns.length, visible]);
+  const timeline = useStickToBottom<HTMLDivElement>([thread.id, turns.length, visible, phoneRecipe]);
 
   const newest = runs[runs.length - 1];
   const latestImage = shots.find(s => s.run === newest)?.image._id;
@@ -270,12 +275,32 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   // Saved as on its way, with nothing coming: a reload or a close cut it off.
   const interrupted = !shown && thread.sending;
   const fix = (message: string) => { update({ text: message.slice(0, 1000) }); input.current?.focus(); };
+  const thumb = active?.image.thumb_url;
+  const recipeShown = phone ? phoneRecipe : showRecipe;
+  const recipePanel = recipeShown && <ConversationRecipe
+    number={active ? number(active) : 0} index={active ? shots.indexOf(active) : -1} {...recipe}
+          count={shots.length} select={i => { const shot = shots[i]; if (shot) select(shot); }}
+          size={active ? (active.image.width ?? active.run.recipe.width) + " × " + (active.image.height ?? active.run.recipe.height) : ""}
+          image={original ?? active?.image.thumb_url ?? ""} portrait={!!active && (active.image.height ?? 0) > (active.image.width ?? 0)}
+          imageSeed={active && seeds.get(active.image._id) != null ? { number: number(active), seed: seeds.get(active.image._id)! } : undefined}
+          locks={locks} toggle={toggle} />;
+  const viewSwitch = (
+    <div className="ml-auto flex shrink-0 rounded-xl border border-line bg-surface p-0.5" role="group" aria-label="View">
+      {(["chat", "recipe"] as const).map(v => (
+        <Button key={v} size="sm" variant="ghost" active={phoneView === v} aria-pressed={phoneView === v} onClick={() => setPhoneView(v)}>
+          {v === "recipe" && thumb && <img src={thumb} alt="" className="-my-1 h-6 w-6 rounded object-cover" />}
+          {v === "chat" ? "Chat" : "Recipe"}
+        </Button>
+      ))}
+    </div>
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
       <div className="flex min-h-0 flex-1 flex-col gap-1 pt-3 md:flex-row">
         <ConversationThreads threads={threads} busy={busy} open={switchTo} start={newConversation}
           rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
-        <section className="mx-auto flex h-[70dvh] min-w-0 max-w-3xl flex-col px-3 pb-4 md:h-auto md:flex-1">
+        <section className={cn("mx-auto flex min-w-0 max-w-3xl flex-col px-3 pb-4 md:h-auto md:flex-1",
+          phoneRecipe ? "h-auto" : "h-[calc(100dvh-7.5rem)] w-full")}>
           <div className="flex items-center gap-2 pb-2">
             {threads.length > 1 && <ConversationThreadPicker threads={threads} busy={busy} open={switchTo} />}
             <InlineRename className="min-w-0" textClassName="truncate font-semibold" label="conversation" value={thread.name}
@@ -286,10 +311,11 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             {/* The list beside, on a wide screen, holds each one's menu. */}
             <Button className="shrink-0 lg:hidden" aria-label="Delete conversation" size="iconSm" variant="ghost" disabled={busy}
               onClick={() => void remove()}><Trash2 size={14} /></Button>
-            <Button className="ml-auto shrink-0" size="iconSm" variant="ghost" active={showRecipe} aria-expanded={showRecipe}
+            {phone ? viewSwitch : <Button className="ml-auto shrink-0" size="iconSm" variant="ghost" active={showRecipe} aria-expanded={showRecipe}
               aria-label={showRecipe ? "Hide recipe" : "Show recipe"}
-              onClick={() => setShowRecipe(v => !v)}><SlidersHorizontal size={17} /></Button>
+              onClick={() => setShowRecipe(v => !v)}><SlidersHorizontal size={17} /></Button>}
           </div>
+          {!phoneRecipe && <>
           <div className="relative min-h-0 flex-1">
             <div ref={timeline.ref} role="region" aria-label="Conversation history" className="h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div className="space-y-4 break-words px-1 pb-4">
@@ -401,13 +427,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             } : undefined}
             variants={variants} setVariants={setVariants}
             queue={{ run: () => void queue(), count: form.count, pending: queuePending, blocked, warn: noNegative }} />
+          </>}
         </section>
-        {showRecipe && <ConversationRecipe number={active ? number(active) : 0} index={active ? shots.indexOf(active) : -1} {...recipe}
-          count={shots.length} select={i => { const shot = shots[i]; if (shot) select(shot); }}
-          size={active ? (active.image.width ?? active.run.recipe.width) + " × " + (active.image.height ?? active.run.recipe.height) : ""}
-          image={original ?? active?.image.thumb_url ?? ""} portrait={!!active && (active.image.height ?? 0) > (active.image.width ?? 0)}
-          imageSeed={active && seeds.get(active.image._id) != null ? { number: number(active), seed: seeds.get(active.image._id)! } : undefined}
-          locks={locks} toggle={toggle} />}
+        {phone ? recipeShown && <div className="h-[calc(100dvh-11rem)] min-h-0 flex flex-col">{recipePanel}</div> : recipePanel}
       </div>
     </div>
   );
