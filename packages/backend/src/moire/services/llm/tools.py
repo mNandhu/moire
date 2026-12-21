@@ -10,6 +10,14 @@ model sees it.
   Optional: the model may as well write a character into the prompt.
 - ``find_images``: the user's own images (:mod:`.library`), for "one of my
   best", to show and remake.
+- ``lookup_tags``: real tag names for words or invented tags (the edit path,
+  which asks for it in its answer's ``search`` field).
+
+:class:`Session` is the one executor: the write path's native tool calls and
+the edit path's requests in its JSON answer both run through
+:meth:`Session.call`, which says each step as it happens (:mod:`.progress`),
+logs it for the chat, keeps what was found, refuses an identical repeat and
+turns a tool's failure into an error the model reads.
 
 Characters hidden by the sensitivity filter never come back: the listing is
 the filtered one.
@@ -17,8 +25,11 @@ the filtered one.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -27,6 +38,8 @@ from ..generate import recipes
 from ..tags import categories as tag_categories, sensitivity_filter
 from ..tags.names import display_tag
 from . import library, progress
+
+log = logging.getLogger(__name__)
 
 SPECS: list[dict[str, Any]] = [
     {
@@ -101,6 +114,8 @@ def described(name: str, args: dict[str, Any]) -> str:
         )
     if name == "find_images":
         return library.described(args)
+    if name == "lookup_tags":
+        return "Looked up tags · " + ", ".join(map(str, _queries(args)[:8]))
     return name.replace("_", " ").capitalize()
 
 
@@ -123,7 +138,19 @@ def outcome(name: str, result: Any) -> str:
         )
     if name == "find_images" and isinstance(result, dict):
         return library.outcome(result)
+    if name == "lookup_tags" and isinstance(result, dict):
+        found = str(result.get("tags") or "")
+        return (
+            ", ".join(re.sub(r" \(\d+\)$", "", x) for x in found.split(", ")[:12])
+            if found
+            else "Nothing found"
+        )
     return ""
+
+
+def _queries(args: dict[str, Any]) -> list[str]:
+    q = args.get("queries")
+    return [str(x) for x in q] if isinstance(q, list) else []
 
 
 def _words(s: str) -> list[str]:
@@ -144,20 +171,37 @@ class Session:
     calls: list[dict[str, Any]] = field(default_factory=list)
     #: Images found in the library, by id, in the order found.
     found: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: ``lookup_tags``: words or invented tags to the real tags near them,
+    #: as text for the model. Absent: the tool isn't offered.
+    lookup: Callable[[list[str]], str] | None = None
 
     async def call(self, name: str, args: dict[str, Any]) -> Any:
-        # The same call again (a small model looping) isn't run or shown:
-        # its answer is above.
+        """Run one tool call. An identical repeat (a small model looping)
+        isn't run or shown: ``{"error", "repeated": True}``, its answer is
+        above. A failure comes back as ``{"error"}``, shown as failed."""
         key = (name, json.dumps(args, sort_keys=True, default=str))
         if any(c["key"] == key for c in self.calls):
-            return {"error": "You already made this call; its result is above."}
+            return {
+                "error": "You already made this call; its result is above.",
+                "repeated": True,
+            }
         entry: dict[str, Any] = {"name": name, "args": args, "key": key}
         self.calls.append(entry)
         entry["result"] = "Failed"
-        with progress.lookup(described(name, args)) as step:
-            result = await self._call(name, args)
-            entry["result"] = step.got = outcome(name, result)
+        try:
+            with progress.lookup(described(name, args)) as step:
+                result = await self._call(name, args)
+                entry["result"] = step.got = outcome(name, result)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # a tool's failure is the model's to read
+            log.warning("Tool %s failed", name, exc_info=True)
+            return {"error": str(e)[:200]}
         return result
+
+    def said(self) -> list[tuple[str, str]]:
+        """Each call as the chat lists it: what was done, what came back."""
+        return [(described(c["name"], c["args"]), c["result"]) for c in self.calls]
 
     async def _call(self, name: str, args: dict[str, Any]) -> Any:
         if name == "search_characters":
@@ -169,6 +213,8 @@ class Session:
             return out
         if name == "character_look":
             return await self.look(str(args.get("tag", "")))
+        if name == "lookup_tags" and self.lookup:
+            return {"tags": await asyncio.to_thread(self.lookup, _queries(args))}
         if name == "select_characters":
             if args.get("role") != "drawn_in_image":
                 return {

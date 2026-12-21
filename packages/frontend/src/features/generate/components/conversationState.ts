@@ -7,6 +7,10 @@ import { promptTerms } from "../lib/prompt/promptOutline";
 import { lockable, protectedBy, type Proposal, type Section, type Suggestion } from "./conversationLocks";
 
 export type Turn = {
+  /** Stable for the turn's life (keys, the turn a resend replaces, the
+   * proposal a message reopens), whatever comes or goes before it. Given
+   * when the turn joins its thread (`withTurnIds`): set on every stored turn. */
+  id?: number;
   message: string;
   reply: string;
   /** What the reply proposed: applied, or only suggested when `dismissed`. */
@@ -41,9 +45,8 @@ export type Turn = {
    * picks nothing. */
   picked?: string;
   /** The open proposal this turn's message settled (refined or dismissed),
-   * as it was before, and its turn's place: taking the message back
-   * reopens it. */
-  reopens?: { at: number; turn: Turn; pending: Pending };
+   * and its turn, as they were before: taking the message back reopens it. */
+  reopens?: { turn: Turn; pending: Pending };
 };
 export type Pending = { options: Proposal[]; base: GenerateForm; option: number; skipped: number[] };
 export type Thread = {
@@ -110,13 +113,24 @@ export function threadName(message: string, options: Proposal[]) {
 }
 
 export const storageKey = "moire.generate.conversations.v1";
+
+/** `turns` with an id on each: one without gets the next after the highest
+ * there. Unchanged (the same array) when all have one. Pure. */
+export function withTurnIds(turns: Turn[]): Turn[] {
+  if (turns.every(t => t.id != null)) return turns;
+  let next = Math.max(0, ...turns.map(t => t.id ?? 0));
+  return turns.map(t => t.id != null ? t : { ...t, id: ++next });
+}
+
+/** Where turn `id` is in `turns`; -1 when it's gone. */
+export const turnAt = (turns: Turn[], id: number | undefined) => id == null ? -1 : turns.findIndex(t => t.id === id);
 export function readThreads(form: GenerateForm): Thread[] {
   try {
     const saved = JSON.parse(browserStorage()?.getItem(storageKey) ?? "null");
     if (Array.isArray(saved) && saved.length && saved.every(t => t && Array.isArray(t.turns) && Array.isArray(t.locks))) {
       // Only tags and the sections a proposal can change take a lock.
       const held = (key: string) => key.startsWith("tag:") || lockable.includes(key as Section);
-      return saved.map(t => ({ ...t, locks: t.locks.filter(held), draft: restore(t.draft) }));
+      return saved.map(t => ({ ...t, turns: withTurnIds(t.turns), locks: t.locks.filter(held), draft: restore(t.draft) }));
     }
   } catch { /* Storage unavailable. The editor still works in memory. */ }
   return [newThread(1, form)];

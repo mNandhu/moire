@@ -25,7 +25,7 @@ import httpx
 from . import client, library, progress, strengths
 from .recommend import recommend
 from .creative import alternatives, open_facet, open_request, scene_request
-from .tools import SPECS as TOOL_SPECS, Session, described
+from .tools import SPECS as TOOL_SPECS, Session
 from ..characters import attire, pages
 from ..library import storage_fs
 from ..metadata.prompt_parse import without_terms
@@ -355,9 +355,7 @@ async def _one(
             }
         terms.append(st)
     title = str(out.get("title") or "")[:60]
-    calls = [
-        (described(c["name"], c["args"]), c.get("result", "")) for c in session.calls
-    ]
+    calls = session.said()
     if clashed:
         calls.append(("Removed clashing tags", ", ".join(clashed)))
         progress.done(*calls[-1])
@@ -1090,9 +1088,9 @@ class _Edit:
         result."""
         msgs = [*self.messages]
         out = await self.ask(msgs)
-        found: dict[str, Any] = {}
-        calls: list[tuple[str, str]] = []
-        ran: set[str] = set()
+        g = self.g
+        session = Session(lookup=lambda queries: tag_options(g, queries))
+        found = session.found
         show = self._show(out, found, [])
         first: list = []
         first_negative: list = []
@@ -1107,20 +1105,13 @@ class _Edit:
                 queries, first, first_negative = self._retry(out, found)
                 closer = bool(queries)
             if wanted:
-                key = "find_images " + json.dumps(wanted, sort_keys=True, default=str)
-                if key in ran:
-                    notes.append(REPEATED.format(what="search"))
-                else:
-                    ran.add(key)
-                    notes.append(await self._search(wanted, found, calls))
-                    fresh = True
+                result = await session.call("find_images", wanted)
+                notes.append(self._found_note(result))
+                fresh = fresh or not result.get("repeated")
             if queries:
-                key = "search " + json.dumps(sorted(map(str, queries)))
-                if key in ran:
-                    notes.append(REPEATED.format(what="lookup"))
-                else:
-                    ran.add(key)
-                    notes.append(await self._look_up(queries, calls))
+                result = await session.call("lookup_tags", {"queries": queries})
+                notes.append(self._looked_note(result))
+                if not result.get("repeated"):
                     fresh = looked = True
             if not notes:
                 break
@@ -1143,7 +1134,7 @@ class _Edit:
         # Found images it didn't point at are shown only for an answer that
         # changes nothing (a search was the answer).
         shown = _shown({"show": show}, found, wrote=bool(_asked(out)))
-        return await self.finish(out, asked, shown, calls, looked)
+        return await self.finish(out, asked, shown, session.said(), looked)
 
     def _settled(self, out: dict[str, Any]) -> bool:
         """An answer about the cast: no tag to look up."""
@@ -1194,49 +1185,23 @@ class _Edit:
             "search failed or you still need one."
         )
 
-    async def _search(
-        self, wanted: dict[str, Any], found: dict[str, Any], calls: list
-    ) -> str:
-        """Run a library search: the images found by id, the call for the
-        chat, and what the model is told."""
-        did = library.described(wanted)
-        try:
-            with progress.lookup(did) as step:
-                result = await library.find_images(wanted)
-                step.got = library.outcome(result)
-        except Exception as e:  # a search's failure is the model's to read
-            log.warning("Library search failed", exc_info=True)
-            result, step.got = {"error": str(e)[:200]}, "Failed"
-        calls.append((did, step.got))
-        for im in result.get("images", []):
-            found.setdefault(im["id"], im)
+    def _found_note(self, result: dict[str, Any]) -> str:
+        """What the model is told of a library search."""
+        if result.get("repeated"):
+            return REPEATED.format(what="search")
         if result.get("error"):
             return LIBRARY_FAILED.format(error=result["error"])
         return LIBRARY_FOLLOW.format(result=json.dumps(result))
 
-    async def _look_up(self, queries: list[str], calls: list) -> str:
-        """Run a local tag lookup: the call for the chat and what the model
-        is told."""
+    def _looked_note(self, result: dict[str, Any]) -> str:
+        """What the model is told of a tag lookup."""
+        if result.get("repeated"):
+            return REPEATED.format(what="lookup")
         g = self.g
-        did = "Looked up tags · " + ", ".join(queries[:8])
-        try:
-            with progress.lookup(did) as step:
-                lookup = await asyncio.to_thread(tag_options, g, queries)
-                step.got = (
-                    ", ".join(
-                        re.sub(r" \(\d+\)$", "", x) for x in lookup.split(", ")[:12]
-                    )
-                    if lookup
-                    else "Nothing found"
-                )
-        except Exception:
-            log.warning("Tag lookup failed", exc_info=True)
-            lookup, step.got = "", "Failed"
-        calls.append((did, step.got))
         counts = {t: g.danbooru.tags[t][1] for t in self.tags if t in g.danbooru.tags}
         return LOOKUP_FOLLOW.format(
             counts=counts,
-            lookup=lookup or "no matches",
+            lookup=result.get("tags") or "no matches",
             also=" and reply" if self.chat else "",
         )
 

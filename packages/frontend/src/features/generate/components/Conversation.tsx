@@ -207,10 +207,10 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const lastTurn = turns[turns.length - 1];
   // The last thing said is the user's message and its answer changed
   // nothing yet: it can be taken back to edit.
-  const retakable = !busy && lastTurn?.message && !lastTurn.auto && !lastTurn.batch && !lastTurn.recipe ? turns.length - 1 : -1;
+  const retakable = !busy && lastTurn?.message && !lastTurn.auto && !lastTurn.batch && !lastTurn.recipe ? lastTurn.id : undefined;
   /** Take the last message back into the box, dropping the model's turn. */
-  function editLast(i: number) {
-    update(t => takeBack(t, i));
+  function editLast(id: number) {
+    update(t => takeBack(t, id));
     input.current?.focus();
   }
 
@@ -276,14 +276,15 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                   {form.prompt ? "Describe a change to your current prompt." : "Describe the image you want to make."}
                 </p>}
                 {turns.map((turn, i) => {
-                  if (shown?.replaces === i) return null;
-                  if (turn.edits) return <EditsNote key={i} edits={turn.edits} />;
+                  if (shown?.replaces != null && shown.replaces === turn.id) return null;
+                  const key = turn.id ?? `at${i}`;
+                  if (turn.edits) return <EditsNote key={key} edits={turn.edits} />;
                   const run = turn.batch;
                   if (run) {
                     const j = runs.indexOf(run);
                     const isLast = i === turns.length - 1;
                     return (
-                      <ConversationBatch key={i} id={run.id} batch={batches[j]} loading={!!queries[j]?.isPending}
+                      <ConversationBatch key={key} id={run.id} batch={batches[j]} loading={!!queries[j]?.isPending}
                         group={groups[j] ?? []} active={active} selected={thread.selections?.[run.id]} number={number}
                         vision={!!model?.vision} select={select} fix={fix} take={busy ? undefined : takeImage}
                         pick={isLast && !turn.reviewed && !busy && model?.vision ? { picked: turn.picked, onPick: pick } : undefined} />
@@ -292,10 +293,10 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                   // The newest settled turn offers to render what it left in the recipe.
                   const last = i === turns.length - 1 && !pending && (turn.recipe || (!!turn.changes?.length && !turn.dismissed));
                   return (
-                    <div key={i} className="space-y-2">
+                    <div key={key} className="space-y-2">
                       {turn.message && !turn.auto && <div className="flex items-center justify-end gap-1">
-                        {i === retakable && <Button size="iconSm" variant="ghost" aria-label="Edit message" className="shrink-0 text-muted"
-                          onClick={() => editLast(i)}><Pencil size={13} /></Button>}
+                        {retakable != null && turn.id === retakable && <Button size="iconSm" variant="ghost" aria-label="Edit message" className="shrink-0 text-muted"
+                          onClick={() => editLast(retakable)}><Pencil size={13} /></Button>}
                         <p className="w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{turn.message}</p>
                       </div>}
                       <ConversationReply turn={turn}
@@ -344,7 +345,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                     </div>
                   </div>
                 )}
-                {pending && shown?.replaces !== turns.length - 1 && (
+                {pending && !(shown?.replaces != null && shown.replaces === lastTurn?.id) && (
                   <ConversationProposal pending={pending} locks={locks} selected={selected} stale={stale} busy={busy}
                     setPending={next => { if (!busy) update({ pending: next }); }} takeLibrary={takeLibrary}
                     retry={() => retry(turns[turns.length - 1])} finish={finish} />

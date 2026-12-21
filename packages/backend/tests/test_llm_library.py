@@ -364,3 +364,24 @@ async def test_a_repeated_tool_call_is_not_run_again(cast):
     first = await s.call("search_characters", {"query": "hero"})
     again = await s.call("search_characters", {"query": "hero"})
     assert first and "already" in again["error"] and len(s.calls) == 1
+
+
+async def test_the_session_runs_tag_lookups_and_turns_a_failure_into_an_error(cast):
+    from moire.services.llm import progress
+
+    looked = Mock(return_value="hair_ribbon (5000), ribbon (9000)")
+    said: list[dict] = []
+    s = cast.Session(lookup=looked)
+    with progress.listen(said.append):
+        out = await s.call("lookup_tags", {"queries": ["ribbons in her hair"]})
+        again = await s.call("lookup_tags", {"queries": ["ribbons in her hair"]})
+        looked.side_effect = RuntimeError("index gone")
+        broken = await s.call("lookup_tags", {"queries": ["bow"]})
+    assert out == {"tags": "hair_ribbon (5000), ribbon (9000)"}
+    assert again["repeated"] and broken == {"error": "index gone"}
+    # Each run is said as it starts and as it ends; the repeat isn't run or said.
+    assert [e.get("got") for e in said] == [None, "hair_ribbon, ribbon", None, "Failed"]
+    assert s.said() == [
+        ("Looked up tags · ribbons in her hair", "hair_ribbon, ribbon"),
+        ("Looked up tags · bow", "Failed"),
+    ]

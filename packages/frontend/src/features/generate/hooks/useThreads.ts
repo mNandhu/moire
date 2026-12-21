@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GenerateForm } from "../lib/generateForm";
-import { browserStorage, MAX_THREADS, readThreads, saveThreads, type SaveResult, type Thread } from "../components/conversationState";
+import { browserStorage, MAX_THREADS, readThreads, saveThreads, withTurnIds, type SaveResult, type Thread } from "../components/conversationState";
 
 const SAVE_DELAY = 500;
 
@@ -59,11 +59,13 @@ export function useThreads(form: GenerateForm, visible: boolean) {
     };
   }, [flush]);
 
-  /** Changes thread `id` from its latest state; a turn added times it. */
+  /** Changes thread `id` from its latest state; a turn added gets its id
+   * and times it. */
   const updateThread = useCallback((id: number, patch: ThreadPatch) => setThreads(prev =>
     prev.map(t => {
       if (t.id !== id) return t;
-      const next = { ...t, ...(typeof patch === "function" ? patch(t) : patch) };
+      const changed = { ...t, ...(typeof patch === "function" ? patch(t) : patch) };
+      const next = { ...changed, turns: withTurnIds(changed.turns) };
       return next.turns.length > t.turns.length ? { ...next, last: Date.now() } : next;
     })), []);
   /** Puts `target` first; the one shown keeps `form` as its draft unless
