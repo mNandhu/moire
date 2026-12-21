@@ -643,9 +643,10 @@ async def clashes(cfg, tags: list[str], intent: str) -> list[str]:
 
 def _history(conversation: str) -> str:
     return (
-        "Conversation background only. Use it to resolve references, never repeat "
-        "old requests. The current recipe and latest request take precedence. "
-        "Leave locked tags and sections unchanged.\n" + conversation + "\n"
+        "The conversation so far, to resolve references; never repeat old requests. "
+        "Its closing Now: block is the current state (locks, settings, the selected "
+        "image). The current recipe and latest request take precedence. Leave "
+        "locked tags and sections unchanged.\n" + conversation + "\n"
     )
 
 

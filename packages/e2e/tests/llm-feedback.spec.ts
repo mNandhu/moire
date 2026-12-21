@@ -48,7 +48,7 @@ test("a failing server shows its error and Try again asks once more", async ({ p
   await request.post(`${FAKE}/fake/mode`, { data: { fail: 500, fail_count: 1000 } });
   await page.goto(viewerUrl(img._id));
   await page.getByRole("tablist", { name: "Image details" }).getByRole("tab", { name: "Check" }).click();
-  await expect(page.getByText(/500/)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("LLM: The LLM server had a problem")).toBeVisible({ timeout: 60_000 });
 
   await request.post(`${FAKE}/fake/mode`, { data: { fail_count: 0 } });
   await page.getByRole("button", { name: "Try again" }).click();
