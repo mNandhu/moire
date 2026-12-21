@@ -87,5 +87,5 @@ function BatchTook({ batch }: { batch: Batch }) {
 function BatchClock({ id }: { id: number }) {
   const q = useLiveQueue();
   const leg = q?.legs.find(l => l.id === id);
-  return q && leg ? <span className="shrink-0 font-mono tabular-nums text-brand-200">{legWhen(leg, q.paused)}</span> : null;
+  return q && leg ? <span className="shrink-0 tabular-nums text-brand-200">{legWhen(leg, q.paused)}</span> : null;
 }
