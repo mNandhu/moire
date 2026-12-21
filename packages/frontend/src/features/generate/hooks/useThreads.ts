@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GenerateForm } from "../lib/generateForm";
 import { browserStorage, MAX_THREADS, readThreads, saveThreads, withTurnIds, type SaveResult, type Thread } from "../components/conversationState";
+import { prunedBriefs } from "../lib/brief";
 
 const SAVE_DELAY = 500;
 
@@ -60,12 +61,13 @@ export function useThreads(form: GenerateForm, visible: boolean) {
   }, [flush]);
 
   /** Changes thread `id` from its latest state; a turn added gets its id
-   * and times it. */
+   * and times it. What the model added to a brief goes with its turn (a
+   * message taken back, an answer asked again). */
   const updateThread = useCallback((id: number, patch: ThreadPatch) => setThreads(prev =>
     prev.map(t => {
       if (t.id !== id) return t;
       const changed = { ...t, ...(typeof patch === "function" ? patch(t) : patch) };
-      const next = { ...changed, turns: withTurnIds(changed.turns) };
+      const next = prunedBriefs({ ...changed, turns: withTurnIds(changed.turns) });
       return next.turns.length > t.turns.length ? { ...next, last: Date.now() } : next;
     })), []);
   /** Puts `target` first; the one shown keeps `form` as its draft unless

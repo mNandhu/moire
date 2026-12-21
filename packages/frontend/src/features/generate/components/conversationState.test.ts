@@ -135,7 +135,9 @@ it("never gives a new thread the id of one deleted", () => {
   expect(first).toBeGreaterThan(1);
   // The newest deleted at once: its id still isn't given again.
   expect(nextThreadId([{ id: 1 }])).toBeGreaterThan(first);
-  expect(nextThreadId([{ id: Date.now() + 1000 }])).toBe(Date.now() + 1001);
+  // One read of the clock: two could straddle a millisecond.
+  const ahead = Date.now() + 60_000;
+  expect(nextThreadId([{ id: ahead }])).toBe(ahead + 1);
 });
 
 describe("numbering outputs", () => {

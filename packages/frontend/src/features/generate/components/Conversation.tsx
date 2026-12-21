@@ -34,6 +34,9 @@ import { ConversationComposer } from "./ConversationComposer";
 import { applyProposal } from "./conversationLocks";
 import { finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, type Thread, type Turn } from "./conversationState";
 import { takeBack } from "./conversationTurns";
+import { ConversationBrief } from "./ConversationBrief";
+import { activeBranch, branchesOf, buildFrom, clearVerdict, editBrief, setVerdict, switchBranch, undoBrief, verdictOn, type Brief } from "../lib/brief";
+import { imageLabel } from "../hooks/useConversationAsk";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 type Props = RecipeProps & {
@@ -163,15 +166,54 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   };
   /** Take an output's settings and seed into the draft, and its prompt too
    * when asked. Count and batch size stay as they are. */
-  function takeImage(shot: Shot, withPrompt: boolean, message = "") {
+  function takenForm(shot: Shot, withPrompt: boolean) {
     const recipe = restore(shot.run.recipe);
     const seed = seeds.get(shot.image._id);
-    const next = takeRecipe(recipe, seed != null ? { mode: "fixed", value: seed } : recipe.seed, form, withPrompt);
+    return takeRecipe(recipe, seed != null ? { mode: "fixed", value: seed } : recipe.seed, form, withPrompt);
+  }
+  function takeImage(shot: Shot, withPrompt: boolean, message = "") {
+    const next = takenForm(shot, withPrompt);
     setForm(next);
     const n = number(shot);
     const took = { message, recipe: true, reply: withPrompt ? `Using the prompt, settings and seed of #${n}` : `Using the settings and seed of #${n}` };
     update(t => ({ text: "", ...selection(shot)(t), ...logged(took, next)(t) }));
   }
+  const branch = activeBranch(thread);
+  const branches = branchesOf(thread);
+  const label = (id: string) => imageLabel(thread, id);
+  /** The user's edit of the brief in use. */
+  const changeBrief = (fn: (b: Brief) => Brief) => update(t => editBrief(t, fn));
+  /** Go back to branch `id`: the draft it was left with (its image's
+   * recipe when it has none), logged as a turn. The draft left is kept on
+   * the branch left. */
+  function openBranch(id: number) {
+    const target = branches.find(b => b.id === id);
+    if (busy || !target || target.id === branch.id) return;
+    const shot = target.baseline ? shots.find(s => s.image._id === target.baseline) : undefined;
+    const next = target.draft ? restore(target.draft) : shot ? takenForm(shot, true) : form;
+    setForm(next);
+    const name = target.baseline ? label(target.baseline) ?? "an earlier image" : "";
+    const took: Turn = { message: "", recipe: true, reply: target.baseline ? `Back to building from ${name}` : "Back to the start" };
+    update(t => ({ ...switchBranch(t, id, form), ...(shot ? selection(shot)(t) : {}), ...logged(took, next)(t) }));
+  }
+  /** Build the conversation from `shot`: its prompt, settings and seed
+   * taken, on a branch of its own whose brief starts as the current one.
+   * The branch already built from it is opened instead. */
+  function build(shot: Shot) {
+    const existing = branches.find(b => b.baseline === shot.image._id);
+    if (existing) return openBranch(existing.id);
+    if (busy) return;
+    const next = takenForm(shot, true);
+    setForm(next);
+    const took: Turn = { message: "", recipe: true, reply: `Building from #${number(shot)}` };
+    update(t => ({ ...buildFrom(t, shot.image._id, form), ...selection(shot)(t), ...logged(took, next)(t) }));
+  }
+  const verdictFor = (shot: Shot) => ({
+    current: verdictOn(branch.brief, shot.image._id),
+    set: (v: Parameters<typeof setVerdict>[2], facet?: string, note?: string) => changeBrief(b => setVerdict(b, shot.image._id, v, facet, note)),
+    clear: () => changeBrief(b => clearVerdict(b, shot.image._id)),
+  });
+
   /** The same from a library image the model showed: read as Remix reads
    * it, on its own workflow when set up (the same seed where that repeats
    * it), else the built-in. */
@@ -269,8 +311,10 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     setError("");
     try {
       const batch = await enqueue();
+      // Where its outputs come from: the branch, and the image it builds from.
+      const from = { branch: branch.id, ...(branch.baseline ? { source: branch.baseline } : {}) };
       update(t => ({ follow: batch._id, turns: [...t.turns, {
-        message: "", reply: "", batch: { id: batch._id, created: batch.created_at, recipe: form },
+        message: "", reply: "", batch: { id: batch._id, created: batch.created_at, recipe: form, ...from },
       }] }));
     } catch (e) { setError(llmErrorText(e)); }
   }
@@ -288,7 +332,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           size={active ? (active.image.width ?? active.run.recipe.width) + " × " + (active.image.height ?? active.run.recipe.height) : ""}
           image={original ?? active?.image.thumb_url ?? ""} portrait={!!active && (active.image.height ?? 0) > (active.image.width ?? 0)}
           imageSeed={active && seeds.get(active.image._id) != null ? { number: number(active), seed: seeds.get(active.image._id)! } : undefined}
-          locks={locks} toggle={toggle} />;
+          locks={locks} toggle={toggle}
+          brief={<ConversationBrief branch={branch} branches={branches} label={label} busy={busy}
+            edit={changeBrief} undo={() => update(undoBrief)} openBranch={openBranch} />} />;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col text-sm"
       onTouchStart={event => {
@@ -365,7 +411,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                       <ConversationBatch key={key} id={run.id} batch={batches[j]} loading={!!queries[j]?.isPending}
                         group={groups[j] ?? []} active={active} selected={thread.selections?.[run.id]} number={number}
                         vision={!!model?.vision} select={select} fix={fix} take={busy ? undefined : takeImage}
-                        pick={isLast && !turn.reviewed && !busy && model?.vision ? { picked: turn.picked, onPick: pick } : undefined} />
+                        pick={isLast && !turn.reviewed && !busy && model?.vision ? { picked: turn.picked, onPick: pick } : undefined}
+                        build={{ baseline: branch.baseline, run: busy ? undefined : build }} verdict={verdictFor} />
                     );
                   }
                   // The newest settled turn offers to render what it left in the recipe.

@@ -28,8 +28,8 @@ export type RecipeProps = {
 };
 
 export function ConversationRecipe({
-  image, imageSeed, portrait, number, index, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest,
-}: RecipeProps & { imageSeed?: ImageSeed; portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; index: number; image: string; locks: string[]; toggle: (key: string) => void }) {
+  image, imageSeed, portrait, number, index, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest, brief,
+}: RecipeProps & { brief?: ReactNode; imageSeed?: ImageSeed; portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; index: number; image: string; locks: string[]; toggle: (key: string) => void }) {
   const panel = useRef<HTMLElement>(null);
   const [imageOpen, setImageOpen] = useState(true);
   const preview = useRef<HTMLDialogElement>(null);
@@ -160,6 +160,7 @@ export function ConversationRecipe({
         </dialog>
         </>}
       </div>
+      {brief && <div className="mt-3">{brief}</div>}
       <div className="my-3 divide-y divide-line/60 rounded-xl border border-line/70 bg-surface md:sticky md:top-0 md:z-10">
         <ConversationQuick
           checkpoint={{ value: checkpoint ?? null, options: bar.checkpoint ? models?.checkpoints ?? [] : undefined,

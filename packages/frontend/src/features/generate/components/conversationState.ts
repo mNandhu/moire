@@ -5,6 +5,7 @@ import { wornTags } from "@/features/characters/lib/outfit";
 import { loadDraft } from "../lib/generateDraft";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { lockable, protectedBy, type Proposal, type Section, type Suggestion } from "./conversationLocks";
+import { readBranches, type Branch } from "../lib/brief";
 
 export type Turn = {
   /** Stable for the turn's life (keys, the turn a resend replaces, the
@@ -46,6 +47,10 @@ export type Turn = {
     /** Its outputs' ids, in order, once it's settled and they're numbered:
      * what the conversation needs of it without loading it again. */
     outputs?: string[];
+    /** The branch it was queued on, and the image that branch builds from
+     * (id): where its outputs came from. */
+    branch?: number;
+    source?: string;
   };
   /** The batch's image the user picked for the model to check; viewing one
    * picks nothing. */
@@ -78,6 +83,11 @@ export type Thread = {
    * first read: a batch gone, imported late or hidden leaves a gap rather
    * than moving the later ones. */
   numbers?: Record<string, number>;
+  /** Where the conversation builds from, each with its working brief
+   * (`lib/brief`); none saved, it is on its start with an empty brief. */
+  branches?: Branch[];
+  /** The branch in use (id). */
+  branch?: number;
 };
 export const NEW_THREAD_NAME = "New conversation";
 /** An id no thread has had: a deleted one's id is never given again (the
@@ -136,7 +146,12 @@ export function readThreads(form: GenerateForm): Thread[] {
     if (Array.isArray(saved) && saved.length && saved.every(t => t && Array.isArray(t.turns) && Array.isArray(t.locks))) {
       // Only tags and the sections a proposal can change take a lock.
       const held = (key: string) => key.startsWith("tag:") || lockable.includes(key as Section);
-      return saved.map(t => ({ ...t, turns: withTurnIds(t.turns), locks: t.locks.filter(held), draft: restore(t.draft) }));
+      return saved.map(t => {
+        // A brief or branch that doesn't read is dropped, never the thread.
+        const branches = readBranches(t.branches, restore);
+        const branch = branches?.some(b => b.id === t.branch) ? t.branch : undefined;
+        return { ...t, turns: withTurnIds(t.turns), locks: t.locks.filter(held), draft: restore(t.draft), branches, branch };
+      });
     }
   } catch { /* Storage unavailable. The editor still works in memory. */ }
   return [newThread(1, form)];

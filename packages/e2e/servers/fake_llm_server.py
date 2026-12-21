@@ -12,7 +12,11 @@ fields).
 - ``edit_prompt``: a request with "outdoors" adds snow and lake on the
   first answer and scenery on the next two (so three drafts are Option 1
   and two alike); "frozen" adds snow and lake too. With a suggestion still
-  open, "instead" refines it to frost alone.
+  open, "instead" refines it to frost alone. "what do we keep" says whether
+  the request's brief keeps film grain.
+- ``brief_capture`` (the working brief's own call): "keep the grain" adds
+  film grain, with one entry quoting nothing the user said (the app drops
+  it); any other message adds nothing.
 - ``read_back`` (the clash check): with "frozen" in the request, lake
   clashes and goes, and so does garden, a tag already in the prompt.
 - Any other schema gets the smallest reply that fits it.
@@ -188,6 +192,14 @@ async def chat(request: Request):
             if "frozen" in text.lower()
             else {"picture": "One plain picture", "conflicts": [], "remove": []}
         )
+    elif name == "brief_capture":
+        latest = text.rsplit("Latest message:", 1)[-1].lower()
+        reply = {k: [] for k in ("keep", "change", "avoid", "concerns", "drop")}
+        if "keep the grain" in latest:
+            reply["keep"] = [
+                {"text": "film grain", "said": "keep the grain"},
+                {"text": "crowds", "said": "words the user never wrote"},
+            ]
     elif name == "edit_prompt":
         # Conversation asks for a reply too; a question is just answered.
         asked = text.lower().rsplit("request:", 1)[-1]
@@ -223,6 +235,22 @@ async def chat(request: Request):
                 "reply": "Frost alone, then.",
             }
             return _answer(body, reply)
+        # The working brief: "keep the grain" is answered (the brief's own
+        # call adds it); "what do we keep" answers from the brief the
+        # request carries.
+        if "find_images" in props and "keep the grain" in asked:
+            return _answer(body, {**_EMPTY_EDIT, "reply": "I'll keep the grain."})
+        if "find_images" in props and "what do we keep" in asked:
+            held = "Keep: film grain" in text
+            return _answer(
+                body,
+                {
+                    **_EMPTY_EDIT,
+                    "reply": "The brief keeps the film grain."
+                    if held
+                    else "Nothing is kept yet.",
+                },
+            )
         added = _added(asked)
         if added:
             reply = {
@@ -258,6 +286,18 @@ async def chat(request: Request):
     else:
         reply = _minimal(schema) if schema else {}
     return _answer(body, reply)
+
+
+#: An edit answer that changes nothing.
+_EMPTY_EDIT = {
+    "changes": [],
+    "reason": "",
+    "negative_add": [],
+    "cast_changes": [],
+    "search": [],
+    "recommend_slot": 0,
+    "find_images": {},
+}
 
 
 def _added(asked: str) -> list[str]:

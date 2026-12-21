@@ -9,6 +9,7 @@ import { promptTerms } from "../lib/prompt/promptOutline";
 import { writtenProposal, type Proposal } from "../components/conversationLocks";
 import { conversationContext, finishTurn, NEW_THREAD_NAME, reviseTurn, threadName, toProposals, turnAt, type Thread, type Turn } from "../components/conversationState";
 import { reopening, withoutReopens } from "../components/conversationTurns";
+import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
 import type { ThreadPatch } from "./useThreads";
 import type { Shot } from "./useConversationRuns";
 
@@ -33,6 +34,19 @@ export type AskOptions = {
   /** The batch (id) this turn reviews: marked reviewed with the answer. */
   reviews?: number;
 };
+
+/** How the conversation names output `id` ("#4"), from its numbers. */
+export function imageLabel(t: Pick<Thread, "numbers">, id: string) {
+  const n = t.numbers?.[id];
+  return n != null ? "#" + n : undefined;
+}
+
+/** The output a label names ("#4"), from the thread's numbers. */
+function labelled(t: Pick<Thread, "numbers">, label?: string) {
+  const n = label && /^#(\d+)$/.exec(label)?.[1];
+  if (!n) return undefined;
+  return Object.entries(t.numbers ?? {}).find(([, x]) => x === Number(n))?.[0];
+}
 
 /** `turns` before turn `id`: all of them when it's gone. */
 function upTo(turns: Turn[], id: number) {
@@ -91,6 +105,9 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
     const id = thread.id;
     // The locks as sent, as the model read them, settle the open proposal.
     const { locks } = thread;
+    // The branch asked on: its brief is sent, and what the answer adds to
+    // it goes there, wherever the user is by then.
+    const branch = activeBranch(thread);
     const control = new AbortController();
     abort.current = control;
     const deadline = window.setTimeout(() => control.abort("late"), TURN_DEADLINE);
@@ -107,20 +124,29 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         variants, reference_id: model?.vision && (about || include) ? image : undefined, chat: true,
         conversation: conversationContext({ ...thread, turns: [...base, ...edits] }, form, fb,
           (about?.shot ?? viewed.shot)?.run.recipe.prompt),
+        brief: briefPayload(branch.brief, branch.baseline, image => imageLabel(thread, image)),
+        // The app's own message says nothing of what the user wants.
+        capture: !auto,
         signal: control.signal,
         // Each lookup shown as it happens, in the reply's place.
         onCall: (call: LiveCall) => setAsking(a => a && { ...a, calls: withCall(a.calls ?? [], call) }),
       };
       let options: Proposal[];
+      // What the user's message adds to the brief: one answer's (the first
+      // that says), for the turn, whichever option is picked.
+      let noted: BriefUpdate | undefined;
       if (form.prompt.trim() || form.characters.length) {
         const result = await edit.mutateAsync({
           ...common, ...editContext(form.prompt, board),
           negative_tags: promptTerms(fullNegative(form)).filter(t => t.kind === "tag").map(t => t.name),
           open_suggestion: replaces == null && !!thread.pending,
         });
+        noted = result.variants.find(v => v.brief)?.brief;
         options = toProposals(result.variants, form.characters);
       } else {
-        options = (await write.mutateAsync(common)).variants.map(writtenProposal);
+        const result = await write.mutateAsync(common);
+        noted = result.variants.find(v => v.brief)?.brief;
+        options = result.variants.map(writtenProposal);
       }
       if (!options.length) throw new Error("No answer came back. Try rephrasing your request.");
       // A question answered with nothing to change is just a reply.
@@ -133,11 +159,25 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         const before = reviews == null ? kept : kept.map(turn => turn.batch?.id === reviews ? { ...turn, reviewed: true } : turn);
         // Kept so that taking this message back opens the proposal again.
         const reopens = replaces != null ? t.turns[turnAt(t.turns, replaces)]?.reopens : reopening(t);
+        // Ids given here, so the brief can name the turn that added to it.
+        let next = Math.max(0, ...t.turns.map(x => x.id ?? 0));
+        const logged = edits.map(e => ({ ...e, id: ++next }));
+        const turnId = ++next;
+        // The app's own message on new Insights says nothing of the user's.
+        const seen = (about?.shot ?? viewed.shot)?.image._id;
+        const briefed = !auto && noted && t.branches?.some(b => b.id === branch.id) !== false
+          ? withBranch(t, branch.id, b => {
+            const image = (label?: string) => label ? labelled(t, label) : seen;
+            // Undo, too, then takes back only the user's own edit.
+            return { ...b, brief: foldUpdate(b.brief, noted, turnId, image), undo: b.undo && foldUpdate(b.undo, noted, turnId, image) };
+          })
+          : {};
         return {
+          ...briefed,
           name: t.name === NEW_THREAD_NAME ? threadName(message, options) : t.name,
           follow: undefined, seen: form, sending: undefined,
-          turns: [...before, ...edits, {
-            message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
+          turns: [...before, ...logged, {
+            id: turnId, message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
             ...(reopens ? { reopens } : {}),
             diagnostics: proposes ? undefined : said.diagnostics,
             reply: proposes ? "" : said.reply || "I have nothing to change for that.",

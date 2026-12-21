@@ -6,12 +6,12 @@ import { batchProgress } from "../lib/batches";
 import { useLiveQueue } from "../hooks/useLiveQueue";
 import type { Shot } from "../hooks/useConversationRuns";
 import { legWhen } from "./QueueFrames";
-import { ConversationOutput } from "./ConversationOutput";
+import { ConversationOutput, type OutputVerdict } from "./ConversationOutput";
 
 /** A batch the conversation queued: its state line, then the output shown
  * (the active one, else the one last selected, else the first) with the
  * batch's others under it. */
-export function ConversationBatch({ id, batch, loading, group, active, selected, number, vision, select, fix, take, pick }: {
+export function ConversationBatch({ id, batch, loading, group, active, selected, number, vision, select, fix, take, pick, build, verdict }: {
   id: number;
   batch?: Batch;
   loading: boolean;
@@ -26,6 +26,9 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
   take?: (shot: Shot, withPrompt: boolean) => void;
   /** Ask the model to review one: the newest batch's, when it has several. */
   pick?: { picked?: string; onPick: (shot: Shot) => void };
+  /** Build from an output (`baseline`, the one built from now). */
+  build?: { baseline?: string; run?: (shot: Shot) => void };
+  verdict?: (shot: Shot) => OutputVerdict;
 }) {
   const picked = (active && group.includes(active) ? active : undefined)
     ?? group.find(s => s.image._id === selected) ?? group[0];
@@ -56,6 +59,8 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
         <ConversationOutput key={picked.image._id} image={picked.image} number={number(picked)}
           vision={vision} active={active === picked} select={() => select(picked)} fix={fix}
           take={take && (withPrompt => take(picked, withPrompt))}
+          build={build && { baseline: build.baseline === picked.image._id, run: build.run && (() => build.run!(picked)) }}
+          verdict={verdict?.(picked)}
           pick={pick && group.length > 1 ? { picked: pick.picked === picked.image._id, onPick: () => pick.onPick(picked) } : undefined}
           strip={group.length > 1 && (
             <div className="flex flex-wrap gap-2 p-1" role="group" aria-label={`Batch ${id} images`}>

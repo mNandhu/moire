@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+import {
+  activeBranch, addItem, briefPayload, buildFrom, editBrief, emptyBrief, foldUpdate, MAX_ITEMS, prunedBriefs,
+  readBranches, removeItem, setFeel, setVerdict, switchBranch, undoBrief, type Brief,
+} from "./brief";
+import { DEFAULT_FORM } from "./generateForm";
+
+const none = () => undefined;
+const texts = (b: Brief, list: "keep" | "change" | "avoid" | "concerns") => b[list].map(i => i.text);
+
+describe("folding the model's additions", () => {
+  it("adds only what is new, never what the user took out", () => {
+    let b = addItem(emptyBrief(), "keep", "film grain");
+    b = removeItem(addItem(b, "avoid", "glossy lighting"), "avoid", 2);
+    b = foldUpdate(b, {
+      keep: [{ text: "Film  grain", said: "keep the grain" }, { text: "empty space", said: "the empty space" }],
+      avoid: [{ text: "glossy lighting", said: "lose the glossy lighting" }],
+    }, 7, none);
+    expect(texts(b, "keep")).toEqual(["film grain", "empty space"]);
+    expect(b.keep[1]).toMatchObject({ source: "chat", turn: 7, said: "the empty space" });
+    expect(b.avoid).toEqual([]);
+  });
+
+  it("keeps the user's own feel and verdict over the model's", () => {
+    let b = setVerdict(setFeel(emptyBrief(), "quiet and rainy"), "img-4", "works");
+    b = foldUpdate(b, { feel: { text: "glossy and loud" }, verdict: { verdict: "off", image: "#4", said: "x" } }, 3, () => "img-4");
+    expect(b.feel?.text).toBe("quiet and rainy");
+    expect(b.verdicts).toMatchObject([{ image: "img-4", verdict: "works", source: "user" }]);
+  });
+
+  it("records a verdict on the image it names, its reason only when given", () => {
+    const b = foldUpdate(emptyBrief(), { verdict: { verdict: "off", image: "#2", said: "something is off with #2" } }, 4,
+      label => label === "#2" ? "img-2" : undefined);
+    expect(b.verdicts).toEqual([{ id: 1, image: "img-2", verdict: "off", source: "chat", turn: 4, said: "something is off with #2" }]);
+    // An image the conversation doesn't have: no verdict.
+    expect(foldUpdate(emptyBrief(), { verdict: { verdict: "off", image: "#9" } }, 4, none).verdicts).toEqual([]);
+  });
+
+  it("lets the latest message take back or reverse an earlier entry, the user's own too", () => {
+    let b = addItem(addItem(emptyBrief(), "avoid", "paper lanterns"), "keep", "haze");
+    b = addItem(b, "keep", "soft focus");
+    b = foldUpdate(b, { change: [{ text: "a few dim paper lanterns", said: "add a few dim paper lanterns" }], drop: ["Haze"] }, 9, none);
+    expect(texts(b, "avoid")).toEqual([]);
+    expect(texts(b, "keep")).toEqual(["soft focus"]);
+    expect(texts(b, "change")).toEqual(["a few dim paper lanterns"]);
+    // Taking the message back brings back what it took back.
+    const t = prunedBriefs({ turns: [{ id: 1 }], branches: [{ id: 0, created: 0, brief: b }] });
+    const back = activeBranch(t).brief;
+    expect(texts(back, "avoid")).toEqual(["paper lanterns"]);
+    expect(texts(back, "keep")).toEqual(["soft focus", "haze"]);
+    expect(texts(back, "change")).toEqual([]);
+    expect(back.superseded).toEqual([]);
+    // And it outlasts a reload.
+    const saved = readBranches(JSON.parse(JSON.stringify([{ id: 0, created: 0, brief: b }])), f => f);
+    expect(saved?.[0].brief.superseded).toHaveLength(2);
+    // The same lean adds beside it.
+    b = foldUpdate(b, { keep: [{ text: "soft focus edges" }] }, 10, none);
+    expect(texts(b, "keep")).toEqual(["soft focus", "soft focus edges"]);
+  });
+
+  it("holds a list to its limit, the model's oldest going first", () => {
+    let b = addItem(emptyBrief(), "keep", "mine");
+    b = foldUpdate(b, { keep: Array.from({ length: MAX_ITEMS + 2 }, (_, i) => ({ text: "item " + i })) }, 1, none);
+    expect(b.keep).toHaveLength(MAX_ITEMS);
+    expect(texts(b, "keep")[0]).toBe("mine");
+  });
+});
+
+describe("undo", () => {
+  const thread = (turns: number[], brief: Brief) => ({ turns: turns.map(id => ({ id })), branches: [{ id: 0, created: 0, brief }] });
+
+  it("drops what a turn added once the turn is gone, keeping the user's", () => {
+    let b = addItem(emptyBrief(), "keep", "mine");
+    b = foldUpdate(b, { keep: [{ text: "theirs" }], feel: { text: "lonely" } }, 5, none);
+    const t = prunedBriefs(thread([1, 2], b));
+    expect(texts(activeBranch(t).brief, "keep")).toEqual(["mine"]);
+    expect(activeBranch(t).brief.feel).toBeUndefined();
+    const kept = thread([1, 5], b);
+    expect(prunedBriefs(kept)).toBe(kept);
+  });
+
+  it("undoes the user's last edit, once", () => {
+    const t = { turns: [], branches: [{ id: 0, created: 0, brief: addItem(emptyBrief(), "keep", "grain") }] };
+    const reset = { ...t, ...editBrief(t, () => emptyBrief()) };
+    expect(activeBranch(reset).brief.keep).toEqual([]);
+    const back = { ...reset, ...undoBrief(reset) };
+    expect(texts(activeBranch(back).brief, "keep")).toEqual(["grain"]);
+    expect(activeBranch(back).undo).toBeUndefined();
+  });
+});
+
+describe("branches", () => {
+  const draft = (prompt: string) => ({ ...DEFAULT_FORM, prompt });
+
+  it("builds from an image on a branch of its own, the brief carried over and kept apart", () => {
+    const t0 = { turns: [], ...editBrief({ turns: [] }, b => addItem(b, "keep", "grain")) };
+    const built = buildFrom(t0, "img-2", draft("before"), 10);
+    expect(built.created).toBe(true);
+    let t = { ...t0, ...built };
+    expect(activeBranch(t)).toMatchObject({ id: 1, baseline: "img-2", parent: 0 });
+    expect(texts(activeBranch(t).brief, "keep")).toEqual(["grain"]);
+    t = { ...t, ...editBrief(t, b => addItem(b, "change", "warmer light")) };
+    // Back on the start: its draft back, and none of the branch's brief.
+    t = { ...t, ...switchBranch(t, 0, draft("on the branch")) };
+    expect(activeBranch(t).draft?.prompt).toBe("before");
+    expect(activeBranch(t).brief.change).toEqual([]);
+    expect(t.branches.find(b => b.id === 1)?.draft?.prompt).toBe("on the branch");
+    // The same image again: its branch, not a second one.
+    expect(buildFrom(t, "img-2", draft("x"))).toMatchObject({ created: false, branch: 1 });
+  });
+
+  it("reads back what it can, dropping only what is malformed", () => {
+    const restore = (f: typeof DEFAULT_FORM) => f;
+    expect(readBranches(undefined, restore)).toBeUndefined();
+    expect(readBranches("nope", restore)).toBeUndefined();
+    const read = readBranches([
+      { id: 0, created: 1, brief: { keep: [{ id: 1, text: "grain", source: "user" }, { id: 2, text: 3 }], verdicts: "x" } },
+      { id: 0, brief: {} },
+      { nope: true },
+      { id: 2, baseline: "img", brief: null, draft: draft("p") },
+    ], restore)!;
+    expect(read.map(b => b.id)).toEqual([0, 2]);
+    expect(texts(read[0].brief, "keep")).toEqual(["grain"]);
+    expect(read[0].brief.verdicts).toEqual([]);
+    expect(read[1]).toMatchObject({ baseline: "img", brief: emptyBrief() });
+  });
+});
+
+describe("as a request sends it", () => {
+  it("names images by their number, never their id, and sends nothing for an empty brief", () => {
+    expect(briefPayload(emptyBrief(), undefined, none)).toBeUndefined();
+    let b = setVerdict(emptyBrief(), "lib:out/4.png", "off");
+    b = setVerdict(b, "lib:gone.png", "works", "light");
+    b = addItem(b, "keep", "grain", "old photo feel");
+    const label = (id: string) => id === "lib:out/4.png" ? "#4" : id === "lib:out/2.png" ? "#2" : undefined;
+    expect(briefPayload(b, "lib:out/2.png", label)).toEqual({
+      keep: [{ text: "grain", why: "old photo feel" }], change: [], avoid: [], concerns: [],
+      verdicts: [{ image: "#4", verdict: "off" }, { image: "an earlier image", verdict: "works", facet: "light" }],
+      baseline: "#2",
+    });
+  });
+
+  it("sends the user's words with what the model read from them, so a cut history keeps them", () => {
+    let b = foldUpdate(emptyBrief(), {
+      verdict: { verdict: "off", image: "#3", said: "#3 is off, the pose is stiff" },
+      keep: [{ text: "haze", said: "keep the haze, it feels calm" }, { text: "soft focus", said: "keep the soft focus", why: "it feels calm" }],
+    }, 2, label => label === "#3" ? "img-3" : undefined);
+    b = setVerdict(b, "img-5", "off", undefined, "too bright");
+    const label = (id: string) => id === "img-3" ? "#3" : id === "img-5" ? "#5" : undefined;
+    expect(briefPayload(b, undefined, label)).toMatchObject({
+      keep: [{ text: "haze", said: "keep the haze, it feels calm" }, { text: "soft focus", why: "it feels calm" }],
+      verdicts: [{ image: "#3", verdict: "off", said: "#3 is off, the pose is stiff" }, { image: "#5", verdict: "off", note: "too bright" }],
+    });
+    expect(briefPayload(b, undefined, label)?.keep[1]).not.toHaveProperty("said");
+  });
+});

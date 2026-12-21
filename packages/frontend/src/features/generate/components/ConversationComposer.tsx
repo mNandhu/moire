@@ -60,7 +60,7 @@ export function ConversationComposer({
         placeholder={waiting ? "Refine the suggestion…" : hasPrompt ? "What should change?" : "Describe an image…"} />
       <div className="flex flex-wrap items-center gap-2">
         <div className={small ? "hidden" : "contents"}>
-        {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-1" disabled={busy} />
+        {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-[1_1_8rem]" disabled={busy} />
           : model ? <span className="min-w-0 flex-1 truncate text-xs text-muted">{model.model}</span>
           : <Link className="text-xs text-brand-300" to="/settings?section=llm">Configure LLM</Link>}
         {attach && <Checkbox className="text-xs" checked={attach.checked} onChange={attach.set}

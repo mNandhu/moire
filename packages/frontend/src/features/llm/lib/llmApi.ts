@@ -3,6 +3,7 @@ import { type QueryClient, useMutation, useMutationState, useQuery, useQueryClie
 import { api, ApiError, apiJson, apiRaw, isNotFound, jsonInit } from "@/lib/api";
 import { escapeParens, formatTag, formatWeight } from "@/features/tags/lib/tags";
 import type { Change } from "./promptChanges";
+import type { BriefPayload, BriefUpdate } from "@/features/generate/lib/brief";
 
 /** One lookup the model made, as the chat shows it. */
 export type ToolCall = { did: string; got: string };
@@ -84,6 +85,9 @@ export interface Written {
   images?: string[];
   /** What the model looked up on the way and what came back. */
   calls?: ToolCall[];
+  /** In a chat: what the user's message adds to the working brief, each
+   * entry quoting them (the server drops the rest). */
+  brief?: BriefUpdate;
   title: string;
   terms: Term[];
   dropped: string[];
@@ -340,7 +344,12 @@ export function useSaveLlmSettings() {
 /** What the prompt is written for: the draft's checkpoint, else its
  * Generator (the server reads its default). `chat`: Conversation, where the
  * model also answers in its own words. */
-type Target = { chat?: boolean; conversation?: string; checkpoint?: string | null; workflow?: string };
+type Target = {
+  chat?: boolean; conversation?: string; brief?: BriefPayload;
+  /** Read what the message adds to the brief (false for the app's own messages). */
+  capture?: boolean;
+  checkpoint?: string | null; workflow?: string;
+};
 
 export type WriteRequest = Target & { text: string; reference_id?: string; current?: string; variants?: number; characters?: string[] };
 
@@ -397,6 +406,7 @@ interface EditVariant {
   images?: string[];
   calls?: ToolCall[];
   dropped?: string[];
+  brief?: BriefUpdate;
 }
 export interface EditResult { variants: EditVariant[]; failed?: number }
 
