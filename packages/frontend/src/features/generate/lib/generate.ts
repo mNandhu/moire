@@ -916,6 +916,9 @@ export function useBatchList(ids: readonly number[]): (Batch | undefined)[] {
   return useQueries({ queries: ids.map(batchQuery) }).map((q) => q.data);
 }
 
+/** A batch done changing: not running, its images all scanned in. */
+export const batchSettled = (b: Batch) => batchInterval(b) === false;
+
 function batchInterval(b?: Batch) {
   if (!b) return false;
   if (b.state === "running" || b.state === "paused") return 1000;

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { ArrowDown, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, ChevronUp, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -42,6 +42,10 @@ type Props = RecipeProps & {
   switchDraft: (draft: GenerateForm) => void;
 };
 
+/** Turns shown at a time: the latest, and as many more each time older
+ * ones are asked for. */
+const TIMELINE_PAGE = 40;
+
 export function Conversation({ visible, board, blocked, queuePending, enqueue, switchDraft, ...recipe }: Props) {
   const { form, setForm } = recipe;
   const [showRecipe, setShowRecipe] = useState(true);
@@ -61,7 +65,13 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const model = status && status.configured && status.ok ? { vision: status.vision, model: status.model } : null;
   const qc = useQueryClient();
   const { data: generators } = useGenerators();
-  const { runs, queries, batches, groups, shots, seeds, number, numbered } = useConversationRuns(thread, visible, updateThread);
+  // The latest turns are shown; older ones on asking, a page at a time.
+  const [shownFrom, setShownFrom] = useState({ thread: thread.id, from: Math.max(0, thread.turns.length - TIMELINE_PAGE) });
+  const from = shownFrom.thread === thread.id ? shownFrom.from : Math.max(0, thread.turns.length - TIMELINE_PAGE);
+  if (shownFrom.thread !== thread.id) setShownFrom({ thread: thread.id, from });
+  const { runs, queries, batches, groups, shots, seeds, number, numbered, load } = useConversationRuns(thread, visible, updateThread, from);
+  // A jump to an output whose batch is loading for it.
+  const [jumping, setJumping] = useState<{ thread: number; n: number; message: string }>();
   const active = shots.find(s => s.image._id === thread.active);
   const activeId = active?.image._id;
   const original = useOutputUrl(activeId);
@@ -190,10 +200,12 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     const message = text.trim();
     const jump = /^(?:go back to|restore|use) (?:image )?#(\d+)$/i.exec(message);
     if (jump) {
-      const shot = numbered(Number(jump[1]));
-      if (!shot) { setError("That image isn’t in this conversation."); return; }
+      const n = Number(jump[1]);
+      const shot = numbered(n);
+      if (!shot && !load(n)) { setError("That image isn’t in this conversation."); return; }
       setError("");
-      takeImage(shot, true, message);
+      if (shot) takeImage(shot, true, message);
+      else setJumping({ thread: thread.id, n, message });
       return;
     }
     void ask({ message });
@@ -203,6 +215,15 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   function pick(shot: Shot) {
     update(t => ({ ...selection(shot)(t), turns: t.turns.map((x, i) => i === t.turns.length - 1 ? { ...x, picked: shot.image._id } : x) }));
   }
+
+  // The jump's batch has loaded: taken as if it had been there.
+  const jumpShot = jumping?.thread === thread.id ? numbered(jumping.n) : undefined;
+  useEffect(() => {
+    if (!jumping || !jumpShot || busy) return;
+    setJumping(undefined);
+    takeImage(jumpShot, true, jumping.message);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once the shot is there
+  }, [jumpShot, busy]);
 
   const lastTurn = turns[turns.length - 1];
   // The last thing said is the user's message and its answer changed
@@ -275,7 +296,16 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                 {!turns.length && !shown && <p className="py-12 text-center text-muted">
                   {form.prompt ? "Describe a change to your current prompt." : "Describe the image you want to make."}
                 </p>}
+                {from > 0 && (
+                  <div className="flex justify-center">
+                    <Button size="sm" variant="ghost" className="text-muted"
+                      onClick={() => setShownFrom({ thread: thread.id, from: Math.max(0, from - TIMELINE_PAGE) })}>
+                      <ChevronUp size={14} />Show earlier
+                    </Button>
+                  </div>
+                )}
                 {turns.map((turn, i) => {
+                  if (i < from) return null;
                   if (shown?.replaces != null && shown.replaces === turn.id) return null;
                   const key = turn.id ?? `at${i}`;
                   if (turn.edits) return <EditsNote key={key} edits={turn.edits} />;

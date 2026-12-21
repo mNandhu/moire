@@ -657,6 +657,37 @@ it("numbers a batch that loads late before the ones after it", async () => {
   }));
 });
 
+it("loads only the batches of the latest turns, the rest on asking or for a jump", async () => {
+  const early = { ...batch, _id: 26, created_at: 100, requests: [{ ...batch.requests[0], outputs: batch.requests[0].outputs.map(o => ({
+    ...o, image_id: "early-" + o.image_id,
+  })) }] };
+  const chat = Array.from({ length: 45 }, (_, i) => ({ message: `Message ${i}`, reply: `Reply ${i}` }));
+  localStorage.setItem(storageKey, JSON.stringify([{
+    id: 1, name: "Long", draft: DEFAULT_FORM, text: "", locks: [],
+    numbers: { "early-first": 1, "early-second": 2 },
+    turns: [
+      { message: "", reply: "", batch: { id: 26, created: 100, recipe: DEFAULT_FORM, outputs: ["early-first", "early-second"] } },
+      ...chat,
+      { message: "", reply: "", batch: { id: 27, created: 123, recipe: DEFAULT_FORM } },
+    ],
+  }]));
+  const fetch = mount(url => url.endsWith("/batches/26") ? early : undefined);
+  const asked = (id: number) => fetch.mock.calls.some(([url]) => url.endsWith(`/batches/${id}`));
+  expect(await screen.findByLabelText("Select image #3")).toBeInTheDocument();
+  expect(asked(26)).toBe(false);
+  expect(screen.queryByText("Message 0")).toBeNull();
+  // The newest batch, settled, keeps its outputs on its turn.
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.slice(-1)[0]?.batch?.outputs).toEqual(["first", "second"]));
+  // A jump to an output not loaded loads its batch, then takes it.
+  sendAs("use #2");
+  expect(await screen.findByText("Using the prompt, settings and seed of #2")).toBeInTheDocument();
+  expect(asked(26)).toBe(true);
+  expect(screen.getByText("Active image #2")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Show earlier" }));
+  expect(screen.getByText("Message 0")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Show earlier" })).toBeNull();
+});
+
 /** A reply held until `release`, rejecting as fetch does when its request
  * is aborted. */
 function held(init?: RequestInit) {

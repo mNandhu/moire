@@ -40,7 +40,12 @@ export type Turn = {
   calls?: ToolCall[];
   /** A batch the model has already looked at. */
   reviewed?: boolean;
-  batch?: { id: number; created: number; recipe: GenerateForm };
+  batch?: {
+    id: number; created: number; recipe: GenerateForm;
+    /** Its outputs' ids, in order, once it's settled and they're numbered:
+     * what the conversation needs of it without loading it again. */
+    outputs?: string[];
+  };
   /** The batch's image the user picked for the model to check; viewing one
    * picks nothing. */
   picked?: string;
