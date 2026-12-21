@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronsUpDown, Ellipsis, FileUp, Plus, Trash2 } from "lucide-react";
+import { ChevronsUpDown, Ellipsis, FileUp, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { Section } from "@/components/ui/Card";
 import { Badge, Button, Input, Picker, Tooltip } from "@/components/ui";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/Toasts";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { Switch } from "@/components/ui/Switch";
+import { NumberStepper } from "@/features/generate/components/fields";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/api";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -131,6 +132,7 @@ function Certificate({ value, onChange }: { value: string; onChange: (v: string)
   const toast = useToast();
   const file = useRef<HTMLInputElement>(null);
   const pem = value.includes("-----BEGIN");
+  const [editing, setEditing] = useState(false);
   return (
     <div>
       <div className="mb-1.5 flex items-center gap-2">
@@ -143,7 +145,7 @@ function Certificate({ value, onChange }: { value: string; onChange: (v: string)
           <FileUp size={14} /> From file
         </Button>
         {value && (
-          <Button size="sm" variant="ghost" onClick={() => onChange("")}>
+          <Button size="sm" variant="ghost" onClick={() => { onChange(""); setEditing(false); }}>
             Remove
           </Button>
         )}
@@ -154,18 +156,30 @@ function Certificate({ value, onChange }: { value: string; onChange: (v: string)
             if (!f) return;
             const text = (await f.text()).trim();
             if (!text.includes("-----BEGIN")) return toast.push(`${f.name} isn't a PEM certificate`, "error");
+            setEditing(false);
             onChange(text);
           }} />
       </div>
-      <textarea
-        id="llm-cert"
-        value={value}
-        rows={pem ? 4 : 1}
-        spellCheck={false}
-        placeholder="-----BEGIN CERTIFICATE-----"
-        onChange={(e) => onChange(e.target.value)}
-        className="block w-full resize-y rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-neutral-100 placeholder:text-faint focus:border-brand-400 focus:outline-none"
-      />
+      {pem && !editing ? (
+        <button type="button" id="llm-cert" onClick={() => setEditing(true)} aria-label="TLS certificate (optional)"
+          className="flex h-9 w-full items-center gap-2 rounded-lg border border-line bg-canvas px-3 text-left text-sm text-neutral-100 hover:border-line-strong">
+          <ShieldCheck size={14} className="shrink-0 text-emerald-300" />
+          <span className="mr-auto">Certificate added</span>
+          <span className="text-xs text-muted">Edit</span>
+        </button>
+      ) : (
+        <textarea
+          id="llm-cert"
+          autoFocus={editing}
+          value={value}
+          rows={pem ? 4 : 1}
+          spellCheck={false}
+          placeholder="-----BEGIN CERTIFICATE-----"
+          // Folded only as loaded: a pasted one stays open.
+          onChange={(e) => { setEditing(true); onChange(e.target.value); }}
+          className="block w-full resize-y rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-neutral-100 placeholder:text-faint focus:border-brand-400 focus:outline-none"
+        />
+      )}
     </div>
   );
 }
@@ -326,67 +340,61 @@ function Connection() {
               </div>
             )}
           </div>
-          {p?.address && (
-            <div>
-              <label htmlFor="llm-address" className="mb-1.5 block text-xs font-medium text-muted">
-                Address
-              </label>
-              <Input
-                id="llm-address"
-                value={form.base_url}
-                placeholder={p.default_address || "http://127.0.0.1:8000/v1"}
-                // A new address doesn't get the stored key: it is typed again.
-                onChange={(e) => {
-                  const next = { ...form, base_url: e.target.value };
-                  set({ base_url: next.base_url, ...(form.api_key === KEY_MASK && !sameTarget(next, data) ? { api_key: "" } : {}) });
-                }}
-                className="font-mono"
-              />
-            </div>
-          )}
-          {p && p.key !== "none" && (
-            <div>
-              <label htmlFor="llm-key" className="mb-1.5 block text-xs font-medium text-muted">
-                {p.key === "optional" ? "API key (optional)" : "API key"}
-              </label>
-              <Input
-                id="llm-key"
-                type={form.api_key === KEY_MASK ? "text" : "password"}
-                value={form.api_key}
-                autoComplete="off"
-                onFocus={() => form.api_key === KEY_MASK && set({ api_key: "" })}
-                // Left empty: keep the stored key rather than erase it.
-                onBlur={() => !form.api_key && data?.api_key === KEY_MASK && sameTarget(form, data) && set({ api_key: KEY_MASK })}
-                onChange={(e) => set({ api_key: e.target.value })}
-                className="font-mono"
-              />
+          {p && (p.address || p.key !== "none") && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {p.address && (
+                <div>
+                  <label htmlFor="llm-address" className="mb-1.5 block text-xs font-medium text-muted">
+                    Address
+                  </label>
+                  <Input
+                    id="llm-address"
+                    value={form.base_url}
+                    placeholder={p.default_address || "http://127.0.0.1:8000/v1"}
+                    // A new address doesn't get the stored key: it is typed again.
+                    onChange={(e) => {
+                      const next = { ...form, base_url: e.target.value };
+                      set({ base_url: next.base_url, ...(form.api_key === KEY_MASK && !sameTarget(next, data) ? { api_key: "" } : {}) });
+                    }}
+                    className="font-mono"
+                  />
+                </div>
+              )}
+              {p.key !== "none" && (
+                <div>
+                  <label htmlFor="llm-key" className="mb-1.5 block text-xs font-medium text-muted">
+                    {p.key === "optional" ? "API key (optional)" : "API key"}
+                  </label>
+                  <Input
+                    id="llm-key"
+                    type={form.api_key === KEY_MASK ? "text" : "password"}
+                    value={form.api_key}
+                    autoComplete="off"
+                    onFocus={() => form.api_key === KEY_MASK && set({ api_key: "" })}
+                    // Left empty: keep the stored key rather than erase it.
+                    onBlur={() => !form.api_key && data?.api_key === KEY_MASK && sameTarget(form, data) && set({ api_key: KEY_MASK })}
+                    onChange={(e) => set({ api_key: e.target.value })}
+                    className="font-mono"
+                  />
+                </div>
+              )}
             </div>
           )}
           {p?.address && (https || !!form.ca_bundle) && (
-            <Certificate value={form.ca_bundle} onChange={(ca_bundle) => set({ ca_bundle })} />
+            <Certificate key={data?.id} value={form.ca_bundle} onChange={(ca_bundle) => set({ ca_bundle })} />
           )}
-          {p && (
-            <div>
-              <label htmlFor="llm-parallel" className="mb-1.5 block text-xs font-medium text-muted">
+          <div className="flex items-end gap-2">
+            {p && (
+              <div className="mr-auto">
                 <Tooltip content="Model calls sent together. A server you run often answers one at a time.">
-                  <span>Calls at once</span>
+                  <span className="mb-1.5 block w-fit text-xs font-medium text-muted">Calls at once</span>
                 </Tooltip>
-              </label>
-              <Input
-                id="llm-parallel"
-                inputMode="numeric"
-                autoComplete="off"
-                value={form.max_parallel ?? ""}
-                placeholder={p.address ? "1" : "4"}
-                onChange={(e) => {
-                  const n = parseInt(e.target.value.replace(/\D/g, ""), 10);
-                  set({ max_parallel: n > 0 ? Math.min(n, MAX_PARALLEL) : null });
-                }}
-                className="w-24 tabular-nums"
-              />
-            </div>
-          )}
-          <div className="flex justify-end gap-2">
+                <NumberStepper label="Calls at once" hideLabel compact step={1} min={1} max={MAX_PARALLEL}
+                  value={form.max_parallel ?? (p.address ? 1 : 4)}
+                  // The default is no saved number: it follows the provider.
+                  onChange={(n) => set({ max_parallel: n === (p.address ? 1 : 4) ? null : n })} />
+              </div>
+            )}
             {dirty && data && (
               <Button variant="ghost" onClick={() => setForm(pick(data))} disabled={connect.isPending}>
                 Discard

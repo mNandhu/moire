@@ -18,8 +18,11 @@ test("a self-hosted server is saved and tested, and stays saved", async ({ page 
   const model = page.getByRole("textbox", { name: "Model" });
   await model.fill("local-model");
   // Past the bound: the most it takes.
-  await page.getByLabel("Calls at once").fill("40");
-  await expect(page.getByLabel("Calls at once")).toHaveValue("32");
+  const calls = page.getByLabel("Calls at once", { exact: true });
+  await expect(calls).toHaveValue("1");
+  await calls.fill("40");
+  await calls.press("Enter");
+  await expect(calls).toHaveValue("32");
   await expect(page.getByText("Unsaved changes")).toBeVisible();
 
   await page.getByRole("button", { name: "Save and test" }).click();
@@ -30,7 +33,7 @@ test("a self-hosted server is saved and tested, and stays saved", async ({ page 
   await expect(page.getByRole("button", { name: "Provider" })).toHaveText(/OpenAI-compatible server/);
   await expect(page.getByLabel("Address", { exact: true })).toHaveValue("http://127.0.0.1:9/v1");
   await expect(page.getByRole("textbox", { name: "Model" })).toHaveValue("local-model");
-  await expect(page.getByLabel("Calls at once")).toHaveValue("32");
+  await expect(page.getByLabel("Calls at once", { exact: true })).toHaveValue("32");
   await expect(page.getByRole("button", { name: "Test" })).toBeEnabled();
 });
 
@@ -105,5 +108,9 @@ test("connections are kept side by side, renamed and switched, with a certificat
   await expect(page.getByText("home", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Switch connection" }).click();
   await page.getByRole("option", { name: /^Connection 2/ }).click();
-  await expect(page.getByLabel("TLS certificate (optional)")).toHaveValue(/BEGIN CERTIFICATE/);
+  // Kept, and shown folded until opened.
+  const kept = page.getByRole("button", { name: "TLS certificate (optional)" });
+  await expect(kept).toHaveText(/Certificate added/);
+  await kept.click();
+  await expect(page.getByRole("textbox", { name: "TLS certificate (optional)" })).toHaveValue(/BEGIN CERTIFICATE/);
 });
