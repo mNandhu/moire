@@ -397,9 +397,13 @@ it("keeps the seed a click away and fills an empty negative with the usual one o
     prefix: null, negative: { preset: { id: "n1", text: "blurry" }, text: "grainy" },
   } : undefined);
   const quick = screen.getByRole("group", { name: "Quick settings" });
-  fireEvent.click(within(quick).getByRole("button", { name: "Seed" }));
+  const seed = within(quick).getByRole("button", { name: "Seed" });
+  expect(seed).toHaveTextContent("Random");
+  fireEvent.click(seed);
+  fireEvent.click(within(quick).getByRole("button", { name: "Fixed" }));
+  expect(seed).toHaveTextContent(/\d{3}/);
   fireEvent.click(within(quick).getByRole("button", { name: "Random" }));
-  expect(within(quick).getByRole("button", { name: "Seed" })).toHaveTextContent("Random seed");
+  expect(seed).toHaveTextContent("Random");
   // Said, not filled: the tile reads Not set until the user asks.
   const negative = screen.getByRole("button", { name: /^Negative/ });
   expect(negative).toHaveTextContent("Not set");

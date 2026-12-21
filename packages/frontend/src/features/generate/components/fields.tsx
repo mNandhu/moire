@@ -108,6 +108,7 @@ export function NumberStepper({
   max,
   compact,
   small,
+  bare,
   hideLabel,
 }: {
   /** The field's name; also shown above it unless `hideLabel` (a card titles it). */
@@ -119,6 +120,8 @@ export function NumberStepper({
   max: number;
   compact?: boolean;
   small?: boolean;
+  /** Borderless and short, for inside a chip; implies `hideLabel`. */
+  bare?: boolean;
   hideLabel?: boolean;
 }) {
   const [typed, setTyped] = useState<string | null>(null);
@@ -131,9 +134,14 @@ export function NumberStepper({
   const less = step >= 1 ? "Fewer" : "Less";
   return (
     <div>
-      {!hideLabel && <FieldLabel>{label}</FieldLabel>}
+      {!hideLabel && !bare && <FieldLabel>{label}</FieldLabel>}
       <div
-        className={cn("items-center rounded-lg border border-line", small ? "inline-flex h-7" : "h-9", !small && (compact ? "inline-flex" : "flex"))}
+        className={cn(
+          "items-center",
+          bare ? "-mx-1 inline-flex h-6" : "rounded-lg border border-line",
+          !bare && (small ? "inline-flex h-7" : "h-9"),
+          !bare && !small && (compact ? "inline-flex" : "flex"),
+        )}
         // After a click on - or +, the arrows go on stepping (the field
         // keeps its own: Up / Down step it, Left / Right move the caret).
         onKeyDown={(e) => {
@@ -145,7 +153,7 @@ export function NumberStepper({
           set((value ?? min) + by * step);
         }}
       >
-        <button type="button" aria-label={`${less} ${label}`} onClick={() => set((value ?? min) - step)} className={cn("px-1.5 text-muted hover:text-neutral-100", small ? "py-1" : "py-2")}>
+        <button type="button" aria-label={`${less} ${label}`} onClick={() => set((value ?? min) - step)} className={cn("text-muted hover:text-neutral-100", bare ? "rounded px-0.5 py-0.5 text-faint hover:bg-raised" : "px-1.5", !bare && (small ? "py-1" : "py-2"))}>
           <Minus size={14} />
         </button>
         <input
@@ -169,11 +177,11 @@ export function NumberStepper({
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           className={cn(
             "no-spin bg-transparent text-center tabular-nums outline-none",
-            small ? "w-10 text-xs" : "text-sm",
-            !small && (compact ? "w-8" : "w-full min-w-0"),
+            bare ? "w-7 text-sm" : small ? "w-10 text-xs" : "text-sm",
+            !small && !bare && (compact ? "w-8" : "w-full min-w-0"),
           )}
         />
-        <button type="button" aria-label={`More ${label}`} onClick={() => set((value ?? min) + step)} className={cn("px-1.5 text-muted hover:text-neutral-100", small ? "py-1" : "py-2")}>
+        <button type="button" aria-label={`More ${label}`} onClick={() => set((value ?? min) + step)} className={cn("text-muted hover:text-neutral-100", bare ? "rounded px-0.5 py-0.5 text-faint hover:bg-raised" : "px-1.5", !bare && (small ? "py-1" : "py-2"))}>
           <Plus size={14} />
         </button>
       </div>
@@ -184,11 +192,12 @@ export function NumberStepper({
 export type Size = { width: number; height: number };
 
 /** Single pick of the gallery's size presets (shape + its usual pixels). */
-export function SizePicker({ value, onChange, trigger }: {
+export function SizePicker({ value, onChange, trigger, className }: {
   value: Size;
   onChange: (s: Size) => void;
-  /** A custom trigger (a chip) in place of the labelled field. */
+  /** A custom trigger (a chip) in place of the labelled field, as wide as `className` makes it. */
   trigger?: (open: boolean) => React.ReactNode;
+  className?: string;
 }) {
   const presets = useSizePresets();
   const key = `${value.width}x${value.height}`;
@@ -209,7 +218,7 @@ export function SizePicker({ value, onChange, trigger }: {
     onChange({ width: w, height: h });
   };
   if (trigger) {
-    return <Picker aria-label="Image size" value={key} options={opts} onChange={pick} searchable portal trigger={({ open }) => trigger(open)} />;
+    return <Picker aria-label="Image size" value={key} options={opts} onChange={pick} searchable portal fill className={className} trigger={({ open }) => trigger(open)} />;
   }
   return (
     <div>
@@ -229,7 +238,7 @@ export function SizePicker({ value, onChange, trigger }: {
 
 export type SeedValue = { mode: "random" | "fixed"; value: number | null };
 
-export function SeedControl({ value, onChange }: { value: SeedValue; onChange: (s: SeedValue) => void }) {
+export function SeedControl({ value, onChange, hideLabel }: { value: SeedValue; onChange: (s: SeedValue) => void; hideLabel?: boolean }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const fixed = value.mode === "fixed";
   // One field: Random on the left, and the fixed seed itself on the right, so
@@ -243,7 +252,7 @@ export function SeedControl({ value, onChange }: { value: SeedValue; onChange: (
   };
   return (
     <div>
-      <FieldLabel htmlFor="seed-value">Seed</FieldLabel>
+      {!hideLabel && <FieldLabel htmlFor="seed-value">Seed</FieldLabel>}
       <div className="flex h-9 items-stretch gap-0.5 rounded-lg border border-line bg-canvas p-0.5 focus-within:border-brand-500/70 transition-colors">
         <button
           type="button"

@@ -160,11 +160,14 @@ test("Conversation's quick row, an empty negative said on its tile, no part call
   await page.goto("/generate?mode=conversation");
   const { recipe } = conversation(page);
   const quick = recipe.getByRole("group", { name: "Quick settings" });
-  const steps = quick.getByRole("button", { name: "Steps", exact: true });
-  const before = Number((await steps.textContent())?.match(/\d+/)?.[0]);
-  await steps.click();
+  const steps = quick.getByLabel("Steps", { exact: true });
+  const before = Number(await steps.inputValue());
   await quick.getByRole("button", { name: "More Steps" }).click();
-  await expect(steps).toHaveText(`${before + 1} steps`);
+  await expect(steps).toHaveValue(String(before + 1));
+  // The seed's control drops down from its cell.
+  await quick.getByRole("button", { name: "Seed", exact: true }).click();
+  await quick.getByRole("button", { name: "Fixed" }).click();
+  await expect(quick.getByRole("button", { name: "Seed", exact: true })).toHaveText(/\d{3}/);
   await expect(recipe.getByRole("button", { name: /^Negative/ })).toContainText("Not set");
   await expect(recipe.getByText("Missing", { exact: true })).toHaveCount(0);
   await writeFirst(page);

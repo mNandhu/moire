@@ -91,7 +91,8 @@ export function ConversationRecipe({
     Characters: form.characters.map(tagKey).join(", ") || "Add character",
     Style: [form.prefix ? "Prefix" : "No prefix", ...styles].join(" · "),
     Negative: [form.negativePreset?.text, form.negative].filter(Boolean).join(", ") || "Not set",
-    Settings: [size, sample.steps && sample.steps + " steps", checkpoint?.split("/").pop()].filter(Boolean).join(" · "),
+    // Size, steps, CFG and seed are in the quick row: not said twice.
+    Settings: [checkpoint?.split(/[\\/]/).pop()?.replace(/\.safetensors$/, ""), sample.sampler && samplerLabel(sample.sampler)].filter(Boolean).join(" · ") || "Checkpoint & sampler",
     Extras: extraCount ? extraCount + " added · Preview" : "Layers & preview",
   };
   const lock = (key: string) => {
