@@ -864,6 +864,10 @@ EDIT_RULES = (
     "When the complaint is about something a read-only layer already asks for (a hair colour the Character layer sets came out wrong), "
     "put the wrong result in negative_add (red_hair) and say so in reason. For straightforward edits leave search and reason empty. "
     "Make only the requested changes to the editable anime prompt. Return a minimal list of changes. "
+    "A request to build out the scene (or parts of it) is not minimal: first picture one image "
+    "that suits the character and the request, a place and a moment where what they do, the shot "
+    "and the light follow from each other, then write the tags that show that picture. A part the "
+    "picture doesn't need stays empty; never add a tag only because a part has none. "
     "Check each part of a multi-part request against your proposed edits. BG means background. "
     "For an open-ended background change, choose a concrete setting consistent with the scene "
     "and replace conflicting editable background tags. If any part cannot be addressed, "
@@ -924,6 +928,25 @@ EDIT_HINT = (
     '"changes":[{"before":"...","after":"..."}],"swaps":[{"slot":1,"name":"..."}],'
     '"recommend_slot":0,"search":[],"negative_add":[],"reason":""}'
 )
+
+
+#: The scene's parts an edit is told are missing, as "Tags by part" names them.
+SCENE_PARTS = {
+    "pose": "pose & action",
+    "framing": "framing",
+    "background": "background",
+    "lighting": "lighting",
+}
+
+
+def missing_parts(g: Grounding, tags: list[str], layers: str) -> list[str]:
+    """The scene parts (:data:`SCENE_PARTS`) neither the editable tags nor
+    the read-only layers (``"Label: tag, tag"`` lines) have a tag for."""
+    named = [*tags]
+    for line in layers.splitlines():
+        named.extend(x.strip() for x in line.partition(":")[2].split(","))
+    have = {g.section(t) for t in named if t}
+    return [k for k in SCENE_PARTS if k not in have]
 
 
 def _edit_messages(
@@ -1242,6 +1265,12 @@ async def edit(
     messages = _edit_messages(
         text, current, tags, layers, characters, negative_tags, conversation, note, chat
     )
+    missing = missing_parts(g, tags, layers)
+    if missing:
+        messages[1]["content"] += (
+            "\nThe prompt doesn't say yet (a note, not a list to fill): "
+            + ", ".join(SCENE_PARTS[k] for k in missing)
+        )
     if reference_id:
         parts = await visual_context(reference_id, (await client.probe(cfg))["vision"])
         messages[1]["content"] = [
@@ -1252,7 +1281,13 @@ async def edit(
     facet = open_facet(text)
     # An open request gets random settings, as a fresh write does; a
     # specific one, or one about another facet, keeps its scene.
-    places = sparks(g) if facet in (None, "background") and open_request(text) else []
+    # So does one whose prompt has no setting yet, for when it asks for one.
+    places = (
+        sparks(g)
+        if facet in (None, "background")
+        and (open_request(text) or "background" in missing)
+        else []
+    )
     if facet:
         options = await alternatives(
             cfg,

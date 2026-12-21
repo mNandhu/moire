@@ -38,6 +38,7 @@ export function WorkflowPicker({
         searchable={generators.length > 6}
         checks={false}
         align="right"
+        portal
         pinned={() => ({
           value: SET_UP,
           label: "Set up a workflow",

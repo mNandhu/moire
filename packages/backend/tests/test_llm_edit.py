@@ -247,3 +247,35 @@ async def test_a_retry_answering_null_keeps_what_landed_first(monkeypatch):
     monkeypatch.setattr(writer, "tag_options", Mock(return_value=""))
     out = await writer.edit("wrap the gift", "gift", ["gift"], "", 1, [])
     assert out["variants"][0]["changes"] == [{"before": "gift", "after": ""}]
+
+
+async def test_an_edit_is_told_what_the_prompt_leaves_unsaid(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    chat = AsyncMock(return_value={"changes": [], "negative_add": [], "reply": "ok"})
+    writer = _setup(monkeypatch, chat)
+    g = await writer.grounding()
+    parts = {"1girl": "subject", "outdoors": "background", "full_body": "framing"}
+    g.section.side_effect = lambda t: parts.get(t, "other")
+    monkeypatch.setattr(writer, "sparks", lambda _g: ["library"])
+
+    await writer.edit(
+        "build it out",
+        "1girl, outdoors",
+        ["1girl", "outdoors"],
+        "Character: full_body",
+        1,
+        [],
+        chat=True,
+    )
+    said = chat.await_args_list[0].args[1][1]["content"]
+    assert (
+        "doesn't say yet (a note, not a list to fill): pose & action, lighting" in said
+    )
+    assert "library" not in said  # it has a setting: no setting ideas
+
+    chat.reset_mock()
+    await writer.edit("build it out", "1girl", ["1girl"], "", 1, [], chat=True)
+    said = chat.await_args_list[0].args[1][1]["content"]
+    assert "pose & action, framing, background, lighting" in said
+    assert "library" in said

@@ -22,6 +22,7 @@ import sqlalchemy as sa
 
 from ...database import schema as t
 from ...database.db import async_conn
+from ..generate.prompt_board import place
 from ..images import visibility as image_visibility
 from ..metadata.prompt_parse import parse_prompt
 from ..tags import (
@@ -49,6 +50,10 @@ class Grounding:
     all_images: int
     boilerplate: Any
     resolver: canon.Resolver
+
+    def section(self, tag: str) -> str:
+        """The prompt part ``tag`` belongs to, as "Tags by part" places it."""
+        return place(tag, self.danbooru, self.characters)["section"]
 
     def status(self, name: str) -> dict[str, Any]:
         """``{tag, status, from?}``; status is known, library, fixed or
