@@ -28,6 +28,7 @@ import { useOutputUrl } from "./ConversationOutput";
 import { ConversationBatch } from "./ConversationBatch";
 import { ConversationProposal } from "./ConversationProposal";
 import { ConversationReview } from "./ConversationReview";
+import { PhoneConversationHeader } from "./PhoneConversationHeader";
 import { ConversationThreadPicker, ConversationThreads } from "./ConversationThreads";
 import { ConversationComposer } from "./ConversationComposer";
 import { applyProposal } from "./conversationLocks";
@@ -37,6 +38,9 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 type Props = RecipeProps & {
   visible: boolean;
+  openNav?: (() => void) | null;
+  phoneTools?: React.ReactNode;
+  phoneStatus?: React.ReactNode;
   board: BoardLayer[];
   blocked: string | null;
   queuePending: boolean;
@@ -48,7 +52,7 @@ type Props = RecipeProps & {
  * ones are asked for. */
 const TIMELINE_PAGE = 40;
 
-export function Conversation({ visible, board, blocked, queuePending, enqueue, switchDraft, ...recipe }: Props) {
+export function Conversation({ visible, board, blocked, queuePending, enqueue, switchDraft, openNav, phoneTools, phoneStatus, ...recipe }: Props) {
   const { form, setForm } = recipe;
   const [showRecipe, setShowRecipe] = useState(true);
   const phone = useMediaQuery("(max-width: 767px)");
@@ -276,7 +280,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   // Saved as on its way, with nothing coming: a reload or a close cut it off.
   const interrupted = !shown && thread.sending;
   const fix = (message: string) => { update({ text: message.slice(0, 1000) }); input.current?.focus(); };
-  const thumb = active?.image.thumb_url;
+
   const recipeShown = phone ? phoneRecipe : showRecipe;
   const recipePanel = recipeShown && <ConversationRecipe
     number={active ? number(active) : 0} index={active ? shots.indexOf(active) : -1} {...recipe}
@@ -285,16 +289,6 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           image={original ?? active?.image.thumb_url ?? ""} portrait={!!active && (active.image.height ?? 0) > (active.image.width ?? 0)}
           imageSeed={active && seeds.get(active.image._id) != null ? { number: number(active), seed: seeds.get(active.image._id)! } : undefined}
           locks={locks} toggle={toggle} />;
-  const viewSwitch = (
-    <div className="ml-auto flex shrink-0 rounded-xl border border-line bg-surface p-0.5" role="group" aria-label="View">
-      {(["chat", "recipe"] as const).map(v => (
-        <Button key={v} size="sm" variant="ghost" active={phoneView === v} aria-pressed={phoneView === v} onClick={() => setPhoneView(v)}>
-          {v === "recipe" && thumb && <img src={thumb} alt="" className="-my-1 hidden h-6 w-6 rounded object-cover min-[380px]:block" />}
-          {v === "chat" ? "Chat" : "Recipe"}
-        </Button>
-      ))}
-    </div>
-  );
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col text-sm"
       onTouchStart={event => {
@@ -320,12 +314,16 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           setPhoneView(dx < 0 ? "recipe" : "chat");
         }
       }}>
-      <div className="flex min-h-0 flex-1 flex-col gap-1 pt-3 md:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col gap-1 md:pt-3 md:flex-row">
         <ConversationThreads threads={threads} busy={busy} open={switchTo} start={newConversation}
           rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
         <section className={cn("mx-auto flex min-h-0 w-full min-w-0 max-w-3xl flex-col px-3 pb-4",
           phoneRecipe ? "shrink-0 pb-0" : "flex-1")}>
-          <div className="flex items-center gap-2 pb-2 max-sm:gap-1">
+          {phone ? <PhoneConversationHeader nav={openNav}
+            away={timeline.away && !phoneRecipe} recipe={phoneRecipe} select={setPhoneView}
+            tools={phoneTools} status={phoneStatus} thread={thread} threads={threads} busy={busy}
+            open={switchTo} start={newConversation} rename={name => update({ name })} remove={() => void remove()} />
+            : <div className="flex items-center gap-2 pb-2">
             {threads.length > 1 && <ConversationThreadPicker threads={threads} busy={busy} open={switchTo} />}
             <InlineRename className="min-w-0" textClassName="truncate font-semibold" label="conversation" value={thread.name}
               onCommit={name => { if (name) update({ name }); }} />
@@ -335,10 +333,10 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             {/* The list beside, on a wide screen, holds each one's menu. */}
             <Button className="shrink-0 lg:hidden" aria-label="Delete conversation" size="iconSm" variant="ghost" disabled={busy}
               onClick={() => void remove()}><Trash2 size={14} /></Button>
-            {phone ? viewSwitch : <Button className="ml-auto shrink-0" size="iconSm" variant="ghost" active={showRecipe} aria-expanded={showRecipe}
+            <Button className="ml-auto shrink-0" size="iconSm" variant="ghost" active={showRecipe} aria-expanded={showRecipe}
               aria-label={showRecipe ? "Hide recipe" : "Show recipe"}
-              onClick={() => setShowRecipe(v => !v)}><SlidersHorizontal size={17} /></Button>}
-          </div>
+              onClick={() => setShowRecipe(v => !v)}><SlidersHorizontal size={17} /></Button>
+          </div>}
           {!phoneRecipe && <>
           <div className="relative min-h-0 flex-1">
             <div ref={timeline.ref} role="region" aria-label="Conversation history" className="h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

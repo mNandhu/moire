@@ -225,7 +225,8 @@ test("Phone Conversation scrolls settings away and keeps the draft across views"
 test("Phone recipe fits a narrow viewport with a long conversation name", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/generate?mode=conversation");
-  await page.getByRole("button", { name: "Rename conversation" }).click();
+  await page.getByRole("button", { name: "Conversation menu" }).click();
+  await page.getByText("Rename conversation", { exact: true }).click();
   const name = page.getByLabel("Conversation name");
   await name.fill("A long conversation about a garden in the mountains");
   await name.press("Enter");
@@ -273,6 +274,11 @@ test("Phone composer stays in view and compacts when reading earlier messages", 
   const full = await form.evaluate(el => el.clientHeight);
   await history.evaluate(el => { el.scrollTop = 0; });
   await expect.poll(() => form.evaluate(el => el.clientHeight)).toBeLessThan(full);
+  const selector = page.getByRole("group", { name: "View" });
+  await expect(page.getByLabel("Show generation controls")).toBeVisible();
+  expect(await selector.evaluate(el => Math.abs(el.getBoundingClientRect().left + el.clientWidth / 2 - innerWidth / 2))).toBeLessThan(2);
+  await page.getByLabel("Show generation controls").click();
+  await expect(page.getByLabel("New conversation", { exact: true })).toBeVisible();
   await expect(form).toBeInViewport({ ratio: 1 });
   await message.focus();
   await expect.poll(() => form.evaluate(el => el.clientHeight)).toBe(full);

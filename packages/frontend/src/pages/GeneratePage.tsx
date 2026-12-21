@@ -1,14 +1,16 @@
 import { AssistantProvider } from "@/features/llm/components/AssistantProvider";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles, Wand2 } from "lucide-react";
 import { Conversation } from "@/features/generate/components/Conversation";
 import { Button, ButtonLink, EmptyState } from "@/components/ui";
-import { PageBody, PageHeader } from "@/app/components/PageHeader";
+import { MobileNavContext, PageBody, PageHeader } from "@/app/components/PageHeader";
 import { bareTagPool } from "@/features/tags/lib/tags";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { WorkflowPicker } from "@/features/generate/components/WorkflowPicker";
 import { RemixStrip, type RemixState } from "@/features/generate/components/Remix";
 import { blockedReason, countModeOf, defaultBatchSize, forWorkflow, ownCheckpoint, runBarOf } from "@/features/generate/lib/generatorRunBar";
@@ -403,6 +405,8 @@ export default function GeneratePage() {
     busy: !!status?.active.length,
   });
 
+  const openNav = useContext(MobileNavContext);
+  const phone = useMediaQuery("(max-width: 767px)");
   const conversation = params.get("mode") === "conversation";
   const setConversation = (enabled: boolean) => {
     const next = new URLSearchParams(window.location.search);
@@ -537,7 +541,7 @@ export default function GeneratePage() {
       <div className={conversation ? "flex h-full flex-col" : "contents"}>
       {/* On the right: which Generator this page runs, then one status, with
           ComfyUI's state and the Generator's test run folded into a word. */}
-      <PageHeader title="Generate" width={conversation ? "full" : "wide"}>
+      {!(phone && conversation) && <PageHeader title="Generate" width={conversation ? "full" : "wide"}>
         {/* The toolbar slot, not actions: on a phone it is a row of its own,
             the workflow at its start (the name cut short if it must), the
             status at its end. */}
@@ -553,8 +557,18 @@ export default function GeneratePage() {
           )}
           <ComfyStatusLine ready={gen ? ready : undefined} />
         </div>
-      </PageHeader>
-      <Conversation board={boardLayers} blocked={blocked} queuePending={queue.isPending}
+      </PageHeader>}
+      {phone && conversation && status?.configured && !status.connected && (
+        <div className="px-3 pt-1"><ComfyStatusLine ready={gen ? ready : undefined} /></div>
+      )}
+      <Conversation openNav={openNav} phoneStatus={<ComfyStatusLine dot ready={gen ? ready : undefined} />}
+        phoneTools={<>
+          <DropdownMenu label="Conversation" size="sm" variant="link" portal items={[{ label: "Manual", onClick: () => setConversation(false) }]} />
+          <ComfyStatusLine dot ready={gen ? ready : undefined} />
+          {generators?.length ? <WorkflowPicker generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
+            : <span className="text-xs text-muted">Built-in</span>}
+        </>}
+        board={boardLayers} blocked={blocked} queuePending={queue.isPending}
         enqueue={() => queue.mutateAsync()}
         switchDraft={draft => {
           history.quietly();
