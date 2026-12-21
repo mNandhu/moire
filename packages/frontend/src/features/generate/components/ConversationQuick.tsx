@@ -80,7 +80,7 @@ function StepperCell({ label, icon, value, onChange, step, range, reset }: {
   return (
     <div className={cn(CELL, "flex-none")}>
       <Label icon={icon} reset={reset}>{label}</Label>
-      <div className="mt-0.5 flex items-center text-sm">
+      <div className="mt-0.5 flex items-center justify-center text-sm">
         <NumberStepper label={label} bare value={value} onChange={onChange} step={step} min={range[0]} max={range[1]} />
       </div>
     </div>

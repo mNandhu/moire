@@ -21,6 +21,26 @@ describe("InlineRename", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
+  it("keeps the name with the tick that stands in for the pencil", () => {
+    const { onCommit, field } = open();
+    expect(screen.queryByRole("button", { name: "Rename batch" })).toBeNull();
+    fireEvent.change(field, { target: { value: "New" } });
+    const tick = screen.getByRole("button", { name: "Done renaming batch" });
+    fireEvent.mouseDown(tick);
+    fireEvent.click(tick);
+    fireEvent.blur(field);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith("New");
+    expect(screen.getByRole("button", { name: "Rename batch" })).toBeTruthy();
+  });
+
+  it("opens with the caret after the name, nothing selected", () => {
+    const { field } = open();
+    const input = field as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([3, 3]);
+  });
+
   it("commits on leaving the field", () => {
     const { onCommit, field } = open();
     fireEvent.change(field, { target: { value: "New" } });

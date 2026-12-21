@@ -1,14 +1,16 @@
 import { useRef, useState } from "react";
-import { Pencil } from "lucide-react";
+import { Check, Pencil } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { Input } from "./Input";
 
 /**
- * A name shown as text with a pencil; the pencil swaps in a field that takes
- * the new name on Enter or on leaving it, and drops it on Escape. `onCommit`
- * gets the trimmed text once per edit (empty included: the caller decides
- * what that means). `reset` adds a button beside the field, as for an auto
- * name.
+ * A name shown as text with a pencil. The pencil makes the name itself
+ * editable in place: same text, same place, no box, only a caret and a faint
+ * underline; the pencil turns into a tick that keeps it. Enter or leaving it
+ * keeps it too, Escape drops it. `onCommit` gets the trimmed text once per
+ * edit (empty included: the caller decides what that means). `reset` adds a
+ * button beside it while editing, as for an auto name. `startEditing` opens
+ * straight into the edit (a menu's Rename), and `onDone` is told when it
+ * ends either way.
  */
 export function InlineRename({
   value,
@@ -16,9 +18,10 @@ export function InlineRename({
   label,
   reset,
   className,
-  inputClassName,
   textClassName,
   iconSize = 14,
+  startEditing = false,
+  onDone,
 }: {
   value: string;
   onCommit: (name: string) => void;
@@ -26,50 +29,70 @@ export function InlineRename({
   label: string;
   reset?: { label: string; onReset: () => void } | null;
   className?: string;
-  inputClassName?: string;
-  /** The name's own text, `truncate` in a narrow row. */
+  /** The name's own text, `truncate` in a narrow row; the edit keeps it. */
   textClassName?: string;
   iconSize?: number;
+  startEditing?: boolean;
+  onDone?: () => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
-  // Enter or Escape closes the field, and its blur on unmount must not
-  // commit a second time (or after an Escape).
+  const [editing, setEditing] = useState(startEditing);
+  const [draft, setDraft] = useState(value);
+  // Enter, Escape or the tick closes the edit, and its blur on unmount must
+  // not commit a second time (or after an Escape).
   const closed = useRef(false);
   const close = () => {
     closed.current = true;
     setEditing(false);
+    onDone?.();
   };
   const commit = () => {
     if (closed.current) return;
     close();
     onCommit(draft.trim());
   };
+  const icon = "shrink-0 rounded p-1 text-muted hover:bg-raised hover:text-neutral-100";
   if (editing) {
     return (
       <span
         key="edit"
-        className={cn("flex items-center gap-2", className)}
-        // Leaving the field and its reset button, not moving between them.
+        className={cn("flex min-w-0 items-center gap-2", className)}
+        // Leaving the name and its buttons, not moving between them.
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) commit();
         }}
       >
-        <Input
+        <input
           autoFocus
+          onFocus={(e) => { const end = e.currentTarget.value.length; e.currentTarget.setSelectionRange(end, end); }}
           aria-label={`${label.charAt(0).toUpperCase()}${label.slice(1)} name`}
           value={draft}
+          size={Math.max(draft.length, 1)}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") commit();
-            if (e.key === "Escape") close();
+            if (e.key === "Escape") {
+              e.preventDefault();
+              close();
+            }
           }}
-          className={inputClassName}
+          className={cn(
+            "min-w-[2ch] max-w-full border-0 border-b border-dashed border-brand-400/60 bg-transparent p-0 text-inherit outline-none [field-sizing:content] [font:inherit] focus-visible:shadow-none",
+            textClassName,
+          )}
         />
+        <button
+          type="button"
+          aria-label={`Done renaming ${label}`}
+          // Keeps the name's blur from committing first.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={commit}
+          className={cn(icon, "text-brand-300 hover:text-brand-200")}
+        >
+          <Check size={iconSize} />
+        </button>
         {reset && (
           <button
             type="button"
-            // Keeps the field's blur from committing first.
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               close();
@@ -84,7 +107,7 @@ export function InlineRename({
     );
   }
   return (
-    <span key="view" className={cn("flex items-center gap-2", className)}>
+    <span key="view" className={cn("flex min-w-0 items-center gap-2", className)}>
       <span className={textClassName}>{value}</span>
       <button
         type="button"
@@ -94,7 +117,7 @@ export function InlineRename({
           setDraft(value);
           setEditing(true);
         }}
-        className="shrink-0 rounded p-1 text-muted hover:bg-raised hover:text-neutral-100"
+        className={icon}
       >
         <Pencil size={iconSize} />
       </button>

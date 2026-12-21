@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useDismiss } from "@/hooks/useDismiss";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -28,6 +29,7 @@ export function DropdownMenu({
   footer,
   trigger,
   below = false,
+  portal = false,
   onOpenChange,
 }: {
   label?: React.ReactNode;
@@ -49,6 +51,9 @@ export function DropdownMenu({
   /** With `trigger`: open under it, right-aligned, like the button menus
    * (a tab's "More"), instead of beside it. */
   below?: boolean;
+  /** Draw the menu on the page body, under the trigger and opening to its
+   * right: for a menu inside something that clips (a scrolling list). */
+  portal?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -59,6 +64,12 @@ export function DropdownMenu({
   useEffect(() => onOpenChangeRef.current?.(open), [open]);
   // A card's menu: beside it, on the side with room.
   const [onLeft, setOnLeft] = useState(false);
+  const [place, setPlace] = useState<React.CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    if (!open || !portal || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    setPlace({ position: "fixed", top: r.bottom + 4, left: r.left });
+  }, [open, portal]);
   const toggle = () => {
     if (trigger && !below && !open && ref.current) {
       setOnLeft(ref.current.getBoundingClientRect().right + 280 > window.innerWidth);
@@ -86,7 +97,7 @@ export function DropdownMenu({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
   // The outside press; Escape stays above, where the menu claims its keys.
-  useDismiss(ref, () => setOpen(false), open, { escape: false });
+  useDismiss([ref, menuRef], () => setOpen(false), open, { escape: false });
 
   return (
     <div
@@ -150,13 +161,14 @@ export function DropdownMenu({
       </Button>
       )}
 
-      {open && (
+      {open && (!portal || place) && maybePortal(
         <div
           ref={menuRef}
           role="menu"
+          style={portal ? (place ?? undefined) : undefined}
           className={cn(
-            "absolute z-50 rounded-lg border border-line-strong bg-raised shadow-panel py-1",
-            trigger && !below ? (onLeft ? "right-full top-2 mr-2" : "left-full top-2 ml-2") : "right-0 top-full mt-1",
+            "z-50 rounded-lg border border-line-strong bg-raised shadow-panel py-1",
+            portal ? "" : trigger && !below ? (onLeft ? "absolute right-full top-2 mr-2" : "absolute left-full top-2 ml-2") : "absolute right-0 top-full mt-1",
             footer || (trigger && !below) || items.some((x) => x.group) ? "w-max min-w-[16rem] max-w-[min(24rem,calc(100vw-16px))]" : "min-w-[180px]",
           )}
         >
@@ -192,4 +204,8 @@ export function DropdownMenu({
       )}
     </div>
   );
+
+  function maybePortal(node: React.ReactNode) {
+    return portal ? createPortal(node, document.body) : node;
+  }
 }

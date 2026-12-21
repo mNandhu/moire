@@ -126,6 +126,7 @@ test("Conversation threads: new, renamed, switched with their own draft and lock
   await expect(prompt).toHaveValue("");
   await expect(recipe.getByRole("button", { name: "Lock Prompt" })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("Recipe updated")).toHaveCount(0);
+  await expect(page.getByText("Describe the image you want to make.")).toBeVisible();
   await prompt.fill("scenery, lake");
   await page.getByRole("button", { name: "Rename conversation" }).click();
   await page.getByLabel("Conversation name").fill("Lake view");
@@ -143,8 +144,8 @@ test("Conversation threads: new, renamed, switched with their own draft and lock
   await expect(recipe.getByRole("button", { name: "Lock Prompt" })).toHaveAttribute("aria-pressed", "false");
 
   // Deleted, the next one opens; still so after a reload.
-  await page.getByRole("button", { name: "Conversation options" }).click();
-  await page.getByRole("menuitem", { name: "Delete conversation" }).click();
+  await page.getByRole("button", { name: "Options for Lake view" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect(lakeView).toHaveCount(0);
   await expect(prompt).toHaveValue(kept);

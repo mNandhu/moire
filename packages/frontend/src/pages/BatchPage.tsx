@@ -32,7 +32,6 @@ function NameHeading({ b, onSaved }: { b: Batch; onSaved: (b: Batch) => void }) 
         if (name && name !== b.name) save.mutate(name);
       }}
       className="inline-flex"
-      inputClassName="w-72"
     />
   );
 }

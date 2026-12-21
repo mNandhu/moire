@@ -55,5 +55,7 @@ export function useThreads(form: GenerateForm, visible: boolean) {
   const switchThread = (target: Thread, discard = false) => setThreads(prev => [
     target, ...(discard ? [] : [{ ...prev[0], draft: form }]), ...prev.slice(1).filter(t => t.id !== target.id),
   ].slice(0, MAX_THREADS));
-  return { threads, thread, updateThread, switchThread, storage };
+  /** Drops a conversation that isn't the one shown. */
+  const removeThread = useCallback((id: number) => setThreads(prev => prev.filter((t, i) => i === 0 || t.id !== id)), []);
+  return { threads, thread, updateThread, switchThread, removeThread, storage };
 }

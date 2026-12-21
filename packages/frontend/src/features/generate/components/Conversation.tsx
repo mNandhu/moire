@@ -1,7 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { ArrowDown, Ellipsis, Pencil, Play, Plus, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, Pencil, Play, Plus, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { Button } from "@/components/ui/Button";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { InlineRename } from "@/components/ui/InlineRename";
@@ -45,7 +44,7 @@ type Props = RecipeProps & {
 export function Conversation({ visible, board, blocked, queuePending, enqueue, switchDraft, ...recipe }: Props) {
   const { form, setForm } = recipe;
   const [showRecipe, setShowRecipe] = useState(true);
-  const { threads, thread, updateThread, switchThread, storage } = useThreads(form, visible);
+  const { threads, thread, updateThread, switchThread, removeThread, storage } = useThreads(form, visible);
   const { text, locks, turns, pending } = thread;
   const update = (patch: ThreadPatch) => updateThread(thread.id, patch);
   const [error, setError] = useState("");
@@ -114,10 +113,12 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     });
   }
   const newConversation = () => switchTo(fresh());
-  async function remove() {
-    const ok = await confirm({ title: "Delete this conversation?", message: "Generated images and batches will be kept.",
+  async function remove(target: Thread = thread) {
+    const ok = await confirm({ title: `Delete "${target.name}"?`, message: "Generated images and batches will be kept.",
       confirmLabel: "Delete", tone: "danger" });
-    if (ok) switchTo(threads[1] ?? fresh(), true);
+    if (!ok) return;
+    if (target.id === thread.id) switchTo(threads[1] ?? fresh(), true);
+    else removeThread(target.id);
   }
 
   const selection = (shot: Shot) => (t: Thread) => ({
@@ -224,7 +225,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
       <div className="flex min-h-0 flex-1 flex-col gap-1 pt-3 md:flex-row">
-        <ConversationThreads threads={threads} busy={busy} open={switchTo} start={newConversation} />
+        <ConversationThreads threads={threads} busy={busy} open={switchTo} start={newConversation}
+          rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
         <section className="mx-auto flex h-[70dvh] min-w-0 max-w-3xl flex-col px-3 pb-4 md:h-auto md:flex-1">
           <div className="flex items-center gap-2 pb-2">
             {threads.length > 1 && <ConversationThreadPicker threads={threads} busy={busy} open={switchTo} />}
@@ -233,9 +235,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             <Button className="shrink-0 lg:hidden" aria-label="New conversation" size="iconSm" disabled={busy} onClick={newConversation}>
               <Plus size={14} />
             </Button>
-            {!busy && <DropdownMenu aria-label="Conversation options" size="sm" icon={<Ellipsis size={16} />} items={[
-              { label: "Delete conversation", variant: "danger", icon: <Trash2 size={14} />, onClick: () => void remove() },
-            ]} />}
+            {/* The list beside, on a wide screen, holds each one's menu. */}
+            <Button className="shrink-0 lg:hidden" aria-label="Delete conversation" size="iconSm" variant="ghost" disabled={busy}
+              onClick={() => void remove()}><Trash2 size={14} /></Button>
             <Button className="ml-auto shrink-0" size="iconSm" variant="ghost" active={showRecipe} aria-expanded={showRecipe}
               aria-label={showRecipe ? "Hide recipe" : "Show recipe"}
               onClick={() => setShowRecipe(v => !v)}><SlidersHorizontal size={17} /></Button>
@@ -243,6 +245,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           <div className="relative min-h-0 flex-1">
             <div ref={timeline.ref} role="region" aria-label="Conversation history" className="h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div className="space-y-4 break-words px-1 pb-4">
+                {!turns.length && !shown && <p className="py-12 text-center text-muted">
+                  {form.prompt ? "Describe a change to your current prompt." : "Describe the image you want to make."}
+                </p>}
                 {turns.map((turn, i) => {
                   if (shown?.replaces === i) return null;
                   if (turn.edits) return <EditsNote key={i} edits={turn.edits} />;

@@ -413,6 +413,16 @@ it("keeps the seed a click away and fills an empty negative with the usual one o
   expect(screen.queryByRole("button", { name: "Use your usual" })).toBeNull();
 });
 
+it("greets an empty conversation until its first message is sent", async () => {
+  mount();
+  expect(screen.getByText("Describe the image you want to make.")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "A sunset" } });
+  fireEvent.click(screen.getByLabelText("Send"));
+  await waitFor(() => expect(screen.queryByText("Describe the image you want to make.")).toBeNull());
+  expect(await screen.findByText("Apply changes")).toBeInTheDocument();
+  expect(screen.queryByText("Describe a change to your current prompt.")).toBeNull();
+});
+
 it("deletes a conversation, keeping the others", async () => {
   vi.stubGlobal("confirm", () => true);
   mount();
@@ -422,8 +432,9 @@ it("deletes a conversation, keeping the others", async () => {
   sendAs("A lighthouse");
   await waitFor(() => expect(screen.getAllByText("Apply changes")).toHaveLength(1));
   await waitFor(() => expect(readThreads(DEFAULT_FORM)).toHaveLength(2));
-  fireEvent.click(screen.getByRole("button", { name: "Conversation options" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Delete conversation" }));
+  // The shown one's row in the list: its menu.
+  fireEvent.click(screen.getAllByRole("button", { name: /^Options for / })[0]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
   // The one shown goes; the next most recent opens.
   await waitFor(() => expect(screen.queryByText("A lighthouse")).toBeNull());
   expect(screen.getByText("A sunset")).toBeInTheDocument();
