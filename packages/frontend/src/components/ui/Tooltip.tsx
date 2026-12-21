@@ -121,7 +121,7 @@ export function Tooltip({
             onMouseLeave={hide}
             style={pos ? { top: pos.top, left: pos.left } : { top: -9999, left: -9999 }}
             className={cn(
-              "fixed z-[1000] max-w-[min(20rem,calc(100vw-16px))] rounded-lg border border-line-strong bg-raised px-3 py-2 text-[13px] leading-snug text-neutral-100 shadow-panel",
+              "fixed z-[1000] max-w-[min(20rem,calc(100vw-16px))] break-words rounded-lg border border-line-strong bg-raised px-3 py-2 text-[13px] leading-snug text-neutral-100 shadow-panel",
               // A bubble only labels: the pointer passes through it to
               // whatever it covers (the line of tags above, say).
               bubble && "pointer-events-none",
