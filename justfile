@@ -26,7 +26,11 @@ test-backend *args:
 test-frontend *args:
     pnpm -C packages/frontend test {{args}}
 
+# An untracked packages/frontend/vite.config.local.ts, when present, replaces vite.config.ts in `just dev`
+vite_local := if path_exists(justfile_directory() / "packages/frontend/vite.config.local.ts") == "true" { "--config vite.config.local.ts" } else { "" }
+
 # Backend + Vite dev servers with hot reload; extra args go to Vite
 # (e.g. `just dev --host` to reach it from another device)
 dev *args:
-    pnpm exec concurrently -c auto -n backend,frontend "pnpm dev:backend" "pnpm dev:frontend {{args}}"
+    @if [ -n "{{vite_local}}" ]; then echo "Vite: using packages/frontend/vite.config.local.ts"; fi
+    pnpm exec concurrently -c auto -n backend,frontend "pnpm dev:backend" "pnpm dev:frontend {{vite_local}} {{args}}"
