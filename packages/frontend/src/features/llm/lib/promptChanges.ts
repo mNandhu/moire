@@ -32,3 +32,16 @@ export function applyChanges(current: string, changes: Change[]) {
   }
   return result;
 }
+
+/** The cast changes from `before` to `after` (the cast an edit proposes):
+ * a character gone and one new pair up as a swap in the old one's slot,
+ * the rest are removals (in their slot, `after` empty) and additions (no
+ * slot). Unchanged characters are left out, wherever they moved. Pure. */
+export function castChanges(before: string[], after: string[]): (Change & { slot?: number })[] {
+  const gone = before.flatMap((c, slot) => (after.includes(c) ? [] : [{ slot, before: c }]));
+  const added = after.filter((c) => !before.includes(c));
+  return [
+    ...gone.map((g, i) => ({ ...g, after: added[i] ?? "" })),
+    ...added.slice(gone.length).map((c) => ({ before: "", after: c })),
+  ];
+}

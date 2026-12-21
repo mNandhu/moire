@@ -6,8 +6,9 @@ import type { Change } from "./promptChanges";
 
 /** One lookup the model made, as the chat shows it. */
 export type ToolCall = { did: string; got: string };
-/** A lookup as it happens: `got` once it is back. */
-export type LiveCall = { did: string; got?: string };
+/** A lookup as it happens: `got` once it is back, `failed` when it threw.
+ * `id` tells apart the same lookup in two drafts (`draft`, 0-based). */
+export type LiveCall = { id?: number; draft?: number; did: string; got?: string; failed?: boolean };
 /** Called with each lookup as it starts and again as it ends. */
 type OnCall = (call: LiveCall) => void;
 
@@ -36,10 +37,11 @@ async function streamed<T>(url: string, body: object, onCall: OnCall): Promise<T
 }
 
 /** `calls` with `call` taken in: a new lookup added, one coming back filled
- * in. Pure. */
+ * in. By id when the call has one, else by its text. Pure. */
 export function withCall(calls: LiveCall[], call: LiveCall): LiveCall[] {
-  const i = calls.findIndex((c) => c.did === call.did && c.got === undefined);
-  if (call.got === undefined) return calls.some((c) => c.did === call.did) ? calls : [...calls, call];
+  const same = (c: LiveCall) => (call.id !== undefined ? c.id === call.id : c.did === call.did);
+  if (call.got === undefined) return calls.some(same) ? calls : [...calls, call];
+  const i = calls.findIndex((c) => same(c) && c.got === undefined);
   return i < 0 ? [...calls, call] : calls.map((c, j) => (j === i ? call : c));
 }
 
@@ -88,7 +90,8 @@ export interface Written {
   characters: string[];
   hidden: number;
 }
-export interface WriteResult { model: string; secs: number; variants: Written[] }
+/** `failed`: how many of the drafts asked for failed (left out). */
+export interface WriteResult { model: string; secs: number; variants: Written[]; failed?: number }
 
 const enc = (id: string) => id.split("/").map(encodeURIComponent).join("/");
 
@@ -373,6 +376,8 @@ export type EditRequest = Target & {
   layers: string;
   characters: string[];
   variants: number;
+  /** The conversation's last suggestion is still open and this refines it. */
+  open_suggestion?: boolean;
 };
 
 /** One proposed edit: prompt and negative changes, the cast after it. */
@@ -386,7 +391,7 @@ interface EditVariant {
   calls?: ToolCall[];
   dropped?: string[];
 }
-export interface EditResult { variants: EditVariant[] }
+export interface EditResult { variants: EditVariant[]; failed?: number }
 
 /** `onCall`: the answer streams, each lookup heard as it happens. */
 export function useEditPrompt() {

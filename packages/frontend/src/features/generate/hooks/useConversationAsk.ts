@@ -93,6 +93,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         const result = await edit.mutateAsync({
           ...common, ...editContext(form.prompt, board),
           negative_tags: promptTerms(negative).filter(t => t.kind === "tag").map(t => t.name),
+          open_suggestion: replaces == null && !!thread.pending,
         });
         options = toProposals(result.variants, form.characters);
       } else {

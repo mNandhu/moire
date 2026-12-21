@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronRight, Loader2, PencilLine, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
+import { ChevronRight, CircleAlert, Loader2, PencilLine, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type { LiveCall } from "@/features/llm/lib/llmApi";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
@@ -23,17 +23,21 @@ export function CharacterTag({ tag }: { tag: string }) {
 }
 
 /** What the model looked up for a reply: one quiet line each, opening on
- * what came back; one still on its way spins. */
+ * what came back; one still on its way spins, one that failed says so.
+ * Several drafts looking things up at once each name their option. */
 export function ToolCalls({ calls }: { calls?: LiveCall[] }) {
   if (!calls?.length) return null;
+  const drafts = new Set(calls.map(c => c.draft ?? 0)).size > 1;
   return (
     <ul className="space-y-0.5 text-xs text-faint" aria-label="Looked up">
       {calls.map((c, i) => (
-        <li key={i}>
+        <li key={c.id ?? i}>
           <details className="group">
             <summary className="flex w-fit cursor-pointer list-none items-center gap-2 hover:text-muted">
-              {c.got === undefined ? <Loader2 size={12} className="shrink-0 animate-spin" /> : <Wrench size={12} className="shrink-0" />}
-              {c.did}
+              {c.failed ? <CircleAlert size={12} className="shrink-0 text-amber-300" />
+                : c.got === undefined ? <Loader2 size={12} className="shrink-0 animate-spin" />
+                : <Wrench size={12} className="shrink-0" />}
+              {drafts && `Option ${(c.draft ?? 0) + 1} · `}{c.did}
               {c.got && <ChevronRight size={12} className="shrink-0 group-open:rotate-90" />}
             </summary>
             {c.got && <p className="pl-5 pt-0.5 text-muted">{c.got}</p>}

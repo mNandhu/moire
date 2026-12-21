@@ -7,7 +7,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { formatTag } from "@/features/tags/lib/tags";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
 import { setCharacters } from "@/features/generate/lib/composerEdits";
-import { applyChanges, type Change } from "../lib/promptChanges";
+import { applyChanges, castChanges, type Change } from "../lib/promptChanges";
 import { STATUS_CLS, STATUS_TIP } from "../lib/termStatus";
 import type { EditResult } from "../lib/llmApi";
 
@@ -43,9 +43,7 @@ export function DescribeEdits({
         const next = applyChanges(prompt, changes);
         const nextNegative = applyChanges(form.negative, negative);
         const changed = next !== prompt || nextNegative !== form.negative;
-        const swaps = characters.flatMap((after, index) =>
-          after === form.characters[index] ? [] : [{ before: form.characters[index] ?? "", after }],
-        );
+        const swaps = castChanges(form.characters, characters);
         const apply = () => {
           // Only a draft still as proposed is changed, and only a change
           // made is reported (flushSync: the updater has run).
@@ -65,10 +63,10 @@ export function DescribeEdits({
             <div className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-3 gap-y-1 break-words text-xs">
               {result.variants.length > 1 && <div className="whitespace-nowrap text-muted">Option {i + 1}</div>}
               {swaps.map(({ before, after }) => (
-                <div key={before} className="flex flex-wrap items-center gap-2">
+                <div key={before + ">" + after} className="flex flex-wrap items-center gap-2">
                   <UserRound size={14} /> Character
-                  {before ? <><del className="text-red-300">{formatTag(before)}</del> →</> : "+"}
-                  <span className="text-emerald-300">{formatTag(after)}</span>
+                  {before ? <><del className="text-red-300">{formatTag(before)}</del>{after && " →"}</> : "+"}
+                  {after && <span className="text-emerald-300">{formatTag(after)}</span>}
                 </div>
               ))}
               {reason && <span className="text-muted">{reason}</span>}

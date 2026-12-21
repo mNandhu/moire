@@ -1,5 +1,5 @@
 import type { Feedback, ToolCall } from "@/features/llm/lib/llmApi";
-import type { Change } from "@/features/llm/lib/promptChanges";
+import { castChanges, type Change } from "@/features/llm/lib/promptChanges";
 import type { GenerateForm } from "../lib/generateForm";
 import { loadDraft } from "../lib/generateDraft";
 import { promptTerms } from "../lib/prompt/promptOutline";
@@ -124,7 +124,7 @@ export function saveThreads(storage: Pick<Storage, "setItem">, threads: Thread[]
 }
 
 /** The edit route's answers as proposals: prompt and negative changes, and
- * each character slot that changed. */
+ * the cast's (a swap, a removal or an addition). */
 export type EditVariant = {
   changes: Change[]; negative?: Change[]; characters: string[];
   reason?: string; reply?: string; images?: string[]; calls?: ToolCall[]; dropped?: string[];
@@ -135,9 +135,7 @@ export function toProposals(variants: EditVariant[], characters: string[]): Prop
     changes: [
       ...v.changes.map(c => ({ ...c, field: "Prompt" as const })),
       ...(v.negative ?? []).map(c => ({ ...c, field: "Negative" as const })),
-      ...v.characters.flatMap((after, slot) => after === characters[slot] ? [] : [{
-        field: "Characters" as const, slot, before: characters[slot] ?? "", after,
-      }]),
+      ...castChanges(characters, v.characters).map(c => ({ ...c, field: "Characters" as const })),
     ],
   }));
 }

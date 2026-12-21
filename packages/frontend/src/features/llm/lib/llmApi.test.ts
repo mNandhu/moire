@@ -25,3 +25,15 @@ it("takes in lookups as they start and come back, once each", () => {
   ]);
   expect(withCall(calls, { did: "Removed clashing tags", got: "lake" })).toHaveLength(3);
 });
+
+it("keeps the same lookup in two drafts apart by id, and ends a failed one", () => {
+  const did = "Searched your library · hat";
+  let calls = withCall([], { id: 1, draft: 0, did });
+  calls = withCall(calls, { id: 2, draft: 1, did });
+  calls = withCall(calls, { id: 2, draft: 1, did, got: "Failed", failed: true });
+  calls = withCall(calls, { id: 1, draft: 0, did, got: "2 images" });
+  expect(calls).toEqual([
+    { id: 1, draft: 0, did, got: "2 images" },
+    { id: 2, draft: 1, did, got: "Failed", failed: true },
+  ]);
+});
