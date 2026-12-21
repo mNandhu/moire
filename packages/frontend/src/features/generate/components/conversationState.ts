@@ -11,6 +11,9 @@ export type Turn = {
   /** What the reply proposed: applied, or only suggested when `dismissed`. */
   changes?: Suggestion[];
   dismissed?: boolean;
+  /** Not applied: the user's next message refined it instead (`dismissed`
+   * too), so that answer's proposal stands in for it. */
+  revised?: boolean;
   /** Changes the user unticked before applying the rest. */
   declined?: Suggestion[];
   /** Changes a lock kept out when the rest were applied. */
@@ -51,10 +54,18 @@ export type Thread = {
    * logged as their edits. */
   seen?: GenerateForm;
   pending?: { options: Proposal[]; base: GenerateForm; option: number; skipped: number[] };
+  /** When its latest turn was added (ms), else when it was started. */
+  last?: number;
 };
 export const NEW_THREAD_NAME = "New conversation";
 export function newThread(id: number, draft: GenerateForm): Thread {
-  return { id, name: NEW_THREAD_NAME, draft, locks: [], turns: [], text: "" };
+  return { id, name: NEW_THREAD_NAME, draft, locks: [], turns: [], text: "", last: Date.now() };
+}
+
+/** `threads` as the list shows them: latest turn first (those saved before
+ * turns were timed last, in the order they were used). */
+export function byRecency(threads: Thread[]) {
+  return [...threads].sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
 }
 
 /** A new thread's name, from its first answer: the written prompt's title,
@@ -152,6 +163,17 @@ export function finishTurn(turn: Turn, proposal: Proposal, apply: boolean, skipp
   };
 }
 
+/** `turn` with its open proposal settled by a follow-up message instead of
+ * Apply or Dismiss: what it suggested, what the user had unticked. */
+export function reviseTurn(turn: Turn, proposal: Proposal, skipped: number[], locks: string[]): Turn {
+  const declined = proposal.changes.filter((c, i) => skipped.includes(i) && !protectedBy(c, locks));
+  return {
+    ...finishTurn(turn, proposal, false, skipped, locks),
+    changes: selectedChanges(proposal, skipped, locks), revised: true,
+    ...(declined.length ? { declined } : {}),
+  };
+}
+
 export function restore(form: GenerateForm) {
   return loadDraft({ getItem: () => JSON.stringify(form) });
 }
@@ -189,7 +211,8 @@ export function conversationContext(t: Thread, form: GenerateForm, feedback?: Fe
       turn.reply && "Assistant: " + turn.reply,
       turn.edits?.length && "User edited the recipe: " + turn.edits.join("; "),
       turn.images?.length && "Shown from the library: " + turn.images.join(", "),
-      changes && (turn.dismissed ? "User dismissed the suggestion, nothing applied: " : "User applied: ") + changes,
+      changes && (turn.revised ? "Assistant's suggestion, still open (not applied) when the user's next message refined it: "
+        : turn.dismissed ? "User dismissed the suggestion, nothing applied: " : "User applied: ") + changes,
       declined && "User turned down: " + declined,
       held && "Held by a lock: " + held,
       turn.batch && "Rendered prompt: " + turn.batch.recipe.prompt].filter(Boolean).join("\n");

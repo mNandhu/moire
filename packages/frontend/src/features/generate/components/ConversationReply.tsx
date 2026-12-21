@@ -99,7 +99,7 @@ export function ConversationReply({ turn, action, library, retry }: {
         <details className="group min-w-0 flex-1 text-sm">
           <summary className={cn("flex w-fit cursor-pointer list-none items-center gap-2 py-1", turn.dismissed && "text-muted")}>
             <span>{turn.dismissed ? "Suggested" : "Recipe updated"}</span>
-            <span className="text-xs text-muted">{counts}{turn.dismissed && " · not applied"}</span>
+            <span className="text-xs text-muted">{counts}{turn.dismissed && (turn.revised ? " · refined" : " · not applied")}</span>
             <ChevronRight size={14} className="shrink-0 text-muted group-open:rotate-90" />
           </summary>
           <div className="ml-1 mt-1 space-y-2 border-l border-line pl-4">

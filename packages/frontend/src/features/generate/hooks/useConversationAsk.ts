@@ -7,7 +7,7 @@ import type { GenerateForm } from "../lib/generateForm";
 import type { BoardLayer } from "../lib/promptBoard";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { writtenProposal, type Proposal } from "../components/conversationLocks";
-import { conversationContext, NEW_THREAD_NAME, threadName, toProposals, type Thread, type Turn } from "../components/conversationState";
+import { conversationContext, finishTurn, NEW_THREAD_NAME, reviseTurn, threadName, toProposals, type Thread, type Turn } from "../components/conversationState";
 import type { ThreadPatch } from "./useThreads";
 import type { Shot } from "./useConversationRuns";
 
@@ -78,7 +78,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       // The image asked about: the one picked for review, else the one viewed.
       const fb = about ? about.feedback : viewed.feedback;
       const image = about ? about.shot.image._id : reference;
-      const base = replaces != null ? thread.turns.slice(0, replaces) : thread.turns;
+      const base = replaces != null ? thread.turns.slice(0, replaces) : settled(thread);
       const common = {
         text: message, characters: form.characters, checkpoint: form.checkpoint, workflow: form.workflow,
         variants, reference_id: model?.vision && (about || include) ? image : undefined, chat: true,
@@ -101,7 +101,9 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       const proposes = options.some(p => p.changes.length);
       const said = options[0];
       updateThread(id, t => {
-        const kept = replaces != null ? t.turns.slice(0, replaces) : t.turns;
+        // An answer proposing nothing was about something else: the open
+        // proposal is left as dismissed, not refined.
+        const kept = replaces != null ? t.turns.slice(0, replaces) : settled(t, proposes);
         const before = reviews == null ? kept : kept.map(turn => turn.batch?.id === reviews ? { ...turn, reviewed: true } : turn);
         return {
           name: t.name === NEW_THREAD_NAME ? threadName(message, options) : t.name,
@@ -125,6 +127,17 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       held.current = false;
       setAsking(null);
     }
+  }
+
+  /** `t`'s turns with an open proposal settled by the message sent while
+   * it waits: as refined (the model reads it so, and the answer's proposal
+   * replaces it), else, the answer proposing nothing, as dismissed. */
+  function settled(t: Thread, refined = true): Turn[] {
+    const open = t.pending?.options[t.pending.option];
+    if (!t.pending || !open) return t.turns;
+    const last = t.turns[t.turns.length - 1];
+    const done = refined ? reviseTurn(last, open, t.pending.skipped, t.locks) : finishTurn(last, open, false, t.pending.skipped, t.locks);
+    return [...t.turns.slice(0, -1), done];
   }
 
   async function ask(o: AskOptions): Promise<boolean | null> {

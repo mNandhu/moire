@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import {
-  conversationContext, finishTurn, MAX_THREADS, newThread, recipeEdits, saveThreads, storageKey, storedThreads, threadName, toProposals,
+  byRecency, conversationContext, finishTurn, MAX_THREADS, newThread, recipeEdits, saveThreads, storageKey, storedThreads, threadName, toProposals,
 } from "./conversationState";
 
 it("lists the user's recipe edits by part, leaving out what the model has no use for", () => {
@@ -79,6 +79,11 @@ it("names a thread from the written title, else the message's first words up to 
   expect(threadName("a girl, red hair, smiling at the sea", [{ ...proposal, title: "Sea" }])).toBe("Sea");
   expect(threadName("a girl, red hair, smiling at the sea", [proposal])).toBe("a girl");
   expect(threadName("one two three four five six seven", [proposal])).toBe("one two three four five six");
+});
+
+it("lists threads by their latest turn, those never timed last in the order used", () => {
+  const t = (id: number, last?: number) => ({ ...newThread(id, DEFAULT_FORM), last });
+  expect(byRecency([t(1, 10), t(2), t(3, 30), t(4)]).map(x => x.id)).toEqual([3, 1, 2, 4]);
 });
 
 describe("saving threads", () => {

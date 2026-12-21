@@ -47,9 +47,13 @@ export function useThreads(form: GenerateForm, visible: boolean) {
     };
   }, [flush]);
 
-  /** Changes thread `id` from its latest state. */
+  /** Changes thread `id` from its latest state; a turn added times it. */
   const updateThread = useCallback((id: number, patch: ThreadPatch) => setThreads(prev =>
-    prev.map(t => t.id === id ? { ...t, ...(typeof patch === "function" ? patch(t) : patch) } : t)), []);
+    prev.map(t => {
+      if (t.id !== id) return t;
+      const next = { ...t, ...(typeof patch === "function" ? patch(t) : patch) };
+      return next.turns.length > t.turns.length ? { ...next, last: Date.now() } : next;
+    })), []);
   /** Puts `target` first; the one shown keeps `form` as its draft unless
    * `discard`ed. */
   const switchThread = (target: Thread, discard = false) => setThreads(prev => [

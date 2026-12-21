@@ -106,6 +106,28 @@ test("Conversation drafts: Option N, an unticked change left out, locks holding 
   await expect(prompt).toHaveValue(/smile.*hat|hat.*smile/);
 });
 
+test("Conversation: a message over an open proposal refines it, a question leaves it not applied", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/generate?mode=conversation");
+  const { message, send, apply } = conversation(page);
+  await writeFirst(page);
+  await message.fill("Make it outdoors");
+  await send.click();
+  await expect(page.getByRole("button", { name: "+ snow" })).toBeVisible({ timeout: 30_000 });
+  // Not gated on Apply or Dismiss: the message refines the open one.
+  await message.fill("Frost instead");
+  await send.click();
+  await expect(page.getByRole("button", { name: "+ frost" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "+ snow" })).toHaveCount(0);
+  await expect(page.getByText(/· refined/)).toBeVisible();
+  // A question about something else leaves the open one not applied.
+  await message.fill("How can we improve this?");
+  await send.click();
+  await expect(page.getByText("Softer light would help the face read better.")).toBeVisible({ timeout: 30_000 });
+  await expect(apply).toHaveCount(0);
+  await expect(page.getByText(/· not applied/)).toBeVisible();
+});
+
 test("Conversation threads: new, renamed, switched with their own draft and locks, deleted", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/generate?mode=conversation");

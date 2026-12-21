@@ -73,7 +73,12 @@ CHAT = (
     "ask for a change and ask a question at once: do both, and answer every question "
     "in it. Never claim to see an image when none is attached. For the user's own "
     "images (their best, their latest, one to remake) search their library and put "
-    "the ids of the ones you mean in show; then the prompt may stay empty."
+    "the ids of the ones you mean in show; then the prompt may stay empty. While your "
+    "last suggestion is still open (not applied), a message that refines it (add "
+    "something, this instead of that, drop one) gets the whole suggestion as it now "
+    "stands: its changes that still fit plus the new ones, changed or dropped as asked, "
+    "since it replaces the open one. A message about something else (a question, a new "
+    "direction) needs none of it back: answer that, proposing only what follows from it."
 )
 CHAT_SCHEMA = {
     **SCHEMA,

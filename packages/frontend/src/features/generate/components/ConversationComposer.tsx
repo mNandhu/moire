@@ -18,7 +18,7 @@ export function ConversationComposer({
   setText: (text: string) => void;
   send: () => void;
   model: { model: string } | null;
-  /** A proposal waits to be applied or dismissed. */
+  /** A proposal waits: a message refines it; Queue waits for it. */
   waiting: boolean;
   sending: boolean;
   busy: boolean;
@@ -39,7 +39,7 @@ export function ConversationComposer({
       <input ref={input} aria-label="Message" maxLength={1000} disabled={busy}
         className="mb-3 w-full bg-transparent p-1 focus-visible:shadow-none" value={text}
         onChange={e => setText(e.target.value)}
-        placeholder={waiting ? "Apply or dismiss the proposal first" : hasPrompt ? "What should change?" : "Describe an image…"} />
+        placeholder={waiting ? "Refine the suggestion…" : hasPrompt ? "What should change?" : "Describe an image…"} />
       <div className="flex flex-wrap items-center gap-2">
         {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-1" disabled={busy} />
           : model ? <span className="min-w-0 flex-1 truncate text-xs text-muted">{model.model}</span>
@@ -54,7 +54,7 @@ export function ConversationComposer({
             {queue.warn && !queue.blocked && <span aria-hidden className="size-1.5 rounded-full bg-amber-400" />}</Button>
         </Tooltip>
         <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={sending}
-          disabled={busy || waiting || !model || !text.trim()}>
+          disabled={busy || !model || !text.trim()}>
           {sending ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={16} />}
         </Button>
       </div>

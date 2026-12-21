@@ -11,7 +11,8 @@ fields).
   tag up. Neutral words only.
 - ``edit_prompt``: a request with "outdoors" adds snow and lake on the
   first answer and scenery on the next two (so three drafts are Option 1
-  and two alike); "frozen" adds snow and lake too.
+  and two alike); "frozen" adds snow and lake too. With a suggestion still
+  open, "instead" refines it to frost alone.
 - ``read_back`` (the clash check): with "frozen" in the request, lake
   clashes and goes, and so does garden, a tag already in the prompt.
 - Any other schema gets the smallest reply that fits it.
@@ -211,6 +212,17 @@ async def chat(request: Request):
                     "show": found[:1],
                 },
             )
+        if "still open (not applied)" in text and "instead" in asked:
+            reply = {
+                "changes": [{"before": "", "after": "frost"}],
+                "reason": "",
+                "negative_add": [],
+                "swaps": [],
+                "search": [],
+                "recommend_slot": 0,
+                "reply": "Frost alone, then.",
+            }
+            return _answer(body, reply)
         added = _added(asked)
         if added:
             reply = {

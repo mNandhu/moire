@@ -4,7 +4,7 @@ import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { Picker } from "@/components/ui/Picker";
 import { cn } from "@/lib/cn";
-import type { Thread } from "./conversationState";
+import { byRecency, type Thread } from "./conversationState";
 
 type Props = { threads: Thread[]; busy: boolean; open: (thread: Thread) => void };
 
@@ -41,8 +41,8 @@ function ThreadRow({ thread, current, busy, open, rename, remove }: {
   );
 }
 
-/** The conversations, most recently used first, beside the one shown on a
- * wide screen; each with its menu to rename or delete it. */
+/** The conversations, latest turn first (`threads[0]` is the one shown),
+ * beside it on a wide screen; each with its menu to rename or delete it. */
 export function ConversationThreads({ threads, busy, open, start, rename, remove }: Props & {
   start: () => void;
   rename: (thread: Thread, name: string) => void;
@@ -55,8 +55,8 @@ export function ConversationThreads({ threads, busy, open, start, rename, remove
         <MessageSquarePlus size={15} className="shrink-0 text-brand-300" />
         New conversation
       </button>
-      {threads.map((t, i) => (
-        <ThreadRow key={t.id} thread={t} current={i === 0} busy={busy} open={() => open(t)}
+      {byRecency(threads).map((t) => (
+        <ThreadRow key={t.id} thread={t} current={t.id === threads[0].id} busy={busy} open={() => open(t)}
           rename={(name) => rename(t, name)} remove={() => remove(t)} />
       ))}
     </aside>
@@ -68,7 +68,7 @@ export function ConversationThreadPicker({ threads, busy, open }: Props) {
   return (
     <div className="shrink-0 lg:hidden">
       <Picker aria-label="Conversations" value={String(threads[0].id)} disabled={busy}
-        options={threads.map(t => ({ value: String(t.id), label: t.name }))}
+        options={byRecency(threads).map(t => ({ value: String(t.id), label: t.name }))}
         onChange={id => { const t = threads.find(t => String(t.id) === id); if (t) open(t); }}
         trigger={() => <span className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-raised"><MessagesSquare size={16} /></span>} />
     </div>

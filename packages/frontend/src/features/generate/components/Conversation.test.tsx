@@ -132,6 +132,38 @@ it("talks: a question is answered, and a reply stays after Apply or Dismiss", as
   expect(screen.getByRole("status")).toHaveTextContent("clouds");
 });
 
+it("refines an open proposal with a message: its answer replaces it", async () => {
+  const fetch = mount((url, body) => !url.endsWith("/edit") ? undefined
+    : /blush/.test(body.text ?? "") ? said("Blushing, and still raining.", [{ before: "", after: "rain" }, { before: "", after: "blush" }])
+    : said("Rain could suit it.", [{ before: "", after: "rain" }, { before: "", after: "smile" }]));
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("Anything else?");
+  await screen.findByText("Rain could suit it.");
+  sendAs("Make her blush instead of smiling");
+  expect(await screen.findByText("Blushing, and still raining.")).toBeInTheDocument();
+  expect(screen.getByText(/refined/)).toBeInTheDocument();
+  const asked = fetch.mock.calls.filter(([url]) => url.endsWith("/edit")).map(([, init]) => JSON.parse(String(init?.body)));
+  expect(asked[asked.length - 1].conversation).toMatch(/still open \(not applied\).*\+rain, .*\+smile/);
+  fireEvent.click(screen.getByText("Apply changes"));
+  expect(screen.getByRole("status")).toHaveTextContent("blush");
+  expect(screen.getByRole("status")).not.toHaveTextContent("smile");
+});
+
+it("answers a question sent over an open proposal, leaving the proposal as not applied", async () => {
+  mount((url, body) => !url.endsWith("/edit") ? undefined
+    : /generic/.test(body.text ?? "") ? said("The plain sky reads as stock.")
+    : said("Rain could suit it.", [{ before: "", after: "rain" }]));
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("Anything else?");
+  await screen.findByText("Rain could suit it.");
+  sendAs("What makes this image generic?");
+  expect(await screen.findByText("The plain sky reads as stock.")).toBeInTheDocument();
+  expect(screen.queryByText("Apply changes")).toBeNull();
+  expect(screen.getByText(/not applied/)).toBeInTheDocument();
+});
+
 it("takes a turn on its own once the newest output has Insights", async () => {
   const insights = {
     image_id: "first", model: "m", secs: 1, at: 1, summary: "A plain test picture.", unchecked: [], matched: [],

@@ -163,7 +163,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   }
 
   function submit() {
-    if (!model || busy || !text.trim() || pending) return;
+    if (!model || busy || !text.trim()) return;
     const message = text.trim();
     const jump = /^(?:go back to|restore|use) (?:image )?#(\d+)$/i.exec(message);
     if (jump) {
