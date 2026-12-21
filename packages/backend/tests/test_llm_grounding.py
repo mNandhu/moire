@@ -544,3 +544,60 @@ async def test_rejected_edits_cannot_claim_success():
         result["reply"]
         == "None of the suggested edits could be applied to this recipe."
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry_succeeds", [True, False])
+async def test_chat_followup_repairs_empty_edit_once(monkeypatch, retry_succeeds):
+    g = _grounding()
+    g.danbooru.tags = {}
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(writer, "clashes", AsyncMock(return_value=[]))
+    empty = {"reply": "I added the hat.", "changes": []}
+    changes = [{"before": "", "after": t} for t in ("hat", "scarf")]
+    ask = AsyncMock(
+        side_effect=[empty, {"changes": changes} if retry_succeeds else empty]
+    )
+    monkeypatch.setattr(client, "chat_json", ask)
+    history = (
+        "User: Let's add hat and scarf\nAssistant: A hat would work.\nNow: portrait"
+    )
+    out = await writer.edit(
+        "add the tags",
+        "portrait",
+        ["portrait"],
+        "",
+        1,
+        [],
+        conversation=history,
+        chat=True,
+    )
+    assert ask.await_count == 2
+    for call in ask.await_args_list:
+        assert history in call.args[1][1]["content"]
+        assert "Request: add the tags" in call.args[1][1]["content"]
+    v = out["variants"][0]
+    assert v["changes"] == (changes if retry_succeeds else [])
+    assert "History sent" in v["diagnostics"][0]
+    assert "No edits returned" in v["diagnostics"][1]
+    assert "Retry" in v["diagnostics"][2]
+    if not retry_succeeds:
+        assert "Nothing was changed" in v["reply"]
+
+
+def test_edit_diagnostics_distinguish_duplicate_unknown_and_alias():
+    g = _grounding()
+    g.status.side_effect = lambda t: {
+        "rain": {"tag": "rain", "status": "known"},
+        "invented": {"tag": "invented", "status": "unknown"},
+        "hats": {"tag": "hat", "from": "hats", "status": "fixed"},
+    }[t]
+    trace = []
+    changes = [{"before": "", "after": t} for t in ("rain", "invented", "hats")]
+    assert writer.validated_changes(changes, ["rain"], g, trace) == [
+        {"before": "", "after": "hat"}
+    ]
+    assert "already present" in trace[0]
+    assert "unknown tag" in trace[1]
+    assert "Normalized" in trace[2]

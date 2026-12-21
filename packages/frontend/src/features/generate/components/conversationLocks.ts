@@ -16,7 +16,7 @@ export type Suggestion = Change & { field: "Prompt" | "Negative" | "Characters";
  * it asked for that no tag list knows. `title` names a written prompt;
  * `images`, library images the model found and means (ids); `calls`, what
  * it looked up on the way. */
-export type Proposal = { reply: string; title: string; changes: Suggestion[]; dropped: string[]; images: string[]; calls: ToolCall[] };
+export type Proposal = { diagnostics?: string[]; reply: string; title: string; changes: Suggestion[]; dropped: string[]; images: string[]; calls: ToolCall[] };
 
 export function writtenProposal(w: Written): Proposal {
   return {

@@ -388,6 +388,7 @@ export type EditRequest = Target & {
 
 /** One proposed edit: prompt and negative changes, the cast after it. */
 interface EditVariant {
+  diagnostics?: string[];
   changes: Change[];
   negative?: Change[];
   characters: string[];

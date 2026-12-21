@@ -642,7 +642,10 @@ async def clashes(cfg, tags: list[str], intent: str) -> list[str]:
 
 def _history(conversation: str) -> str:
     return (
-        "The conversation so far, to resolve references; never repeat old requests. "
+        "The conversation so far, to resolve references. Do not repeat unrelated "
+        "requests. When the latest message refers back (like ‘add the tags’), use "
+        "every item in the most recent relevant user request, even if the assistant "
+        "only mentioned some. "
         "Its closing Now: block is the current state (locks, settings, the selected "
         "image). The current recipe and latest request take precedence. Leave "
         "locked tags and sections unchanged.\n" + conversation + "\n"
@@ -1056,6 +1059,38 @@ def _varied(facet: str, changes: list[dict[str, str]]) -> str:
     return reply if sensitivity_filter.text_allowed(reply) else ""
 
 
+def _direct_edit(text: str) -> bool:
+    """Commands, including corrections following a sentence. Advice is not a command."""
+    return bool(
+        re.search(
+            r"(?:^|[.!;]\s+)(?:please |let['’]s |can you |could you )?"
+            r"(?:add|remove|replace|swap|change|set|include|drop|apply)\s+",
+            text.strip(),
+            re.I,
+        )
+    )
+
+
+def _trace(lines: list[str], label: str, value: Any) -> None:
+    """Bound the client-side diagnostic and never include messages or images."""
+    if len(lines) >= 40:
+        return
+    raw = json.dumps(value, ensure_ascii=False) if not isinstance(value, str) else value
+    lines.append(
+        label
+        + " · "
+        + (raw[:500] if sensitivity_filter.text_allowed(raw) else "[hidden]")
+    )
+
+
+def _raw_edits(out: dict) -> dict:
+    return {
+        key: out[key]
+        for key in ("changes", "negative_add", "cast_changes", "recommend_slot")
+        if out.get(key)
+    }
+
+
 @dataclass
 class _Edit:
     """One edit request, as each of its proposals reads it."""
@@ -1095,14 +1130,38 @@ class _Edit:
         show = self._show(out, found, [])
         first: list = []
         first_negative: list = []
+        trace: list[str] = []
+        direct = self.chat and _direct_edit(self.text)
+        repaired = False
         closer = looked = False
         asked = _asked(out)
         for left in range(ROUNDS, 0, -1):
+            if self.chat:
+                _trace(
+                    trace,
+                    f"Response {ROUNDS - left + 1}",
+                    _raw_edits(out) or "No edits returned",
+                )
             notes: list[str] = []
             fresh = False
             wanted = self._library(out)
             queries = self._queries(out)
-            if not wanted and not queries and not closer and not self._settled(out):
+            if (
+                direct
+                and not repaired
+                and not wanted
+                and not queries
+                and not _raw_edits(out)
+                and not show
+            ):
+                repaired = fresh = True
+                notes.append(
+                    "The request asks for an edit but your response had no operations. "
+                    "Check every requested item against the editable recipe. Return the operations "
+                    "in the structured fields. If nothing can change, explain why without claiming success."
+                )
+                _trace(trace, "Retry", "Explicit edit request received no operations")
+            elif not wanted and not queries and not closer and not self._settled(out):
                 queries, first, first_negative = self._retry(out, found)
                 closer = bool(queries)
             if wanted:
@@ -1126,6 +1185,10 @@ class _Edit:
             asked = _asked(out)
             show = self._show(out, found, show)
             if last:
+                if self.chat:
+                    _trace(
+                        trace, "Final response", _raw_edits(out) or "No edits returned"
+                    )
                 break
         if first:
             # What landed before the closer look stays, whatever came after.
@@ -1135,7 +1198,16 @@ class _Edit:
         # Found images it didn't point at are shown only for an answer that
         # changes nothing (a search was the answer).
         shown = _shown({"show": show}, found, wrote=bool(_asked(out)))
-        return await self.finish(out, asked, shown, session.said(), looked)
+        result = await self.finish(
+            out, asked, shown, session.said(), looked, trace if self.chat else None
+        )
+        if self.chat:
+            if repaired and not _raw_edits(out) and not shown:
+                result["reply"] = (
+                    "The model returned no edits after a second request. Nothing was changed."
+                )
+            result["diagnostics"] = trace
+        return result
 
     def _settled(self, out: dict[str, Any]) -> bool:
         """An answer about the cast: no tag to look up."""
@@ -1269,6 +1341,7 @@ class _Edit:
         shown: list[str],
         calls: list,
         looked: bool,
+        trace: list[str] | None = None,
     ) -> dict[str, Any]:
         """The proposal from the final answer: changes grounded and checked,
         or a request for a character slot (``slot``) for the recommender.
@@ -1277,7 +1350,7 @@ class _Edit:
         reply = _reply(out) if self.chat else ""
         slot = out.get("recommend_slot", 0)
         if type(slot) is int and slot > 0:
-            changes = validated_changes(out.get("changes") or [], tags, g)
+            changes = validated_changes(out.get("changes") or [], tags, g, trace)
             return {
                 "calls": calls,
                 "slot": slot,
@@ -1291,7 +1364,7 @@ class _Edit:
         ops = out.get("cast_changes")
         if ops:
             cast = resolve_cast(self.characters, ops, await pages.listing())
-        changes = validated_changes(out.get("changes") or [], tags, g)
+        changes = validated_changes(out.get("changes") or [], tags, g, trace)
         positive = (set(tags) - {c["before"] for c in changes}) | {
             c["after"] for c in changes
         }
@@ -1303,8 +1376,23 @@ class _Edit:
             ],
             [*self.negative_tags, *positive],
             g,
+            trace,
         )
-        changes = await self.unclashed(changes, calls)
+        checked = await self.unclashed(changes, calls)
+        if trace is not None:
+            for c in changes:
+                if c not in checked:
+                    _trace(trace, "Rejected (conflict)", c)
+            _trace(
+                trace,
+                "Validated",
+                {
+                    "prompt": checked,
+                    "negative": negative,
+                    **({"characters": cast} if cast != self.characters else {}),
+                },
+            )
+        changes = checked
         reason = str(out.get("reason") or "")[:400]
         if not sensitivity_filter.text_allowed(reason):
             reason = ""
@@ -1448,6 +1536,12 @@ async def edit(
         temperature=0.2 if variants == 1 else 0.7,
     )
     proposals, tried = await _proposals(run.proposal, variants)
+    if chat:
+        history = conversation.rsplit("Now:", 1)[0]
+        for proposal in proposals:
+            proposal.setdefault("diagnostics", []).insert(
+                0, f"History sent · {len(history)} characters before current state"
+            )
     request = next((p for p in proposals if "slot" in p), None)
     if request:
         proposals = await recommend(
@@ -1460,6 +1554,8 @@ async def edit(
             request["changes"],
         )
         for p in proposals:
+            if chat:
+                p["diagnostics"] = request["diagnostics"]
             p["images"] = request["images"]
             p["calls"] = _calls(
                 [
@@ -1481,21 +1577,29 @@ async def edit(
 
 
 def validated_changes(
-    changes: Any, tags: list[str], g: Grounding
+    changes: Any, tags: list[str], g: Grounding, trace: list[str] | None = None
 ) -> list[dict[str, str]]:
     if not isinstance(changes, list):
         raise client.LlmError("Expected a list of prompt changes")
+
+    def reject(reason, value):
+        if trace is not None:
+            _trace(trace, "Rejected (" + reason + ")", value)
+
     result = []
     used: set[str] = set()
     present = set(tags)
     for change in changes:
         if not isinstance(change, dict):
+            reject("invalid edit", change)
             continue
         before, after = change.get("before"), change.get("after")
         if not isinstance(before, str) or not isinstance(after, str):
+            reject("invalid fields", change)
             continue
         before, after = before.strip(), after.strip()
         if before and (before in used or tags.count(before) != 1):
+            reject("source already changed, ambiguous or not editable", before)
             continue
         if not after:
             if before:
@@ -1511,15 +1615,23 @@ def validated_changes(
         keep = any(part["tag"] == before for part in parts)
         for index, part in enumerate(parts):
             tag = part["tag"]
-            if (
-                part["status"] == "unknown"
-                or not tag
-                or "," in tag
-                or tag in present
-                or g.boilerplate(tag)
-                or not sensitivity_filter.allowed(tag)
-            ):
+            if part["status"] == "unknown":
+                reject("unknown tag", tag)
                 continue
+            if not tag or "," in tag:
+                reject("invalid tag", tag)
+                continue
+            if tag in present:
+                reject("already present or duplicate", tag)
+                continue
+            if g.boilerplate(tag):
+                reject("boilerplate", tag)
+                continue
+            if not sensitivity_filter.allowed(tag):
+                reject("sensitivity filter", "[hidden]")
+                continue
+            if trace is not None and part.get("from"):
+                _trace(trace, "Normalized", [part["from"], tag])
             # Never promote an extra addition to a rejected replacement, and
             # never let a tag stand in for one of another kind: a small model reads
             # "put her in a raincoat" as 1girl -> raincoat.

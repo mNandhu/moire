@@ -13,6 +13,7 @@ export type Turn = {
   id?: number;
   message: string;
   reply: string;
+  diagnostics?: string[];
   /** What the reply proposed: applied, or only suggested when `dismissed`. */
   changes?: Suggestion[];
   dismissed?: boolean;
@@ -194,10 +195,12 @@ export function browserStorage(): Storage | null {
  * the cast's (a swap, a removal or an addition). */
 export type EditVariant = {
   changes: Change[]; negative?: Change[]; characters: string[];
+  diagnostics?: string[];
   reason?: string; reply?: string; images?: string[]; calls?: ToolCall[]; dropped?: string[];
 };
 export function toProposals(variants: EditVariant[], characters: string[]): Proposal[] {
   return variants.map(v => ({
+    diagnostics: v.diagnostics,
     reply: v.reply || v.reason || "", title: "", dropped: v.dropped ?? [], images: v.images ?? [], calls: v.calls ?? [],
     changes: [
       ...v.changes.map(c => ({ ...c, field: "Prompt" as const })),
@@ -218,7 +221,7 @@ export function finishTurn(turn: Turn, proposal: Proposal, apply: boolean, skipp
   const declined = proposal.changes.filter((c, i) => skipped.includes(i) && !protectedBy(c, locks));
   const held = proposal.changes.filter(c => protectedBy(c, locks));
   return {
-    ...turn, reply: proposal.reply,
+    ...turn, reply: proposal.reply, diagnostics: proposal.diagnostics,
     ...(proposal.images.length ? { images: proposal.images } : {}),
     ...(proposal.calls.length ? { calls: proposal.calls } : {}),
     changes: apply ? selectedChanges(proposal, skipped, locks) : proposal.changes,

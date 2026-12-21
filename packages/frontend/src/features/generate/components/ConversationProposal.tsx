@@ -1,7 +1,7 @@
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { CharacterTag, ModelSays } from "./ConversationReply";
+import { CharacterTag, EditDiagnostics, ModelSays } from "./ConversationReply";
 import { ConversationLibrary } from "./ConversationLibrary";
 import { protectedBy, type Suggestion } from "./conversationLocks";
 import type { Pending } from "./conversationState";
@@ -45,6 +45,7 @@ export function ConversationProposal({ pending, locks, selected, stale, busy, se
   return (
     <div className="space-y-2 py-1">
       <ModelSays calls={proposal.calls} reply={summary} note={proposal.reply} />
+      <EditDiagnostics lines={proposal.diagnostics} />
       {proposal.images.length > 0 && <ConversationLibrary ids={proposal.images} take={busy ? undefined : takeLibrary} />}
       <div className="flex flex-wrap items-center gap-2">
         {pending.options.length > 1 && pending.options.map((_, i) => (

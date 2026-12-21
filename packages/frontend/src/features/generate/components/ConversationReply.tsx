@@ -73,6 +73,18 @@ export function ModelSays({ calls, reply, note }: { calls?: LiveCall[]; reply?: 
   );
 }
 
+export function EditDiagnostics({ lines }: { lines?: string[] }) {
+  if (!lines?.length) return null;
+  return (
+    <details className="ml-6 text-xs text-muted">
+      <summary className="w-fit cursor-pointer">Edit diagnostics</summary>
+      <ul className="mt-1 space-y-1 border-l border-line pl-3 font-mono [overflow-wrap:anywhere]">
+        {lines.map((line, i) => <li key={i}>{line}</li>)}
+      </ul>
+    </details>
+  );
+}
+
 export function ConversationReply({ turn, action, library, retry }: {
   turn: Turn;
   action?: ReactNode;
@@ -99,6 +111,7 @@ export function ConversationReply({ turn, action, library, retry }: {
     <div className="space-y-2">
       {(said || action) && <div className="flex items-center gap-3">{said}{action}</div>}
       {library}
+      <EditDiagnostics lines={turn.diagnostics} />
       {again}
     </div>
   ) : null;
@@ -137,6 +150,7 @@ export function ConversationReply({ turn, action, library, retry }: {
         </details>
         {action}
       </div>
+      <EditDiagnostics lines={turn.diagnostics} />
       {again}
     </div>
   );

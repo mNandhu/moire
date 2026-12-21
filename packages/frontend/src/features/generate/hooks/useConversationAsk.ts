@@ -139,6 +139,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           turns: [...before, ...edits, {
             message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
             ...(reopens ? { reopens } : {}),
+            diagnostics: proposes ? undefined : said.diagnostics,
             reply: proposes ? "" : said.reply || "I have nothing to change for that.",
             ...(!proposes && said.images.length ? { images: said.images } : {}),
             ...(!proposes && said.calls.length ? { calls: said.calls } : {}),
