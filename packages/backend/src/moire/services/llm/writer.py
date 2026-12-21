@@ -923,10 +923,11 @@ EDIT_RULES = (
 )
 #: Beside a request to build out the scene (or parts of it).
 BUILD = (
-    "Building out the scene is not a minimal edit: first picture one image that suits "
-    "the character and the request, a place and a moment where what they do, the shot "
-    "and the light follow from each other, then write the tags that show it. A part "
-    "the picture doesn't need stays empty; never add a tag only because a part has none."
+    "If the request builds out the scene (or parts of it), that is not a minimal edit: "
+    "first picture one image that suits the character and the request, a place and a "
+    "moment where what they do, the shot and the light follow from each other, then "
+    "write the tags that show it. A part the picture doesn't need stays empty; never "
+    "add a tag only because a part has none."
 )
 #: Beside a request with an image attached.
 COMPARE = (
@@ -997,7 +998,7 @@ CHAT_EDIT_SCHEMA = {
     "required": ["find_images", "reply", *EDIT_SCHEMA["required"]],
 }
 EDIT_HINT = (
-    '"changes":[{"before":"...","after":"..."}],"cast_changes":[{"slot":1,"name":"..."}],'
+    '"changes":[{"before":"...","after":"..."}],"cast_changes":[],'
     '"recommend_slot":0,"search":[],"negative_add":[],"reason":""}'
 )
 
@@ -1187,7 +1188,10 @@ class _Edit:
         none = "find_images {} and search []" if self.chat else "search []"
         if last:
             return f"No more searches: now the final answer, with {none}."
-        return f"Now the final answer, with {none}, unless a search failed and a fixed one would help."
+        return (
+            f"Now the final answer, with {none}, or one more search or lookup if a "
+            "search failed or you still need one."
+        )
 
     async def _search(
         self, wanted: dict[str, Any], found: dict[str, Any], calls: list
@@ -1195,9 +1199,13 @@ class _Edit:
         """Run a library search: the images found by id, the call for the
         chat, and what the model is told."""
         did = library.described(wanted)
-        with progress.lookup(did) as step:
-            result = await library.find_images(wanted)
-            step.got = library.outcome(result)
+        try:
+            with progress.lookup(did) as step:
+                result = await library.find_images(wanted)
+                step.got = library.outcome(result)
+        except Exception as e:  # a search's failure is the model's to read
+            log.warning("Library search failed", exc_info=True)
+            result, step.got = {"error": str(e)[:200]}, "Failed"
         calls.append((did, step.got))
         for im in result.get("images", []):
             found.setdefault(im["id"], im)
@@ -1210,13 +1218,19 @@ class _Edit:
         is told."""
         g = self.g
         did = "Looked up tags · " + ", ".join(queries[:8])
-        with progress.lookup(did) as step:
-            lookup = await asyncio.to_thread(tag_options, g, queries)
-            step.got = (
-                ", ".join(re.sub(r" \(\d+\)$", "", x) for x in lookup.split(", ")[:12])
-                if lookup
-                else "Nothing found"
-            )
+        try:
+            with progress.lookup(did) as step:
+                lookup = await asyncio.to_thread(tag_options, g, queries)
+                step.got = (
+                    ", ".join(
+                        re.sub(r" \(\d+\)$", "", x) for x in lookup.split(", ")[:12]
+                    )
+                    if lookup
+                    else "Nothing found"
+                )
+        except Exception:
+            log.warning("Tag lookup failed", exc_info=True)
+            lookup, step.got = "", "Failed"
         calls.append((did, step.got))
         counts = {t: g.danbooru.tags[t][1] for t in self.tags if t in g.danbooru.tags}
         return LOOKUP_FOLLOW.format(
@@ -1411,7 +1425,7 @@ async def edit(
         asked.append(COMPARE)
     messages = _edit_messages(recipe, asked, visual, note, chat)
 
-    facet = None if open_suggestion else open_facet(text)
+    facet = open_facet(text)
     # An open request gets random settings, as a fresh write does; a
     # specific one, or one about another facet, keeps its scene. So does
     # one that asks for scene content while the prompt has no setting.
@@ -1422,7 +1436,9 @@ async def edit(
         and (open_request(text) or ("background" in missing and scene))
         else []
     )
-    if facet:
+    # A refinement gets the whole open suggestion back (the history has
+    # it), never a facet-only edit built from the prompt alone.
+    if facet and not open_suggestion:
         options = await alternatives(
             cfg,
             g,

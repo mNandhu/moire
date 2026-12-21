@@ -322,11 +322,14 @@ async def test_a_refinement_of_an_open_suggestion_skips_the_facet_shortcut(
     shortcut = AsyncMock(return_value=[{"changes": [], "characters": []}])
     monkeypatch.setattr(writer, "alternatives", shortcut)
     monkeypatch.setattr(creative, "place", lambda t, *_: {"section": "other"})
+    monkeypatch.setattr(writer, "sparks", lambda _g: ["library"])
     await writer.edit(
         "another pose", "hat", ["hat"], "", 1, [], chat=True, open_suggestion=True
     )
     shortcut.assert_not_awaited()
     assert chat.await_args.kwargs["name"] == "edit_prompt"
+    # A pose refinement gets no setting ideas.
+    assert "library" not in chat.await_args.args[1][1]["content"]
     await writer.edit("another pose", "hat", ["hat"], "", 1, [], chat=True)
     shortcut.assert_awaited_once()
 
