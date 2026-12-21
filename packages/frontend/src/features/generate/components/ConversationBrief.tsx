@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { ChevronDown, GitBranch, RotateCcw, Sparkles, Undo2, X } from "lucide-react";
+import { ChevronDown, GitBranch, Info, Plus, RotateCcw, Sparkles, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { InlineRename } from "@/components/ui/InlineRename";
-import { Input } from "@/components/ui/Input";
 import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
@@ -31,6 +30,11 @@ function Said({ item }: { item: { source: string; said?: string } }) {
     </Tooltip>
   );
 }
+
+const PLACEHOLDER: Record<BriefList | "feel", string> = {
+  feel: "The feel you're after", keep: "Something to keep", change: "Something to change",
+  avoid: "Something to avoid", concerns: "Something you're unsure about",
+};
 
 const ADD_TO: { value: BriefList | "feel"; label: string }[] = [
   { value: "feel", label: "Feel" },
@@ -66,11 +70,14 @@ export function ConversationBrief({ branch, branches, label, busy, edit, undo, o
   return (
     <section aria-label="Brief" className="rounded-xl border border-line/70 bg-surface text-xs">
       <div className="flex items-center gap-1 px-3 py-1.5">
-        <button type="button" className="mr-auto flex items-center gap-1.5 rounded py-1 text-sm font-semibold hover:text-brand-300"
+        <button type="button" className="flex items-center gap-1.5 rounded py-1 text-sm font-semibold hover:text-brand-300"
           aria-expanded={open} onClick={() => setOpen(o => !o)}>
           <ChevronDown size={15} className={cn("text-muted", !open && "-rotate-90")} />
           Brief{size > 0 && <span className="font-normal tabular-nums text-muted">{size}</span>}
         </button>
+        <Tooltip className="mr-auto" content="What this conversation should keep, change and avoid. Filled in from what you say, and yours to edit.">
+          <span tabIndex={0} aria-label="About the brief" className="inline-flex rounded p-1 text-faint hover:text-muted"><Info size={13} /></span>
+        </Tooltip>
         {branches.length > 1 && (
           <Picker aria-label="Branch" value={String(branch.id)} disabled={busy} align="right"
             onChange={v => openBranch(Number(v))}
@@ -117,10 +124,23 @@ export function ConversationBrief({ branch, branches, label, busy, edit, undo, o
             </ul>
           </div>
         )}
-        <form className="flex items-center gap-1.5" onSubmit={e => { e.preventDefault(); add(); }}>
-          <Picker aria-label="Add to" value={list} onChange={v => setList(v as BriefList | "feel")} options={ADD_TO} />
-          <Input className="h-8 min-w-0 flex-1 text-xs" aria-label="Brief entry" placeholder="Add to the brief"
+        {/* One field: which list, then the words. */}
+        <form className="flex h-8 min-w-0 items-center rounded-lg border border-line bg-canvas transition-colors focus-within:border-brand-500/70 hover:border-line-strong"
+          onSubmit={e => { e.preventDefault(); add(); }}>
+          <Picker aria-label="Add to" value={list} onChange={v => setList(v as BriefList | "feel")} options={ADD_TO}
+            trigger={({ open, label }) => (
+              <span className="flex h-8 items-center gap-1 whitespace-nowrap pl-2.5 pr-1.5 text-muted hover:text-neutral-100">
+                {label}
+                <ChevronDown size={12} className={cn("text-faint transition-transform", open && "rotate-180")} />
+              </span>
+            )} />
+          <span aria-hidden className="h-3.5 w-px shrink-0 bg-line" />
+          <input className="h-8 min-w-0 flex-1 bg-transparent px-2 text-xs text-neutral-100 outline-none placeholder:text-faint"
+            aria-label="Brief entry" placeholder={PLACEHOLDER[list]}
             value={text} maxLength={200} onChange={e => setText(e.target.value)} />
+          {text.trim() && <Button type="submit" size="iconSm" variant="ghost" className="mr-0.5 h-7 w-7 shrink-0 text-brand-300" aria-label="Add to the brief">
+            <Plus size={14} />
+          </Button>}
         </form>
       </div>}
     </section>

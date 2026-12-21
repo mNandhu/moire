@@ -1,6 +1,8 @@
+import { SaveExample } from "./ConversationMemory";
 import { fixText } from "../lib/fixText";
-import { useState, type ReactNode } from "react";
-import { GitBranch, Sparkles } from "lucide-react";
+import { useState, type ComponentType, type ReactNode } from "react";
+import { Check, ChevronDown, GitBranch, Pencil, Sparkles, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { cn } from "@/lib/cn";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
@@ -9,9 +11,9 @@ import { imageFileUrl, resolveMediaUrl } from "@/lib/media";
 import type { StepItem } from "@/lib/stepList";
 import { useCheck, useFeedback } from "@/features/llm/lib/llmApi";
 import { feedbackCounts, suggestedRemoval } from "@/features/llm/lib/feedback";
-import { Input } from "@/components/ui/Input";
 import { Picker } from "@/components/ui/Picker";
-import { FACETS, VERDICT_LABELS, VERDICTS, type Verdict, type VerdictKind } from "../lib/brief";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { FACETS, VERDICT_LABELS, type Verdict, type VerdictKind } from "../lib/brief";
 
 /** The user's own verdict on an output, kept in the branch's brief. */
 export type OutputVerdict = {
@@ -20,30 +22,102 @@ export type OutputVerdict = {
   clear: () => void;
 };
 
+/** Liked, mixed in the middle, then disliked. */
+const SHOWN: readonly VerdictKind[] = ["works", "mixed", "off"];
+
+/** A tilde for Mixed, drawn like the Lucide icons beside it. */
+function Tilde({ size = 24, className }: { size?: number | string; className?: string }) {
+  return (
+    <svg aria-hidden width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M4 14c1.5-3 3.5-4 5.5-3s3 3 5 3 3.5-1 5.5-4" />
+    </svg>
+  );
+}
+
+const VERDICT_ICON: Record<VerdictKind, ComponentType<{ size?: number | string; className?: string }>> = { works: ThumbsUp, off: ThumbsDown, mixed: Tilde };
+const VERDICT_ICON_TONE: Record<VerdictKind, string> = { works: "text-emerald-300", off: "text-amber-300", mixed: "text-sky-300" };
+const VERDICT_HOVER: Record<VerdictKind, string> = { works: "hover:text-emerald-300", off: "hover:text-amber-300", mixed: "hover:text-sky-300" };
+const VERDICT_TONE: Record<VerdictKind, string> = { works: "bg-emerald-400/15 text-emerald-200", off: "bg-amber-400/15 text-amber-200", mixed: "bg-sky-400/15 text-sky-200" };
+
 /** Works, off or mixed, then optionally what it is about and why: never asked. */
 function VerdictControl({ number, verdict }: { number: number; verdict: OutputVerdict }) {
   const { current, set, clear } = verdict;
-  const [note, setNote] = useState(current?.note ?? "");
-  const [was, setWas] = useState(current?.note);
-  if (was !== current?.note) { setWas(current?.note); setNote(current?.note ?? ""); }
+  const [note, setNote] = useState<string>();
+  const editing = note != null;
+  // Enter or leaving the field keeps the reason, Escape drops the edit.
+  const commit = () => {
+    if (current && note != null && note.trim() !== (current.note ?? "")) set(current.verdict, current.facet, note);
+    setNote(undefined);
+  };
+  const items = [
+    ...SHOWN.map(v => {
+      const Icon = VERDICT_ICON[v];
+      return {
+        label: VERDICT_LABELS[v], icon: <Icon size={14} className={cn("shrink-0", VERDICT_ICON_TONE[v])} />,
+        hint: current?.verdict === v ? <Check size={14} className="text-brand-300" /> : undefined,
+        onClick: () => set(v, current?.facet, current?.note),
+      };
+    }),
+    ...(current ? [{ label: "Clear verdict", icon: <X size={14} className="shrink-0 text-muted" />, divider: true, onClick: clear }] : []),
+  ];
+  // Portalled, so the history's scroll edge never cuts the menu off.
+  // None yet: the three, one click each.
+  if (!current) return (
+    <div role="group" aria-label={`Your verdict on #${number}`} className="flex w-fit items-center rounded-lg border border-line/70 bg-canvas/60">
+      {SHOWN.map((v, i) => {
+        const Icon = VERDICT_ICON[v];
+        return (
+          <Tooltip key={v} bubble content={VERDICT_LABELS[v]}>
+            <button type="button" aria-label={VERDICT_LABELS[v]} onClick={() => set(v)}
+              className={cn("grid h-7 w-8 place-items-center text-muted transition-colors hover:bg-line/60", VERDICT_HOVER[v],
+                i === 0 && "rounded-l-lg", i === SHOWN.length - 1 && "rounded-r-lg", i > 0 && "border-l border-line/60")}>
+              <Icon size={14} />
+            </button>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+  const CurrentIcon = VERDICT_ICON[current.verdict];
+  // Given, the verdict heads a small card with what it is about and why.
   return (
-    <div className="space-y-1.5">
-      {/* Portalled, so the history's scroll edge never cuts the menu off. */}
-      <DropdownMenu variant="link" size="sm" portal aria-label={`Your verdict on #${number}`}
-        label={current ? VERDICT_LABELS[current.verdict] : "Your verdict"} items={[
-          ...VERDICTS.map(v => ({ label: VERDICT_LABELS[v], onClick: () => set(v, current?.facet, current?.note) })),
-          ...(current ? [{ label: "Clear verdict", divider: true, onClick: clear }] : []),
-        ]} />
-      {current && <div className="flex flex-wrap items-center gap-1.5">
-        <Picker aria-label="About" portal value={current.facet ?? ""} placeholder="Any aspect"
+    <div className="w-fit min-w-0 max-w-full overflow-hidden rounded-lg border border-line/70 bg-canvas/60 text-xs transition-colors focus-within:border-brand-500/70">
+      <DropdownMenu below portal aria-label={`Your verdict on #${number}`} items={items} trigger={
+        <span className={cn("flex h-7 items-center gap-1.5 whitespace-nowrap px-2.5 font-medium", VERDICT_TONE[current.verdict])}>
+          <CurrentIcon size={13} className="shrink-0" />
+          {VERDICT_LABELS[current.verdict]}
+          <ChevronDown size={12} className="text-faint" />
+        </span>
+      } />
+      {/* What it is about, then why. */}
+      <div className="flex min-h-7 min-w-0 items-center border-t border-line/60">
+        <Picker aria-label="About" portal value={current.facet ?? ""}
           onChange={f => set(current.verdict, f || undefined, current.note)}
-          options={[{ value: "", label: "Any aspect" }, ...FACETS.map(f => ({ value: f, label: f[0].toUpperCase() + f.slice(1) }))]} />
-        <form className="min-w-24 flex-1" onSubmit={e => { e.preventDefault(); set(current.verdict, current.facet, note); }}>
-          <Input className="h-8 text-xs" aria-label={`Why, for #${number}`} placeholder="Why" maxLength={300} value={note}
-            onChange={e => setNote(e.target.value)}
-            onBlur={() => { if (note.trim() !== (current.note ?? "")) set(current.verdict, current.facet, note); }} />
-        </form>
-      </div>}
+          options={[{ value: "", label: "Any aspect" }, ...FACETS.map(f => ({ value: f, label: f[0].toUpperCase() + f.slice(1) }))]}
+          trigger={({ open, label }) => (
+            <span className={cn("flex h-7 items-center gap-1 whitespace-nowrap rounded-bl-lg pl-2.5 pr-1.5 hover:text-neutral-100", current.facet ? "text-neutral-200" : "text-muted")}>
+              {label ?? "Any aspect"}
+              <ChevronDown size={12} className={cn("text-faint transition-transform", open && "rotate-180")} />
+            </span>
+          )} />
+        <span aria-hidden className="h-3.5 w-px shrink-0 bg-line" />
+        {editing ? (
+          <form className="flex min-w-0 flex-1" onSubmit={e => { e.preventDefault(); commit(); }}>
+            <input autoFocus className="h-7 w-48 min-w-0 flex-1 bg-transparent px-2 text-neutral-100 outline-none placeholder:text-faint focus-visible:shadow-none"
+              aria-label={`Why, for #${number}`} placeholder="Why" maxLength={300} value={note}
+              onChange={e => setNote(e.target.value)} onBlur={commit}
+              onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setNote(undefined); } }} />
+          </form>
+        ) : (
+          <button type="button" className="group flex min-h-7 min-w-0 items-center gap-1.5 rounded-br-lg px-2 py-1 text-left text-muted hover:text-neutral-100"
+            aria-label={current.note ? `Edit why, for #${number}` : `Add why, for #${number}`}
+            onClick={() => setNote(current.note ?? "")}>
+            {current.note ? <span className="min-w-0 text-neutral-300 [overflow-wrap:anywhere]">{current.note}</span> : "Why"}
+            <Pencil size={11} className="shrink-0 text-faint group-hover:text-muted" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -71,6 +145,7 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
   build?: { baseline: boolean; run?: () => void };
   verdict?: OutputVerdict;
 }) {
+  const [saveExample, setSaveExample] = useState(false);
   const { data: feedback } = useFeedback(image._id, vision, active);
   const run = useCheck(image._id, vision);
   const original = useOutputUrl(image.thumb_url ? undefined : image._id);
@@ -103,11 +178,13 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
           {take && <div className="flex h-8 items-center"><DropdownMenu variant="link" size="sm" label="Use image" items={[
             { label: "Settings and seed", onClick: () => take(false) },
             { label: "Settings, seed and prompt", onClick: () => take(true) },
+            { label: "Save visual example", onClick: () => setSaveExample(true) },
           ]} /></div>}
         </div>
         {build && (build.baseline
           ? <p className="flex items-center gap-1 text-brand-300"><GitBranch size={12} />Building from this</p>
           : build.run && <Button size="sm" variant="ghost" className="px-0" onClick={build.run}><GitBranch size={13} />Build from this</Button>)}
+        {saveExample && <SaveExample image={image._id} initialOpen={saveExample} onClose={() => setSaveExample(false)} />}
         {verdict && <VerdictControl key={image._id} number={number} verdict={verdict} />}
         {feedback?.outdated && <p>Outdated check</p>}
         {feedback && counts && <>

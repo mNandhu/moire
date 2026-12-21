@@ -77,8 +77,9 @@ test("Phone: an output's verdict, Build from this and the brief fit a narrow scr
   await recipe.getByRole("spinbutton", { name: "Images", exact: true }).fill("2");
   await chat.click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
+  const choose = page.getByRole("group", { name: "Your verdict on #1" });
   const verdict = page.getByRole("button", { name: "Your verdict on #1" });
-  await expect(verdict).toBeVisible({ timeout: 60_000 });
+  await expect(choose).toBeVisible({ timeout: 60_000 });
   await expect(page.getByLabel("Select image #2")).toBeVisible({ timeout: 60_000 });
 
   // The output's controls keep their words on one line, not a letter a line.
@@ -99,10 +100,17 @@ test("Phone: an output's verdict, Build from this and the brief fit a narrow scr
   }
   await page.setViewportSize({ width: 360, height: 660 });
 
-  await verdict.click();
-  await page.getByRole("menuitem", { name: "Something's off" }).click();
-  await page.getByLabel("Why, for #1").fill("flat light");
-  await page.getByLabel("Why, for #1").press("Enter");
+  await choose.getByRole("button", { name: "Something's off" }).click();
+  // The reason opens behind a button; Enter keeps it and shows it as text.
+  await page.getByRole("button", { name: "Add why, for #1" }).click();
+  await page.getByLabel("Why, for #1", { exact: true }).fill("flat light");
+  await page.getByLabel("Why, for #1", { exact: true }).press("Enter");
+  await expect(page.getByLabel("Why, for #1", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("flat light", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Edit why, for #1" }).click();
+  await expect(page.getByLabel("Why, for #1", { exact: true })).toHaveValue("flat light");
+  await page.getByLabel("Why, for #1", { exact: true }).press("Escape");
+  await expect(page.getByRole("button", { name: "Edit why, for #1" })).toBeVisible();
   // Set, the menu is at its tallest (Clear verdict too); with the history
   // at its end, every item still shows, as does each aspect.
   const history = page.getByRole("region", { name: "Conversation history" });
@@ -116,6 +124,18 @@ test("Phone: an output's verdict, Build from this and the brief fit a narrow scr
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Build from this" }).click();
   await expect(page.getByText("Building from this")).toBeVisible();
+
+  await page.getByRole("button", { name: "Use image", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Save visual example", exact: true }).click();
+  await page.getByRole("button", { name: "Example facet" }).click();
+  await page.getByRole("option", { name: "Light", exact: true }).click();
+  await page.getByRole("textbox", { name: "What worked?" }).fill("Soft window light");
+  await page.getByRole("button", { name: "Save example", exact: true }).click();
+  const savedExample = page.getByRole("status").filter({ hasText: "This stays after deleting the thread." });
+  await expect(savedExample).toBeVisible();
+  await savedExample.getByRole("button", { name: "Undo" }).click();
+  await expect(savedExample).toHaveCount(0);
+
 
   await recipeView.click();
   const brief = recipe.getByRole("region", { name: "Brief" });

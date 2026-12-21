@@ -120,8 +120,7 @@ it("takes the user's verdict without a vision model, even on an image whose tags
   const fetch = mount(url => url.endsWith("/edit") ? said("What feels off: the light or the framing?") : undefined);
   fireEvent.click(screen.getByRole("button", { name: "Queue" }));
   await screen.findByText("Active image #1");
-  fireEvent.click(screen.getByRole("button", { name: "Your verdict on #1" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Something's off" }));
+  fireEvent.click(within(screen.getByRole("group", { name: "Your verdict on #1" })).getByRole("button", { name: "Something's off" }));
   expect(within(brief()).getByText(/Something's off/)).toBeInTheDocument();
   send("Something's off with it");
   await screen.findByText("What feels off: the light or the framing?");

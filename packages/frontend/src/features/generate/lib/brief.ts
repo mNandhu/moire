@@ -12,7 +12,7 @@ import type { GenerateForm } from "./generateForm";
 export const BRIEF_LISTS = ["keep", "change", "avoid", "concerns"] as const;
 export type BriefList = typeof BRIEF_LISTS[number];
 export const BRIEF_LABELS: Record<BriefList, string> = { keep: "Keep", change: "Change", avoid: "Avoid", concerns: "Open concerns" };
-export const VERDICTS = ["works", "off", "mixed"] as const;
+const VERDICTS = ["works", "off", "mixed"] as const;
 export type VerdictKind = typeof VERDICTS[number];
 export const VERDICT_LABELS: Record<VerdictKind, string> = { works: "Works", off: "Something's off", mixed: "Mixed" };
 /** What a verdict can be about: optional, never asked for. */

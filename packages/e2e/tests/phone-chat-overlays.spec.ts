@@ -47,6 +47,7 @@ test("phone chat: a short finished toast, output controls in line, menus that st
   const review = page.getByRole("button", { name: "Review this one" }).first();
   const use = page.getByRole("button", { name: "Use image" }).first();
   const build = page.getByRole("button", { name: "Build from this" }).first();
+  const choose = page.getByRole("group", { name: "Your verdict on #1" });
   const verdict = page.getByRole("button", { name: "Your verdict on #1" });
   for (const size of [{ width: 320, height: 640 }, { width: 360, height: 660 }, { width: 412, height: 915 }]) {
     await page.setViewportSize(size);
@@ -63,16 +64,24 @@ test("phone chat: a short finished toast, output controls in line, menus that st
   }
 
   await page.setViewportSize({ width: 360, height: 660 });
-  // Room to scroll either way.
+  // Room to scroll either way: two outputs may not fill the log.
   await history.evaluate(el => {
     const inner = el.firstElementChild as HTMLElement;
+    inner.style.paddingTop = "600px";
     inner.style.paddingBottom = "900px";
-    el.scrollTop = el.scrollHeight - el.clientHeight - 900;
+    el.scrollTop = el.scrollHeight;
   });
+  // Then up from the end, as a hand would: one never scrolled up from its
+  // end still follows it there.
+  await page.waitForTimeout(100);
+  await history.evaluate(el => { el.scrollTop = el.scrollHeight - el.clientHeight - 900; });
   const scrollBy = (dy: number) => history.evaluate((el, d) => { el.scrollTop += d; }, dy);
 
-  await verdict.click();
-  await page.getByRole("menuitem", { name: "Something's off" }).click();
+  await choose.getByRole("button", { name: "Something's off" }).click();
+  // Opened low on the screen (where the header and composer, folded away
+  // by the scroll up, have left it).
+  await page.waitForTimeout(300);
+  await scrollBy((await box(verdict)).y - 470);
   await verdict.click();
   const menu = page.getByRole("menu");
   await inside(page, page.getByRole("menuitem", { name: "Clear verdict" }));
@@ -104,11 +113,11 @@ test("phone chat: a short finished toast, output controls in line, menus that st
   await scrollBy((await box(verdict)).y - 300);
   await verdict.click();
   await page.getByRole("menuitem", { name: "Clear verdict" }).click();
-  await expect(verdict).toHaveText(/Your verdict/);
+  await expect(choose).toBeVisible();
 
   // A real history long enough to scroll, at its end: it holds still, so
   // does a menu opened there, and a small scroll up doesn't set it rocking.
-  await history.evaluate(el => { (el.firstElementChild as HTMLElement).style.paddingBottom = ""; });
+  await history.evaluate(el => { Object.assign((el.firstElementChild as HTMLElement).style, { paddingTop: "", paddingBottom: "" }); });
   const queue = page.getByRole("button", { name: "Queue", exact: true });
   for (const last of [4, 6]) {
     await queue.click();
@@ -132,6 +141,7 @@ test("phone chat: a short finished toast, output controls in line, menus that st
     expect(await frames(history)).toBe(1);
   }
   await history.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.getByRole("group", { name: "Your verdict on #5" }).getByRole("button", { name: "Works" }).click();
   const newest = page.getByRole("button", { name: "Your verdict on #5" });
   await newest.click();
   await page.waitForTimeout(500);
