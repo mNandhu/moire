@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { ArrowDown, Pencil, Play, Plus, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -11,7 +11,7 @@ import { AssistantContext, ProposalsContext } from "@/features/llm/components/As
 import { useFeedback, useLlmStatus } from "@/features/llm/lib/llmApi";
 import { type Batch, fetchRemix, remixKey, useGenerators } from "../lib/generate";
 import { formFromRemix } from "../lib/remixForm";
-import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
+import { DEFAULT_FORM, fullNegative, type GenerateForm } from "../lib/generateForm";
 import { takeRecipe } from "../lib/takeRecipe";
 import type { BoardLayer } from "../lib/promptBoard";
 import { useThreads, type ThreadPatch } from "../hooks/useThreads";
@@ -31,6 +31,7 @@ import { ConversationThreadPicker, ConversationThreads } from "./ConversationThr
 import { ConversationComposer } from "./ConversationComposer";
 import { applyProposal } from "./conversationLocks";
 import { finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, type Thread, type Turn } from "./conversationState";
+import { takeBack } from "./conversationTurns";
 
 type Props = RecipeProps & {
   visible: boolean;
@@ -73,11 +74,17 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const edits = thread.seen ? recipeEdits(restore(thread.seen), form) : [];
   const editsTurn: Turn[] = edits.length ? [{ message: "", reply: "", edits }] : [];
 
-  const { ask, retry, asking } = useConversationAsk({
+  const { ask, retry, stop, asking } = useConversationAsk({
     model, thread, form, board, variants, include, reference, edits: editsTurn, shots, updateThread, setError,
     viewed: { shot: active, feedback: feedback.data?.outdated ? undefined : feedback.data ?? undefined },
   });
-  const busy = !!asking || queuePending;
+  // A library image being read into the recipe: claimed at once, like a turn.
+  const [taking, setTaking] = useState(false);
+  const takingRef = useRef(false);
+  const busy = !!asking || queuePending || taking;
+  // What a wait (the library take) finds when it ends.
+  const latest = useRef({ id: thread.id, visible, form });
+  useEffect(() => { latest.current = { id: thread.id, visible, form }; });
   // Queueable all the same: said on Queue and Generate.
   const noNegative = !form.negativePreset && !form.negative.trim() ? "No negative prompt set" : undefined;
   const review = useAutoReview({
@@ -147,19 +154,33 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
    * it, on its own workflow when set up (the same seed where that repeats
    * it), else the built-in. */
   async function takeLibrary(id: string, withPrompt: boolean) {
+    if (busy || takingRef.current) return;
+    takingRef.current = true;
+    setTaking(true);
     setError("");
+    const owner = latest.current.id;
+    // Still this thread's draft once read, and not Manual's (hidden).
+    const here = () => latest.current.id === owner && latest.current.visible;
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(id, true), queryFn: () => fetchRemix(id) });
+      if (!here()) return;
       const remix = remixTarget(generators, doc);
       if (!remix) throw new Error("No workflow is set up to make this image");
+      // The form as it is now: edits made while it loaded stay.
+      const now = latest.current.form;
       // Asked for its seed: kept, even where another workflow may not repeat it.
-      const recipe = formFromRemix(doc, remix.target, "same", form, remix.own);
-      const next = takeRecipe(recipe, recipe.seed, form, withPrompt);
+      const recipe = formFromRemix(doc, remix.target, "same", now, remix.own);
+      const next = takeRecipe(recipe, recipe.seed, now, withPrompt);
       setForm(next);
       const took = { message: "", recipe: true, images: [id],
         reply: withPrompt ? "Using the prompt, settings and seed of this image" : "Using the settings and seed of this image" };
-      update(logged(took, next));
-    } catch (e) { setError(errorText(e)); }
+      updateThread(owner, logged(took, next));
+    } catch (e) {
+      if (here()) setError(errorText(e));
+    } finally {
+      takingRef.current = false;
+      setTaking(false);
+    }
   }
 
   function submit() {
@@ -187,7 +208,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const retakable = !busy && lastTurn?.message && !lastTurn.auto && !lastTurn.batch && !lastTurn.recipe ? turns.length - 1 : -1;
   /** Take the last message back into the box, dropping the model's turn. */
   function editLast(i: number) {
-    update(t => ({ text: t.turns[i].message, pending: undefined, turns: t.turns.slice(0, i) }));
+    update(t => takeBack(t, i));
     input.current?.focus();
   }
 
@@ -195,10 +216,12 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const selected = proposal && pending ? selectedChanges(proposal, pending.skipped, locks) : [];
   // Only fields a proposal can overwrite make it stale. In particular a
   // default checkpoint arriving after the first message must not block Apply.
-  const editable = (f: GenerateForm) => JSON.stringify([f.prompt, f.negative, f.characters]);
+  // The negative as the model read it: the preset's text and the extra.
+  const editable = (f: GenerateForm) => JSON.stringify([f.prompt, fullNegative(f), f.characters]);
   const stale = !!pending && editable(pending.base) !== editable(form);
   function finish(apply: boolean) {
-    if (!pending || !proposal || (apply && stale)) return;
+    // Held while a turn is on its way: its answer settles the proposal.
+    if (busy || !pending || !proposal || (apply && stale)) return;
     if (apply) setForm(applyProposal(form, selected, locks));
     // The model knows what it changed; the user's own edits stay to log.
     const known = thread.seen ? restore(thread.seen) : pending.base;
@@ -221,6 +244,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
 
   if (!visible) return null;
   const shown = asking?.thread === thread.id ? asking : null;
+  // Saved as on its way, with nothing coming: a reload or a close cut it off.
+  const interrupted = !shown && thread.sending;
   const fix = (message: string) => { update({ text: message.slice(0, 1000) }); input.current?.focus(); };
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
@@ -302,9 +327,25 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                     </div>
                   </div>
                 )}
+                {interrupted && (
+                  <div className="space-y-2">
+                    <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{interrupted.message}</p>
+                    <div className="flex items-center justify-end gap-1 text-muted" role="group" aria-label="Interrupted message">
+                      <span className="mr-1">Interrupted</span>
+                      <Button size="sm" variant="ghost" disabled={busy || !model}
+                        onClick={() => void ask({ message: interrupted.message, typed: false, resent: true })}>
+                        <RotateCcw size={13} />Retry
+                      </Button>
+                      <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
+                        update(t => ({ text: t.sending?.message ?? t.text, sending: undefined }));
+                        input.current?.focus();
+                      }}><Pencil size={13} />Edit</Button>
+                    </div>
+                  </div>
+                )}
                 {pending && shown?.replaces !== turns.length - 1 && (
                   <ConversationProposal pending={pending} locks={locks} selected={selected} stale={stale} busy={busy}
-                    setPending={next => update({ pending: next })} takeLibrary={takeLibrary}
+                    setPending={next => { if (!busy) update({ pending: next }); }} takeLibrary={takeLibrary}
                     retry={() => retry(turns[turns.length - 1])} finish={finish} />
                 )}
               </div>
@@ -322,7 +363,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           </p>}
           {error && <p className="max-h-20 overflow-auto text-red-300" role="alert">{error}</p>}
           <ConversationComposer input={input} text={text} setText={value => update({ text: value })} send={submit}
-            model={model} waiting={!!pending} sending={!!asking} busy={busy} hasPrompt={!!form.prompt}
+            model={model} waiting={!!pending} sending={!!asking} stop={stop} busy={busy} hasPrompt={!!form.prompt}
             attach={model?.vision && reference ? {
               checked: include, number: active ? number(active) : undefined, set: checked => setAttach({ id: reference, checked }),
             } : undefined}

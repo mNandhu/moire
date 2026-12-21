@@ -40,7 +40,12 @@ export type Turn = {
   /** The batch's image the user picked for the model to check; viewing one
    * picks nothing. */
   picked?: string;
+  /** The open proposal this turn's message settled (refined or dismissed),
+   * as it was before, and its turn's place: taking the message back
+   * reopens it. */
+  reopens?: { at: number; turn: Turn; pending: Pending };
 };
+export type Pending = { options: Proposal[]; base: GenerateForm; option: number; skipped: number[] };
 export type Thread = {
   id: number;
   name: string;
@@ -54,7 +59,10 @@ export type Thread = {
   /** The recipe as the model last knew it: what the user changes from it is
    * logged as their edits. */
   seen?: GenerateForm;
-  pending?: { options: Proposal[]; base: GenerateForm; option: number; skipped: number[] };
+  pending?: Pending;
+  /** A typed message on its way, saved so that a reload doesn't lose it:
+   * found with no answer coming, it was interrupted. */
+  sending?: { message: string };
   /** When its latest turn was added (ms), else when it was started. */
   last?: number;
   /** Each output's number (#N) by image id, given once when its batch is

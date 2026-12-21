@@ -4,13 +4,12 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { CharacterTag, ModelSays } from "./ConversationReply";
 import { ConversationLibrary } from "./ConversationLibrary";
 import { protectedBy, type Suggestion } from "./conversationLocks";
-import type { Thread } from "./conversationState";
-
-type Pending = NonNullable<Thread["pending"]>;
+import type { Pending } from "./conversationState";
 
 /** The model's proposal waiting on the user: its words, Option N between
  * drafts, a chip per change (untick to leave one out; a locked one is held),
- * then Retry, Dismiss and Apply. `stale`: the recipe changed under it. */
+ * then Retry, Dismiss and Apply. `stale`: the recipe changed under it.
+ * `busy`: a turn is on its way (a message refining it), so it holds still. */
 export function ConversationProposal({ pending, locks, selected, stale, busy, setPending, takeLibrary, retry, finish }: {
   pending: Pending;
   locks: string[];
@@ -34,14 +33,14 @@ export function ConversationProposal({ pending, locks, selected, stale, busy, se
       <div className="flex flex-wrap items-center gap-2">
         {!proposal.reply && !proposal.calls.length && <Sparkles size={14} className="shrink-0 text-brand-300" />}
         {pending.options.length > 1 && pending.options.map((_, i) => (
-          <Button key={i} size="sm" active={pending.option === i}
+          <Button key={i} size="sm" active={pending.option === i} disabled={busy}
             onClick={() => setPending({ ...pending, option: i, skipped: [] })}>Option {i + 1}</Button>
         ))}
         <div className="contents">
           {proposal.changes.map((c, i) => {
             const held = protectedBy(c, locks);
             return (
-              <Button key={i} size="sm" className="h-6 px-2" disabled={!!held} active={selected.includes(c)}
+              <Button key={i} size="sm" className="h-6 px-2" disabled={!!held || busy} active={selected.includes(c)}
                 aria-pressed={selected.includes(c)} onClick={() => toggle(i)}>
                 {held ? "Locked · " : ""}{c.field === "Negative" && "Negative · "}
                 {c.field === "Characters" ? <>
@@ -58,9 +57,9 @@ export function ConversationProposal({ pending, locks, selected, stale, busy, se
           <Button size="sm" variant="ghost" aria-label="Retry" disabled={busy} onClick={retry}>
             <RotateCcw size={13} />
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => finish(false)}>Dismiss</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => finish(false)}>Dismiss</Button>
           <Tooltip content={stale ? "The recipe changed. Dismiss and ask again to use the current recipe." : undefined}>
-            <Button size="sm" disabled={stale || !selected.length} onClick={() => finish(true)}>Apply changes</Button>
+            <Button size="sm" disabled={busy || stale || !selected.length} onClick={() => finish(true)}>Apply changes</Button>
           </Tooltip>
         </div>
       </div>

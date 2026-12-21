@@ -13,9 +13,10 @@ export type LiveCall = { id?: number; draft?: number; did: string; got?: string;
 type OnCall = (call: LiveCall) => void;
 
 /** An answer asked for as a stream: `onCall` hears each lookup as it starts
- * and ends, then the result comes. A plain JSON reply is the result. */
-async function streamed<T>(url: string, body: object, onCall: OnCall): Promise<T> {
-  const r = await apiRaw(url, jsonInit("POST", { ...body, stream: true }));
+ * and ends, then the result comes. A plain JSON reply is the result.
+ * `signal` stops the wait (and, the request gone, the server's work). */
+async function streamed<T>(url: string, body: object, onCall: OnCall, signal?: AbortSignal): Promise<T> {
+  const r = await apiRaw(url, jsonInit("POST", { ...body, stream: true }, { signal }));
   if (!r.headers.get("content-type")?.includes("ndjson") || !r.body) return r.json();
   const reader = r.body.getReader();
   const decoder = new TextDecoder();
@@ -342,12 +343,16 @@ type Target = { chat?: boolean; conversation?: string; checkpoint?: string | nul
 
 export type WriteRequest = Target & { text: string; reference_id?: string; current?: string; variants?: number; characters?: string[] };
 
+/** How an answer is waited for. `onCall`: it streams, each lookup heard as
+ * it happens. `signal`: aborts the wait. */
+type Asked = { onCall?: OnCall; signal?: AbortSignal };
+
 /** `onCall`: the answer streams, each lookup heard as it happens. */
 export function useWritePrompt() {
   return useMutation({
-    mutationFn: ({ onCall, ...body }: WriteRequest & { onCall?: OnCall }) => onCall
-      ? streamed<WriteResult>("/api/v1/llm/write", body, onCall)
-      : apiJson<WriteResult>("/api/v1/llm/write", "POST", body),
+    mutationFn: ({ onCall, signal, ...body }: WriteRequest & Asked) => onCall
+      ? streamed<WriteResult>("/api/v1/llm/write", body, onCall, signal)
+      : apiJson<WriteResult>("/api/v1/llm/write", "POST", body, { signal }),
   });
 }
 
@@ -396,9 +401,9 @@ export interface EditResult { variants: EditVariant[]; failed?: number }
 /** `onCall`: the answer streams, each lookup heard as it happens. */
 export function useEditPrompt() {
   return useMutation({
-    mutationFn: ({ onCall, ...body }: EditRequest & { onCall?: OnCall }) => onCall
-      ? streamed<EditResult>("/api/v1/llm/edit", body, onCall)
-      : apiJson<EditResult>("/api/v1/llm/edit", "POST", body),
+    mutationFn: ({ onCall, signal, ...body }: EditRequest & Asked) => onCall
+      ? streamed<EditResult>("/api/v1/llm/edit", body, onCall, signal)
+      : apiJson<EditResult>("/api/v1/llm/edit", "POST", body, { signal }),
   });
 }
 

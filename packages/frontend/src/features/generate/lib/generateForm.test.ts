@@ -10,6 +10,7 @@ import {
   toEstimateBody,
   toQueueBody,
   toggleLoraOff,
+  fullNegative,
   type GenerateForm,
 } from "./generateForm";
 import { loadDraft } from "./generateDraft";
@@ -180,4 +181,10 @@ describe("toEstimateBody", () => {
       per_request: 2,
     });
   });
+});
+
+it("reads the negative as sent: the preset's text, then the extra", () => {
+  expect(fullNegative({ negativePreset: { id: "n", text: "lowres" }, negative: "blurry" })).toBe("lowres, blurry");
+  expect(fullNegative({ negativePreset: null, negative: "blurry" })).toBe("blurry");
+  expect(fullNegative({ negativePreset: null, negative: "" })).toBe("");
 });

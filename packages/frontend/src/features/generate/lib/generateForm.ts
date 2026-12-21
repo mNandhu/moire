@@ -139,6 +139,11 @@ export function presetText(ref: PresetRef, presets: readonly { _id: string; text
   return presets?.find((p) => p._id === ref.id)?.text ?? ref.text;
 }
 
+/** The negative prompt as sent: the preset's text (as picked), then the
+ * extra text. */
+export const fullNegative = (f: Pick<GenerateForm, "negativePreset" | "negative">): string =>
+  [f.negativePreset?.text, f.negative].filter(Boolean).join(", ");
+
 /** A style LoRA's activation words: its preset's current text, else the
  * snapshot taken when it was picked. */
 /** The style LoRAs switched on: the ones sent. */

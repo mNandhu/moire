@@ -1,13 +1,14 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorText } from "@/lib/api";
 import { feedbackOf, useEditPrompt, useWritePrompt, withCall, type Feedback, type LiveCall } from "@/features/llm/lib/llmApi";
 import { editContext } from "@/features/llm/lib/promptChanges";
-import type { GenerateForm } from "../lib/generateForm";
+import { fullNegative, type GenerateForm } from "../lib/generateForm";
 import type { BoardLayer } from "../lib/promptBoard";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { writtenProposal, type Proposal } from "../components/conversationLocks";
 import { conversationContext, finishTurn, NEW_THREAD_NAME, reviseTurn, threadName, toProposals, type Thread, type Turn } from "../components/conversationState";
+import { reopening, withoutReopens } from "../components/conversationTurns";
 import type { ThreadPatch } from "./useThreads";
 import type { Shot } from "./useConversationRuns";
 
@@ -22,12 +23,20 @@ export type AskOptions = {
   /** The turn this one stands in for (a retry of the latest): it and what
    * follows are replaced, and hidden meanwhile. */
   replaces?: number;
-  /** Sent from the message box: cleared at once, given back on failure.
-   * Default: not `auto`. */
+  /** Sent from the message box: cleared at once, given back on failure
+   * or Stop, and saved with the thread while on its way. Default: not
+   * `auto`. */
   typed?: boolean;
+  /** An interrupted message sent again: saved while on its way as a typed
+   * one is, the box left alone, and kept on failure. */
+  resent?: boolean;
   /** The batch (id) this turn reviews: marked reviewed with the answer. */
   reviews?: number;
 };
+
+/** The longest a turn is waited for. One turn can be several model calls
+ * (lookups, drafts), each bounded on the server; this bounds the lot. */
+export const TURN_DEADLINE = 5 * 60_000;
 
 /** A turn on its way, shown in place of the answer to come. */
 export type Asking = { message: string; thread: number; replaces?: number; calls?: LiveCall[] };
@@ -60,6 +69,9 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
   // Taken at once, before any wait: a second click, or the review coming
   // due, finds it taken.
   const held = useRef(false);
+  // Aborts the turn on its way: Stop, the deadline, or leaving the page.
+  const abort = useRef<AbortController>(undefined);
+  useEffect(() => () => abort.current?.abort("gone"), []);
 
   function claim(o: AskOptions) {
     if (held.current || !model) return false;
@@ -69,10 +81,15 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
   }
 
   async function answer(o: AskOptions, readAbout?: () => Promise<About | undefined>): Promise<boolean> {
-    const { message, auto = false, replaces, typed = !auto, reviews } = o;
+    const { message, auto = false, replaces, typed = !auto, resent = false, reviews } = o;
     const id = thread.id;
+    // The locks as sent, as the model read them, settle the open proposal.
+    const { locks } = thread;
+    const control = new AbortController();
+    abort.current = control;
+    const deadline = window.setTimeout(() => control.abort("late"), TURN_DEADLINE);
     setError("");
-    if (typed) updateThread(id, { text: "" });
+    if (typed || resent) updateThread(id, { ...(typed ? { text: "" } : {}), sending: { message } });
     try {
       const about = o.about ?? await readAbout?.();
       // The image asked about: the one picked for review, else the one viewed.
@@ -84,15 +101,15 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         variants, reference_id: model?.vision && (about || include) ? image : undefined, chat: true,
         conversation: conversationContext({ ...thread, turns: [...base, ...edits] }, form, fb,
           (about?.shot ?? viewed.shot)?.run.recipe.prompt),
+        signal: control.signal,
         // Each lookup shown as it happens, in the reply's place.
         onCall: (call: LiveCall) => setAsking(a => a && { ...a, calls: withCall(a.calls ?? [], call) }),
       };
       let options: Proposal[];
       if (form.prompt.trim() || form.characters.length) {
-        const negative = [form.negativePreset?.text, form.negative].filter(Boolean).join(", ");
         const result = await edit.mutateAsync({
           ...common, ...editContext(form.prompt, board),
-          negative_tags: promptTerms(negative).filter(t => t.kind === "tag").map(t => t.name),
+          negative_tags: promptTerms(fullNegative(form)).filter(t => t.kind === "tag").map(t => t.name),
           open_suggestion: replaces == null && !!thread.pending,
         });
         options = toProposals(result.variants, form.characters);
@@ -106,13 +123,16 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       updateThread(id, t => {
         // An answer proposing nothing was about something else: the open
         // proposal is left as dismissed, not refined.
-        const kept = replaces != null ? t.turns.slice(0, replaces) : settled(t, proposes);
+        const kept = withoutReopens(replaces != null ? t.turns.slice(0, replaces) : settled(t, proposes, locks));
         const before = reviews == null ? kept : kept.map(turn => turn.batch?.id === reviews ? { ...turn, reviewed: true } : turn);
+        // Kept so that taking this message back opens the proposal again.
+        const reopens = replaces != null ? t.turns[replaces]?.reopens : reopening(t);
         return {
           name: t.name === NEW_THREAD_NAME ? threadName(message, options) : t.name,
-          follow: undefined, seen: form,
+          follow: undefined, seen: form, sending: undefined,
           turns: [...before, ...edits, {
             message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
+            ...(reopens ? { reopens } : {}),
             reply: proposes ? "" : said.reply || "I have nothing to change for that.",
             ...(!proposes && said.images.length ? { images: said.images } : {}),
             ...(!proposes && said.calls.length ? { calls: said.calls } : {}),
@@ -122,11 +142,17 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       });
       return true;
     } catch (e) {
-      setError(errorText(e));
+      const why = control.signal.aborted ? control.signal.reason : null;
+      // Gone with the page: saved as on its way, it shows as interrupted.
+      if (why === "gone") return false;
+      if (why === "late") setError(`No answer after ${TURN_DEADLINE / 60_000} minutes. Try again.`);
+      else if (why !== "stop") setError(errorText(e));
       // The message goes back to the box, to send again.
-      if (typed) updateThread(id, { text: message });
+      if (typed) updateThread(id, { text: message, sending: undefined });
       return false;
     } finally {
+      window.clearTimeout(deadline);
+      if (abort.current === control) abort.current = undefined;
       held.current = false;
       setAsking(null);
     }
@@ -135,11 +161,11 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
   /** `t`'s turns with an open proposal settled by the message sent while
    * it waits: as refined (the model reads it so, and the answer's proposal
    * replaces it), else, the answer proposing nothing, as dismissed. */
-  function settled(t: Thread, refined = true): Turn[] {
+  function settled(t: Thread, refined = true, locks = t.locks): Turn[] {
     const open = t.pending?.options[t.pending.option];
     if (!t.pending || !open) return t.turns;
     const last = t.turns[t.turns.length - 1];
-    const done = refined ? reviseTurn(last, open, t.pending.skipped, t.locks) : finishTurn(last, open, false, t.pending.skipped, t.locks);
+    const done = refined ? reviseTurn(last, open, t.pending.skipped, locks) : finishTurn(last, open, false, t.pending.skipped, locks);
     return [...t.turns.slice(0, -1), done];
   }
 
@@ -160,5 +186,8 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
     });
   }
 
-  return { ask, retry, asking };
+  /** Stops the turn on its way; a typed message goes back to the box. */
+  const stop = () => abort.current?.abort("stop");
+
+  return { ask, retry, stop, asking };
 }

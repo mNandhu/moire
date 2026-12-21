@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { ArrowUp, Loader2, Play } from "lucide-react";
+import { ArrowUp, Play, Square } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -11,12 +11,14 @@ import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 /** The message box and what goes with a message: the model, the image to
  * attach, how many drafts, then Queue and Send. */
 export function ConversationComposer({
-  input, text, setText, send, model, waiting, sending, busy, hasPrompt, attach, variants, setVariants, queue,
+  input, text, setText, send, stop, model, waiting, sending, busy, hasPrompt, attach, variants, setVariants, queue,
 }: {
   input: RefObject<HTMLInputElement>;
   text: string;
   setText: (text: string) => void;
   send: () => void;
+  /** Stops the answer on its way: Send turns into it while sending. */
+  stop?: () => void;
   model: { model: string } | null;
   /** A proposal waits: a message refines it; Queue waits for it. */
   waiting: boolean;
@@ -53,10 +55,14 @@ export function ConversationComposer({
             disabled={busy || waiting || !!queue.blocked} onClick={queue.run}><Play size={13} />Queue ×{queue.count}
             {queue.warn && !queue.blocked && <span aria-hidden className="size-1.5 rounded-full bg-amber-400" />}</Button>
         </Tooltip>
-        <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={sending}
-          disabled={busy || !model || !text.trim()}>
-          {sending ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={16} />}
-        </Button>
+        {sending && stop ? (
+          <Button type="button" aria-label="Stop" size="iconSm" variant="primary" onClick={stop}>
+            <Square size={12} fill="currentColor" />
+          </Button>
+        ) : (
+          <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={sending}
+            disabled={busy || !model || !text.trim()}><ArrowUp size={16} /></Button>
+        )}
       </div>
       {status?.configured && !status.ok && <p role="alert" className="text-xs text-red-300">{status.error}</p>}
     </form>

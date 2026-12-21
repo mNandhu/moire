@@ -2,13 +2,14 @@ import { ConversationReply } from "./ConversationReply";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Conversation } from "./Conversation";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import type { Batch } from "../lib/generate";
 import { applyProposal, protectedBy, writtenProposal } from "./conversationLocks";
 import { readThreads, storageKey } from "./conversationState";
+import { TURN_DEADLINE } from "../hooks/useConversationAsk";
 
 const batch = {
   _id: 27, created_at: 123, name: "Test batch", state: "done",
@@ -31,11 +32,11 @@ function Harness({ start = DEFAULT_FORM }: { start?: typeof DEFAULT_FORM }) {
     board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
     blocked={null} queuePending={false} enqueue={enqueue} autoName="Demo" defaultPerRequest={1} />;
 }
-function mount(answer?: (url: string, body: { text?: string }) => unknown, vision = false, start = DEFAULT_FORM) {
+function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["llm", "status"], { configured: true, ok: true, vision, model: "Test" });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    const given = await answer?.(url, init?.body ? JSON.parse(String(init.body)) : {});
+    const given = await answer?.(url, init?.body ? JSON.parse(String(init.body)) : {}, init);
     if (given instanceof Response) return given;
     if (given) return Response.json(given);
     if (url.endsWith("/write")) return Response.json({ variants: [{
@@ -591,4 +592,158 @@ it("numbers a batch that loads late before the ones after it", async () => {
   await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].numbers).toEqual({
     "early-first": 1, "early-second": 2, first: 3, second: 4,
   }));
+});
+
+/** A reply held until `release`, rejecting as fetch does when its request
+ * is aborted. */
+function held(init?: RequestInit) {
+  let release = (_: unknown) => {};
+  const reply = new Promise((resolve, reject) => {
+    release = resolve;
+    init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+  });
+  return { reply, release: (x: unknown) => release(x) };
+}
+
+it("holds an open proposal still while a message refining it is on its way", async () => {
+  let refining: ReturnType<typeof held> | undefined;
+  mount((url, body, init) => !url.endsWith("/edit") ? undefined
+    : /blush/.test(body.text ?? "") ? (refining = held(init)).reply
+    : said("Rain could suit it.", [{ before: "", after: "rain" }, { before: "", after: "smile" }]));
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("Anything else?");
+  await screen.findByText("Rain could suit it.");
+  sendAs("Make her blush instead of smiling");
+  await screen.findByLabelText("Waiting for the reply");
+  expect(screen.getByText("Apply changes")).toBeDisabled();
+  expect(screen.getByText("Dismiss")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "+ smile" })).toBeDisabled();
+  refining!.release(said("Blushing, and still raining.", [{ before: "", after: "rain" }, { before: "", after: "blush" }]));
+  expect(await screen.findByText("Blushing, and still raining.")).toBeInTheDocument();
+  expect(screen.getByText("Apply changes")).toBeEnabled();
+  fireEvent.click(screen.getByText("Apply changes"));
+  expect(screen.getByRole("status")).toHaveTextContent("blush");
+});
+
+it("opens the refined proposal again when its message is taken back", async () => {
+  mount((url, body) => !url.endsWith("/edit") ? undefined
+    : /blush/.test(body.text ?? "") ? said("Blushing.", [{ before: "", after: "blush" }])
+    : said("Rain could suit it.", [{ before: "", after: "rain" }, { before: "", after: "smile" }]));
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("Anything else?");
+  await screen.findByText("Rain could suit it.");
+  sendAs("Make her blush");
+  await screen.findByText("Blushing.");
+  fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
+  expect(screen.getByLabelText("Message")).toHaveValue("Make her blush");
+  expect(screen.queryByText("Blushing.")).toBeNull();
+  expect(screen.queryByText(/refined/)).toBeNull();
+  expect(screen.getByRole("button", { name: "+ smile" })).toBeEnabled();
+  fireEvent.click(screen.getByText("Apply changes"));
+  expect(screen.getByRole("status")).toHaveTextContent("rain, smile");
+  act(() => { window.dispatchEvent(new Event("pagehide")); });
+  const turns = readThreads(DEFAULT_FORM)[0].turns;
+  expect(turns[turns.length - 1]).toMatchObject({ message: "Anything else?", recipe: true });
+  expect(turns[turns.length - 1].revised).toBeUndefined();
+});
+
+it("stops an answer on its way and gives the message back", async () => {
+  mount((url, _body, init) => url.endsWith("/write") ? held(init).reply : undefined);
+  sendAs("a cat on a roof");
+  await screen.findByLabelText("Waiting for the reply");
+  expect(screen.queryByLabelText("Send")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await waitFor(() => expect(screen.getByLabelText("Message")).toHaveValue("a cat on a roof"));
+  expect(screen.queryByLabelText("Waiting for the reply")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByLabelText("Send")).toBeEnabled();
+});
+
+it("gives up on an answer past the deadline, the message kept", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mount((url, _body, init) => url.endsWith("/write") ? held(init).reply : undefined);
+    sendAs("a cat on a roof");
+    await screen.findByLabelText("Waiting for the reply");
+    act(() => { vi.advanceTimersByTime(TURN_DEADLINE); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("No answer after 5 minutes");
+    expect(screen.getByLabelText("Message")).toHaveValue("a cat on a roof");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps a sent message through a reload, offering it again", async () => {
+  mount((url, _body, init) => url.endsWith("/write") ? held(init).reply : undefined);
+  sendAs("a cat on a roof");
+  await screen.findByLabelText("Waiting for the reply");
+  act(() => { window.dispatchEvent(new Event("pagehide")); });
+  expect(readThreads(DEFAULT_FORM)[0].sending).toEqual({ message: "a cat on a roof" });
+  cleanup();
+  // As a reload finds it: nothing on its way.
+  const fetch = mount(url => url.endsWith("/write") ? { variants: [{
+    reply: "A cat it is.", title: "Cat", terms: [], characters: [], dropped: [],
+  }] } : undefined);
+  const line = screen.getByRole("group", { name: "Interrupted message" });
+  expect(screen.getByText("a cat on a roof")).toBeInTheDocument();
+  fireEvent.click(within(line).getByRole("button", { name: "Edit" }));
+  expect(screen.getByLabelText("Message")).toHaveValue("a cat on a roof");
+  expect(screen.queryByRole("group", { name: "Interrupted message" })).toBeNull();
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/write"))).toBe(false);
+});
+
+it("sends an interrupted message again on Retry", async () => {
+  localStorage.setItem(storageKey, JSON.stringify([{
+    id: 1, name: "Cats", draft: DEFAULT_FORM, text: "draft", locks: [], turns: [], sending: { message: "a cat on a roof" },
+  }]));
+  const fetch = mount(url => url.endsWith("/write") ? { variants: [{
+    reply: "A cat it is.", title: "Cat", terms: [], characters: [], dropped: [],
+  }] } : undefined);
+  fireEvent.click(within(screen.getByRole("group", { name: "Interrupted message" })).getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("A cat it is.")).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Interrupted message" })).toBeNull();
+  const body = JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/write"))?.[1]?.body));
+  expect(body.text).toBe("a cat on a roof");
+  // The box is left as it was.
+  expect(screen.getByLabelText("Message")).toHaveValue("draft");
+  act(() => { window.dispatchEvent(new Event("pagehide")); });
+  expect(readThreads(DEFAULT_FORM)[0].sending).toBeUndefined();
+});
+
+it("makes a proposal stale when the negative preset changes under it", async () => {
+  mount(url => url.includes("/generate/usual") ? {
+    prefix: null, negative: { preset: { id: "n1", text: "blurry" }, text: "" },
+  } : undefined);
+  sendAs("A sunset");
+  const apply = await screen.findByText("Apply changes");
+  expect(apply).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: /^Negative/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Use your usual" }));
+  expect(screen.getByText("Apply changes")).toBeDisabled();
+});
+
+it("reads a library image into the thread it was asked in, holding the rest meanwhile", async () => {
+  let reading: ReturnType<typeof held> | undefined;
+  const remix = {
+    image_id: "L1:best.png", source: "comfyui", workflow: null, seed: 7, batch: null,
+    prompt: "lighthouse, dusk", prompt_from: "image", negative: "", characters: [], width: 832, height: 1216,
+    sampling: { steps: 30 }, checkpoint: "b.safetensors", loras: [],
+  };
+  mount((url, _body, init) => url.endsWith("/write") ? { variants: [{
+    reply: "Here is your best one.", title: "", terms: [], characters: [], dropped: [], images: ["L1:best.png"],
+  }] } : url.includes("/remix") ? (reading = held(init)).reply
+    : url.endsWith("/generators") ? [{ _id: "builtin", kind: "builtin", name: "Built-in", ready: true, slots: {} }]
+    : url.includes("thumb-url") ? { thumb_url: "/t/best.png" } : undefined);
+  sendAs("fetch one of my best images");
+  await screen.findByText("Here is your best one.");
+  fireEvent.click(screen.getByRole("button", { name: "Use library image 1" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Settings, seed and prompt" }));
+  await waitFor(() => expect(reading).toBeDefined());
+  for (const b of screen.getAllByRole("button", { name: "New conversation" })) expect(b).toBeDisabled();
+  reading!.release(remix);
+  expect(await screen.findByText("Using the prompt, settings and seed of this image")).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("lighthouse, dusk");
+  expect(screen.getAllByRole("button", { name: "New conversation" })[0]).toBeEnabled();
 });
