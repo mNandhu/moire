@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import { useLlmConnection, useLlmStatus } from "@/features/llm/lib/llmApi";
+import { modelState, sendBlock } from "@/features/llm/lib/llmState";
 import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 
 /** The message box and what goes with a message: the model, the image to
@@ -13,7 +15,7 @@ import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 export function ConversationComposer({
   input, text, setText, send, stop, model, waiting, sending, busy, hasPrompt, attach, variants, setVariants, queue,
 }: {
-  input: RefObject<HTMLInputElement>;
+  input: RefObject<HTMLTextAreaElement>;
   text: string;
   setText: (text: string) => void;
   send: () => void;
@@ -33,14 +35,22 @@ export function ConversationComposer({
   /** `warn`: queueable, but worth a word first (no negative prompt). */
   queue: { run: () => void; count: number; pending: boolean; blocked: string | null; warn?: string };
 }) {
-  const { data: status } = useLlmStatus();
+  const statusQuery = useLlmStatus();
+  const state = modelState(statusQuery);
+  const blocked = model ? null : sendBlock(state);
   const { data: connections } = useLlmConnection();
   return (
     <form className="rounded-xl border border-line-strong bg-surface p-3 shadow-panel"
       onSubmit={e => { e.preventDefault(); send(); }}>
-      <input ref={input} aria-label="Message" maxLength={1000} disabled={busy}
-        className="mb-3 w-full bg-transparent p-1 focus-visible:shadow-none" value={text}
+      <AutoTextarea ref={input} aria-label="Message" maxLength={1000} disabled={busy}
+        className="mb-3 block w-full bg-transparent p-1 focus-visible:shadow-none" value={text}
         onChange={e => setText(e.target.value)}
+        onKeyDown={e => {
+          // Enter sends, Shift+Enter adds a line (not while an IME composes).
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          send();
+        }}
         placeholder={waiting ? "Refine the suggestion…" : hasPrompt ? "What should change?" : "Describe an image…"} />
       <div className="flex flex-wrap items-center gap-2">
         {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-1" disabled={busy} />
@@ -60,11 +70,19 @@ export function ConversationComposer({
             <Square size={12} fill="currentColor" />
           </Button>
         ) : (
-          <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={sending}
-            disabled={busy || !model || !text.trim()}><ArrowUp size={16} /></Button>
+          <Tooltip content={blocked}>
+            <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={sending}
+              disabled={busy || !model || !text.trim()}><ArrowUp size={16} /></Button>
+          </Tooltip>
         )}
       </div>
-      {status?.configured && !status.ok && <p role="alert" className="text-xs text-red-300">{status.error}</p>}
+      {(state.kind === "unreachable" || state.kind === "unknown") && (
+        <p role="alert" className="mt-2 flex items-center gap-2 text-xs text-red-300">
+          {state.kind === "unreachable" ? state.error : "Couldn't check the model."}
+          <Button type="button" variant="ghost" size="sm" pending={statusQuery.isFetching}
+            onClick={() => void statusQuery.refetch()}>Retry</Button>
+        </p>
+      )}
     </form>
   );
 }

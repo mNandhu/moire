@@ -6,9 +6,9 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { errorText } from "@/lib/api";
+import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { AssistantContext, ProposalsContext } from "@/features/llm/components/AssistantProvider";
-import { useFeedback, useLlmStatus } from "@/features/llm/lib/llmApi";
+import { useFeedback, useLlmSettings, useLlmStatus } from "@/features/llm/lib/llmApi";
 import { type Batch, fetchRemix, remixKey, useGenerators } from "../lib/generate";
 import { formFromRemix } from "../lib/remixForm";
 import { DEFAULT_FORM, fullNegative, type GenerateForm } from "../lib/generateForm";
@@ -57,6 +57,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   useEffect(() => setDraft?.(thread.id), [setDraft, thread.id]);
   const confirm = useConfirm();
   const { data: status } = useLlmStatus();
+  const { data: llmSettings } = useLlmSettings();
   const model = status && status.configured && status.ok ? { vision: status.vision, model: status.model } : null;
   const qc = useQueryClient();
   const { data: generators } = useGenerators();
@@ -67,7 +68,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const reference = activeId ?? form.remix?.image ?? assistant?.reference;
   const include = attach && attach.id === reference ? attach.checked : !activeId || !!assistant?.settings?.attach_latest;
   const feedback = useFeedback(activeId ?? "", !!activeId && !!model?.vision, true);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const toggle = (key: string) => update(t => ({ locks: t.locks.includes(key) ? t.locks.filter(k => k !== key) : [...t.locks, key] }));
 
   /** What the user changed since the model's last turn, grouped. */
@@ -89,6 +90,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const noNegative = !form.negativePreset && !form.negative.trim() ? "No negative prompt set" : undefined;
   const review = useAutoReview({
     turns, runs, groups, batches, vision: !!model?.vision, number, ask,
+    auto: !!llmSettings?.check_generated || !!llmSettings?.attach_latest,
     ready: visible && !!model && !busy && !pending,
   });
   const timeline = useStickToBottom<HTMLDivElement>([thread.id, turns.length, visible]);
@@ -176,7 +178,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
         reply: withPrompt ? "Using the prompt, settings and seed of this image" : "Using the settings and seed of this image" };
       updateThread(owner, logged(took, next, latest.current.edits));
     } catch (e) {
-      if (here()) setError(errorText(e));
+      if (here()) setError(llmErrorText(e));
     } finally {
       takingRef.current = false;
       setTaking(false);
@@ -239,7 +241,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       update(t => ({ follow: batch._id, turns: [...t.turns, {
         message: "", reply: "", batch: { id: batch._id, created: batch.created_at, recipe: form },
       }] }));
-    } catch (e) { setError(errorText(e)); }
+    } catch (e) { setError(llmErrorText(e)); }
   }
 
   if (!visible) return null;
@@ -312,7 +314,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                 {edits.length > 0 && <EditsNote edits={edits} live />}
                 {review.target && !shown && (
                   <ConversationReview number={number(review.target)} checked={review.checked} checkFailed={review.checkFailed}
-                    failed={review.failed} busy={busy} recheck={review.recheck} reviewAgain={review.reviewAgain} />
+                    readFailed={review.readFailed} refresh={review.refresh} failed={review.failed} busy={busy} recheck={review.recheck} reviewAgain={review.reviewAgain} />
                 )}
                 {shown && (
                   <div className="space-y-2" aria-busy="true" aria-label="Waiting for the reply">

@@ -31,6 +31,7 @@ import base64
 import importlib.util
 import io
 import json
+import logging
 import re
 import ssl
 import time
@@ -49,9 +50,16 @@ if TYPE_CHECKING:
 
 from moire.core.config import settings
 
+log = logging.getLogger(__name__)
+
 
 class LlmError(RuntimeError):
-    pass
+    """``plain``: the words for the person, when ``str`` holds a provider's
+    own text (kept for the log and for telling a busy server apart)."""
+
+    def __init__(self, *args: object, plain: str | None = None) -> None:
+        super().__init__(*args)
+        self.plain = plain
 
 
 class NotSetUp(LlmError):
@@ -466,9 +474,43 @@ def chat_model(cfg: LlmConfig, model: str, *, temperature: float, max_tokens: in
     try:
         m = _build(cfg, model, temp, max_tokens)
     except Exception as e:  # a bad certificate path, a missing key: no model to ask
-        raise LlmUnreachable(str(_fail(e))) from e
+        failed = _fail(e)
+        raise LlmUnreachable(str(failed), plain=failed.plain) from e
     _chat_cache[key] = m
     return m
+
+
+def _category(e: BaseException, text: str) -> str:
+    """A failure in plain words: connection, timeout, credentials, rate
+    limit, a bad answer. The provider's own text stays in the log."""
+    name = type(e).__name__
+    status = _status(e)
+    low = text.lower()
+    if isinstance(e, asyncio.CancelledError):
+        return "The request was interrupted"
+    if "Timeout" in name or "timed out" in low:
+        return "The LLM took too long to answer"
+    if status in (401, 403):
+        return "The LLM didn't accept the credentials"
+    if status == 404:
+        return "The LLM doesn't know that model or address"
+    if status == 429:
+        return "The LLM is busy (rate limit): try again in a moment"
+    if status is not None and status >= 500:
+        return "The LLM server had a problem"
+    if "Connect" in name or "failed to fetch" in low or "connection" in low:
+        return "Couldn't reach the LLM server"
+    if isinstance(e, (ValueError, TypeError)) or "json" in low or "parse" in low:
+        return "The LLM's answer didn't make sense"
+    return "The LLM request failed"
+
+
+def plain(e: BaseException) -> str:
+    """What to show for ``e``: the plain wording, never a provider's body
+    or a parser's offsets."""
+    if isinstance(e, LlmError):
+        return e.plain or str(e)
+    return _category(e, str(e))
 
 
 def _fail(e: Exception) -> LlmError:
@@ -476,7 +518,9 @@ def _fail(e: Exception) -> LlmError:
         return e
     status = getattr(e, "status_code", None)
     text = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
-    return LlmError(f"{status}: {text}"[:300] if status else text[:300])
+    raw = f"{status}: {text}"[:300] if status else text[:300]
+    log.warning("LLM call failed (%s): %s", type(e).__name__, raw)
+    return LlmError(raw, plain=_category(e, str(e)))
 
 
 def _status(e: Exception) -> int | None:
@@ -683,11 +727,17 @@ def parse_json(text: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         start, end = s.find("{"), s.rfind("}")
         if start < 0 or end <= start:
-            raise LlmError("The model's reply holds no JSON object") from None
+            raise LlmError(
+                "The model's reply holds no JSON object",
+                plain="The LLM's answer didn't make sense",
+            ) from None
         try:
             out = json.loads(s[start : end + 1])
         except json.JSONDecodeError as e:
-            raise LlmError(f"The model's reply isn't valid JSON: {e}") from None
+            raise LlmError(
+                f"The model's reply isn't valid JSON: {e}",
+                plain="The LLM's answer didn't make sense",
+            ) from None
     if not isinstance(out, dict):
         raise LlmError("The model's reply isn't a JSON object")
     return out
@@ -765,6 +815,38 @@ async def chat_json(
         return await _chat_json(*args)
 
 
+def _log_usage(model: str, msg: Any) -> None:
+    """Prompt-cache reuse, where the provider says: input tokens, how many
+    of them were read from a cache (OpenAI-style ``cached_tokens``, Gemini's
+    cached content), and a local server's prompt time. Debug level; there
+    to measure before any tuning."""
+    if not log.isEnabledFor(logging.DEBUG) or msg is None:
+        return
+    try:
+        use = getattr(msg, "usage_metadata", None) or {}
+        meta = getattr(msg, "response_metadata", None) or {}
+        details = use.get("input_token_details") or {}
+        counted = meta.get("token_usage") or {}
+        cached = details.get("cache_read")
+        if cached is None:
+            cached = (counted.get("prompt_tokens_details") or {}).get("cached_tokens")
+        if cached is None:
+            cached = (meta.get("usage_metadata") or {}).get(
+                "cached_content_token_count"
+            )
+        timings = meta.get("timings") or {}
+        log.debug(
+            "LLM usage %s: input %s, cached %s, output %s, prompt %s ms",
+            model,
+            use.get("input_tokens", counted.get("prompt_tokens")),
+            cached,
+            use.get("output_tokens", counted.get("completion_tokens")),
+            timings.get("prompt_ms"),
+        )
+    except Exception:  # a log line is never worth a failed call
+        log.debug("LLM usage unreadable", exc_info=True)
+
+
 async def _chat_json(cfg, mid, messages, schema, hint, name, max_tokens, temperature):
     with _slots.pinned() as slots:
         return await _chat_json_on(
@@ -792,19 +874,23 @@ async def _chat_json_on(
                         titled, method=method, include_raw=True
                     ).ainvoke(msgs)
                     raw, parsed = got.get("raw"), got.get("parsed")
+            _log_usage(mid, raw)
         except asyncio.CancelledError:
             raise
         except Exception as e:
             _note_temperature(cfg, mid, e)
             err = _fail(e)
             if _fatal(e):
-                raise LlmUnreachable(str(err)) from e
+                raise LlmUnreachable(str(err), plain=err.plain) from e
             # The server doesn't take this method (or choked on it): next.
             continue
         if isinstance(parsed, dict):
             return parsed
         if _truncated(raw):
-            err = LlmError("The reply ran past its token limit")
+            err = LlmError(
+                "The reply ran past its token limit",
+                plain="The LLM's answer was cut off",
+            )
             continue
         try:
             return parse_json(_text(raw)) if raw is not None else {}
@@ -849,6 +935,7 @@ async def _run_tools_on(
         try:
             async with slots.slot():
                 ai = await bound.ainvoke(msgs)
+            _log_usage(mid, ai)
         except asyncio.CancelledError:
             raise
         except Exception as e:

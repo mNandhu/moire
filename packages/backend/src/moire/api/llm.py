@@ -170,7 +170,7 @@ async def put_settings(body: SettingsBody) -> dict:  # type: ignore[valid-type]
 def _fail(e: Exception) -> HTTPException:
     # Not set up is this app's state, not a bad answer from the LLM.
     return HTTPException(
-        409 if isinstance(e, client.NotSetUp) else 502, f"LLM: {e}"[:400]
+        409 if isinstance(e, client.NotSetUp) else 502, f"LLM: {client.plain(e)}"[:400]
     )
 
 

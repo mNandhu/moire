@@ -211,3 +211,55 @@ async def test_concurrent_probes_send_one_image(monkeypatch):
     # A fresh ask after that probes again.
     await llm.probe(cfg, fresh=True)
     assert asked.await_count == 2
+
+
+# --- plain failures and usage ------------------------------------------------
+
+
+def _sdk(status=None, name="APIError", text="boom"):
+    return type(name, (Exception,), {"status_code": status})(text)
+
+
+@pytest.mark.parametrize(
+    "exc, words",
+    [
+        (_sdk(401, text="Incorrect API key sk-abc"), "credentials"),
+        (_sdk(429, text='{"error":"quota"}'), "rate limit"),
+        (_sdk(503), "server had a problem"),
+        (_sdk(name="ConnectError", text="[Errno 111]"), "reach"),
+        (_sdk(name="ReadTimeout", text="x"), "too long"),
+        (
+            _sdk(name="OutputParserException", text="Invalid json output at 3"),
+            "didn't make sense",
+        ),
+    ],
+)
+def test_failures_reach_the_person_in_plain_words(exc, words):
+    err = llm._fail(exc)
+    assert words in llm.plain(err)
+    assert "sk-abc" not in llm.plain(err) and "{" not in llm.plain(err)
+
+
+def test_the_provider_text_stays_in_the_error_for_telling_a_busy_server():
+    assert str(llm._fail(_sdk(429, text="slow down"))).startswith("429:")
+
+
+def test_a_bad_json_reply_hides_the_parser_offset():
+    with pytest.raises(llm.LlmError) as e:
+        llm.parse_json("{not json at all}")
+    assert "char" not in llm.plain(e.value)
+
+
+def test_usage_logs_cached_tokens(caplog):
+    msg = AIMessage(
+        content="x",
+        usage_metadata={
+            "input_tokens": 100,
+            "output_tokens": 5,
+            "total_tokens": 105,
+            "input_token_details": {"cache_read": 80},
+        },
+    )
+    with caplog.at_level("DEBUG", logger=llm.log.name):
+        llm._log_usage("m", msg)
+    assert "cached 80" in caplog.text and "input 100" in caplog.text

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorText } from "@/lib/api";
+import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { useAskCheck, useFeedback, usePendingCheck } from "@/features/llm/lib/llmApi";
 import type { Batch } from "../lib/generate";
 import type { Turn } from "../components/conversationState";
@@ -11,7 +11,7 @@ import type { Run, Shot } from "./useConversationRuns";
  * image picks nothing; a batch that ends with one image picks it. The
  * review is asked once per batch; one that failed waits for the user to
  * ask again (`reviewAgain`). */
-export function useAutoReview({ turns, runs, groups, batches, vision, ready, number, ask }: {
+export function useAutoReview({ turns, runs, groups, batches, vision, ready, auto, number, ask }: {
   turns: Turn[];
   runs: Run[];
   groups: Shot[][];
@@ -19,6 +19,10 @@ export function useAutoReview({ turns, runs, groups, batches, vision, ready, num
   vision: boolean;
   /** Free to take a turn: shown, a model set up, nothing asked or waiting. */
   ready: boolean;
+  /** Settings allow a review nobody asked for: checks on, or the latest
+   * output attached to requests. Off sends no image on its own; picking an
+   * image ("Review this one") still reviews it. */
+  auto: boolean;
   number: (shot: Shot) => number;
   ask: (o: AskOptions) => Promise<boolean | null>;
 }) {
@@ -28,7 +32,7 @@ export function useAutoReview({ turns, runs, groups, batches, vision, ready, num
   const lastBatch = batches[lastIndex];
   const lastSettled = !!lastBatch && !["running", "paused"].includes(lastBatch.state);
   const target = lastTurn?.reviewed ? undefined : lastTurn?.picked
-    ? lastGroup.find(s => s.image._id === lastTurn.picked) : lastSettled && lastGroup.length === 1 ? lastGroup[0] : undefined;
+    ? lastGroup.find(s => s.image._id === lastTurn.picked) : auto && lastSettled && lastGroup.length === 1 ? lastGroup[0] : undefined;
   const targetId = target?.image._id ?? "";
   const checkOn = !!target && vision;
   const feedback = useFeedback(targetId, checkOn, true);
@@ -38,30 +42,44 @@ export function useAutoReview({ turns, runs, groups, batches, vision, ready, num
   // wait shown is a real one. Asked again for each outdated result.
   const pendingCheck = usePendingCheck(targetId, checkOn && !checked);
   const askCheck = useAskCheck(targetId);
-  const checkFailed = pendingCheck.data?.failed || (askCheck.isError ? errorText(askCheck.error) : "");
+  // Reading the check or its queue failed: not the model's failure, so
+  // refreshing reads again and doesn't ask it.
+  // The last answer was an error (a refetch in flight reads as pending again).
+  const lastFailed = (q: { errorUpdatedAt: number; dataUpdatedAt: number }) => q.errorUpdatedAt > q.dataUpdatedAt;
+  const readFailed = checkOn && !checked && (lastFailed(feedback) || lastFailed(pendingCheck)) && !pendingCheck.data?.pending;
+  const checkFailed = pendingCheck.data?.failed || (askCheck.isError ? llmErrorText(askCheck.error) : "");
+  const targetRef = useRef(targetId);
+  useEffect(() => {
+    if (targetRef.current === targetId) return;
+    targetRef.current = targetId;
+    askCheck.reset();
+  });
   const checkKey = `${targetId} ${feedback.data?.at ?? ""}`;
   const checkAsked = useRef<string>(undefined);
   useEffect(() => {
-    if (!checkOn || checked || !feedback.isFetched || !pendingCheck.isFetched) return;
+    if (!checkOn || checked || !feedback.isFetched || !pendingCheck.isFetched || readFailed) return;
     if (pendingCheck.data?.pending || checkFailed || askCheck.isPending || checkAsked.current === checkKey) return;
     checkAsked.current = checkKey;
     askCheck.mutate();
   });
 
   const review = ready && checkOn && checked ? target : undefined;
-  const reviewing = useRef<number>(undefined);
-  const [failed, setFailed] = useState<number>();
+  // Asked once per batch and image: another image of the batch is its own.
+  const reviewKey = review ? `${review.run.id}:${review.image._id}` : "";
+  const reviewing = useRef<string>(undefined);
+  const [failed, setFailed] = useState<string>();
   useEffect(() => {
-    if (!review || reviewing.current === review.run.id) return;
+    if (!review || reviewing.current === reviewKey) return;
     const id = review.run.id;
-    reviewing.current = id;
+    const key = reviewKey;
+    reviewing.current = key;
     const message = `The check of image #${number(review)} just came in. Say briefly how it turned out against the prompt, `
       + "and suggest what to change next, if anything.";
     void ask({ message, auto: true, about: { shot: review, feedback: feedback.data ?? undefined }, reviews: id })
       .then(ok => {
         // Another turn was on its way: asked again once it is done.
         if (ok === null) reviewing.current = undefined;
-        else if (!ok) setFailed(id);
+        else if (!ok) setFailed(key);
       });
   });
 
@@ -72,9 +90,12 @@ export function useAutoReview({ turns, runs, groups, batches, vision, ready, num
     /** Why its check failed, unless it is being asked again. */
     checkFailed: askCheck.isPending ? "" : checkFailed,
     recheck: () => askCheck.mutate(),
+    /** Reading the check failed (not the check itself). */
+    readFailed,
+    refresh: () => { void feedback.refetch(); void pendingCheck.refetch(); },
     reviewing: !!review,
     /** Its review was asked and no answer came. */
-    failed: !!target && failed === target.run.id,
+    failed: !!target && failed === `${target.run.id}:${target.image._id}`,
     reviewAgain: () => {
       reviewing.current = undefined;
       setFailed(undefined);

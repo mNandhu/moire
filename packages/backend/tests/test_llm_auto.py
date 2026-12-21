@@ -96,9 +96,9 @@ async def test_the_worker_carries_on_past_a_failing_image(quiet, monkeypatch):
     await auto._work()
     assert ran == ["bad", "good"]
     assert {i: (r.state, r.reason) for i, r in rows().items()} == {
-        "bad": ("failed", "database is locked")
+        "bad": ("failed", "The check failed")
     }
-    assert await auto.state("bad") == {"pending": False, "failed": "database is locked"}
+    assert await auto.state("bad") == {"pending": False, "failed": "The check failed"}
     assert await auto.state("good") == {"pending": False, "failed": ""}
 
 
@@ -176,7 +176,10 @@ async def test_a_busy_server_is_asked_again_later(quiet, monkeypatch):
     assert rows()["a"].tries == 2
     # Past its deadline, it fails with what the server said.
     await auto._step(await _waiting("b", until=time.time() + 1))
-    assert rows()["b"].state == "failed" and rows()["b"].reason.startswith("503")
+    assert (
+        rows()["b"].state == "failed"
+        and rows()["b"].reason == "The LLM server had a problem"
+    )
     # A verdict on the check itself is final.
     monkeypatch.setattr(
         feedback,

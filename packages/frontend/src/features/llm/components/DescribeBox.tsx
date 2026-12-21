@@ -4,7 +4,7 @@ import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { GENERATE } from "@/lib/shortcuts";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
+import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { formatTag, formatWeight } from "@/features/tags/lib/tags";
 import { useThumbUrl } from "@/features/images/lib/queries";
@@ -237,7 +237,7 @@ export function DescribeBox({
             </Button>
           </Tooltip>
         ))}
-        <Input
+        <AutoTextarea
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -259,7 +259,8 @@ export function DescribeBox({
                 : "Rainy rooftop at night, looking back"
           }
           aria-label={editing ? "Describe changes to the current prompt" : "Describe the image"}
-          className="h-8 w-auto min-w-0 flex-[1_1_13rem] bg-surface"
+          className="min-h-8 w-auto min-w-0 flex-[1_1_13rem] rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-neutral-100 transition-colors placeholder:text-faint hover:border-line-strong focus:border-brand-500/70"
+          maxRows={4}
         />
         <div className="ml-auto flex items-center gap-1">
           <Tooltip

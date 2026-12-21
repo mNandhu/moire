@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { errorText } from "@/lib/api";
+import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { feedbackOf, useEditPrompt, useWritePrompt, withCall, type Feedback, type LiveCall } from "@/features/llm/lib/llmApi";
 import { editContext } from "@/features/llm/lib/promptChanges";
 import { fullNegative, type GenerateForm } from "../lib/generateForm";
@@ -146,7 +146,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       // Gone with the page: saved as on its way, it shows as interrupted.
       if (why === "gone") return false;
       if (why === "late") setError(`No answer after ${TURN_DEADLINE / 60_000} minutes. Try again.`);
-      else if (why !== "stop") setError(errorText(e));
+      else if (why !== "stop") setError(llmErrorText(e));
       // The message goes back to the box, to send again.
       if (typed) updateThread(id, { text: message, sending: undefined });
       return false;

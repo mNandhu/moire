@@ -378,6 +378,7 @@ it("reviews a batch's only image without being asked to pick it", async () => {
     missed: [], unwanted: [], fixes: [],
   };
   mount((url, body) => url.includes("/feedback/first") ? insights
+    : url.endsWith("/llm/settings") ? { check_generated: true, attach_latest: false, check_all: false, use_taste: false }
     : url.endsWith("/batches/27") ? one
     : url.endsWith("/edit") && /came in/.test(body.text ?? "") ? { variants: [{ reply: "Looks right.", changes: [], characters: [] }] }
     : undefined, true);
@@ -387,6 +388,68 @@ it("reviews a batch's only image without being asked to pick it", async () => {
   expect(await screen.findByText("Looks right.")).toBeInTheDocument();
   expect(screen.queryByLabelText("Waiting for the check")).toBeNull();
   expect(screen.queryByRole("button", { name: "Review this one" })).toBeNull();
+});
+
+it("sends no image on its own review with checks off and Attach off, and lets Review this one through", async () => {
+  const one = { ...batch, requests: [
+    { ...batch.requests[0], outputs: [batch.requests[0].outputs[0]] },
+    { seed: 43, state: "cancelled", images: 1, outputs: [] },
+  ] } as Batch;
+  const fetch = mount((url) => url.endsWith("/llm/settings") ? { check_generated: false, attach_latest: false, check_all: false, use_taste: false }
+    : url.includes("/feedback/") ? new Response("none", { status: 404 })
+    : url.endsWith("/batches/27") ? one : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/batches/27"))).toBe(true));
+  await new Promise(r => setTimeout(r, 300));
+  expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith("/edit") || (init as RequestInit | undefined)?.method === "POST" && /\/llm\/pending\//.test(String(url)))).toBe(false);
+  expect(screen.queryByLabelText("Waiting for the check")).toBeNull();
+});
+
+it("says why Send is off while the model is being checked, and offers a retry when the check failed", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/llm/status")
+    ? new Promise<Response>(() => {}) : Response.json(url.endsWith("/llm/connection") ? { profiles: [], active: "", current_model: "", providers: [] } : [])));
+  render(<MemoryRouter><QueryClientProvider client={client}><Harness /></QueryClientProvider></MemoryRouter>);
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "a sky" } });
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Send" }).parentElement!);
+  expect(await screen.findByText("Checking the model…")).toBeInTheDocument();
+});
+
+it("sends on Enter and adds a line on Shift+Enter in the message box", async () => {
+  const fetch = mount();
+  const box = screen.getByLabelText("Message");
+  expect(box.tagName).toBe("TEXTAREA");
+  fireEvent.change(box, { target: { value: "a sky" } });
+  fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/write"))).toBe(false);
+  fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/write"))).toBe(true));
+});
+
+it("shows a failed read of the check as such, refreshing without asking the model", async () => {
+  const fetch = mount(url => url.includes("/llm/pending/") ? new Response("no", { status: 500 })
+    : url.includes("/feedback/") ? new Response("no", { status: 500 }) : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  fireEvent.click(await screen.findByLabelText("Select image #1"));
+  fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
+  const line = (await screen.findByText(/Couldn't load the check of #1/)).closest("p")!;
+  fireEvent.click(within(line).getByRole("button", { name: "Refresh" }));
+  expect(fetch.mock.calls.some(([url, init]) =>
+    String(url).includes("/llm/pending/") && (init as RequestInit | undefined)?.method === "POST")).toBe(false);
+});
+
+it("separates a failed status request from not being set up", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/llm/status")
+    ? new Response("down", { status: 500 }) : Response.json(url.endsWith("/llm/connection") ? { profiles: [], active: "", current_model: "", providers: [] } : [])));
+  render(<MemoryRouter><QueryClientProvider client={client}><Harness /></QueryClientProvider></MemoryRouter>);
+  expect(await screen.findByText(/Couldn't check the model\./)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
 });
 
 it("says it is waiting while the picked image's check is still to come", async () => {
@@ -400,7 +463,7 @@ it("says it is waiting while the picked image's check is still to come", async (
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
   fireEvent.click(await screen.findByLabelText("Select image #1"));
   fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
-  expect(await screen.findByLabelText("Waiting for the check")).toHaveTextContent("Waiting for the check of image #1");
+  expect(await screen.findByLabelText("Waiting for the check")).toHaveTextContent("Checking #1");
 });
 
 it("starts the picked image's check when nothing else will", async () => {
@@ -445,7 +508,7 @@ it("offers to check again when the picked image's check failed", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
   fireEvent.click(await screen.findByLabelText("Select image #1"));
   fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
-  const line = (await screen.findByText("Couldn't check image #1")).closest("p")!;
+  const line = (await screen.findByText(/^Check failed for #1/)).closest("p")!;
   expect(within(line).getByRole("button", { name: "Check again" })).toBeInTheDocument();
 });
 

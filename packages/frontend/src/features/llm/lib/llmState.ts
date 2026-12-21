@@ -1,0 +1,30 @@
+import type { LlmStatus } from "./llmApi";
+
+/** Where the model stands for the message box: still being checked (the
+ * image test can take a while), the status request failed, the server says
+ * it can't answer, or no connection is saved. */
+export type ModelState =
+  | { kind: "checking" }
+  | { kind: "unknown" }
+  | { kind: "unreachable"; error: string }
+  | { kind: "unset" }
+  | { kind: "ready" };
+
+export function modelState(q: { data?: LlmStatus; isPending: boolean; isError: boolean }): ModelState {
+  if (q.data) {
+    if (!q.data.configured) return { kind: "unset" };
+    return q.data.ok ? { kind: "ready" } : { kind: "unreachable", error: q.data.error };
+  }
+  return q.isError ? { kind: "unknown" } : { kind: "checking" };
+}
+
+/** Why Send is off for the model, in plain words (null: it is not). */
+export function sendBlock(s: ModelState): string | null {
+  switch (s.kind) {
+    case "checking": return "Checking the model…";
+    case "unknown": return "Couldn't check the model";
+    case "unreachable": return "The model isn't answering";
+    case "unset": return "No model is set up";
+    default: return null;
+  }
+}

@@ -235,7 +235,7 @@ async def _backoff(image_id: str, tries: int, until: float, e: Exception) -> Non
     """Try again later, or fail when later is past the deadline."""
     at = time.time() + min(BACKOFF_SECONDS * 2**tries, BACKOFF_MAX_SECONDS)
     if at > until:
-        await _fail(image_id, str(e) or "The LLM server didn't answer")
+        await _fail(image_id, client.plain(e))
         return
     async with async_tx() as conn:
         await conn.execute(
@@ -374,7 +374,10 @@ async def _work() -> None:
                 raise
             except Exception as e:  # one bad image doesn't stop the rest
                 log.warning("LLM check of %s failed: %s", row.image_id, e)
-                await _fail(row.image_id, str(e) or "The check failed")
+                known = isinstance(e, (client.LlmError, httpx.HTTPError))
+                await _fail(
+                    row.image_id, client.plain(e) if known else "The check failed"
+                )
         if rows:
             await asyncio.sleep(POLL_SECONDS)
 
