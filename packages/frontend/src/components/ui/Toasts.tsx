@@ -19,6 +19,7 @@ type Toast = {
   action?: { label: string; onClick: () => void };
   title?: string;
   icon?: React.ReactNode;
+  compact?: boolean;
 };
 
 export type ToastOptions = {
@@ -35,6 +36,8 @@ export type ToastOptions = {
    * while pointed at. */
   title?: string;
   icon?: React.ReactNode;
+  /** A notification on one low row, for a narrow screen it would cover. */
+  compact?: boolean;
 };
 
 type ToastCtx = {
@@ -80,6 +83,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         action: opts.action,
         title: opts.title,
         icon: opts.icon,
+        compact: opts.compact,
       };
       setToasts((list) => [...list, toast]);
       timers.current.set(
@@ -236,12 +240,24 @@ function NoticeCard({
   const body = (
     <>
       {t.icon && <span className={cn("shrink-0", tone)}>{t.icon}</span>}
-      <span className="min-w-0 flex-1">
+      <span className={cn("min-w-0 flex-1", t.compact && "truncate")}>
         {/* Two lines at most; pointed at, all of it. */}
-        <span className="block truncate text-sm font-medium text-neutral-100 group-hover:whitespace-normal">
+        <span
+          className={
+            t.compact
+              ? "text-xs font-medium text-neutral-100"
+              : "block truncate text-sm font-medium text-neutral-100 group-hover:whitespace-normal"
+          }
+        >
           {t.title}
         </span>
-        <span className="line-clamp-2 text-xs text-neutral-400 break-words group-hover:line-clamp-none">
+        <span
+          className={
+            t.compact
+              ? "ml-2 text-xs text-neutral-400"
+              : "line-clamp-2 text-xs text-neutral-400 break-words group-hover:line-clamp-none"
+          }
+        >
           {t.message}
         </span>
       </span>
@@ -256,7 +272,8 @@ function NoticeCard({
       onFocus={onHold}
       onBlur={onRelease}
       className={cn(
-        "pointer-events-auto group flex w-[min(340px,calc(100vw-1.5rem))] items-center rounded-lg border border-line-strong",
+        "pointer-events-auto group flex items-center rounded-lg border border-line-strong",
+        t.compact ? "max-w-[calc(100vw-1.5rem)]" : "w-[min(340px,calc(100vw-1.5rem))]",
         "bg-surface/95 shadow-lg shadow-black/40 backdrop-blur motion-safe:animate-fade-in",
       )}
     >
@@ -267,12 +284,12 @@ function NoticeCard({
             t.action?.onClick();
             onDismiss();
           }}
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-l-lg py-2 pl-3 pr-1 text-left transition-colors hover:bg-white/[0.04]"
+          className={cn("flex min-w-0 flex-1 items-center gap-2.5 rounded-l-lg pl-3 pr-1 text-left transition-colors hover:bg-white/[0.04]", t.compact ? "h-9" : "py-2")}
         >
           {body}
         </button>
       ) : (
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-3 pr-1">
+        <div className={cn("flex min-w-0 flex-1 items-center gap-2.5 pl-3 pr-1", t.compact ? "h-9" : "py-2")}>
           {body}
         </div>
       )}

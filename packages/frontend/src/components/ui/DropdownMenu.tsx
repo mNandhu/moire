@@ -1,10 +1,11 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDismiss } from "@/hooks/useDismiss";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
 import { useKeepInViewport } from "@/hooks/useKeepInViewport";
+import { useAnchoredPlace } from "@/hooks/useAnchoredPlace";
 
 export type DropdownItem = {
   label: string;
@@ -64,12 +65,12 @@ export function DropdownMenu({
   useEffect(() => onOpenChangeRef.current?.(open), [open]);
   // A card's menu: beside it, on the side with room.
   const [onLeft, setOnLeft] = useState(false);
-  const [place, setPlace] = useState<React.CSSProperties | null>(null);
-  useLayoutEffect(() => {
-    if (!open || !portal || !ref.current) return;
-    const r = ref.current.getBoundingClientRect();
-    setPlace({ position: "fixed", top: r.bottom + 4, left: r.left });
-  }, [open, portal]);
+  const place = useAnchoredPlace(
+    open && portal,
+    ref,
+    (r) => ({ position: "fixed", top: r.bottom + 4, left: r.left }),
+    () => setOpen(false),
+  );
   const toggle = () => {
     if (trigger && !below && !open && ref.current) {
       setOnLeft(ref.current.getBoundingClientRect().right + 280 > window.innerWidth);

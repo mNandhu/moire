@@ -24,3 +24,8 @@ export function nudgeIntoView(
     y: axis(box.top, box.bottom, height),
   };
 }
+
+/** Whether `box` lies wholly outside any of the boxes that clip it. */
+export function scrolledAway(box: Edges, clips: readonly Edges[]): boolean {
+  return clips.some((c) => box.bottom <= c.top || box.top >= c.bottom || box.right <= c.left || box.left >= c.right);
+}

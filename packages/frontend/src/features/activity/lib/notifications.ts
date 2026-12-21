@@ -100,3 +100,10 @@ export function noticeOf(e: ActivityEvent, libraryName: (id: string) => string |
 export function systemNotificationsSupported(win: { isSecureContext?: boolean; Notification?: unknown } = globalThis): boolean {
   return !!win.isSecureContext && typeof win.Notification === "function";
 }
+
+/** A batch that went well, said briefly over Generate's chat on a phone: the
+ * count alone, and not for long. Null for every other notification. */
+export function compactNoticeOf(e: ActivityEvent, path: string, phone: boolean): { body: string; durationMs: number } | null {
+  if (e.kind !== "generate" || e.failed || !phone || path !== "/generate") return null;
+  return { body: n(e.images, "image"), durationMs: 4000 };
+}

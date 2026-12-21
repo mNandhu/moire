@@ -19,6 +19,7 @@ import { useLibraries } from "@/features/library/lib/libraries";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import {
   newEvents,
+  compactNoticeOf,
   noticeOf,
   systemNotificationsSupported,
   type ActivityEvent,
@@ -202,7 +203,11 @@ export function useActivityNotifications() {
       const notice = noticeOf(e, libraryName);
       if (away && systemOn && showSystem(notice, `moire-${next.boot}-${e.seq}`, navigate)) continue;
       if (toasts) {
-        push(filtered ? notice.systemBody : notice.body, {
+        const phone = window.matchMedia("(max-width: 767px)").matches;
+        const brief = compactNoticeOf(e, window.location.pathname, phone);
+        push(brief?.body ?? (filtered ? notice.systemBody : notice.body), {
+          compact: !!brief,
+          durationMs: brief?.durationMs,
           title: notice.title,
           icon: createElement(noticeIcon(e.kind, notice.type === "error"), { size: 15, "aria-hidden": true }),
           type: notice.type,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nudgeIntoView } from "./viewportFit";
+import { nudgeIntoView, scrolledAway } from "./viewportFit";
 
 const box = (left: number, top: number, w: number, h: number) => ({
   left,
@@ -31,5 +31,14 @@ describe("nudgeIntoView", () => {
 
   it("keeps the top when the box is taller than the viewport", () => {
     expect(nudgeIntoView(box(10, 300, 100, 900), 375, 812).y).toBe(-292);
+  });
+});
+
+describe("scrolledAway", () => {
+  const scroller = { left: 0, top: 100, right: 300, bottom: 500 };
+  it("is true only once nothing of the box can be seen", () => {
+    expect(scrolledAway({ left: 10, top: 90, right: 90, bottom: 120 }, [scroller])).toBe(false);
+    expect(scrolledAway({ left: 10, top: 60, right: 90, bottom: 100 }, [scroller])).toBe(true);
+    expect(scrolledAway({ left: 10, top: 500, right: 90, bottom: 530 }, [scroller])).toBe(true);
   });
 });

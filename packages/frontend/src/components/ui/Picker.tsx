@@ -1,10 +1,11 @@
-import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDismiss } from "@/hooks/useDismiss";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { fuzzyRank } from "@/lib/fuzzy";
 import { useKeepInViewport } from "@/hooks/useKeepInViewport";
+import { useAnchoredPlace } from "@/hooks/useAnchoredPlace";
 
 export type PickerOption = {
   value: string;
@@ -107,17 +108,17 @@ export function Picker({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   useKeepInViewport(popRef, open);
-  const [place, setPlace] = useState<React.CSSProperties | null>(null);
-  useLayoutEffect(() => {
-    if (!open || !portal || !buttonRef.current) return;
-    const r = buttonRef.current.getBoundingClientRect();
-    setPlace({
+  const place = useAnchoredPlace(
+    open && portal,
+    buttonRef,
+    (r) => ({
       position: "fixed",
       minWidth: r.width,
       ...(align === "right" ? { right: window.innerWidth - r.right } : { left: r.left }),
       ...(side === "up" ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
-    });
-  }, [open, portal, side, align]);
+    }),
+    () => close(false),
+  );
   const listId = useId();
   const withSearch = searchable ?? options.length > SEARCH_FROM;
 

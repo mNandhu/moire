@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newEvents, noticeOf, systemNotificationsSupported, type ActivityEvent, type ActivityEvents } from "./notifications";
+import { compactNoticeOf, newEvents, noticeOf, systemNotificationsSupported, type ActivityEvent, type ActivityEvents } from "./notifications";
 
 const scan = (seq: number, over: Partial<ActivityEvent> = {}): ActivityEvent =>
   ({ seq, at: 0, kind: "scan", status: "done", library_id: "L1", images: 10, added: 3, failed: 0, ...over }) as ActivityEvent;
@@ -72,5 +72,20 @@ describe("systemNotificationsSupported", () => {
     expect(systemNotificationsSupported({ isSecureContext: true, Notification })).toBe(true);
     expect(systemNotificationsSupported({ isSecureContext: false, Notification })).toBe(false);
     expect(systemNotificationsSupported({ isSecureContext: true })).toBe(false);
+  });
+});
+
+describe("compactNoticeOf", () => {
+  const made = { seq: 1, at: 0, kind: "generate", status: "done", batch_id: 1, name: "Garden", images: 2, failed: 0 } as ActivityEvent;
+
+  it("shortens a batch that went well, over Generate on a phone", () => {
+    expect(compactNoticeOf(made, "/generate", true)).toEqual({ body: "2 images", durationMs: 4000 });
+  });
+
+  it("leaves errors, other work, other pages and wide screens alone", () => {
+    expect(compactNoticeOf({ ...made, failed: 1 } as ActivityEvent, "/generate", true)).toBeNull();
+    expect(compactNoticeOf(scan(1), "/generate", true)).toBeNull();
+    expect(compactNoticeOf(made, "/libraries", true)).toBeNull();
+    expect(compactNoticeOf(made, "/generate", false)).toBeNull();
   });
 });
