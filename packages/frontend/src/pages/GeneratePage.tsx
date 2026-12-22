@@ -60,10 +60,10 @@ import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useToast } from "@/components/ui/Toasts";
 import { useUndoHistory } from "@/features/generate/hooks/useUndoHistory";
 import { useHotkeys } from "@/hooks/useHotkeys";
-import { undoKey } from "@/features/generate/lib/undoHistory";
+import { undoKey } from "@/lib/undoKey";
 import { dropFuture, emptyTimeline, pushStep, takeRedo, takeUndo, type Timeline, type UndoAction } from "@/features/generate/lib/undoTimeline";
 import { UndoActionContext } from "@/features/generate/lib/undoActions";
-import { isTextEntry } from "@/lib/dom";
+import { inDialog, isTextEntry } from "@/lib/dom";
 import { GENERATE } from "@/lib/shortcuts";
 
 const NO_STRINGS: string[] = [];
@@ -372,13 +372,12 @@ export default function GeneratePage() {
   // set below, once it's known whether Queue can run.
   const queueKey = useRef<() => void>(() => {});
   // A dialog over the page has the keys to itself.
-  const inDialog = (e: KeyboardEvent) => !!(e.target as Element | null)?.closest?.('[role="dialog"]');
   useHotkeys(
     [
       {
         ...GENERATE.queue,
         mods: "ctrl",
-        match: (e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !inDialog(e),
+        match: (e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !inDialog(e.target),
         run: (e) => {
           e.preventDefault();
           queueKey.current();
@@ -392,7 +391,7 @@ export default function GeneratePage() {
       ...GENERATE.undo,
       mods: "any",
       // Sliders and checkboxes have no undo of their own; text fields do.
-      match: (e) => undoKey(e) != null && !inDialog(e) && !isTextEntry(e.target),
+      match: (e) => undoKey(e) != null && !inDialog(e.target) && !isTextEntry(e.target),
       run: (e) => {
         e.preventDefault();
         step(undoKey(e) === "undo" ? "undo" : "redo");

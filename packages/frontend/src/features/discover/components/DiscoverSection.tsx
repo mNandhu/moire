@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { withBackgroundLocation } from "@/lib/backgroundLocation";
 import { stepsState } from "@/lib/stepList";
 import { contextState } from "@/lib/viewContext";
+import { ImageLink } from "@/features/images/components/ImageLink";
 import { imageHref, type FeedItem, type Filters } from "@/features/images/lib/imageFilter";
 import { STRIP_SIZE } from "@/features/discover/lib/queries";
 import { blurhashDataUrl } from "@/lib/blurhash";
@@ -185,9 +186,9 @@ export function ImageStrip({
   return (
     <div className={SHELF}>
       {items.map((img) => (
-        <Link key={img._id} to={imageHref(img._id, filters)} state={state} className={cn("group", tile)} aria-label={img.path}>
+        <ImageLink key={img._id} to={imageHref(img._id, filters)} state={state} className={cn("group", tile)} aria-label={img.path}>
           {img.thumb_url && <ShelfImage src={img.thumb_url} blurhash={img.blurhash} />}
-        </Link>
+        </ImageLink>
       ))}
     </div>
   );

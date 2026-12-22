@@ -55,6 +55,43 @@ async def test_set_quarantine_toggles_and_hides_from_feed(client, seed):
     assert "L1:a" not in [it["_id"] for it in feed.json()]
 
 
+async def test_a_write_says_what_it_replaced_and_holds_to_what_it_expects(client, seed):
+    seed("L1:a")
+    url = "/images/L1:a/score"
+    assert (await client.post(url, json={"score": 3})).json()["previous"] == 0
+    assert (await client.post(url, json={"score": 5})).json()["previous"] == 3
+    # Another value there by now: refused, and left as it is.
+    stale = await client.post(url, json={"score": 0, "expected": 3})
+    assert stale.status_code == 409
+    assert (await _row("L1:a")).score == 5
+    back = await client.post(url, json={"score": 3, "expected": 5})
+    assert back.json() == {"_id": "L1:a", "score": 3, "previous": 5}
+
+    url = "/images/L1:a/quarantine"
+    first = await client.post(url, json={"quarantined": True, "expected": False})
+    assert first.json()["previous"] is False
+    again = await client.post(url, json={"quarantined": True})
+    assert again.json()["previous"] is True
+    stale = await client.post(url, json={"quarantined": True, "expected": False})
+    assert stale.status_code == 409
+    gone = await client.post(
+        "/images/L1:ghost/quarantine", json={"quarantined": False, "expected": True}
+    )
+    assert gone.status_code == 404
+
+
+async def test_a_never_scored_image_expects_as_zero(client, seed):
+    seed("L1:a")
+    async with db.async_tx() as conn:
+        await conn.execute(sa.update(t.images).values(score=None, quarantined=None))
+    resp = await client.post("/images/L1:a/score", json={"score": 2, "expected": 0})
+    assert resp.json()["previous"] == 0
+    resp = await client.post(
+        "/images/L1:a/quarantine", json={"quarantined": True, "expected": False}
+    )
+    assert resp.json()["previous"] is False
+
+
 async def test_mutation_resolves_slash_variant(client, seed):
     # Stored with a backslash; request comes in with a forward slash.
     seed("L1:sub\\img.png")

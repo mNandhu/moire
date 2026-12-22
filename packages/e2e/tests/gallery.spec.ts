@@ -527,6 +527,77 @@ test("pointing at a tile and pressing 1-5 or X scores or quarantines it in place
   }
 });
 
+test("Ctrl+Z takes back the last scores and quarantines, a selection's in one press", async ({ page, request }) => {
+  await page.goto("/");
+  await expect(page.locator(tiles).nth(2)).toBeVisible();
+  const order = () =>
+    page.locator("[data-tile-id]").evaluateAll((els) =>
+      els
+        .sort((a, b) => Number(a.getAttribute("data-tile-index")) - Number(b.getAttribute("data-tile-index")))
+        .slice(0, 3)
+        .map((el) => el.getAttribute("data-tile-id")!),
+    );
+  const ids = await order();
+  const [a, b] = ids;
+  const name = (id: string) => id.split(/[\\/]/).pop()!;
+  const row = async (id: string) =>
+    (await (await request.get(`${API}/images/${encodeURIComponent(id)}`)).json()) as { score: number | null; quarantined: boolean };
+  const before = (await row(a)).score ?? 0;
+  const set = (id: string, what: string, data: object) =>
+    request.post(`${API}/images/${encodeURIComponent(id)}/${what}`, { data });
+  try {
+    await set(a, "score", { score: 2 });
+    await page.reload();
+    const tile = (id: string) => page.locator(`[data-tile-id="${id}"]`);
+    await tile(a).hover();
+    await page.keyboard.press("5");
+    await expect(tile(a).getByLabel("Score 5 of 5")).toBeVisible();
+    await tile(b).hover();
+    await page.keyboard.press("x");
+    await expect(tile(b)).toHaveCount(0);
+
+    // The search keeps its own Ctrl+Z.
+    const search = page.getByPlaceholder(/^Search tags/);
+    await search.click();
+    await page.keyboard.press("Control+z");
+    await expect(page.getByText(/^Undone/)).toHaveCount(0);
+    await search.press("Escape");
+    await search.blur();
+
+    await page.keyboard.press("Control+z");
+    await expect(page.getByText(`Undone: ${name(b)} out of quarantine`)).toBeVisible();
+    await expect.poll(order).toEqual(ids);
+    await page.keyboard.press("Control+z");
+    await expect(page.getByText(`Undone: ${name(a)} back to score 2`)).toBeVisible();
+    await expect(tile(a).getByLabel("Score 2 of 5")).toBeVisible();
+    await expect.poll(async () => (await row(a)).score).toBe(2);
+
+    // Changed elsewhere since: that stays.
+    await tile(a).hover();
+    await page.keyboard.press("4");
+    await expect.poll(async () => (await row(a)).score).toBe(4);
+    await set(a, "score", { score: 1 });
+    await page.keyboard.press("Control+z");
+    await expect(page.getByText(`Not undone: ${name(a)} changed since`)).toBeVisible();
+    expect((await row(a)).score).toBe(1);
+
+    // Two selected and quarantined together come back together.
+    await page.keyboard.press("s");
+    for (const id of [a, b]) await tile(id).getByRole("button", { name: "Select" }).click();
+    await page.getByRole("button", { name: "2 selected" }).click();
+    await page.getByRole("menuitem", { name: "Quarantine" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Quarantine" }).click();
+    await expect(page.getByText("Quarantined 2 images")).toBeVisible();
+    await expect(tile(a)).toHaveCount(0);
+    await page.keyboard.press("Control+z");
+    await expect(page.getByText("Undone: 2 images out of quarantine")).toBeVisible();
+    await expect.poll(order).toEqual(ids);
+  } finally {
+    await set(a, "score", { score: before });
+    for (const id of [a, b]) await set(id, "quarantine", { quarantined: false });
+  }
+});
+
 test("in the quarantined view, pointing at a tile and pressing X restores it", async ({ page, request }) => {
   const { _id } = await imageByPath(request, "filler_010");
   const flag = (q: boolean) =>

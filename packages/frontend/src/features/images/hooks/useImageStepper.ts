@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { useNavigateNow } from "@/hooks/useNavigateNow";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWalkFeed } from "./useImageFeed";
 import { imageHref, serializeFilters, type Filters } from "@/features/images/lib/imageFilter";
@@ -19,7 +20,13 @@ export const IMAGE_DOC_STALE_MS = 30_000;
 const MAX_HOLD_MS = 2000;
 
 // A page's own step list: one page, nothing more to fetch.
-const NO_PAGES = { hasNextPage: false, isFetchingNextPage: false, fetchNextPage: () => Promise.resolve() };
+const NO_PAGES = {
+  hasNextPage: false,
+  isFetchingNextPage: false,
+  isPending: false,
+  isError: false,
+  fetchNextPage: () => Promise.resolve(),
+};
 
 /**
  * ImageView's walk through the shared Image feed, or, opened from the grouped
@@ -37,12 +44,14 @@ export function useImageStepper(
   /** Folds the walk: batch-mates as one tile (see useFoldedBatches). */
   fold?: <T extends { _id: string }>(items: readonly T[]) => readonly T[],
 ) {
-  const navigate = useNavigate();
+  const navigate = useNavigateNow();
   const location = useLocation();
   const queryClient = useQueryClient();
   const [displayId, setDisplayId] = useState<string | undefined>(routeId);
   const id = displayId ?? routeId;
-  const [pending, setPending] = useState(false);
+  // Read off the two, not kept as state: set by an effect, it said "settled"
+  // for the first frame of a held step.
+  const pending = !!routeId && routeId !== id;
   // Start of the current divergence between route and display, so the hold
   // ceiling is measured from the first keypress rather than restarted by each
   // one; otherwise a held arrow key defers it forever.
@@ -85,7 +94,7 @@ export function useImageStepper(
       navigate(toImage(imgId), { replace: true, state: location.state }),
     [navigate, toImage, location.state],
   );
-  const goBack = useCloseImageView(filterQuery);
+  const { close: goBack, closing } = useCloseImageView(filterQuery);
 
   // A page's own list replaces the feed, which then stays idle: paging it
   // looking for an image that is not there would walk the whole library.
@@ -139,7 +148,6 @@ export function useImageStepper(
   useEffect(() => {
     if (!routeId || routeId === displayId) {
       holdStartRef.current = null;
-      setPending(false);
       return;
     }
     let cancelled = false;
@@ -147,14 +155,12 @@ export function useImageStepper(
       if (cancelled) return;
       holdStartRef.current = null;
       setDisplayId(routeId);
-      setPending(false);
     };
     // Nothing on screen yet (first mount / deep link): show it straight away.
     if (!displayId) {
       commit();
       return;
     }
-    setPending(true);
     // Never hold the old frame hostage. The deadline is anchored to when the
     // route first ran ahead of the display, so holding a key cannot push it
     // back indefinitely.
@@ -258,66 +264,89 @@ export function useImageStepper(
     feed.fetchNextPage,
   ]);
 
-  // The images arrow keys stepped to that the route has not reached yet. A
-  // key pressed before the view re-renders steps from the last of them, not
-  // from the place the route still shows (Right then Left must come back).
-  // The route landing anywhere else (a batch strip click) drops them.
-  const stepsRef = useRef<string[]>([]);
-  useEffect(() => {
-    const steps = stepsRef.current;
-    const at = routeId ? steps.indexOf(routeId) : -1;
-    stepsRef.current = at >= 0 ? steps.slice(at + 1) : [];
-  }, [routeId]);
-  const stepFrom = useCallback(() => {
-    const last = stepsRef.current[stepsRef.current.length - 1];
-    const at = last ? list.findIndex((x) => x._id === last) : -1;
-    return at >= 0 ? at : index;
-  }, [index, list]);
-  // A Right pressed on the last loaded image, waiting for the next page:
-  // the id it was pressed on. Any other step drops it.
-  const wantNextRef = useRef<string | null>(null);
-  const stepTo = useCallback(
+  // Arrows pressed where the list can't take them yet: past its loaded end,
+  // or before it holds the open image (its first page still loading, just
+  // into a batch). `by` steps from `from`, taken once the list can; `held` is
+  // what was asked of the image they lead to meanwhile (`onTarget`), each
+  // with the steps taken before it.
+  const waitRef = useRef<{ from: string; by: number; held: { by: number; run: (id: string) => void }[] } | null>(null);
+  const jumpTo = useCallback(
     (imgId: string) => {
-      wantNextRef.current = null;
-      stepsRef.current.push(imgId);
+      waitRef.current = null;
       navigateToImage(imgId);
     },
     [navigateToImage],
   );
 
-  const goPrev = useCallback(() => {
-    const at = stepFrom();
-    if (at > 0) stepTo(list[at - 1]._id);
-  }, [stepFrom, list, stepTo]);
-
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = feed;
-  const goNext = useCallback(() => {
-    const at = stepFrom();
-    if (at < 0) return;
-    if (at < list.length - 1) {
-      stepTo(list[at + 1]._id);
-      return;
+  const { hasNextPage, isFetchingNextPage, isPending, isError, fetchNextPage } = feed;
+  /** Take the waiting steps as far as the list goes: the image they reach, or
+   * null to stay. What the list can't answer yet keeps waiting, a read that
+   * failed only for a new press (`asked`), which tries it again. */
+  const takeWaiting = useCallback((asked: boolean): string | null => {
+    const w = waitRef.current;
+    if (!w) return null;
+    if (w.from !== routeId) {
+      // The view has gone elsewhere since.
+      waitRef.current = null;
+      return null;
     }
-    // At the end of the loaded pages: wait for the next one (the page-ahead
-    // effect has usually started it already), then advance; see below.
-    if (!hasNextPage) return;
-    wantNextRef.current = list[at]._id;
-    if (!isFetchingNextPage) void fetchNextPage();
-  }, [stepFrom, list, stepTo, hasNextPage, isFetchingNextPage, fetchNextPage]);
+    const more = (hasNextPage || isPending) && (asked || !isError || isFetchingNextPage);
+    if (index < 0) {
+      if (more) return null;
+      // Not in the list after all, or its read failed: the steps lead nowhere.
+      waitRef.current = null;
+      for (const h of w.held) h.run(w.from);
+      return null;
+    }
+    const clamp = (i: number) => Math.min(Math.max(i, 0), list.length - 1);
+    const known = (by: number) => index + by < list.length || !more;
+    const at = clamp(index + w.by);
+    for (const h of w.held) if (known(h.by)) h.run(list[clamp(index + h.by)]._id);
+    waitRef.current = known(w.by)
+      ? null
+      : {
+          from: list[at]._id,
+          by: index + w.by - at,
+          held: w.held.filter((h) => !known(h.by)).map((h) => ({ ...h, by: index + h.by - at })),
+        };
+    return at === index ? null : list[at]._id;
+  }, [routeId, index, list, hasNextPage, isPending, isError, isFetchingNextPage]);
 
-  // The page a waiting Right asked for has landed: take the step, unless the
-  // view has moved off that image since.
+  const step = useCallback(
+    (by: 1 | -1) => {
+      if (!routeId) return;
+      if (waitRef.current?.from === routeId) waitRef.current.by += by;
+      else waitRef.current = { from: routeId, by, held: [] };
+      const to = takeWaiting(true);
+      if (to) navigateToImage(to);
+      // Past the loaded end: the page-ahead effect has usually started the
+      // next page already.
+      if (waitRef.current && hasNextPage && !isFetchingNextPage) void fetchNextPage();
+    },
+    [routeId, takeWaiting, navigateToImage, hasNextPage, isFetchingNextPage, fetchNextPage],
+  );
+  const goPrev = useCallback(() => step(-1), [step]);
+  const goNext = useCallback(() => step(1), [step]);
+
+  /** Run `run` on the image the user has stepped to: the route's, or, with
+   * arrows still waiting on the list, the one they lead to, once known. */
+  const onTarget = useCallback(
+    (run: (id: string) => void) => {
+      if (!routeId) return;
+      const w = waitRef.current;
+      if (w?.from === routeId) w.held.push({ by: w.by, run });
+      else run(routeId);
+    },
+    [routeId],
+  );
+
+  // The list grew, or gave up: take what was waiting on it. Out of the
+  // effect, where the redraw at once that navigateToImage asks for can't
+  // happen.
   useEffect(() => {
-    const want = wantNextRef.current;
-    if (!want) return;
-    const at = stepFrom();
-    if (list[at]?._id !== want) {
-      wantNextRef.current = null;
-      return;
-    }
-    if (at < list.length - 1) stepTo(list[at + 1]._id);
-    else if (!hasNextPage) wantNextRef.current = null;
-  }, [list, stepFrom, stepTo, hasNextPage]);
+    const to = takeWaiting(false);
+    if (to) queueMicrotask(() => navigateToImage(to));
+  }, [takeWaiting, navigateToImage]);
 
   const hasMore = feed.hasNextPage;
   // The filmstrip pages the feed as it is scrubbed toward the loaded end.
@@ -325,5 +354,5 @@ export function useImageStepper(
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  return { id, shown, pending, index, list, fileUrl, goPrev, goNext, goBack, hasMore, jumpTo: stepTo, loadMore };
+  return { id, shown, pending, index, list, fileUrl, goPrev, goNext, onTarget, goBack, closing, hasMore, jumpTo, loadMore };
 }

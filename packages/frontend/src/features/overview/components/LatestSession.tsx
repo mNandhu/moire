@@ -5,6 +5,7 @@ import { Button, ButtonLink } from "@/components/ui/Button";
 import { withBackgroundLocation } from "@/lib/backgroundLocation";
 import { stepsState } from "@/lib/stepList";
 import { contextState } from "@/lib/viewContext";
+import { useOpenAtOnce } from "@/features/images/components/ImageLink";
 import { DEFAULT_FILTERS, imageHref, type FeedItem } from "@/features/images/lib/imageFilter";
 import { useCharacters } from "@/features/characters/lib/queries";
 import { characterHref, displayName } from "@/features/characters/lib/character";
@@ -18,14 +19,18 @@ import { useCharactersMade } from "@/features/overview/lib/queries";
  * `context` in the view. */
 export function useOpenIn(name: string, items: readonly FeedItem[] | undefined, context: string | undefined) {
   const location = useLocation();
-  return (img: FeedItem) => ({
-    to: imageHref(img._id, DEFAULT_FILTERS),
-    state: {
-      ...withBackgroundLocation(location),
-      ...stepsState({ name, items: [...(items ?? [])] }),
-      ...contextState(context),
-    },
-  });
+  const openAtOnce = useOpenAtOnce();
+  return (img: FeedItem) => {
+    const link = {
+      to: imageHref(img._id, DEFAULT_FILTERS),
+      state: {
+        ...withBackgroundLocation(location),
+        ...stepsState({ name, items: [...(items ?? [])] }),
+        ...contextState(context),
+      },
+    };
+    return { ...link, onClick: openAtOnce(link) };
+  };
 }
 
 /**

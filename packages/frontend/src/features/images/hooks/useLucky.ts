@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { useNavigateNow } from "@/hooks/useNavigateNow";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
@@ -37,7 +38,7 @@ export function useLucky(
   context?: string,
   { inView = false, current }: { inView?: boolean; current?: string } = {},
 ) {
-  const navigate = useNavigate();
+  const navigate = useNavigateNow();
   const location = useLocation();
   const { push } = useToast();
   const [busy, setBusy] = useState(false);

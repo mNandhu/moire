@@ -383,6 +383,13 @@ belongs in this file.
   mirror of `services/tags/image_tags.py`. Their feed-cache consequences live in
   `features/images/lib/feedCache.ts`, which patches *every* cached feed rather than one exact
   key, since an Image can be cached under several filters.
+- **Triage history**: the scores and quarantines made by hand in the gallery and
+  the image view, one list for both (`features/images/lib/triageHistory.ts`),
+  which Ctrl+Z takes back a step at a time (a bulk quarantine is one step).
+  Every such write goes through `recordTriage`. The write's answer says the
+  value it replaced (`previous`), and the undo writes that back only over the
+  value the step set (`expected`, else 409), so a newer change stays.
+  Generate's own reject keeps its own history.
 - **Load slot**: a thumbnail's permission to fetch. `features/images/hooks/useImageLoadSlot.ts`
   owns the global concurrency limit and the per-tile lifecycle (enqueue-once,
   token-matched release, unmount/stale-src guards). Leaked slots silently stop

@@ -678,9 +678,39 @@ async def set_rating(image_id: str, rating: str) -> tuple[str, str] | None:
     return resolved, rating
 
 
-async def set_score(image_id: str, score: int) -> str | None:
-    """Set the 0-5 quality score (caller validates the range)."""
-    return await _set_columns(image_id, score=score)
+class ChangedSince(Exception):
+    """The image no longer has the value the caller expected to replace."""
+
+
+async def _replace_column(
+    image_id: str, column: sa.Column, value: Any, expected: Any = None
+) -> tuple[str, Any] | None:
+    """Write one column (NULL reads as 0) and return ``(resolved _id, value it
+    had)``, or None if unknown. With ``expected``, only over that value:
+    raises ``ChangedSince`` when the image has another."""
+    async with async_tx() as conn:
+        resolved = await resolve_image_id(conn, image_id)
+        if resolved is None:
+            return None
+        row = t.images.c._id == resolved
+        now = sa.func.coalesce(column, 0)
+        previous = (await conn.execute(sa.select(now).where(row))).scalar_one()
+        update = sa.update(t.images).where(row).values({column: value})
+        if expected is not None:
+            # In the statement: the read above holds no lock on its own.
+            update = update.where(now == expected)
+        if (await conn.execute(update)).rowcount == 0:
+            raise ChangedSince(image_id)
+        return resolved, previous
+
+
+async def set_score(
+    image_id: str, score: int, expected: int | None = None
+) -> tuple[str, int] | None:
+    """Set the 0-5 quality score (caller validates the range). Returns and
+    raises as ``_replace_column``."""
+    res = await _replace_column(image_id, t.images.c.score, score, expected)
+    return res and (res[0], int(res[1]))
 
 
 async def set_viewed(image_id: str) -> str | None:
@@ -688,13 +718,17 @@ async def set_viewed(image_id: str) -> str | None:
     return await _set_columns(image_id, last_viewed_at=time.time())
 
 
-async def set_quarantine(image_id: str, quarantined: bool) -> str | None:
+async def set_quarantine(
+    image_id: str, quarantined: bool, expected: bool | None = None
+) -> tuple[str, bool] | None:
     """Toggle the DB-only quarantine flag (hides from the default feed and
-    from the Tags page, whose counts and covers then change)."""
-    resolved = await _set_columns(image_id, quarantined=quarantined)
-    if resolved is not None:
-        _dirty_tag_index()
-    return resolved
+    from the Tags page, whose counts and covers then change). Returns and
+    raises as ``_replace_column``."""
+    res = await _replace_column(image_id, t.images.c.quarantined, quarantined, expected)
+    if res is None:
+        return None
+    _dirty_tag_index()
+    return res[0], bool(res[1])
 
 
 async def clear_ai_all() -> tuple[int, int]:

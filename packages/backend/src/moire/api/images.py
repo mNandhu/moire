@@ -28,12 +28,16 @@ class RatingPatch(BaseModel):
     rating: str
 
 
+# `expected`: write only over this value, else 409 (an undo must not replace
+# a newer one).
 class ScorePatch(BaseModel):
     score: int
+    expected: int | None = None
 
 
 class QuarantinePatch(BaseModel):
     quarantined: bool
+    expected: bool | None = None
 
 
 class PurgeBody(BaseModel):
@@ -337,10 +341,14 @@ async def set_image_score(image_id: str, body: ScorePatch):
     """Set the 0-5 quality score (distinct from the content-safety `rating`)."""
     if not (0 <= body.score <= 5):
         raise HTTPException(status_code=422, detail="score must be 0-5")
-    rid = await image_tags.set_score(image_id, body.score)
-    if rid is None:
+    try:
+        res = await image_tags.set_score(image_id, body.score, body.expected)
+    except image_tags.ChangedSince:
+        raise HTTPException(status_code=409, detail="The score has changed since")
+    if res is None:
         raise HTTPException(status_code=404, detail="Image not found")
-    return {"_id": rid, "score": body.score}
+    rid, previous = res
+    return {"_id": rid, "score": body.score, "previous": previous}
 
 
 @router.post("/{image_id:path}/viewed", status_code=204)
@@ -357,10 +365,14 @@ async def mark_image_viewed(image_id: str):
 @router.post("/{image_id:path}/quarantine")
 async def set_image_quarantine(image_id: str, body: QuarantinePatch):
     """Toggle the DB-only quarantine flag (hides from default feed; no disk I/O)."""
-    rid = await image_tags.set_quarantine(image_id, bool(body.quarantined))
-    if rid is None:
+    try:
+        res = await image_tags.set_quarantine(image_id, body.quarantined, body.expected)
+    except image_tags.ChangedSince:
+        raise HTTPException(status_code=409, detail="Quarantine has changed since")
+    if res is None:
         raise HTTPException(status_code=404, detail="Image not found")
-    return {"_id": rid, "quarantined": bool(body.quarantined)}
+    rid, previous = res
+    return {"_id": rid, "quarantined": body.quarantined, "previous": previous}
 
 
 @router.post("/{image_id:path}/purge")

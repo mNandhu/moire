@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useNavigateNow } from "@/hooks/useNavigateNow";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import { Box, FolderOpen, History, Image as ImageIcon, Layers, Puzzle, Search, Tags, Wand2 } from "lucide-react";
@@ -84,6 +85,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
 
 function SearchBody({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
+  const navigateNow = useNavigateNow();
   const [query, setQuery] = useState("");
   // The highlighted row by key, so a list that loads or refreshes under it
   // (a running batch polls) doesn't move the highlight to another row.
@@ -145,7 +147,8 @@ function SearchBody({ onClose }: { onClose: () => void }) {
   const go = (item: SearchItem | undefined) => {
     if (!item) return;
     onClose();
-    navigate(item.href);
+    // An image is up before the next key, which is meant for it.
+    (item.href.startsWith("/image/") ? navigateNow : navigate)(item.href);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {

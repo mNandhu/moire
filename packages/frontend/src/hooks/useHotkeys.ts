@@ -8,7 +8,7 @@ import { useOverlayOpen } from "@/lib/backgroundLocation";
  * own `match`; the first matching binding wins.
  *
  * Guards, applied before any binding runs:
- *  - `enabled` false: nothing is listening;
+ *  - `enabled` false: nothing is listening; `paused()` true: not just now;
  *  - an image opened over this page (OverlayOpenContext) owns the keys, unless
  *    `overlay: "ignore"` (ImageView itself, which IS that overlay);
  *  - a text field has focus, unless `fields: true`;
@@ -35,6 +35,8 @@ export type HotkeyOptions = {
   overlay?: "bail" | "ignore";
   fields?: boolean;
   skipHandled?: boolean;
+  /** Asked at the keypress, for what no render has caught up with yet. */
+  paused?: () => boolean;
   /** Listen in the capture phase on `document` (ahead of a dialog's key trap). */
   capture?: boolean;
 };
@@ -47,10 +49,12 @@ function modsAllow(e: KeyboardEvent, mods: Hotkey["mods"] = "none"): boolean {
 }
 
 export function useHotkeys(bindings: Hotkey[], options: HotkeyOptions = {}) {
-  const { enabled = true, overlay = "bail", fields = false, skipHandled = false, capture = false } = options;
+  const { enabled = true, overlay = "bail", fields = false, skipHandled = false, capture = false, paused } = options;
   const overlayOpen = useOverlayOpen();
   const ref = useRef(bindings);
   ref.current = bindings;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
 
   const blocked = overlay === "bail" && overlayOpen;
   useLayoutEffect(() => {
@@ -58,6 +62,7 @@ export function useHotkeys(bindings: Hotkey[], options: HotkeyOptions = {}) {
     const target: Document | Window = capture ? document : window;
     const onKey = (ev: Event) => {
       const e = ev as KeyboardEvent;
+      if (pausedRef.current?.()) return;
       if (skipHandled && e.defaultPrevented) return;
       if (!fields && isFormField(e.target)) return;
       for (const b of ref.current) {

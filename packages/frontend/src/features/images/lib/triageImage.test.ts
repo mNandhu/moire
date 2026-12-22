@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { feedItem, imageDetail } from "@/test/images";
 import { fetchImage } from "./imageApi";
 import { setScore } from "./imageMutations";
-import { pressedScore, pressScore } from "./scoreImage";
+import { pressedScore, pressScore } from "./triageImage";
 
-vi.mock("./imageMutations", () => ({ setScore: vi.fn() }));
+vi.mock("./imageMutations", () => ({ setScore: vi.fn(), setQuarantine: vi.fn() }));
 vi.mock("./imageApi", async (orig) => ({ ...(await orig<object>()), fetchImage: vi.fn() }));
 
 const KEY = ["images", 60, {}];
@@ -22,7 +22,7 @@ const scoreOf = (qc: QueryClient, id = "a") =>
 function heldWrites() {
   const calls: { score: number; ok: () => void; fail: () => void }[] = [];
   vi.mocked(setScore).mockImplementation(
-    (_id, score) => new Promise((ok, no) => calls.push({ score, ok: () => ok(null), fail: () => no(new Error("down")) })),
+    (_id, score) => new Promise((ok, no) => calls.push({ score, ok: () => ok({ previous: 0 }), fail: () => no(new Error("down")) })),
   );
   return calls;
 }

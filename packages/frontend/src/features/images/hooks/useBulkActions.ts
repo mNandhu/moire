@@ -4,9 +4,11 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toasts";
 import { postAiTag } from "@/features/ai/lib/ai";
 import { ApiError, errorText } from "@/lib/api";
-import { runBulk } from "@/features/images/lib/bulk";
+import { runBulk, type BulkResult } from "@/features/images/lib/bulk";
 import { IMAGE_DOC_PREFIX, invalidateFeeds, removeImagesFromFeeds } from "@/features/images/lib/feedCache";
-import { setQuarantine as apiSetQuarantine, bulkManualTags } from "@/features/images/lib/imageMutations";
+import { bulkManualTags } from "@/features/images/lib/imageMutations";
+import { recordTriage, type TriageChange } from "@/features/images/lib/triageHistory";
+import { sendTriage } from "@/features/images/lib/triageImage";
 
 /**
  * The gallery's actions on a selection: quarantine/restore, AI tagging and
@@ -22,6 +24,19 @@ export function useBulkActions({
   const { push } = useToast();
   const confirm = useConfirm();
   const queryClient = useQueryClient();
+
+  // ImageView reads the full doc from its own cache entry; one pass over the
+  // cache, not one per selected image.
+  const dropDocs = useCallback(
+    (ids: string[]) => {
+      const picked = new Set(ids);
+      void queryClient.invalidateQueries({
+        queryKey: IMAGE_DOC_PREFIX,
+        predicate: (q) => q.queryKey.length === 2 && picked.has(q.queryKey[1] as string),
+      });
+    },
+    [queryClient],
+  );
 
   // These still go through runBulk rather than Promise.all: a thousand selected
   // images used to mean a thousand simultaneous requests at a single-writer
@@ -44,7 +59,16 @@ export function useBulkActions({
       // cached feeds and the grid updates without a refresh, the way
       // single-image triage does.
       removeImagesFromFeeds(queryClient, ids);
-      const res = await runBulk(ids, (id) => apiSetQuarantine(id, next));
+      // One step of Ctrl+Z, of the images it changed.
+      let res: BulkResult = { ok: [], failed: [] };
+      await recordTriage(queryClient, "quarantine", async () => {
+        const changes: TriageChange[] = [];
+        res = await runBulk(ids, async (id) => {
+          changes.push(await sendTriage(queryClient, "quarantine", id, Number(next)));
+        });
+        return changes;
+      });
+      dropDocs(ids);
       invalidateFeeds(queryClient);
 
       if (res.failed.length) {
@@ -60,7 +84,7 @@ export function useBulkActions({
         "success",
       );
     },
-    [queryClient, setSelectionMode, push, confirm],
+    [queryClient, setSelectionMode, push, confirm, dropDocs],
   );
 
   const runBulkTag = useCallback(
@@ -91,13 +115,7 @@ export function useBulkActions({
       const ids = Array.from(selection);
       const refresh = () => {
         invalidateFeeds(queryClient);
-        // ImageView reads the full doc from its own cache entry; one pass
-        // over the cache, not one per selected image.
-        const picked = new Set(ids);
-        void queryClient.invalidateQueries({
-          queryKey: IMAGE_DOC_PREFIX,
-          predicate: (q) => q.queryKey.length === 2 && picked.has(q.queryKey[1] as string),
-        });
+        dropDocs(ids);
       };
       try {
         const res = await bulkManualTags(ids, edit);
@@ -115,7 +133,7 @@ export function useBulkActions({
         return false;
       }
     },
-    [selection, queryClient, push],
+    [selection, queryClient, push, dropDocs],
   );
 
   return { runBulkQuarantine, runBulkTag, runBulkManualTags, bulkTagOpen, setBulkTagOpen };

@@ -9,6 +9,10 @@ import { feedItem } from "@/test/images";
 import { IMAGE_GROUPS_PREFIX } from "@/features/images/lib/imageApi";
 import { useImageFeed, useImageGroups } from "./useImageFeed";
 import { useTriage } from "./useTriage";
+import { useTriageUndo } from "./useTriageUndo";
+import { useHotkeys } from "@/hooks/useHotkeys";
+import { invalidateFeeds } from "@/features/images/lib/feedCache";
+import { useQueryClient } from "@tanstack/react-query";
 
 const FLAT: Filters = { ...DEFAULT_FILTERS };
 const GROUPED: Filters = { ...DEFAULT_FILTERS, group: true };
@@ -17,12 +21,15 @@ const GROUPED: Filters = { ...DEFAULT_FILTERS, group: true };
 let rows: FeedItem[];
 let failWrites: boolean;
 let writes: string[];
+/** Holds every write until it resolves. */
+let writeGate: Promise<void> | null;
 const G = (d: FeedItem) => (d._id === "z" ? null : "g1");
 
 beforeEach(() => {
   rows = ["a", "b", "c", "z"].map((id) => feedItem({ _id: id, path: `out/${id}.png` }));
   failWrites = false;
   writes = [];
+  writeGate = null;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -30,10 +37,17 @@ beforeEach(() => {
       const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
       if (init?.method === "POST") {
         const [, id, what] = url.pathname.match(/images\/([^/]+)\/(\w+)$/)!;
-        writes.push(`${what} ${id} ${init.body as string}`);
+        const { expected, ...body } = JSON.parse(init.body as string);
+        writes.push(`${what} ${id} ${JSON.stringify(body)}`);
+        if (writeGate) await writeGate;
         if (failWrites) return new Response(JSON.stringify({ detail: "down" }), { status: 500 });
-        rows = rows.map((r) => (r._id === id ? { ...r, ...JSON.parse(init.body as string) } : r));
-        return json({});
+        const [field] = Object.keys(body) as ("score" | "quarantined")[];
+        const previous = rows.find((r) => r._id === id)![field] ?? (field === "score" ? 0 : false);
+        if (expected !== undefined && expected !== previous) {
+          return new Response(JSON.stringify({ detail: "changed" }), { status: 409 });
+        }
+        rows = rows.map((r) => (r._id === id ? { ...r, ...body } : r));
+        return json({ previous });
       }
       const quarantined = url.searchParams.get("quarantined") === "1";
       const shown = rows.filter((r) => !!r.quarantined === quarantined);
@@ -72,8 +86,16 @@ function Grid({ filters }: { filters: Filters }) {
     openTile: opened,
     peekQuery: serializeFiltersForPeek(filters),
   });
+  const qc = useQueryClient();
+  const undo = useTriageUndo(() => invalidateFeeds(qc));
+  useHotkeys([{ ...undo }], { fields: true });
   return (
     <div ref={root}>
+      <input aria-label="search" />
+      <input type="checkbox" aria-label="box" />
+      <div role="dialog">
+        <button>in a dialog</button>
+      </div>
       {items.map((item, i) => (
         <ThumbnailTile
           key={item.group_id ?? item._id}
@@ -245,4 +267,150 @@ it("X in the flat feed has a grouped view cached for the same filters read again
     expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
   }
   expect(writes.map((w) => w.split(" ")[1])).toEqual(["a", "b"]);
+});
+
+const ctrlZ = (init: KeyboardEventInit = {}) => press("z", { ctrlKey: true, ...init });
+const row = (id: string) => rows.find((r) => r._id === id)!;
+
+describe("Ctrl+Z", () => {
+  it("takes back scores and quarantines one by one, newest first, each to what was there", async () => {
+    rows[1] = { ...rows[1], score: 2 };
+    const { point, shown, tiles } = await show(FLAT);
+    point(1);
+    await press("4");
+    await press("4"); // its own score: cleared
+    await press("x");
+    expect(shown()).toEqual(["a", "c", "z"]);
+    point(0);
+    await press("5");
+
+    await ctrlZ();
+    expect(row("a").score).toBe(0);
+    expect(screen.getByText("Undone: a back to no score")).toBeInTheDocument();
+    await ctrlZ();
+    // Back in its place, not at an end.
+    await waitFor(() => expect(shown()).toEqual(["a", "b", "c", "z"]));
+    expect(screen.getByText("Undone: b out of quarantine")).toBeInTheDocument();
+    await ctrlZ();
+    expect(row("b").score).toBe(4);
+    await ctrlZ();
+    expect(row("b")).toMatchObject({ score: 2, quarantined: false });
+    expect(screen.getByText("Undone: b back to score 2")).toBeInTheDocument();
+    expect(tiles()[1].querySelector('[aria-label="Score 2 of 5"]')).not.toBeNull();
+    // Nothing left.
+    const sent = writes.length;
+    await ctrlZ();
+    expect(writes).toHaveLength(sent);
+  });
+
+  it("goes back to the server's score, not the one an old tile showed", async () => {
+    const { point } = await show(FLAT);
+    rows[0] = { ...rows[0], score: 3 };
+    point(0);
+    await press("5");
+    await ctrlZ();
+    expect(row("a").score).toBe(3);
+  });
+
+  it("leaves a value changed since by other means, and says so", async () => {
+    const { point, tiles } = await show(FLAT);
+    point(0);
+    await press("5");
+    rows[0] = { ...rows[0], score: 1 };
+    await ctrlZ();
+    expect(row("a").score).toBe(1);
+    expect(screen.getByText("Not undone: a changed since")).toBeInTheDocument();
+    await waitFor(() => expect(tiles()[0].querySelector('[aria-label="Score 1 of 5"]')).not.toBeNull());
+  });
+
+  it("pressed before the write lands waits for it, each press its own step", async () => {
+    const { point } = await show(FLAT);
+    let open = () => {};
+    writeGate = new Promise((ok) => (open = ok));
+    point(0);
+    await press("2");
+    point(1);
+    await press("3");
+    await ctrlZ();
+    await ctrlZ();
+    writeGate = null;
+    open();
+    await waitFor(() => expect(writes).toHaveLength(4));
+    await waitFor(() => expect([row("a").score, row("b").score]).toEqual([0, 0]));
+  });
+
+  it("passes over a change that failed, and keeps a step it could not write", async () => {
+    const { point } = await show(FLAT);
+    point(0);
+    await press("2");
+    failWrites = true;
+    point(1);
+    await press("3");
+    await ctrlZ(); // a's, and it fails
+    expect(row("a").score).toBe(2);
+    failWrites = false;
+    await ctrlZ();
+    expect(row("a").score).toBe(0);
+    expect(row("b").score ?? 0).toBe(0);
+  });
+
+  it("puts a batch's image back on its tile, and one restored back in quarantine", async () => {
+    const { point, shown } = await show(GROUPED);
+    point(0);
+    await press("x");
+    expect(shown()).toEqual(["b", "z"]);
+    await ctrlZ();
+    await waitFor(() => expect(shown()).toEqual(["a", "z"]));
+    expect(batchMark(3)).not.toBeNull();
+  });
+
+  it("in the quarantined view sends a restored image back", async () => {
+    rows = rows.map((r) => ({ ...r, quarantined: true }));
+    const { point, shown } = await show({ ...FLAT, quarantined: true });
+    point(2);
+    await press("x");
+    await ctrlZ();
+    await waitFor(() => expect(shown()).toEqual(["a", "b", "c", "z"]));
+    expect(screen.getByText("Undone: c back in quarantine")).toBeInTheDocument();
+  });
+
+  it("is a text field's own, a dialog's, and once per press", async () => {
+    const { point } = await show(FLAT);
+    point(0);
+    await press("2");
+    await press("3");
+    const from = async (el: Element, init: KeyboardEventInit = {}) => {
+      let free = true;
+      await act(async () => {
+        free = fireEvent.keyDown(el, { key: "z", ctrlKey: true, ...init });
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      return free;
+    };
+    expect(await from(screen.getByLabelText("search"))).toBe(true);
+    expect(await from(screen.getByText("in a dialog"))).toBe(true);
+    expect(await from(document.body, { shiftKey: true })).toBe(true);
+    await from(document.body, { repeat: true });
+    expect(row("a").score).toBe(3);
+    expect(await from(screen.getByLabelText("box"))).toBe(false);
+    expect(row("a").score).toBe(2);
+  });
+});
+
+it("X pressed while an undo's read of the feed is under way still takes the image out", async () => {
+  const { qc, point, shown } = await show(FLAT);
+  point(0);
+  await press("x");
+  expect(shown()).toEqual(["b", "c", "z"]);
+  await act(async () => {
+    const stale = rows.filter((r) => !r.quarantined);
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+      return new Response(JSON.stringify(stale), { status: 200 });
+    });
+    void qc.refetchQueries({ queryKey: ["images"] });
+  });
+  await press("x");
+  await act(() => new Promise((r) => setTimeout(r, 80)));
+  expect(shown()).toEqual(["c", "z"]);
 });

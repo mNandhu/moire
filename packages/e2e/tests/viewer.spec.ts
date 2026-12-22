@@ -146,6 +146,49 @@ test("arrow keys pressed back to back each take a step", async ({ page, request 
   await expect.poll(() => page.url()).toContain(viewerUrl(twoOn));
 });
 
+test("a key pressed right after a step goes to the image stepped to", async ({ page, request }) => {
+  const { _id } = await imageByPath(request, "furina/furina_41.png");
+  const { _id: next } = await imageByPath(request, "furina/furina_63.png");
+  const { _id: twoOn } = await imageByPath(request, "shinobu/shinobu_23.png");
+  const scores = () => Promise.all([_id, next, twoOn].map(async (id) => (await imageById(request, id)).score ?? 0));
+  const before = await scores();
+  const set = (id: string, score: number) => request.post(`${API}/images/${encodeURIComponent(id)}/score`, { data: { score } });
+  for (const id of [_id, next, twoOn]) await set(id, 0);
+  // In one task, so nothing can redraw between them.
+  const keys = (...names: string[]) =>
+    page.evaluate((ks) => {
+      for (const key of ks) document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    }, names);
+  try {
+    await page.goto(viewerUrl(_id));
+    await expect(page.getByText("furina_41.png", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Next" })).toBeEnabled();
+    await keys("ArrowRight", "3", "ArrowRight", "4", "ArrowLeft");
+    await expect.poll(scores).toEqual([0, 3, 4]);
+    await expect(page.getByText("furina_63.png", { exact: true })).toBeVisible();
+
+    // Ctrl+Z here too, one step per press.
+    await page.keyboard.press("Control+z");
+    await expect(page.getByText("Undone: shinobu_23.png back to no score")).toBeVisible();
+    await page.keyboard.press("Control+z");
+    await expect.poll(scores).toEqual([0, 0, 0]);
+
+    // Also while the next image is still loading and the one before on screen.
+    await page.route(`**/images/${encodeURIComponent(next)}/file*`, async (route) => {
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.continue();
+    });
+    await page.goto(viewerUrl(_id));
+    await expect(page.getByText("furina_41.png", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Next" })).toBeEnabled();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("5");
+    await expect.poll(scores).toEqual([0, 5, 0]);
+  } finally {
+    for (const [i, id] of [_id, next, twoOn].entries()) await set(id, before[i]);
+  }
+});
+
 test("arrow keys step through the feed, also past a quarantined image", async ({ page, request }) => {
   const { _id } = await imageByPath(request, "furina/furina_63.png");
   const { _id: first } = await imageByPath(request, "furina/furina_41.png");

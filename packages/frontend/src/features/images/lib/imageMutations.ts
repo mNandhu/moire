@@ -20,15 +20,15 @@ export async function setRating(id: string, rating: string): Promise<string> {
   return res?.rating ?? rating;
 }
 
-export function setScore(id: string, score: number): Promise<unknown> {
-  return post(imageUrl(id, "score"), { score });
+/** Resolves with the score it had. `expected`: only if it still has that
+ * score, else refused with a 409 (so an undo can't overwrite a newer one). */
+export function setScore(id: string, score: number, expected?: number): Promise<{ previous: number }> {
+  return post(imageUrl(id, "score"), { score, expected });
 }
 
-export function setQuarantine(
-  id: string,
-  quarantined: boolean,
-): Promise<unknown> {
-  return post(imageUrl(id, "quarantine"), { quarantined });
+/** Resolves with whether it was quarantined; `expected` as for `setScore`. */
+export function setQuarantine(id: string, quarantined: boolean, expected?: boolean): Promise<{ previous: boolean }> {
+  return post(imageUrl(id, "quarantine"), { quarantined, expected });
 }
 
 // --- Tags ---------------------------------------------------------------------

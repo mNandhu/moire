@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { useNavigateNow } from "@/hooks/useNavigateNow";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWalkFeed } from "./useImageFeed";
 import { IMAGE_DOC_STALE_MS } from "./useImageStepper";
@@ -153,7 +154,7 @@ export function useBatchRows({
   folded: ReturnType<typeof useFoldedBatches>;
 }) {
   const location = useLocation();
-  const navigate = useNavigate();
+  const navigate = useNavigateNow();
   const queryClient = useQueryClient();
   const { fold, learn, gathered, batchFrom, placement, grouped } = folded;
   const inFeed = placement === "feed";
@@ -307,20 +308,27 @@ export function useBatchRows({
     if (pending || doc?._id !== routeId || (batchOf && !members)) return;
     setWish(null);
     if (!hasBatch || wish.down === inTheBatch) return;
-    if (wish.down) enter(routeId);
-    else leave();
+    // Out of the effect, where the redraw at once can't happen.
+    queueMicrotask(() => (wish.down ? enter(routeId) : leave()));
   }, [wish, routeId, pending, doc?._id, batchOf, members, hasBatch, inTheBatch, enter, leave]);
-  // Queues the move (it may land once the image on screen and its batch are
-  // read); true when it surely goes somewhere, so the key is taken.
+  // Moves at once, so the next key is the new row's, or queues it until the
+  // image on screen and its batch are read; true when it surely goes
+  // somewhere, so the key is taken.
   const settled = !pending && doc?._id === routeId && !(batchOf && !members);
   const move = useCallback(
     (down: boolean): boolean => {
       if (!routeId) return false;
       if (down ? inFeed || inTheBatch : !inTheBatch || !batchFrom) return false;
-      setWish({ down, at: routeId });
-      return !down || (settled && hasBatch);
+      if (!settled) {
+        setWish({ down, at: routeId });
+        return !down;
+      }
+      if (!hasBatch) return !down;
+      if (down) enter(routeId);
+      else leave();
+      return true;
     },
-    [routeId, inFeed, inTheBatch, settled, hasBatch, batchFrom],
+    [routeId, inFeed, inTheBatch, settled, hasBatch, batchFrom, enter, leave],
   );
 
   return { feedRow, batchRow, inTheBatch, batchKey: batchQuery, batchScope, move };

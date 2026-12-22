@@ -190,6 +190,17 @@ export function cachedTile(qc: QueryClient, id: string): FeedItem | undefined {
   return undefined;
 }
 
+/** Whether a feed or grouped view on screen (or under the image view) lists
+ * the image. */
+export const listedInFeeds = (qc: QueryClient, id: string): boolean =>
+  feedAndGroupQueries(qc).some(
+    (q) => q.isActive() && (q.state.data as FeedData | undefined)?.pages.some((p) => hasImage(p.items, id)),
+  );
+
+/** Whether a feed or grouped view is being read. */
+export const feedsReading = (qc: QueryClient): boolean =>
+  feedAndGroupQueries(qc).some((q) => q.state.fetchStatus === "fetching");
+
 /** Set fields on the tiles and on the doc; with `onlyWhile`, only a field that
  * still holds that value (so a refetch that landed meanwhile is kept). */
 function setFields(
