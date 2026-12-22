@@ -45,14 +45,14 @@ export function ModelSwitch({ className, disabled }: { className?: string; disab
   return (
     <div className={cn("flex min-w-0 items-center gap-2", className)}>
       <div className="min-w-0">
-        <Picker aria-label="Provider" value={active?.id ?? ""} side="up" disabled={off}
+        <Picker aria-label="Provider" current={active?.name ?? "none"} value={active?.id ?? ""} side="up" disabled={off}
           options={saved.map((p) => ({ value: p.id, label: p.name, hint: p.model || DEFAULT }))}
           onChange={(id) => id !== data.in_use && use(id)}
           trigger={({ open }) => <Trigger text={active?.name ?? "No provider"} open={open} dim />} />
       </div>
       {active && (
         <div className="min-w-0" onPointerEnter={() => setWanted(true)} onFocus={() => setWanted(true)}>
-          <Picker aria-label="Model" value={model} side="up" disabled={off}
+          <Picker aria-label="Model" current={model || DEFAULT} value={model} side="up" disabled={off}
             placeholder={models.isFetching ? "Loading models…" : undefined}
             options={modelOptions} searchable={modelOptions.length > 8}
             footer={models.error ? <p className="px-3 py-2 text-xs text-muted">Couldn't list models</p> : undefined}

@@ -2,6 +2,7 @@ import { ConversationReply } from "./ConversationReply";
 import { VERDICT_SETTLE } from "../hooks/useAutoReview";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
 import { ToastProvider } from "@/components/ui/Toasts";
 import { MemoryRouter } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -38,7 +39,7 @@ function Harness({ start = DEFAULT_FORM, edit }: { start?: typeof DEFAULT_FORM; 
     board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
     blocked={null} queuePending={false} enqueue={enqueue} autoName="Demo" defaultPerRequest={1} />;
 }
-function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void) {
+function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void, confirms = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["llm", "status"], { configured: true, ok: true, vision, model: "Test" });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -56,7 +57,7 @@ function mount(answer?: (url: string, body: { text?: string }, init?: RequestIni
     return Response.json([]);
   });
   vi.stubGlobal("fetch", fetch);
-  render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider><Harness start={start} edit={edit} /></ToastProvider></QueryClientProvider></MemoryRouter>);
+  render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider>{confirms ? <ConfirmProvider><Harness start={start} edit={edit} /></ConfirmProvider> : <Harness start={start} edit={edit} />}</ToastProvider></QueryClientProvider></MemoryRouter>);
   return fetch;
 }
 
@@ -1018,6 +1019,21 @@ it("holds back only the changes the draft no longer fits, and doesn't tell the m
   expect(conversation).not.toContain("turned down");
 });
 
+it("takes one of two characters for the last free slot, and records only that one", async () => {
+  const cast = Array.from({ length: 7 }, (_, i) => `c${i}`);
+  mount(url => url.endsWith("/edit") ? { variants: [{ reply: "Two more.", changes: [], characters: [...cast, "jean", "lisa"] }] } : undefined,
+    false, { ...DEFAULT_FORM, prompt: "sky", characters: cast });
+  sendAs("add two");
+  await screen.findByText("Two more.");
+  expect(screen.getByRole("button", { name: /jean/i })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /lisa/i })).toBeDisabled();
+  fireEvent.click(screen.getByText("Apply changes"));
+  act(() => { window.dispatchEvent(new Event("pagehide")); });
+  const [t] = readThreads(DEFAULT_FORM);
+  expect(t.draft.characters).toEqual([...cast, "jean"]);
+  expect(t.turns[0].changes?.map(c => c.after)).toEqual(["jean"]);
+});
+
 it("calls a proposal out of date once none of it fits", async () => {
   let setDraft!: SetDraft;
   mount(undefined, false, { ...DEFAULT_FORM, prompt: "sky" }, set => { setDraft = set; });
@@ -1153,3 +1169,103 @@ it("offers the recipe another device left, and what to do with a conversation de
   fireEvent.click(screen.getByRole("button", { name: "Delete here" }));
   await waitFor(() => expect(screen.getByText("Said 1")).toBeInTheDocument());
 }, 20_000);
+
+it.each([true, false])("settles the proposal a message was sent over, not one another device opened since (answer proposing: %s)", async proposing => {
+  const server = conversationServer();
+  const key = `shared-key-${proposing}`;
+  const at = `/api/v1/llm/conversations/${key}`;
+  const post = (parts: object) => server.handle(at, { method: "POST", body: JSON.stringify({ rev: server.rows.get(key)!.rev, last: 1, by: "other", parts }) });
+  localStorage.setItem(storageKey, JSON.stringify([{ id: 1, key, name: "Shared", draft: { ...DEFAULT_FORM, prompt: "sky" }, text: "", locks: [], turns: [] }]));
+  let second: ReturnType<typeof held> | undefined;
+  mount((url, body, init) => server.handle(url, init) ?? (!url.endsWith("/edit") ? undefined
+    : /denser/.test(body.text ?? "") ? (second = held(init)).reply
+    : said("Rain could suit it.", [{ before: "", after: "rain" }])), false, { ...DEFAULT_FORM, prompt: "sky" });
+  sendAs("what about weather");
+  await screen.findByText("Apply changes");
+  await waitFor(() => expect([...server.rows.get(key)!.parts.keys()].some(k => k.startsWith("turn:"))).toBe(true), { timeout: 4000 });
+  const parts = server.rows.get(key)!.parts;
+  const [id, first] = [...parts].find(([k]) => k.startsWith("turn:"))!;
+  const { open, ...turn } = first.data as { open: { options: object[] }; order: number };
+  sendAs("make it denser");
+  await waitFor(() => expect(second).toBeDefined());
+  post({
+    [id]: { ...turn, reply: "Rain could suit it.", changes: [{ field: "Prompt", before: "", after: "rain" }], recipe: true },
+    "turn:777": { order: turn.order + 1, message: "snow then", reply: "", open: { ...open, options: [{ ...open.options[0], reply: "Snow it is.", changes: [{ field: "Prompt", before: "", after: "snow" }] }] } },
+  });
+  await screen.findByText("snow then", {}, { timeout: 7000 });
+  await act(async () => { second!.release(said("Fog, then.", proposing ? [{ before: "", after: "fog" }] : [])); });
+  await screen.findByText("Fog, then.");
+  act(() => { window.dispatchEvent(new Event("pagehide")); });
+  const [t] = readThreads(DEFAULT_FORM);
+  expect(t.turns[0]).toMatchObject({ message: "what about weather", recipe: true });
+  expect(t.turns[0].dismissed ?? t.turns[0].revised).toBeUndefined();
+  const snow = t.turns.find(x => x.message === "snow then")!;
+  expect(snow.changes).toBeUndefined();
+  const waiting = proposing ? snow.open : t.pending;
+  expect(waiting?.options[0].reply).toBe("Snow it is.");
+  if (proposing) expect(t.pending?.options[0].reply).toBe("Fog, then.");
+  else expect(t.pending?.turn).toBe(777);
+  // What it sends as it closes lands before the next page opens.
+  cleanup();
+  await new Promise(done => setTimeout(done, 100));
+}, 20_000);
+
+it("tells the model a suggestion is open only where it is in what is sent", async () => {
+  const change = (after: string) => ({ options: [{ reply: "", title: "", changes: [{ field: "Prompt", before: "", after }], dropped: [], images: [], calls: [] }], base: { ...DEFAULT_FORM, prompt: "sky" }, option: 0, skipped: [] });
+  // A private turn another device added after it is left out of the history.
+  localStorage.setItem(storageKey, JSON.stringify([{ id: 1, name: "Shared", draft: { ...DEFAULT_FORM, prompt: "sky" }, text: "", locks: [],
+    turns: [{ id: 5, order: 1, message: "weather", reply: "" }, { id: 6, order: 2, message: "", reply: "", private: true, elsewhere: true }], pending: { ...change("rain"), turn: 5 } }]));
+  const fetch = mount(undefined, false, { ...DEFAULT_FORM, prompt: "sky" });
+  sendAs("denser");
+  await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith("/edit"))).toBe(true));
+  expect(JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))![1]!.body)).open_suggestion).toBe(true);
+});
+
+it("keeps the keyboard in the phone's sheet and its row menus, and gives the focus back", async () => {
+  screenOf(390);
+  saved({ name: "Harbour" }, { name: "Rooftop" });
+  mount(undefined, false, undefined, undefined, true);
+  const opener = screen.getByRole("button", { name: "Conversations: Harbour" });
+  opener.focus();
+  fireEvent.click(opener);
+  const list = screen.getByRole("dialog", { name: "Conversations" });
+  const at = () => document.activeElement as HTMLElement;
+  const key = (k: string, more = {}) => fireEvent.keyDown(at(), { key: k, ...more });
+  const first = within(list).getByRole("button", { name: "New conversation" });
+  const last = within(list).getByRole("button", { name: "Options for Rooftop" });
+  key("Tab", { shiftKey: true });
+  expect(last).toHaveFocus();
+  key("Tab");
+  expect(first).toHaveFocus();
+  // What had the focus is gone: Tab comes back in, not to the chat behind.
+  at().blur();
+  key("Tab");
+  expect(first).toHaveFocus();
+  // The row's menu, with the keys.
+  last.focus();
+  fireEvent.click(last);
+  expect(screen.getByRole("menuitem", { name: "Rename" })).toHaveFocus();
+  key("ArrowDown");
+  expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+  key("Escape");
+  expect(last).toHaveFocus();
+  expect(list).toBeInTheDocument();
+  // Renamed or not, back on the row's button.
+  for (const [k, name] of [["Escape", "Rooftop"], ["Enter", "Attic"]]) {
+    fireEvent.click(within(list).getByRole("button", { name: "Options for Rooftop" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.change(at(), { target: { value: "Attic" } });
+    key(k);
+    expect(within(list).getByRole("button", { name: `Options for ${name}` })).toHaveFocus();
+  }
+  // A confirm over it closes alone.
+  fireEvent.click(within(list).getByRole("button", { name: "Options for Attic" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  await screen.findByRole("dialog", { name: /Delete "Attic"/ });
+  key("Escape");
+  expect(screen.queryByRole("dialog", { name: /Delete/ })).toBeNull();
+  expect(within(list).getByRole("button", { name: "Options for Attic" })).toHaveFocus();
+  key("Escape");
+  expect(list).not.toBeInTheDocument();
+  expect(opener).toHaveFocus();
+});

@@ -129,8 +129,32 @@ it("applies only the parts left on, for an edit and a written prompt", async () 
   say("a library");
   fireEvent.click(await screen.findByRole("button", { name: "crowd" }));
   fireEvent.click(button(/friend/i));
-  fireEvent.click(button("Use prompt"));
+  // One is there already: it says what happens to it.
+  expect(button("Add")).toBeTruthy();
+  fireEvent.click(button("Replace prompt"));
   expect(page.form).toMatchObject({ prompt: "library, night", characters: [] });
+});
+
+it("edits a negative prompt with nothing else there", async () => {
+  const page = mount({ negative: "blurry, rain" }, () => edited([], { negative: [{ before: "rain", after: "" }] }));
+  fireEvent.click(button("Edit prompt"));
+  say("rain is fine");
+  await screen.findByRole("button", { name: /rain/ });
+  expect(page.asked[0].body).toMatchObject({ current: "", negative_tags: ["blurry", "rain"] });
+  fireEvent.click(button("Apply"));
+  expect(page.form.negative).toBe("blurry");
+});
+
+it("takes a written prompt's characters as far as there is room, and shows which", async () => {
+  const cast = Array.from({ length: 7 }, (_, i) => `c${i}`);
+  const page = mount({ characters: cast }, () => written(known("library"), ["jean", "lisa"]));
+  say("a library");
+  expect(await screen.findByRole("button", { name: /jean/i })).toBeEnabled();
+  expect(button(/lisa/i)).toBeDisabled();
+  fireEvent.click(button(/jean/i));
+  expect(button(/lisa/i)).toBeEnabled();
+  fireEvent.click(button("Use prompt"));
+  expect(page.form.characters).toEqual([...cast, "lisa"]);
 });
 
 it("refines an edit: the whole suggestion again, told what was turned off", async () => {
@@ -198,8 +222,9 @@ it("folds to a line that remembers, shows what waits and loses nothing typed", a
   expect(screen.getByRole("status")).toHaveTextContent("Working");
   await act(async () => answer.go(edited([{ before: "", after: "lantern" }, { before: "", after: "night" }])));
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("2 changes"));
+  expect(button("Show the prompt assistant: 2 changes")).toBeTruthy();
   expect(localStorage.getItem("moire.generate.assistantFolded")).toBe("1");
-  fireEvent.click(button("Show the prompt assistant"));
+  fireEvent.click(button(/^Show the prompt assistant/));
   expect(button("+ lantern")).toBeTruthy();
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "half a thought" } });
   fireEvent.click(button("Hide the prompt assistant"));
@@ -207,7 +232,7 @@ it("folds to a line that remembers, shows what waits and loses nothing typed", a
   // Leaving the page and coming back: folded still, and all there.
   page.unmount();
   mount({ prompt: "smile" });
-  fireEvent.click(button("Show the prompt assistant"));
+  fireEvent.click(button(/^Show the prompt assistant/));
   expect(screen.getByRole("textbox")).toHaveValue("half a thought");
   expect(button("+ lantern")).toBeTruthy();
 });
@@ -219,7 +244,8 @@ it("folded, shows a suggestion waiting in the other mode and opens on it", async
   fireEvent.click(button("Edit prompt"));
   fireEvent.click(button("Hide the prompt assistant"));
   expect(screen.getByRole("status")).toHaveTextContent("Prompt ready");
-  fireEvent.click(button("Show the prompt assistant"));
+  expect(button("Show the prompt assistant: Prompt ready")).toBeTruthy();
+  fireEvent.click(button(/^Show the prompt assistant/));
   expect(button("Write new")).toHaveAttribute("aria-pressed", "true");
   expect(button("library")).toBeTruthy();
 });
@@ -274,7 +300,7 @@ it("offers nothing when no written tag is usable, and says which were skipped", 
   mount({ prompt: "smile" }, () => written([{ tag: "made_up", status: "unknown" }]));
   say("something");
   expect(await screen.findByText(/Skipped · made_up/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Use prompt" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /(Use|Replace) prompt/ })).toBeNull();
 });
 
 it("stays when the model can't be checked", async () => {

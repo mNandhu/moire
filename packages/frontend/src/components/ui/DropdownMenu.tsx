@@ -83,12 +83,35 @@ export function DropdownMenu({
   // Keys from inside the menu are claimed on the wrapper; the document
   // listener only sees the rest (focus left on <body>), since the wrapper
   // stops what it claims.
-  const claimKey = (e: Pick<KeyboardEvent, "key" | "preventDefault" | "stopPropagation">) => {
-    if (e.key !== "Escape" && e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  // Up, Down, Home and End move among the items; Tab leaves the menu, back
+  // to its trigger. The footer's own controls keep those keys.
+  const claimKey = (e: Pick<KeyboardEvent, "key" | "target" | "preventDefault" | "stopPropagation">) => {
+    const at = e.target as Element | null;
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    const i = items.indexOf(at as HTMLElement);
+    const inFooter = i < 0 && at !== menuRef.current && !!menuRef.current?.contains(at);
+    if (e.key === "Enter" || e.key === " ") {
+      // The item's own click; the page's shortcut on that key stays out of it.
+      if (i >= 0) e.stopPropagation();
+      return;
+    }
+    const to = { ArrowDown: (i + 1) % items.length, ArrowUp: i < 0 ? items.length - 1 : (i + items.length - 1) % items.length, Home: 0, End: items.length - 1 }[e.key];
+    const leaves = e.key === "Escape" || (e.key === "Tab" && !footer);
+    if (!leaves && e.key !== "ArrowLeft" && e.key !== "ArrowRight" && (to === undefined || inFooter)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.key === "Escape") setOpen(false);
+    if (leaves) closeToTrigger();
+    else if (to !== undefined) items[to]?.focus();
   };
+  const closeToTrigger = () => {
+    setOpen(false);
+    ref.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus({ preventScroll: true });
+  };
+  // Opened, the menu has the focus: its first item, or itself while empty.
+  const shown = open && (!portal || !!place);
+  useEffect(() => {
+    if (shown) (menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]') ?? menuRef.current)?.focus({ preventScroll: true });
+  }, [shown]);
   const claimKeyRef = useRef(claimKey);
   claimKeyRef.current = claimKey;
   useEffect(() => {
@@ -163,13 +186,15 @@ export function DropdownMenu({
       </Button>
       )}
 
-      {open && (!portal || place) && maybePortal(
+      {shown && maybePortal(
         <div
           ref={menuRef}
           role="menu"
+          tabIndex={-1}
+          aria-label={ariaLabel}
           style={portal ? (place ?? undefined) : undefined}
           className={cn(
-            "z-50 rounded-lg border border-line-strong bg-raised shadow-panel py-1",
+            "z-50 rounded-lg border border-line-strong bg-raised shadow-panel py-1 outline-none",
             portal ? "" : trigger && !below ? (onLeft ? "absolute right-full top-2 mr-2" : "absolute left-full top-2 ml-2") : "absolute right-0 top-full mt-1",
             footer || (trigger && !below) || items.some((x) => x.group) ? "w-max min-w-[16rem] max-w-[min(24rem,calc(100vw-16px))]" : "min-w-[180px]",
           )}
@@ -186,13 +211,15 @@ export function DropdownMenu({
               type="button"
               role="menuitem"
               className={cn(
-                "w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors text-left",
+                "w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors text-left focus-visible:shadow-none focus-visible:outline-none",
                 item.variant === "danger"
-                  ? "text-red-300 hover:bg-red-600/15"
-                  : "text-neutral-200 hover:bg-line",
+                  ? "text-red-300 hover:bg-red-600/15 focus-visible:bg-red-600/15"
+                  : "text-neutral-200 hover:bg-line focus-visible:bg-line",
               )}
               onClick={() => {
-                setOpen(false);
+                // Before the item acts: what it opens takes the focus from
+                // the trigger, and gives it back there.
+                closeToTrigger();
                 item.onClick();
               }}
             >

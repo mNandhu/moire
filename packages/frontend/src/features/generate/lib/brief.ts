@@ -38,8 +38,10 @@ export type Brief = {
   /** Entries a turn's message took back or reversed, with the turn: they
    * come back when that turn goes (taken back, asked again). */
   superseded?: Superseded[];
-  /** The model's feels and verdicts a later turn replaced, oldest first:
-   * the last one still standing comes back when that turn goes. */
+  /** Feels and verdicts replaced since, oldest first: the model's by a
+   * later turn (the last one still standing comes back when that turn goes),
+   * and those the user replaced where what stands now may be private: other
+   * devices still have them (`threadShare`). */
   previousFeel?: BriefItem[];
   previousVerdicts?: Verdict[];
 };
@@ -138,20 +140,26 @@ export function removeItem(b: Brief, list: BriefList, id: number): Brief {
 
 export function setFeel(b: Brief, text: string): Brief {
   const t = clip(text, 300);
+  const from = b.feel?.source === "chat" ? b.feel.turn : b.feel?.from;
   if (!t) return { ...b, feel: undefined, previousFeel: undefined, removed: b.feel ? [...new Set([...(b.removed ?? []), norm(b.feel.text)])] : b.removed };
-  return { ...b, previousFeel: undefined, feel: { id: b.feel?.id ?? nextId(b), text: t, source: "user" } };
+  return { ...b, feel: { id: b.feel?.id ?? nextId(b), text: t, source: "user", ...(from != null ? { from } : {}) } };
 }
 
 /** The user's verdict on `image`, made by batch `run`: it replaces any
- * earlier one on it. */
+ * earlier one on it. One given over a private one stays private (its words
+ * may be the same), and over a turn's it says so, as `editItem`. */
 export function setVerdict(b: Brief, image: string, verdict: VerdictKind, facet?: string, note?: string, run?: number, privateTurn?: boolean): Brief {
+  const was = verdictOn(b, image);
+  const secret = !!privateTurn || !!was?.private;
+  const from = was?.source === "chat" ? was.turn : was?.from;
   const v: Verdict = {
-    id: nextId(b), image, verdict, source: "user",
-    ...(privateTurn ? { private: true } : {}),
+    id: nextId(b), image, verdict, source: "user", ...(from != null ? { from } : {}),
+    ...(secret ? { private: true } : {}),
     ...(facet ? { facet: clip(facet, 40) } : {}), ...(note?.trim() ? { note: clip(note, 300) } : {}),
     ...(run != null ? { run } : {}),
   };
-  return { ...b, previousVerdicts: b.previousVerdicts?.filter(v => v.image !== image), verdicts: cappedVerdicts([...b.verdicts.filter(x => x.image !== image), v]) };
+  const before = was && (was.source === "chat" || (secret && !was.private)) ? [...(b.previousVerdicts ?? []), was].slice(-40) : b.previousVerdicts;
+  return { ...b, previousVerdicts: before, verdicts: cappedVerdicts([...b.verdicts.filter(x => x.image !== image), v]) };
 }
 
 export function clearVerdict(b: Brief, image: string): Brief {

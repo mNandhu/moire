@@ -9,6 +9,7 @@ import { pendingTurn } from "../components/conversationTurns";
 import { BRIEF_LISTS, distinct, prunedBriefs, readBranches, type Branch, type Brief, type BriefItem, type BriefList, type Verdict } from "./brief";
 import { readCards } from "./compare";
 import { canonical, hashOf, omit } from "./ids";
+import type { GenerateForm } from "./generateForm";
 import { readAttachment } from "./pictures";
 import { readComparisons } from "./trials";
 
@@ -24,13 +25,14 @@ export const partId = {
   number: (n: number) => `number:${n}`,
   branch: (id: number) => `branch:${id}`,
   left: (branch: number) => `left:${branch}`,
-  feel: (branch: number) => `feel:${branch}`,
+  /** One of the feels said: each turn's its own, the user's one. The one
+   * that stands is told from them (`fromParts`), so two devices each adding
+   * one lose neither, and one held back leaves the others what they had. */
+  feel: (branch: number, x: BriefItem) => `feel:${branch}:${x.source === "chat" ? x.turn : "user"}`,
   item: (branch: number, id: number) => `item:${branch}:${id}`,
-  verdict: (branch: number, image: string) => `verdict:${branch}:${hashOf(image)}`,
+  /** The same for verdicts, each of the user's its own. */
+  verdict: (branch: number, x: Verdict) => `verdict:${branch}:${x.source === "chat" ? x.turn : `u${x.id}`}`,
   gone: (branch: number, id: number) => `gone:${branch}:${id}`,
-  /** What a later turn's feel or verdict replaced: one a turn at most. */
-  wasfeel: (branch: number, x: BriefItem) => `wasfeel:${branch}:${x.source === "chat" ? x.turn : x.id}`,
-  wasverdict: (branch: number, x: Verdict) => `wasverdict:${branch}:${x.source === "chat" ? x.turn : x.id}`,
   removed: (branch: number, text: string) => `removed:${branch}:${hashOf(text)}`,
   compare: (c: { branch: number; first: string; second: string }) => `compare:${pair(c)}`,
   card: (c: { branch: number; first: string; second: string }) => `card:${pair(c)}`,
@@ -41,8 +43,18 @@ export const partId = {
 export const kindOf = (id: string) => id.split(":")[0];
 export const branchOf = (id: string) => Number(id.split(":")[1]);
 
+/** The recipe as Private turn marks it: what of it can hold words. */
+export const recipeKey = (form: GenerateForm) => hashOf({ ...form, name: null, count: 0, perRequest: 0 });
+/** Whether the recipe holds what was put in it while Private turn was on.
+ * Not known what it was when turned on, it may. */
+const privateDesk = (t: Thread) => !!t.privateRecipe
+  || (!!t.draftMemory?.private && t.draftMemory.recipe !== recipeKey(t.draft));
+
+/** The desk with what makes it private: whoever reads it from this
+ * browser's store (another tab) keeps it as private as it is here. */
 export const deskOf = (t: Thread): Desk => ({
   draft: t.draft, seen: t.seen, locks: t.locks, active: t.active, selections: t.selections, branch: t.branch,
+  privateRecipe: privateDesk(t) || undefined,
 });
 
 export function toParts(t: Thread): Parts {
@@ -59,12 +71,10 @@ export function toParts(t: Thread): Parts {
     parts[partId.branch(b.id)] = { baseline: b.baseline, parent: b.parent, created: b.created };
     if (b.draft) parts[partId.left(b.id)] = { draft: b.draft };
     if (b.undo) parts[partId.undo(b.id)] = b.undo;
-    if (b.brief.feel) parts[partId.feel(b.id)] = b.brief.feel;
+    for (const x of [...(b.brief.previousFeel ?? []), ...(b.brief.feel ? [b.brief.feel] : [])]) parts[partId.feel(b.id, x)] = x;
     for (const list of BRIEF_LISTS) for (const { id, ...item } of b.brief[list]) parts[partId.item(b.id, id)] = { list, ...item };
-    for (const v of b.brief.verdicts) parts[partId.verdict(b.id, v.image)] = v;
+    for (const v of [...(b.brief.previousVerdicts ?? []), ...b.brief.verdicts]) parts[partId.verdict(b.id, v)] = v;
     for (const g of b.brief.superseded ?? []) parts[partId.gone(b.id, g.item.id)] = g;
-    for (const x of b.brief.previousFeel ?? []) parts[partId.wasfeel(b.id, x)] = x;
-    for (const v of b.brief.previousVerdicts ?? []) parts[partId.wasverdict(b.id, v)] = v;
     for (const text of b.brief.removed ?? []) parts[partId.removed(b.id, text)] = { text };
   }
   for (const c of t.comparisons ?? []) parts[partId.compare(c)] = c;
@@ -105,6 +115,7 @@ export function readDesk(raw: unknown): Desk | undefined {
     active: typeof raw.active === "string" ? raw.active : undefined,
     selections: isRaw(raw.selections) ? raw.selections as Record<number, string> : undefined,
     branch: typeof raw.branch === "number" ? raw.branch : undefined,
+    privateRecipe: raw.privateRecipe === true || undefined,
   };
 }
 
@@ -127,26 +138,31 @@ export function fromParts(parts: Parts, was: Thread): Thread {
     };
   }
 
-  /** Oldest first, by the turns that said them. */
+  /** Oldest first, by the turns that said them: the last one stands, and
+   * the user's own over any. */
   const place = new Map(turns.map((t, i) => [t.id, i]));
-  const earlier = <T extends BriefItem | Verdict>(items: T[]) => {
-    const at = (x: T) => x.source === "chat" ? place.get(x.turn) ?? -1 : -1;
-    return [...items].sort((a, b) => at(a) - at(b));
+  const inTurn = <T extends BriefItem | Verdict>(items: T[]) => {
+    const at = (x: T) => x.source === "chat" ? place.get(x.turn) ?? -1 : Infinity;
+    return [...items].sort((a, b) => at(a) === at(b) ? a.id - b.id : at(a) - at(b));
   };
 
   const wasBranches = new Map((was.branches ?? []).map(b => [b.id, b]));
   const brief = (branch: number): Raw => {
     const own = (kind: string) => of(kind).filter(([id]) => branchOf(id) === branch).map(([, x]) => x);
     const old = wasBranches.get(branch)?.brief;
+    const feels = inTurn(own("feel") as unknown as BriefItem[]);
+    const judged = inTurn(own("verdict") as unknown as Verdict[]);
+    const standing = new Map(judged.map(v => [v.image, v]));
+    const before = judged.filter(v => standing.get(v.image) !== v);
     const items = of("item").filter(([id]) => branchOf(id) === branch).map(([id, x]) => ({ ...x, id: Number(id.split(":")[2]) }) as unknown as BriefItem & { list: BriefList });
     return {
-      feel: own("feel")[0],
+      feel: feels[feels.length - 1],
       ...Object.fromEntries(BRIEF_LISTS.map(list => [list, arranged(items.filter(i => i.list === list).map(i => omit(i, "list") as BriefItem),
         i => String(i.id), old?.[list].map(i => String(i.id)) ?? [], i => i.id)])),
-      verdicts: arranged(own("verdict") as unknown as Brief["verdicts"], v => String(v.id), old?.verdicts.map(v => String(v.id)) ?? [], v => v.id),
+      verdicts: arranged([...standing.values()], v => String(v.id), old?.verdicts.map(v => String(v.id)) ?? [], v => v.id),
       removed: arranged(own("removed").map(x => text(x.text)).filter(Boolean), x => x, old?.removed ?? [], () => 0),
-      ...(own("wasfeel").length ? { previousFeel: earlier(own("wasfeel") as unknown as BriefItem[]) } : {}),
-      ...(own("wasverdict").length ? { previousVerdicts: earlier(own("wasverdict") as unknown as Verdict[]) } : {}),
+      ...(feels.length > 1 ? { previousFeel: feels.slice(0, -1) } : {}),
+      ...(before.length ? { previousVerdicts: before } : {}),
       superseded: arranged(own("gone") as unknown as NonNullable<Brief["superseded"]>, g => String(g.item?.id),
         old?.superseded?.map(g => String(g.item.id)) ?? [], g => g.item?.id ?? 0),
     };

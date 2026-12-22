@@ -66,9 +66,14 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
     const at = validKey(owner.key);
     const pair = pairKey(at, c);
     const clear = at ? { thread: at, first: c.first, second: c.second, branch: c.branch, ids: eventIds(c) } satisfies PairClear : undefined;
-    const held = (on: boolean) => updateThread(owner.id, t => ({
-      comparisons: t.comparisons?.map(x => x.id === c.id ? { ...x, held: on || undefined, heldIds: on ? x.heldIds : undefined } : x),
+    const change = (fn: (x: Comparison) => Partial<Comparison>) => updateThread(owner.id, t => ({
+      comparisons: t.comparisons?.map(x => x.id === c.id ? { ...x, ...fn(x) } : x),
     }));
+    /** Those in `ids` were taken back: one another device added since wasn't. */
+    const cleared = (ids: string[]) => change(x => {
+      const left = x.heldIds?.filter(id => !ids.includes(id));
+      return left?.length ? { heldIds: left } : { held: undefined, heldIds: undefined };
+    });
     wanted.current.set(pair, c.id);
     mark(setSending, c.id, true);
     mark(setFailed, c.id, false);
@@ -82,7 +87,7 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
       } catch {
         mark(setFailed, c.id, true);
         // It may have arrived all the same, unless it is never kept.
-        if (!c.private) { held(true); return; }
+        if (!c.private) { change(() => ({ held: true })); return; }
       } finally {
         mark(setSending, c.id, false);
       }
@@ -90,7 +95,7 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
       if (!stored) {
         // A retry may succeed with history now off after an earlier send was stored.
         if (!c.held) return;
-        if (await clearComparisonKept(clear)) held(false);
+        if (await clearComparisonKept(clear)) cleared(clear.ids);
       }
       refresh(clear.thread);
     };
@@ -128,7 +133,11 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
     const kept: Comparison = same
       ? { ...next, evidence: was.evidence, ...(was.checkpoint ? { checkpoint: was.checkpoint } : {}), ...(was.workflow ? { workflow: was.workflow } : {}) }
       : next;
-    updateThread(thread.id, t => ({ comparisons: withComparison(t.comparisons, kept) }));
+    updateThread(thread.id, t => {
+      // With what another device's judgment added to the one it replaces.
+      const all = [...new Set([...ids, ...eventIds(judged(t.comparisons, card))])].filter(id => id !== kept.id);
+      return { comparisons: withComparison(t.comparisons, all.length ? { ...kept, held: true, heldIds: all } : kept) };
+    });
     send(kept);
   }
 

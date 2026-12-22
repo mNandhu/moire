@@ -1,10 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, Ellipsis, MessagesSquare, Plus } from "lucide-react";
 import { MoireMark } from "@/components/ui/Logo";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { SensitivityControl } from "@/features/tags/components/SensitivityControl";
 import { cn } from "@/lib/cn";
 import { ConversationSheet } from "./ConversationThreads";
 import { threadLabel, type Thread } from "./conversationState";
+
+const ICON = "flex size-10 items-center justify-center rounded-lg";
 
 export function PhoneConversationHeader({ nav, away, recipe, select, tools, status, threads, busy, open, start, rename, remove }: {
   nav?: (() => void) | null;
@@ -34,18 +37,26 @@ export function PhoneConversationHeader({ nav, away, recipe, select, tools, stat
     <header data-top-band className={cn("-mx-3 mb-2 shrink-0 border-b border-line bg-canvas/40 px-3 motion-safe:transition-[height] motion-safe:duration-150", compact ? "h-[49px]" : "h-[85px]")}>
       <div className={cn("items-center gap-2", compact ? "grid min-h-12 grid-cols-[1fr_auto_1fr]" : "flex min-h-11")}>
         <div className="flex min-w-0 flex-1 items-center gap-1">
-          {nav && <button type="button" aria-label="Open navigation" onClick={nav} className="shrink-0 py-2 pr-1"><MoireMark size={22} /></button>}
-          <button type="button" aria-label={`Conversations: ${name}`} aria-haspopup="dialog" aria-expanded={listed} onClick={() => setListed(true)}
-            className="flex h-10 min-w-0 items-center gap-2 rounded-lg pr-1 font-semibold">
-            <MessagesSquare size={18} className="shrink-0 text-brand-300" />
-            <span className="truncate">{name}</span>
-            {!compact && <ChevronDown size={14} className="shrink-0 text-muted" />}
-          </button>
+          {nav && <Tooltip bubble content="Navigation" className="-ml-2 shrink-0">
+            <button type="button" aria-label="Open navigation" onClick={nav} className={ICON}><MoireMark size={22} /></button>
+          </Tooltip>}
+          {/* Beside the tabs there is no room for a name anyone could read. */}
+          <Tooltip bubble content={compact ? "Conversations" : undefined} className="min-w-0">
+            <button type="button" aria-label={`Conversations: ${name}`} aria-haspopup="dialog" aria-expanded={listed} onClick={() => setListed(true)}
+              className={compact ? cn(ICON, "shrink-0") : "flex h-10 min-w-0 items-center gap-2 rounded-lg pr-1 font-semibold"}>
+              <MessagesSquare size={18} className="shrink-0 text-brand-300" />
+              {!compact && <><span className="truncate">{name}</span><ChevronDown size={14} className="shrink-0 text-muted" /></>}
+            </button>
+          </Tooltip>
         </div>
         {compact ? <>{tabs}<div className="flex items-center justify-end gap-1">{status}
-          <button type="button" aria-label="Show generation controls" className="p-2" onClick={() => setExpanded(true)}><Ellipsis size={18} /></button>
+          <Tooltip bubble content="Generation controls">
+            <button type="button" aria-label="Show generation controls" className={ICON} onClick={() => setExpanded(true)}><Ellipsis size={18} /></button>
+          </Tooltip>
         </div></> : <>
-          <button type="button" aria-label="New conversation" disabled={busy} className="p-2" onClick={start}><Plus size={18} /></button>
+          <Tooltip bubble content="New conversation" className="shrink-0">
+            <button type="button" aria-label="New conversation" disabled={busy} className={ICON} onClick={start}><Plus size={18} /></button>
+          </Tooltip>
           <SensitivityControl />
         </>}
       </div>

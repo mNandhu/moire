@@ -69,7 +69,11 @@ export function InlineRename({
           size={Math.max(draft.length, 1)}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") commit();
+            if (e.key === "Enter") {
+              // Whatever takes the focus next isn't pressed by this key.
+              e.preventDefault();
+              commit();
+            }
             if (e.key === "Escape") {
               e.preventDefault();
               close();

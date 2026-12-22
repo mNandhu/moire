@@ -7,8 +7,8 @@ import { fullNegative, type GenerateForm } from "../lib/generateForm";
 import type { BoardLayer } from "../lib/promptBoard";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { writtenProposal, type Proposal } from "../components/conversationLocks";
-import { conversationContext, finishTurn, NEW_THREAD_NAME, reviseTurn, threadName, toProposals, turnAt, type Thread, type Turn } from "../components/conversationState";
-import { pendingTurn, reopening, withoutReopens } from "../components/conversationTurns";
+import { conversationContext, inHistory, NEW_THREAD_NAME, threadName, toProposals, turnAt, type Thread, type Turn } from "../components/conversationState";
+import { pendingTurn, reopening, settledBy, withoutReopens, withPending } from "../components/conversationTurns";
 import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
 import { newId } from "../lib/ids";
 import { picturePixels, type Attachment } from "../lib/pictures";
@@ -124,6 +124,9 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
     // The branch asked on: its brief is sent, and what the answer adds to
     // it goes there, wherever the user is by then.
     const branch = activeBranch(thread);
+    // The turn whose proposal this is sent over: another may be open by the
+    // time it is answered, opened on another device.
+    const over = replaces == null ? pendingTurn(thread)?.id : undefined;
     const liveRun = (id: string) => shots.find(s => s.image._id === id)?.run;
     const isPrivate = (image: string) => privateOutput(thread.turns, image, liveRun);
     const control = new AbortController();
@@ -148,10 +151,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       // The image asked about: the one picked for review, else the one viewed.
       const fb = about ? about.feedback : viewed.feedback;
       const image = !o.private && about ? about.shot.image._id : attached;
-      const base = replaces != null ? upTo(thread.turns, replaces) : settled(thread);
-      // The turn whose proposal is open, as settled: another device may have added one since.
-      const open = replaces == null ? pendingTurn(thread) : undefined;
-      const previous = open ? base[thread.turns.indexOf(open)] : base[base.length - 1];
+      const base = replaces != null ? upTo(thread.turns, replaces) : settledBy(thread, over);
       // The app's own comment on a private output's verdict says that verdict.
       const history = base.filter(t => !(t.auto && t.about && isPrivate(t.about)));
       const common = {
@@ -180,8 +180,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         const result = await edit.mutateAsync({
           ...common, ...editContext(form.prompt, board),
           negative_tags: promptTerms(fullNegative(form)).filter(t => t.kind === "tag").map(t => t.name),
-          open_suggestion: replaces == null && !!thread.pending &&
-            previous === history[history.length - 1] && !previous?.private && !previous?.reference && !previous?.usedMemories?.length,
+          open_suggestion: over != null && history.filter(inHistory).pop()?.id === over,
         });
         usedMemories = result.used_memories;
         noted = result.variants.find(v => v.brief)?.brief;
@@ -199,10 +198,10 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       updateThread(id, t => {
         // An answer proposing nothing was about something else: the open
         // proposal is left as dismissed, not refined.
-        const kept = withoutReopens(replaces != null ? t.turns.filter(x => x.id !== replaces) : settled(t, proposes, locks));
+        const kept = withoutReopens(replaces != null ? t.turns.filter(x => x.id !== replaces) : settledBy(t, over, proposes, locks));
         const before = reviews == null ? kept : kept.map(turn => turn.batch?.id === reviews ? { ...turn, reviewed: true } : turn);
         // Kept so that taking this message back opens the proposal again.
-        const reopens = replaces != null ? t.turns[turnAt(t.turns, replaces)]?.reopens : reopening(t);
+        const reopens = replaces != null ? t.turns[turnAt(t.turns, replaces)]?.reopens : reopening(t, over);
         // Ids given here, so the brief can name the turn that added to it.
         const used = t.turns.map(x => x.id ?? 0);
         const give = () => { const id = newId(used); used.push(id); return id; };
@@ -223,7 +222,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           name: t.name === NEW_THREAD_NAME ? threadName(message, options) : t.name,
           follow: undefined, seen: form,
           ...(typed || resent ? { sending: undefined } : {}),
-          turns: [...before, ...logged, {
+          ...withPending(t, [...before, ...logged, {
             id: turnId, message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
             ...(reopens ? { reopens } : {}),
             usedMemories, ignoredMemories: o.ignoreMemories,
@@ -232,8 +231,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
             reply: proposes ? "" : said.reply || "I have nothing to change for that.",
             ...(!proposes && said.images.length ? { images: said.images } : {}),
             ...(!proposes && said.calls.length ? { calls: said.calls } : {}),
-          }],
-          pending: proposes ? { options, base: form, option: 0, skipped: [], turn: turnId } : undefined,
+          }], proposes ? { options, base: form, option: 0, skipped: [], turn: turnId } : undefined, [over, replaces]),
         };
       });
       return true;
@@ -257,17 +255,6 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       held.current = false;
       setAsking(null);
     }
-  }
-
-  /** `t`'s turns with an open proposal settled by the message sent while
-   * it waits: as refined (the model reads it so, and the answer's proposal
-   * replaces it), else, the answer proposing nothing, as dismissed. */
-  function settled(t: Thread, refined = true, locks = t.locks): Turn[] {
-    const open = t.pending?.options[t.pending.option];
-    const of = pendingTurn(t);
-    if (!t.pending || !open || !of) return t.turns;
-    const done = refined ? reviseTurn(of, open, t.pending.skipped, locks) : finishTurn(of, open, false, t.pending.skipped, locks);
-    return t.turns.map(x => x === of ? done : x);
   }
 
   async function ask(o: AskOptions): Promise<boolean | null> {

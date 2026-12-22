@@ -6,15 +6,15 @@
 import { browserStorage, NEW_THREAD_NAME, newThread, nextThreadId, recipeEdits, UNNAMED, withTurnIds, type Thread } from "../components/conversationState";
 import { isNotFound } from "@/lib/api";
 import { prunedBriefs } from "./brief";
-import type { GenerateForm } from "./generateForm";
-import { hashOf } from "./ids";
+import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import { copyPictures, dropPictures, sendPicture, sweepPictures, threadPictures } from "./pictures";
+import { recipeKey } from "./threadParts";
 import { holdsPrivate, share, sharingOf } from "./threadShare";
 import {
-  dropOld, dropStored, readAll, readStored, storedAt, withStored, writeShown, writeStored, type SaveProblem,
+  dropOld, dropStored, noteTab, readAll, readStored, stillHere, storedAt, tabName, tabPictures, withStored, writeShown, writeStored, writtenElsewhere, type SaveProblem,
 } from "./threadStore";
 import { NOT_SYNCED, outgoing, reconcile, sent, takeDesk, worthSaving, type Change, type Outgoing, type Sync } from "./threadSync";
-import { deleteThreads, fetchChanges, isDeleted, pendingDeletes, writeParts, type Changes, type ThreadRow } from "./threadsApi";
+import { deleteThreads, fetchChanges, isDeleted, pendingDeletes, pendingNames, setPendingName, writeParts, type Changes, type ThreadRow } from "./threadsApi";
 import { randomKey } from "./trials";
 
 export type ThreadPatch = Partial<Thread> | ((t: Thread) => Partial<Thread>);
@@ -45,9 +45,6 @@ type Entry = {
 };
 export type Snapshot = { threads: Thread[]; storage?: StorageNote };
 
-/** The recipe as Private turn marks it: what of it can hold words. */
-const recipeKey = (form: GenerateForm) => hashOf({ ...form, name: null, count: 0, perRequest: 0 });
-
 /** This browser, by a name of its own that says nothing else. */
 function browserName() {
   try {
@@ -58,6 +55,17 @@ function browserName() {
     store?.setItem(BROWSER, made);
     return made;
   } catch { return randomKey(); }
+}
+
+let watched = false;
+/** Notes that this tab is here, hidden or not, and when it goes, whatever
+ * page of the app it shows by then. */
+function watchTab(tab: string) {
+  if (watched) return;
+  watched = true;
+  window.setInterval(() => stillHere(browserStorage(), tab), 3_600_000);
+  window.addEventListener("pagehide", () => noteTab(browserStorage(), tab, true));
+  window.addEventListener("pageshow", () => noteTab(browserStorage(), tab));
 }
 
 /** `next`, changed from `t`, with what private turns ask for marked:
@@ -106,10 +114,14 @@ export class ThreadSession {
   private touched = false;
   /** Deleted on this page: a list read before that still has them. */
   private dropped = new Set<string>();
+  /** Names given to conversations only listed so far (`setPendingName`). */
+  private names = pendingNames();
+  readonly tab = tabName();
 
   constructor(form: GenerateForm) {
     this.form = form;
-    const { stored, old } = readAll(form);
+    noteTab(browserStorage(), this.tab);
+    const { stored, old } = readAll(form, this.tab);
     const gone = pendingDeletes();
     const left = stored.filter(s => !gone.includes(s.thread.key!));
     this.entries = (left.length ? left : [{ thread: newThread(nextThreadId(stored.map(s => s.thread)), form), sync: NOT_SYNCED, written: new Map() }])
@@ -144,6 +156,8 @@ export class ThreadSession {
   }
 
   start() {
+    watchTab(this.tab);
+    window.addEventListener("pageshow", this.back);
     window.addEventListener("pagehide", this.leave);
     window.addEventListener("storage", this.stored);
     window.addEventListener("online", this.send);
@@ -152,11 +166,18 @@ export class ThreadSession {
     window.addEventListener("input", this.touch, true);
     document.addEventListener("visibilitychange", this.seen);
     void this.retryDeletes();
-    void sweepPictures(key => { const t = this.find(key)?.thread; return t && !t.stub ? threadPictures(t) : undefined; });
+    void sweepPictures(key => {
+      const t = this.find(key)?.thread;
+      const here = t && !t.stub ? [...threadPictures(t)] : undefined;
+      // Another tab's message may be waiting with one.
+      const waiting = tabPictures(browserStorage(), key);
+      return here || waiting.length ? new Set([...(here ?? []), ...waiting]) : undefined;
+    });
     this.schedule();
   }
   stop() {
     this.leave();
+    window.removeEventListener("pageshow", this.back);
     window.removeEventListener("pagehide", this.leave);
     window.removeEventListener("storage", this.stored);
     window.removeEventListener("online", this.send);
@@ -167,6 +188,12 @@ export class ThreadSession {
   }
   /** Saves now, here and there: the page may not come back. */
   leave = () => { this.save(); this.send(); };
+  /** The page came back as it was: another tab may have taken it for gone. */
+  private back = (event: PageTransitionEvent) => {
+    if (!event.persisted) return;
+    for (const e of this.entries) if (e.thread.text || e.thread.staged || e.thread.sending) e.unsaved = true;
+    this.schedule();
+  };
   private touch = () => { this.touched = true; };
   private seen = () => {
     if (document.visibilityState === "hidden") this.leave();
@@ -207,7 +234,12 @@ export class ThreadSession {
     if (!e) return;
     if (e.thread.stub) {
       // Only its row is here (a rename in the list): the change waits for the rest.
-      if (typeof patch !== "function" && patch.name) { e.thread = { ...e.thread, name: patch.name }; this.publish(); }
+      if (typeof patch !== "function" && patch.name) {
+        this.names[e.thread.key!] = patch.name;
+        setPendingName(e.thread.key!, patch.name);
+        e.thread = { ...e.thread, name: patch.name };
+        this.publish();
+      }
       void this.load(e).then(ok => { if (ok) this.update(id, patch); });
       return;
     }
@@ -287,9 +319,20 @@ export class ThreadSession {
     void deleteThreads([e.thread.key]);
     this.publish();
   };
+  /** Gives `e`, all here now, the name it was given while only listed. */
+  private named(e: Entry) {
+    const name = this.names[e.thread.key!];
+    if (name && e.thread.name !== name) this.update(e.thread.id, { name });
+  }
+  private unname(key: string) {
+    if (!(key in this.names)) return;
+    delete this.names[key];
+    setPendingName(key);
+  }
   private forget(e: Entry) {
     this.entries = this.entries.filter(x => x !== e);
     void dropPictures(e.thread.key!);
+    this.unname(e.thread.key!);
     try {
       const store = browserStorage();
       if (store) { dropStored(store, e.thread.key!); dropOld(store, e.thread.key!); }
@@ -319,13 +362,15 @@ export class ThreadSession {
   private load(e: Entry): Promise<boolean> {
     return this.inTurn(async () => {
       if (!e.thread.stub) return true;
-      if (this.fromStore(e)) return true;
+      if (this.fromStore(e)) { this.named(e); return true; }
       try {
         const got = await fetchChanges(e.thread.key!, 0);
-        const empty = { ...newThread(e.thread.id, this.form), key: e.thread.key, last: got.last };
+        // Not the recipe on screen: that is another conversation's.
+        const empty = { ...newThread(e.thread.id, DEFAULT_FORM), key: e.thread.key, last: got.last };
         // Nothing is here, so nothing is this page's own come back.
         const { thread, sync } = reconcile(empty, NOT_SYNCED, got.parts, got.rev, "", false);
         Object.assign(e, { thread, sync, written: new Map(), unsaved: true });
+        this.named(e);
         this.schedule();
         this.publish();
         return true;
@@ -348,15 +393,19 @@ export class ThreadSession {
   private write(store: Storage | null, e: Entry) {
     if (!store) { e.problem = "unavailable"; return; }
     this.absorb(store, e);
-    e.problem = writeStored(store, this.whole(e), e.sync, e.written);
-    while (e.problem === "full" && this.makeRoom(store, e)) e.problem = writeStored(store, this.whole(e), e.sync, e.written);
-    if (!e.problem) e.unsaved = false;
+    const put = () => writeStored(store, this.whole(e), e.sync, e.written, this.tab);
+    e.problem = put();
+    while (e.problem === "full" && this.makeRoom(store, e)) e.problem = put();
+    if (e.problem) return;
+    e.unsaved = false;
+    if (e.thread.name === this.names[e.thread.key!]) this.unname(e.thread.key!);
   }
   /** Lets the longest unused conversation the server has whole leave the
    * browser: it is read again when opened. False when there is none. */
   private makeRoom(store: Storage, but: Entry): boolean {
     const spare = this.entries.filter(e => e !== but && e !== this.shown && !e.thread.stub && !e.thread.gone && !e.old && !e.unsaved
-      && !e.unsent && e.sync.rev > 0 && !Object.keys(e.refused).length && e.written.size > 0 && !holdsPrivate(e.thread, e.sync.foreign))
+      && !e.unsent && e.sync.rev > 0 && !Object.keys(e.refused).length && e.written.size > 0 && !holdsPrivate(e.thread, e.sync.foreign)
+      && !writtenElsewhere(store, e.thread.key!, this.tab))
       .sort((a, b) => (a.thread.last ?? 0) - (b.thread.last ?? 0))[0];
     if (!spare) return false;
     dropStored(store, spare.thread.key!);
@@ -366,7 +415,7 @@ export class ThreadSession {
   }
   private stub(row: Pick<ThreadRow, "key" | "name" | "last">, id: number): Entry {
     return {
-      thread: { ...newThread(id, this.form), key: row.key, name: row.name || UNNAMED, last: row.last, stub: true },
+      thread: { ...newThread(id, DEFAULT_FORM), key: row.key, name: this.names[row.key] || row.name || UNNAMED, last: row.last, stub: true },
       sync: NOT_SYNCED, written: new Map(), unsaved: false, unsent: false, refused: {}, old: false,
     };
   }
@@ -398,10 +447,9 @@ export class ThreadSession {
   private fromStore(e: Entry): boolean {
     try {
       const store = browserStorage();
-      const got = store && readStored(store, e.thread.key!, this.form);
+      const got = store && readStored(store, e.thread.key!, this.tab);
       if (!got) return false;
-      // The other tab's box and message on its way are that tab's.
-      Object.assign(e, got, { thread: { ...got.thread, id: e.thread.id, text: "", staged: undefined, sending: undefined }, unsent: true });
+      Object.assign(e, got, { thread: { ...got.thread, id: e.thread.id }, unsent: true });
       return true;
     } catch { return false; }
   }
@@ -421,8 +469,8 @@ export class ThreadSession {
     window.clearTimeout(this.sending);
     // Those with nothing private first: moved over, they make room for the rest.
     const due = this.entries.filter(e => e.unsent && !e.thread.stub && !e.thread.gone);
-    due.sort((a, b) => Number(holdsPrivate(a.thread, a.sync.foreign)) - Number(holdsPrivate(b.thread, b.sync.foreign)));
-    for (const e of due) this.queue(e);
+    const last = new Set(due.length > 1 ? due.filter(e => holdsPrivate(e.thread, e.sync.foreign)) : []);
+    for (const e of [...due.filter(x => !last.has(x)), ...last]) this.queue(e);
   };
   private queue(e: Entry) {
     const key = e.thread.key!;
@@ -436,6 +484,7 @@ export class ThreadSession {
 
   /** The list as the server has it now. */
   rows(rows: ThreadRow[]) {
+    stillHere(browserStorage(), this.tab);
     const deleted = pendingDeletes();
     const listed = new Map(rows.filter(r => !deleted.includes(r.key) && !this.dropped.has(r.key)).map(r => [r.key, r]));
     const gone = this.entries.filter(e => e.thread.stub && !listed.has(e.thread.key!) && e !== this.shown);
@@ -443,13 +492,19 @@ export class ThreadSession {
     for (const e of this.entries) {
       const row = listed.get(e.thread.key!);
       if (e.thread.stub) {
-        const name = row?.name || UNNAMED;
+        const name = this.names[e.thread.key!] || row?.name || UNNAMED;
         if (row && (e.thread.name !== name || e.thread.last !== row.last)) e.thread = { ...e.thread, name, last: row.last };
       } else if (!e.thread.gone && (row ? row.rev !== e.sync.rev : e.sync.rev > 0)) this.queue(e);
     }
     const have = new Set(this.entries.map(e => e.thread.key));
     for (const row of listed.values()) {
       if (!have.has(row.key)) this.entries.push(this.stub(row, nextThreadId(this.entries.map(e => e.thread))));
+    }
+    for (const key of Object.keys(this.names)) {
+      const e = this.find(key);
+      if (!e) this.unname(key);
+      else if (e.thread.stub) void this.load(e);
+      else this.named(e);
     }
     this.publish();
     this.send();
@@ -554,6 +609,7 @@ export class ThreadSession {
    * doesn't have is stored. */
   private confirmed(e: Entry) {
     if (e.unsaved) this.save();
+    if (!e.unsent && e.thread.name === this.names[e.thread.key!]) this.unname(e.thread.key!);
     const whole = !e.problem || (e.sync.rev > 0 && !Object.keys(e.refused).length && !holdsPrivate(e.thread, e.sync.foreign));
     if (!e.old || e.unsent || !whole) return;
     try {

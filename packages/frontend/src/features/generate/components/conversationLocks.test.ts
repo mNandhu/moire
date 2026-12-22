@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
 import { MAX_CHARACTERS } from "../lib/generationLimits";
-import { applyProposal, fitting, misfit, type Proposal, type Suggestion } from "./conversationLocks";
+import { applyProposal, fitting, misfits, type Proposal, type Suggestion } from "./conversationLocks";
+
+const misfit = (c: Suggestion, from: GenerateForm, now: GenerateForm) => misfits([c], [], from, now)[0];
 
 const base: GenerateForm = {
   ...DEFAULT_FORM, prompt: "smile, (fog:1.2), rain", negative: "blurry", characters: ["amber", "lisa"],
@@ -47,6 +49,31 @@ describe("misfit", () => {
     expect(misfit(prompt("smile", "grin"), base, now)).toBeNull();
   });
 
+  it("a tag the user added again meanwhile: which one was meant can't be told", () => {
+    const now = { ...base, prompt: "smile, (fog:1.2), rain, (fog:1.3), smile, (rain:1.1)" };
+    for (const c of [prompt("rain", ""), prompt("(fog:1.2)", "fog"), prompt("smile", "grin")]) expect(misfit(c, base, now)).toBe("more");
+    expect(misfit(prompt("", "snow"), base, now)).toBeNull();
+    // Twice already when it was proposed: both were meant.
+    const twice = { ...base, prompt: "fog, rain, (fog:1.3)" };
+    expect(misfit(prompt("fog", ""), twice, { ...twice, prompt: "fog, (fog:1.3), hat" })).toBeNull();
+    expect(misfit({ field: "Negative", before: "blurry", after: "" }, base, { ...base, negative: "blurry, (blurry:1.2)" })).toBe("more");
+  });
+
+  it("characters added past the last free slot, by the ones still taken", () => {
+    const one = { ...base, characters: Array.from({ length: MAX_CHARACTERS - 1 }, (_, i) => `c${i}`) };
+    const both = [cast("", "jean"), prompt("", "snow"), cast("", "lisa")];
+    expect(misfits(both, [], one, one)).toEqual([null, null, "full"]);
+    // Left out, or locked, it gives its slot to the next; it can still be taken instead.
+    expect(misfits(both, [0], one, one)).toEqual([null, null, null]);
+    expect(misfits(both, [], one, one, ["tag:jean"])).toEqual([null, null, null]);
+    // A character taken out makes room, unless that is left out too.
+    const swap = [cast("", "jean"), cast("", "lisa"), cast("c0", "")];
+    expect(misfits(swap, [], one, one)).toEqual([null, null, null]);
+    expect(misfits(swap, [2], one, one)).toEqual([null, "full", null]);
+    // A written prompt's: one picked already takes no slot.
+    expect(misfits([cast("", "c0"), ...both], [], one, one, [], true)).toEqual([null, null, null, "full"]);
+  });
+
   it("a character over the limit", () => {
     const full = Array.from({ length: MAX_CHARACTERS }, (_, i) => `c${i}`);
     expect(misfit(cast("", "jean"), base, { ...base, characters: full })).toBe("full");
@@ -62,6 +89,12 @@ describe("fitting", () => {
     expect(got.proposal.changes).toEqual([prompt("rain", ""), prompt("", "snow")]);
     expect(got.skipped).toEqual([1]);
   });
+});
+
+it("removes nothing the user added since, and applies the rest", () => {
+  const p: Proposal = { reply: "", title: "", dropped: [], images: [], calls: [], changes: [prompt("fog", ""), prompt("rain", ""), prompt("", "snow")] };
+  const from = { ...base, prompt: "fog, rain" }, now = { ...base, prompt: "fog, rain, (fog:1.3)" };
+  expect(applyProposal(now, fitting(p, [], from, now).proposal.changes, []).prompt).toBe("fog, (fog:1.3), snow");
 });
 
 describe("applyProposal", () => {

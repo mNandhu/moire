@@ -3,10 +3,11 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 import type { GenerateForm } from "../lib/generateForm";
 import { CharacterTag } from "./ConversationReply";
-import { misfit, protectedBy, type Misfit, type Suggestion } from "./conversationLocks";
+import { misfits, protectedBy, type Misfit, type Suggestion } from "./conversationLocks";
 
 function misfitText(why: Misfit, field: Suggestion["field"]) {
   if (why === "changed") return "You changed its weight";
+  if (why === "more") return "You added another";
   if (why === "full") return "No room for another character";
   if (field === "Characters") return why === "gone" ? "No longer picked" : "Already picked";
   return (why === "gone" ? "No longer in the " : "Already in the ") + (field === "Prompt" ? "prompt" : "negative prompt");
@@ -29,9 +30,10 @@ export function ProposalChips({ changes, base, now, locks = [], skipped, disable
   /** How a tag reads and why, when not plain. */
   tone?: (c: Suggestion) => { cls: string; tip: string } | undefined;
 }) {
+  const misfit = misfits(changes, skipped, base, now, locks, whole);
   return changes.map((c, i) => {
     const held = protectedBy(c, locks);
-    const why = whole ? null : misfit(c, base, now);
+    const why = misfit[i];
     const on = !held && !why && !skipped.includes(i);
     const mark = tone?.(c);
     const plus = whole ? "" : "+ ";

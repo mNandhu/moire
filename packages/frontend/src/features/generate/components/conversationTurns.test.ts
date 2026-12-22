@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import { newThread, reviseTurn, withTurnIds, type Thread } from "./conversationState";
-import { reopening, takeBack, withoutReopens } from "./conversationTurns";
+import { reopening, settledBy, takeBack, withoutReopens } from "./conversationTurns";
 
 const rain = { field: "Prompt" as const, before: "", after: "rain" };
 const proposal = { reply: "Rain?", title: "", dropped: [], images: [], changes: [rain], calls: [{ did: "Looked up rain", got: "a long answer" }] };
@@ -10,10 +10,10 @@ const asked = { id: 2, message: "Anything else?", reply: "" };
 
 it("keeps an open proposal for the next turn, without what its lookups brought back", () => {
   const t: Thread = { ...newThread(1, DEFAULT_FORM), turns: [{ id: 1, message: "Hi", reply: "Hello" }, asked], pending };
-  const kept = reopening(t)!;
-  expect(kept.turn).toBe(asked);
+  const kept = reopening(t, 2)!;
+  expect(kept.turn).toEqual(asked);
   expect(kept.pending.options[0].calls).toEqual([{ did: "Looked up rain", got: "" }]);
-  expect(reopening({ ...t, pending: undefined })).toBeUndefined();
+  expect(reopening({ ...t, pending: undefined }, 2)).toBeUndefined();
 });
 
 it("takes a refining message back, opening the proposal it settled again as the last turn", () => {
@@ -28,6 +28,23 @@ it("takes a refining message back, opening the proposal it settled again as the 
   expect(takeBack(plain, 5)).toEqual({ text: "Make it snow", pending: undefined, turns: [t.turns[0]] });
   // A turn already gone: nothing changes.
   expect(takeBack(plain, 9)).toEqual({});
+});
+
+it("keeps another turn's proposal when a message is taken back, or answered", () => {
+  const t: Thread = { ...newThread(1, DEFAULT_FORM), pending: { ...pending, turn: 9 }, turns: [
+    reviseTurn(asked, proposal, [], []), { id: 4, message: "Make it snow", reply: "", reopens: { turn: asked, pending: { ...pending, turn: 2 } } },
+    { id: 9, message: "From the phone", reply: "" },
+  ] };
+  const back = takeBack(t, 4);
+  expect(back.pending?.turn).toBe(2);
+  expect(back.turns?.find(x => x.id === 9)?.open).toEqual(t.pending);
+  // Sent over nothing of it: neither settled nor kept to open again.
+  expect(settledBy(t, 4)).toBe(t.turns);
+  expect(reopening(t, 4)).toBeUndefined();
+  // Set aside for another device's, it is still the one a message settles.
+  const aside: Thread = { ...t, turns: [{ ...asked, open: { ...pending, turn: 2 } }, t.turns[2]] };
+  expect(settledBy(aside, 2)[0]).toMatchObject({ id: 2, revised: true });
+  expect(settledBy(aside, 2)[0].open).toBeUndefined();
 });
 
 it("leaves the kept proposal on the newest turn only", () => {

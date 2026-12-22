@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { conversationServer } from "@/test/conversationServer";
 import { NEW_THREAD_NAME, newThread, threadLabel, type Pending, type Thread, type Turn } from "../components/conversationState";
+import { branchesOf, foldUpdate, setVerdict } from "./brief";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import { keepPicture, readPicture } from "./pictures";
 import { ThreadSession } from "./threadSession";
-import { OLD_KEY, readThreads, writeStored } from "./threadStore";
+import { noteTab, OLD_KEY, readThreads, writeStored } from "./threadStore";
 import { NOT_SYNCED } from "./threadSync";
 
 /** Two devices and a server: each device its own browser store, run in
@@ -13,12 +14,16 @@ let server: ReturnType<typeof conversationServer>;
 class Memory {
   items = new Map<string, string>();
   limit = Infinity;
+  /** What a storage event told the browser's tabs: a value stored again as
+   * it was tells them nothing. */
+  events: [string, string][] = [];
   get length() { return this.items.size; }
   key(i: number) { return [...this.items.keys()][i] ?? null; }
   getItem(k: string) { return this.items.get(k) ?? null; }
   setItem(k: string, v: string) {
     const rest = [...this.items].reduce((n, [key, x]) => key === k ? n : n + x.length, 0);
     if (rest + v.length > this.limit) throw new DOMException("full", "QuotaExceededError");
+    if (this.items.get(k) !== v) this.events.push([k, v]);
     this.items.set(k, String(v));
   }
   removeItem(k: string) { this.items.delete(k); }
@@ -27,13 +32,18 @@ class Memory {
 }
 class Device {
   store = new Memory();
+  /** The tab's own, which outlives a reload. */
+  tab = new Memory();
   session!: ThreadSession;
+  /** How many of the store's events came before this page did. */
+  heard = 0;
   form: GenerateForm;
   constructor(form: GenerateForm = DEFAULT_FORM) { this.form = form; }
-  use() { vi.stubGlobal("localStorage", this.store); }
+  use() { vi.stubGlobal("localStorage", this.store); vi.stubGlobal("sessionStorage", this.tab); }
   /** Opens the page, as a load or a reload does. */
   async load() {
     this.use();
+    this.heard = this.store.events.length;
     this.session = new ThreadSession(this.form);
     await this.sync();
     return this;
@@ -73,6 +83,7 @@ class Device {
   messages = () => this.thread.turns.map(t => t.elsewhere ? "(private)" : t.message);
 }
 const kept = (device: Device) => { device.use(); return readThreads(DEFAULT_FORM); };
+const listed = (d: Device, name: string) => d.threads.find(t => threadLabel(t) === name)!;
 const seen = () => server.bodies.join("\n") + JSON.stringify([...server.rows].map(([k, r]) => [k, r.name, [...r.parts]]));
 
 beforeEach(() => {
@@ -81,6 +92,25 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => server.handle(url, init) ?? new Response("[]")));
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+/** Another tab of `a`'s browser, opened now. */
+async function tabOf(a: Device) {
+  const tab = new Device();
+  tab.store = a.store;
+  return tab.load();
+}
+/** The page goes: closed, or about to be loaded again. */
+const close = (d: Device) => { d.use(); d.session.stop(); noteTab(d.store as unknown as Storage, d.session.tab, true); };
+
+/** `d`, a tab, is told by the browser what others stored. */
+async function hears(d: Device) {
+  d.use();
+  d.session.start();
+  for (const [key, newValue] of d.store.events.slice(d.heard)) window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+  d.session.stop();
+  d.heard = d.store.events.length;
+  await d.rest();
+}
 
 /** Two devices with one conversation open on both. */
 async function pair(first = "a harbour") {
@@ -134,6 +164,23 @@ describe("one list on every device", () => {
     await a.sync();
     expect(a.thread.name).toBe("Port");
     expect(a.messages()).toEqual(["a harbour"]);
+  });
+
+  it("keeps a name given offline to one only listed, through a reload too, until it is saved", async () => {
+    const { a } = await pair();
+    const c = await new Device().load();
+    server.state.down = true;
+    await c.update({ name: "Port" }, listed(c, "a harbour").id);
+    server.state.down = false;
+    await c.load();
+    expect(c.threads.map(t => t.name)).toContain("Port");
+    expect(c.threads.map(t => t.name)).not.toContain("a harbour");
+    await c.sync(); await a.sync();
+    expect(a.thread.name).toBe("Port");
+    // Saved: a name given elsewhere since stands.
+    await a.update({ name: "Quay" });
+    await c.load();
+    expect(c.threads.map(t => t.name)).toContain("Quay");
   });
 
   it("keeps the turns of both when each adds one at once", async () => {
@@ -315,6 +362,25 @@ describe("the recipe", () => {
     expect(b.thread.draft.prompt).toBe("theirs");
   });
 
+  it("is nobody else's when a conversation has none: neither shown in it nor saved to it", async () => {
+    const a = await new Device().load(), b = await new Device().load();
+    // Begun privately: its recipe never left the device.
+    await a.update({ draftMemory: { private: true } });
+    a.use(); a.session.setForm(form("hushhush"));
+    await a.say("hushhush", { private: true, recipe: true, changes: [{ field: "Prompt", before: "", after: "hushhush" }] });
+    b.use(); b.session.setForm(form("quite another"));
+    await b.sync();
+    await b.open("Private conversation");
+    expect(b.thread.draft.prompt).toBe("");
+    await b.sync();
+    const key = b.thread.key!;
+    expect(server.rows.get(key)!.parts.has("desk")).toBe(false);
+    // Made here, it is this conversation's.
+    b.use(); b.session.setForm(form("harbour"));
+    await b.rest();
+    expect(JSON.stringify(server.rows.get(key)!.parts.get("desk"))).toContain("harbour");
+  });
+
   it("doesn't count what the page fills in as a change", async () => {
     const { a } = await pair();
     const before = server.bodies.length;
@@ -410,17 +476,61 @@ describe("a private turn", () => {
 
   it("holds back a brief's part it wrote over another device's", async () => {
     const { a, b } = await pair();
-    const feel = (text: string, turn: number) => () => ({ branches: [{ id: 0, created: 1, brief: {
-      feel: { id: 1, text, source: "chat" as const, turn }, keep: [], change: [], avoid: [], concerns: [], verdicts: [],
-    } }] }) as Partial<Thread>;
-    await b.update(t => feel("calm", t.turns[0].id!)());
+    const feel = (text: string, turn: number) => (t: Thread) => ({ branches: [{ ...branchesOf(t)[0], brief: foldUpdate(branchesOf(t)[0].brief, { feel: { text } }, turn, () => "x") }] });
+    await b.update(t => feel("calm", t.turns[0].id!)(t));
     await a.sync();
     await a.say(SECRET, { private: true });
-    await a.update(t => feel(SECRET, t.turns[1].id!)());
+    await a.update(t => feel(SECRET, t.turns[1].id!)(t));
     await b.sync();
     expect(seen()).not.toContain(SECRET);
     expect(b.thread.branches?.[0].brief.feel?.text).toBe("calm");
     expect(a.thread.branches?.[0].brief.feel?.text).toBe(SECRET);
+  });
+
+  it("leaves others the feel and verdict it replaced, on a first upload too", async () => {
+    const a = new Device(), b = await new Device().load();
+    server.state.down = true;
+    await a.load();
+    const note = (turn: number, text: string) => (t: Thread) => ({ branches: [{ ...branchesOf(t)[0],
+      brief: foldUpdate(branchesOf(t)[0].brief, { feel: { text }, verdict: { verdict: text === "calm" ? "works" : "off", why: text } }, t.turns[turn].id!, () => "x") }] });
+    await a.say("open");
+    await a.update(note(0, "calm"));
+    await a.say(SECRET, { private: true });
+    await a.update(note(1, SECRET));
+    server.state.down = false;
+    await a.sync(); await b.sync();
+    await b.open("open");
+    expect(seen()).not.toContain(SECRET);
+    expect(b.thread.branches?.[0].brief).toMatchObject({ feel: { text: "calm" }, verdicts: [{ verdict: "works" }] });
+    expect(a.thread.branches?.[0].brief).toMatchObject({ feel: { text: SECRET }, verdicts: [{ verdict: "off" }] });
+    // What b adds reaches a, and neither goes on sending.
+    await b.say("later"); await b.update(note(2, "misty"));
+    await a.sync(); await b.sync(); await a.sync();
+    expect(a.thread.branches?.[0].brief.feel?.text).toBe("misty");
+    const n = server.bodies.length;
+    await a.sync(); await b.sync();
+    expect(server.bodies.length).toBe(n);
+    // Taken back there, a's private one stands again on a alone.
+    await b.update(t => ({ turns: t.turns.slice(0, -1) }));
+    await a.sync();
+    expect(a.thread.branches?.[0].brief.feel?.text).toBe(SECRET);
+    expect(b.thread.branches?.[0].brief.feel?.text).toBe("calm");
+    expect(seen()).not.toContain(SECRET);
+  });
+
+  it("leaves others the verdict the user gave before one given privately", async () => {
+    const { a, b } = await pair();
+    const judge = (v: "works" | "off", quiet: boolean) => (t: Thread) => ({ branches: [{ ...branchesOf(t)[0], brief: setVerdict(branchesOf(t)[0].brief, "x", v, undefined, quiet ? SECRET : undefined, undefined, quiet) }] });
+    server.state.down = true;
+    await a.update(judge("works", false));
+    await a.update(judge("off", true));
+    server.state.down = false;
+    await a.sync(); await b.sync();
+    expect(b.thread.branches?.[0].brief.verdicts).toMatchObject([{ verdict: "works" }]);
+    // Given again in the open, its words are still the private one's.
+    await a.update(judge("off", false));
+    expect(a.thread.branches?.[0].brief.verdicts).toMatchObject([{ verdict: "off", private: true }]);
+    expect(seen()).not.toContain(SECRET);
   });
 
   it("holds back an open proposal, and one a later message settled", async () => {
@@ -478,7 +588,161 @@ describe("a private turn", () => {
   });
 });
 
+describe("what both devices said of one thing", () => {
+  it("keeps both feels, and taking either back leaves the other, on both", async () => {
+    for (const taken of ["one", "two"]) {
+      server = conversationServer();
+      const { a, b } = await pair();
+      const feel = (text: string) => (t: Thread) => ({ branches: [{ ...branchesOf(t)[0],
+        brief: foldUpdate(branchesOf(t)[0].brief, { feel: { text }, verdict: { verdict: "works", why: text } }, t.turns[t.turns.length - 1].id!, () => "x") }] });
+      await a.update(feel("first"));
+      await b.sync();
+      server.state.down = true;
+      await a.say("one"); await a.update(feel("one"));
+      await b.say("two"); await b.update(feel("two"));
+      server.state.down = false;
+      await a.sync(); await b.sync(); await a.sync();
+      expect(a.thread.branches?.[0].brief.feel?.text).toBe(b.thread.branches?.[0].brief.feel?.text);
+      expect(a.thread.branches?.[0].brief.verdicts).toEqual(b.thread.branches?.[0].brief.verdicts);
+      await a.update(t => ({ turns: t.turns.filter(x => x.message !== taken) }));
+      await b.sync(); await a.sync();
+      for (const d of [a, b]) {
+        const left = taken === "one" ? "two" : "one";
+        expect(d.thread.branches?.[0].brief).toMatchObject({ feel: { text: left }, verdicts: [{ note: left }] });
+        await d.update(t => ({ turns: t.turns.filter(x => x.message !== left) }));
+      }
+      await a.sync(); await b.sync();
+      for (const d of [a, b]) expect(d.thread.branches?.[0].brief).toMatchObject({ feel: { text: "first" }, verdicts: [{ note: "first" }] });
+    }
+  });
+});
+
 describe("two tabs of a browser", () => {
+  const SECRET = "hushhush";
+  const form = (prompt: string) => ({ ...DEFAULT_FORM, prompt });
+
+  it("take a private recipe from each other as private, sent by neither", async () => {
+    const { a } = await pair();
+    const tab = await tabOf(a);
+    // Under other hands in the tab: another conversation is shown.
+    tab.use(); tab.session.switchTo(newThread(60, DEFAULT_FORM));
+    await tab.rest();
+    await a.update({ draftMemory: { private: true } });
+    a.use(); a.session.setForm(form(SECRET));
+    await a.rest();
+    await hears(tab);
+    await tab.open("a harbour");
+    expect(tab.thread.draft.prompt).toBe(SECRET);
+    await tab.say("from the tab");
+    // A third, opened now, finds it in the store.
+    const third = await tabOf(a);
+    await third.say("from a third");
+    expect(seen()).not.toContain(SECRET);
+  });
+
+  it("take one offered, by Use it, as private", async () => {
+    const { a } = await pair();
+    const tab = await tabOf(a);
+    await a.update({ draftMemory: { private: true } });
+    a.use(); a.session.setForm(form(SECRET));
+    await a.rest();
+    await hears(tab);
+    expect(tab.thread.elsewhere?.draft.prompt).toBe(SECRET);
+    // The offer outlives a reload.
+    close(tab); await tab.load();
+    tab.use(); tab.session.setForm(tab.session.takeElsewhere().draft);
+    await tab.rest();
+    await tab.say("from the tab");
+    expect(tab.thread.draft.prompt).toBe(SECRET);
+    expect(seen()).not.toContain(SECRET);
+  });
+
+  it("each find their own unsent message again", async () => {
+    const { a } = await pair();
+    const tab = await tabOf(a);
+    await a.update({ text: "half a thought" });
+    await tab.update({ text: "another", sending: { message: "on its way" } });
+    await a.update({ locks: ["Prompt"] });
+    close(a); await a.load();
+    close(tab); await tab.load();
+    expect(a.thread).toMatchObject({ text: "half a thought" });
+    expect(a.thread.sending).toBeUndefined();
+    expect(tab.thread).toMatchObject({ text: "another", sending: { message: "on its way" } });
+  });
+
+  it("give a closed tab's message to the next one opened, once, and never an open one's", async () => {
+    const { a } = await pair();
+    const tab = await tabOf(a);
+    await a.update({ text: "still typing" });
+    await tab.update({ text: "left behind", draftMemory: { private: true } });
+    expect((await tabOf(a)).thread.text).toBe("");
+    close(tab);
+    const next = await tabOf(a);
+    expect(next.thread).toMatchObject({ text: "left behind", draftMemory: { private: true } });
+    await next.update({ text: "", draftMemory: undefined });
+    close(next);
+    expect((await tabOf(a)).thread.text).toBe("");
+    close(a); await a.load();
+    expect(a.thread.text).toBe("still typing");
+  });
+
+  it("keep theirs however long they stay open, polling or only written in, until silent a day", async () => {
+    const { a } = await pair();
+    await a.update({ text: "half a thought", sending: { message: "on its way" } });
+    for (let h = 0; h < 50; h += 5) { vi.setSystemTime(Date.now() + 5 * 3_600_000); await a.sync(); }
+    expect((await tabOf(a)).thread).toMatchObject({ text: "" });
+    for (let h = 0; h < 50; h += 5) { vi.setSystemTime(Date.now() + 5 * 3_600_000); await a.update({ text: `half a thought ${h}` }); }
+    const other = await tabOf(a);
+    expect(other.thread.text).toBe("");
+    expect(other.thread.sending).toBeUndefined();
+    await a.load();
+    expect(a.thread).toMatchObject({ text: "half a thought 45", sending: { message: "on its way" } });
+    // Crashed: it never said that it went.
+    vi.setSystemTime(Date.now() + 2 * 86_400_000);
+    expect((await tabOf(a)).thread.text).toBe("half a thought 45");
+  });
+
+  it("are known to be open while hidden, with nothing polled or written", async () => {
+    vi.resetModules();
+    const d = new Device();
+    d.use();
+    const { ThreadSession: Fresh } = await import("./threadSession");
+    const session = new Fresh(DEFAULT_FORM);
+    session.start();
+    session.stop();
+    await vi.advanceTimersByTimeAsync(2 * 86_400_000);
+    const { at } = JSON.parse(d.store.getItem(`moire.generate.conversationTab/${session.tab}`)!) as { at: number };
+    expect(Date.now() - at).toBeLessThan(2 * 3_600_000);
+  });
+
+  it("hear of a private recipe that was only stored once room was made", async () => {
+    const { a } = await pair();
+    a.use();
+    const t = { ...newThread(9, form("a harbour")), key: "k".repeat(16) }, store = a.store as unknown as Storage;
+    const written = new Map<string, string>();
+    writeStored(store, t, NOT_SYNCED, written, "tab");
+    const head = () => a.store.events.filter(([k]) => k.endsWith(t.key)).length;
+    const before = head();
+    const next = { ...t, draft: form(SECRET), privateRecipe: true };
+    // Full just after the recipe, before the header.
+    const set = a.store.setItem.bind(a.store);
+    a.store.setItem = (k, v) => { if (k.endsWith(t.key)) throw new DOMException("full", "QuotaExceededError"); set(k, v); };
+    expect(writeStored(store, next, NOT_SYNCED, written, "tab")).toBe("full");
+    a.store.setItem = set;
+    expect(writeStored(store, next, NOT_SYNCED, written, "tab")).toBeUndefined();
+    expect(head()).toBe(before + 1);
+  });
+
+  it("let go of what nobody came back for", async () => {
+    const { a } = await pair();
+    const tab = await tabOf(a);
+    await tab.update({ text: "long ago" });
+    close(tab);
+    vi.setSystemTime(Date.now() + 60 * 86_400_000);
+    expect((await tabOf(a)).thread.text).toBe("");
+    expect(a.store.text()).not.toContain("long ago");
+  });
+
   it("each keep the other's private turns, whole", async () => {
     const a = await new Device().load();
     await a.say("a harbour");
@@ -639,6 +903,44 @@ describe("a full browser", () => {
     expect(server.rows.size).toBe(4);
     await a.open("two");
     expect(a.thread.turns[0].reply).toBe(long);
+  });
+
+  it("keeps a private judgment, though every turn is saved", async () => {
+    const a = await new Device().load();
+    const long = "word ".repeat(400);
+    const judged = { id: "event-one", first: "x", second: "y", branch: 0, effect: "better", at: 5, private: true, stored: false } as unknown as NonNullable<Thread["comparisons"]>[number];
+    for (const name of ["one", "two", "three"]) {
+      await a.say(name, { reply: long });
+      if (name === "one") await a.update(t => ({ branches: [{ ...branchesOf(t)[0], brief: setVerdict(branchesOf(t)[0].brief, "x", "off", undefined, "quietly", undefined, true) }] }));
+      if (name === "two") await a.update({ comparisons: [judged] });
+      a.use(); a.session.switchTo(newThread(Date.now(), DEFAULT_FORM));
+      await a.rest();
+    }
+    a.store.limit = a.store.text().length + 1500;
+    await a.say("four", { reply: long });
+    expect(a.threads.filter(t => t.stub).map(t => t.name)).toEqual(["three"]);
+    a.store.limit = Infinity;
+    // Nor does a delete elsewhere take it.
+    server.rows.forEach(r => { r.deleted = true; });
+    await a.sync(); await a.sync();
+    expect(a.threads.find(t => t.name === "one")).toMatchObject({ gone: "kept" });
+    expect(a.threads.find(t => t.name === "two")).toMatchObject({ gone: "kept", comparisons: [{ id: "event-one" }] });
+  });
+
+  it("never lets go of what another tab is still writing in", async () => {
+    const a = await new Device().load();
+    const long = "word ".repeat(400);
+    for (const name of ["one", "two"]) {
+      await a.say(name, { reply: long });
+      a.use(); a.session.switchTo(newThread(Date.now(), DEFAULT_FORM));
+      await a.rest();
+    }
+    const tab = await tabOf(a);
+    await tab.open("one");
+    await tab.update({ text: "half a thought" });
+    a.store.limit = a.store.text().length + 1500;
+    await a.say("four", { reply: long });
+    expect(a.store.text()).toContain("half a thought");
   });
 
   it("says so only when something is nowhere else", async () => {

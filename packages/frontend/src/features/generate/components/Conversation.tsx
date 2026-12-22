@@ -66,6 +66,8 @@ type Props = RecipeProps & {
 /** Turns shown at a time: the latest, and as many more each time older
  * ones are asked for. */
 const TIMELINE_PAGE = 40;
+/** A finger's height on a phone or any touch screen. */
+const TAP = "max-md:h-10 [@media(pointer:coarse)]:h-10";
 
 export function Conversation({ visible, board, blocked, queuePending, enqueue, switchDraft, openNav, phoneTools, phoneStatus, ...recipe }: Props) {
   const { form, setForm } = recipe;
@@ -735,13 +737,13 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             {storage === "refused" ? "Part of this conversation couldn’t be saved for your other devices."
               : `${storage === "full" ? "Browser storage is full." : "Browser storage unavailable."} Changes are only in memory.`}
           </p>}
-          {thread.gone === "kept" ? <p className="flex flex-wrap items-center gap-x-2 py-1 text-muted" role="status">
+          {thread.gone === "kept" ? <p className="flex flex-wrap items-center gap-2 py-1 text-neutral-200" role="status">
             Deleted on another device
-            <Button size="sm" variant="ghost" onClick={() => session.keep(thread.id)}>Keep</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void switchTo(nextThread(), true)}>Delete here</Button>
-          </p> : thread.elsewhere && <p className="flex flex-wrap items-center gap-x-2 py-1 text-muted" role="status">
+            <Button size="sm" variant="primary" className={TAP} onClick={() => session.keep(thread.id)}>Keep</Button>
+            <Button size="sm" variant="dangerSoft" className={TAP} disabled={busy} onClick={() => void switchTo(nextThread(), true)}>Delete here</Button>
+          </p> : thread.elsewhere && <p className="flex flex-wrap items-center gap-2 py-1 text-neutral-200" role="status">
             Recipe changed on another device
-            <Button size="sm" variant="ghost" disabled={busy} onClick={takeElsewhere}>Use it</Button>
+            <Button size="sm" variant="primary" className={TAP} disabled={busy} onClick={takeElsewhere}>Use it</Button>
           </p>}
           {error && <p className="max-h-20 overflow-auto text-red-300" role="alert">{error}</p>}
           {savedMemory?.thread === thread.id && <SavedMemory id={savedMemory.id} created={savedMemory.created} undone={() => setSavedMemory(undefined)} />}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newThread, type Thread, type Turn } from "../components/conversationState";
+import { setFeel } from "./brief";
 import { DEFAULT_FORM } from "./generateForm";
 import { hashOf } from "./ids";
 import { partId } from "./threadParts";
@@ -59,14 +60,25 @@ describe("what a brief held before", () => {
     const t = said();
     t.turns[1] = turn(2, { private: true });
     const { parts } = share(t, {});
-    expect(Object.keys(parts).filter(id => id.startsWith("was")).sort()).toEqual(["wasfeel:0:1", "wasverdict:0:1"]);
+    expect(Object.keys(parts).filter(id => /^(feel|verdict)/.test(id)).sort()).toEqual(["feel:0:1", "feel:0:3", "verdict:0:1", "verdict:0:3"]);
   });
 
   it("never shares a verdict given on a private turn", () => {
     const t = thread({ branches: brief({ verdicts: [{ id: 9, image: "x", verdict: "off", source: "user", private: true }] }) });
     const { parts, withheld } = share(t, {});
-    expect(withheld.has(partId.verdict(0, "x"))).toBe(true);
+    expect(withheld.has("verdict:0:u9")).toBe(true);
     expect(JSON.stringify(parts)).not.toContain('"off"');
+  });
+});
+
+describe("a feel a private turn gave", () => {
+  it("stays here when the user rewords it", () => {
+    const t = thread({ turns: [turn(1), turn(2, { private: true })], branches: brief({ feel: { id: 3, text: "hushed", source: "chat", turn: 2 }, previousFeel: [{ id: 3, text: "calm", source: "chat", turn: 1 }] }) });
+    const b = t.branches![0];
+    const reworded = { ...t, branches: [{ ...b, brief: setFeel(b.brief, "hushed, and dim") }] };
+    const { parts } = share(reworded, {});
+    expect(JSON.stringify(parts)).not.toContain("hushed");
+    expect(JSON.stringify(parts)).toContain("calm");
   });
 });
 

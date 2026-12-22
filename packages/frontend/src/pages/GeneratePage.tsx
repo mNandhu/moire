@@ -562,7 +562,9 @@ export default function GeneratePage() {
       )}
       <Conversation openNav={openNav} phoneStatus={<ComfyStatusLine dot ready={gen ? ready : undefined} />}
         phoneTools={<>
-          <DropdownMenu label="Conversation" size="sm" variant="link" portal items={[{ label: "Manual", onClick: () => setConversation(false) }]} />
+          {/* The narrowest phones have room for this in full or the workflow's name, not both. */}
+          <DropdownMenu label={<><span className="max-[359px]:hidden">Conversation</span><span className="min-[360px]:hidden">Mode</span></>}
+            aria-label="Mode: Conversation" size="sm" variant="link" portal items={[{ label: "Manual", onClick: () => setConversation(false) }]} />
           <ComfyStatusLine dot ready={gen ? ready : undefined} />
           {generators?.length ? <WorkflowPicker generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
             : <span className="text-xs text-muted">Built-in</span>}

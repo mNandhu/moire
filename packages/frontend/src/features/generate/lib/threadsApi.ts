@@ -48,6 +48,24 @@ function setPending(keys: string[]) {
   } catch { /* Storage unavailable: tried once, now. */ }
 }
 
+const RENAMES = "moire.generate.conversationNames.v1";
+/** Names given here to conversations only listed so far (by key), until
+ * the rest of the conversation is here to take them. */
+export function pendingNames(): Record<string, string> {
+  try {
+    const got = JSON.parse(window.localStorage.getItem(RENAMES) ?? "{}") as Record<string, unknown> | null;
+    return Object.fromEntries(Object.entries(got ?? {}).filter((x): x is [string, string] => !!validKey(x[0]) && typeof x[1] === "string"));
+  } catch { return {}; }
+}
+export function setPendingName(key: string, name?: string) {
+  const next = pendingNames();
+  if (name) next[key] = name; else delete next[key];
+  try {
+    if (Object.keys(next).length) window.localStorage.setItem(RENAMES, JSON.stringify(next));
+    else window.localStorage.removeItem(RENAMES);
+  } catch { /* Storage unavailable: kept on the page (`ThreadSession`). */ }
+}
+
 /** Deletes conversations everywhere, their trials and outcomes too. One
  * that fails waits in the browser and is tried again with the next one
  * (and on the next load). */

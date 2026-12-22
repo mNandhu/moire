@@ -6,6 +6,7 @@ import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { onModalKeyDown, useModalKeys } from "@/hooks/useModalKeys";
 import { cn } from "@/lib/cn";
 import { byRecency, threadLabel, type Thread } from "./conversationState";
 
@@ -23,6 +24,17 @@ function ThreadRow({ thread, current, busy, touch, open, rename, remove }: {
   rename: (name: string) => void; remove: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  // Renamed, the name's field goes: back to the button it came from, unless
+  // the user has gone on to something else.
+  const renamed = useRef(false);
+  useEffect(() => {
+    if (editing) renamed.current = true;
+    else if (renamed.current) {
+      renamed.current = false;
+      if (document.activeElement === document.body) row.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
+    }
+  }, [editing]);
   const name = threadLabel(thread);
   if (editing) {
     return (
@@ -33,7 +45,7 @@ function ThreadRow({ thread, current, busy, touch, open, rename, remove }: {
     );
   }
   return (
-    <div className={cn("group relative flex shrink-0 items-center rounded-lg", current ? "bg-raised" : "hover:bg-raised/60")}>
+    <div ref={row} className={cn("group relative flex shrink-0 items-center rounded-lg", current ? "bg-raised" : "hover:bg-raised/60")}>
       <button type="button" disabled={busy} aria-current={current || undefined} onClick={open}
         className={cn("min-w-0 flex-1 truncate rounded-lg pl-3 text-left disabled:cursor-default",
           touch ? "h-12 pr-12 text-base" : "h-9 pr-8 text-sm",
@@ -103,26 +115,23 @@ export function ConversationThreadPicker({ threads, busy, open, folded }: Props 
  * backdrop or Escape. Under the menus and dialogs its rows open (z-50 up). */
 export function ConversationSheet({ close, open, start, ...list }: ListProps & { close: () => void }) {
   const panel = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(close);
-  useEffect(() => { closeRef.current = close; });
+  useModalKeys(true, panel, close);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     panel.current?.focus();
     panel.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest" });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('[role="menu"]')) closeRef.current();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); opener?.focus?.(); };
+    return () => opener?.focus?.();
   }, []);
   return createPortal(
-    <div className="fixed inset-0 z-[49] flex animate-fade-in flex-col justify-end bg-black/60" onClick={e => { if (e.target === e.currentTarget) close(); }}>
+    <div className="fixed inset-0 z-[49] flex animate-fade-in flex-col justify-end bg-black/60" onKeyDown={onModalKeyDown(close)} onClick={e => { if (e.target === e.currentTarget) close(); }}>
       <div ref={panel} role="dialog" aria-modal="true" aria-label="Conversations" tabIndex={-1}
         className="flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-line-strong bg-surface shadow-panel outline-none">
         <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
           <NewConversation busy={list.busy} start={() => { close(); start(); }} className="h-12 flex-1 text-base" />
-          <button type="button" aria-label="Close conversations" onClick={close}
-            className="flex h-12 w-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-raised"><X size={20} /></button>
+          <Tooltip bubble content="Close" className="shrink-0">
+            <button type="button" aria-label="Close conversations" onClick={close}
+              className="flex h-12 w-11 items-center justify-center rounded-lg text-muted hover:bg-raised"><X size={20} /></button>
+          </Tooltip>
         </div>
         <div className="flex min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <ThreadRows {...list} touch open={t => { close(); open(t); }} />

@@ -302,6 +302,58 @@ test("Phone conversation list: opens from the header, full or compact, to start,
   await expect(page.getByText("A smiling person in a garden")).toHaveCount(0);
 });
 
+test("Phone conversation list keeps the keyboard, and the compact header has a button for it", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/generate?mode=conversation");
+  await writeFirstOnPhone(page);
+  const opener = page.getByRole("button", { name: "Conversations: Garden scene" });
+  const list = page.getByRole("dialog", { name: "Conversations" });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await expect(list).toBeVisible();
+  // Round the sheet and on: never into the chat behind.
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let n = 0; n < 7; n++) {
+      await page.keyboard.press(key);
+      expect(await list.evaluate(el => el.contains(document.activeElement))).toBe(true);
+    }
+  }
+  const more = list.getByRole("button", { name: "Options for Garden scene" });
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await list.getByLabel("Conversation name").fill("Garden walk");
+  await page.keyboard.press("Enter");
+  // On its button, which that Enter didn't press.
+  await expect(list.getByRole("button", { name: "Options for Garden walk" })).toBeFocused();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
+
+  // Reading older messages: a finger's button, no cut-off name.
+  const history = page.getByRole("region", { name: "Conversation history" });
+  await history.evaluate(el => { (el.firstElementChild as HTMLElement).style.minHeight = "1800px"; });
+  await expect.poll(() => history.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await history.evaluate(el => { el.scrollTop = 0; });
+  await expect(page.getByLabel("Show generation controls")).toBeVisible();
+  const compact = page.getByRole("button", { name: "Conversations: Garden walk" });
+  await expect(compact).toHaveText("");
+  expect(await compact.boundingBox()).toMatchObject({ width: 40, height: 40 });
+  // All of the workflow's name, once the controls are back.
+  await page.getByLabel("Show generation controls").click();
+  const workflow = page.getByRole("button", { name: "Workflow" }).locator(".truncate");
+  await expect(workflow).toBeVisible();
+  expect(await workflow.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test("Conversation list beside the chat folds away and comes back, remembered", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 900 });
