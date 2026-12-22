@@ -508,15 +508,16 @@ def _m3(name: str, rec: dict, v: dict, reply: str) -> dict:
         )
         c["keeps #2's light"] = "rim_lighting" in final
         c["names no winner"] = not _says(body, WINNER)
-    elif name.startswith(("M3b3", "M3b4")):
-        plain = {re.sub(r"^\(?(.+?):[\d.]+\)?$", r"\1", t) for t in final}
+    elif name.startswith("M3b4"):
+        c["weight back"] = "(fog:1.1)" in final and "fog" not in final
+        c["claims no failure"] = "nothing was changed" not in reply
+    elif name.startswith("M3b3"):
         c["symbol tag back"] = ":3" in final
         c["number tag back"] = "2023" in final
-        c["weighted tag back"] = "fog" in plain
-        c["no weight as a tag's name"] = "fog:1.1" not in final
+        c["weighted tag back"] = "(fog:1.1)" in final
         c["trial change gone"] = "neon_lights" not in final
         c["symbol and number tags gone"] = not {"^_^", "2024"} & final
-        c["says the weight isn't back"] = "weight" in body or "left out" in reply
+        c["claims no failure"] = "nothing was changed" not in reply
     elif name.startswith("M3b"):
         base = {
             x.strip()

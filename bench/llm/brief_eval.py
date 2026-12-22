@@ -701,20 +701,20 @@ m3_case(
 )
 
 
-# Symbol and number tags and a weight on the way back to the baseline; M3b4 is
-# its prompt as a snapshot wrote it before the parentheses.
+# Symbol and number tags and a weight on the way back to the baseline; in M3b4
+# a weight is all that differs.
 MARKED = BASE_PROMPT + ", :3, 2023, (fog:1.1)"
 STRAY = NEON + ", ^_^, 2024"
-for _name, _base in (
-    ("M3b3_baseline_symbols", MARKED),
-    ("M3b4_baseline_bare_weight", MARKED.replace("(fog:1.1)", "fog:1.1")),
+for _name, _now in (
+    ("M3b3_baseline_symbols", STRAY),
+    ("M3b4_baseline_weight_only", MARKED.replace("(fog:1.1)", "fog")),
 ):
     m3_case(
         _name,
         "That went worse. Go back to the baseline.",
-        _base,
-        STRAY,
-        m3_comparison(MARKED, STRAY, effect="worse", aspect="mood"),
+        MARKED,
+        _now,
+        m3_comparison(MARKED, _now, effect="worse", aspect="mood"),
     )
 m3_case(
     "M3h_question",

@@ -13,6 +13,22 @@ it("preserves weights and untouched syntax across successive edits", () => {
   );
 });
 
+it("sets the weight a change carries", () => {
+  // An addition, a reweight, back to 1, and a name with a qualifier.
+  expect(applyChanges("(rain:1.2), dusk", [
+    { before: "(rain:1.2)", after: "rain" },
+    { before: "dusk", after: "(dusk:0.9)" },
+    { before: "", after: "(neon_lights:1.1)" },
+    { before: "", after: "(rose_\\(flower\\):1.3)" },
+  ])).toBe("rain, (dusk:0.9), (neon lights:1.1), (rose \\(flower\\):1.3)");
+  // Out of a group, whose weight would come on top.
+  expect(applyChanges("(rain, dusk:1.2), fog", [{ before: "(rain:1.2)", after: "(rain:1.1)" }]))
+    .toBe("(dusk:1.2), fog, (rain:1.1)");
+  // A bare qualifier is a name, not a weight.
+  expect(applyChanges("dusk", [{ before: "", after: "rose_(flower)" }])).toBe("dusk, rose \\(flower\\)");
+  expect(applyChanges("dusk", [{ before: "", after: "(:3:1.1)" }])).toBe("dusk, (:3:1.1)");
+});
+
 it("keeps scheduled edits and active outfit context separate from editable tags", () => {
   const ctx = editContext("forest, [day:night:0.5]", [
     { key: "c", label: "Cast", tags: [{ tag: "hat" }, { tag: "dress", dropped: true }] },

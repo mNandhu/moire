@@ -545,7 +545,7 @@ export function removeTerms(text: string, ranges: readonly { start: number; end:
 }
 
 /** How a tag reads in a prompt: spaces (a face like `@_@` kept), parens escaped. */
-function promptWord(name: string): string {
+export function promptWord(name: string): string {
   return escapeParens(formatTag(name));
 }
 

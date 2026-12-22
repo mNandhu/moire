@@ -1007,8 +1007,8 @@ def test_the_way_back_is_worked_out_from_both_prompts():
     leave = "Go back to the baseline without the umbrella."
     got = _back("rain, neon_lights", ["rain", "neon_lights"], text=leave)
     assert got.changes() == [{"before": "neon_lights", "after": ""}]
-    # What edits can't do is said: a locked tag, a weight.
-    got = _back("(rain:1.2), fog", ["rain"])
+    # What edits can't do is said: a locked tag, one at another weight.
+    got = _back("(rain:1.2), fog", [])
     assert got.changes() == [{"before": "", "after": "umbrella"}]
     assert got.left == ["fog", "rain"] and "fog, rain" in got.line()
 
@@ -1035,10 +1035,55 @@ def test_symbol_and_number_tags_come_back_too():
     assert got.changes() == [{"before": "", "after": "2023"}]
 
 
-def test_a_weighted_tag_of_the_baseline_is_said_not_to_come_back_as_it_was():
-    got = _back("rain", ["rain"], base="rain, (fog:1.1)")
-    assert got.changes() == [{"before": "", "after": "fog"}]
-    assert got.left == ["fog"] and "say so in reply" in got.line()
+def test_the_way_back_brings_the_weights_back():
+    got = _back(
+        "(rain:1.2), (dusk:1.3), neon, glow",
+        ["rain", "dusk", "neon", "glow"],
+        base="rain, (dusk:0.9), (fog:1.1), (rose_\\(flower\\):1.3), umbrella",
+    )
+    # The model copies names only.
+    assert "1.1" not in json.dumps(got.changes()) and not got.left
+    copied = [
+        {"before": "neon", "after": "fog"},  # Its own pairing of two of them.
+        {"before": "glow", "after": ""},
+        {"before": "", "after": "rose_(flower)"},
+        {"before": "", "after": "umbrella"},
+        {"before": "", "after": "lantern"},  # Asked for beside.
+    ]
+    assert got.weighed(copied) == [
+        {"before": "neon", "after": ""},
+        {"before": "", "after": "(fog:1.1)"},
+        {"before": "glow", "after": ""},
+        {"before": "", "after": "(rose_\\(flower\\):1.3)"},
+        {"before": "", "after": "umbrella"},
+        {"before": "", "after": "lantern"},
+        {"before": "(rain:1.2)", "after": "rain"},
+        {"before": "(dusk:1.3)", "after": "(dusk:0.9)"},
+    ]
+    # None of the way back taken: no weights either.
+    assert got.weighed([]) == []
+    # A weight the message speaks of is left as it is.
+    keep = "Go back to the baseline but keep the rain."
+    got = _back("(rain:1.2), fog", ["rain", "fog"], text=keep)
+    assert got.reweigh == []
+
+
+async def test_only_weights_to_put_back_needs_no_edits_from_the_model(monkeypatch):
+    reply = "The prompt is back to the baseline's."
+    sent = _edit_setup(monkeypatch, {"reply": reply})
+    out = await writer.edit(
+        "Go back to the baseline.",
+        "rain, (umbrella:1.4)",
+        ["rain", "umbrella"],
+        "",
+        1,
+        [],
+        chat=True,
+        brief=brief_mod.Brief(baseline="#1", baseline_prompt="rain, umbrella"),
+    )
+    v = out["variants"][0]
+    assert len(sent) == 1 and v["reply"] == reply
+    assert v["changes"] == [{"before": "(umbrella:1.4)", "after": "umbrella"}]
 
 
 def test_a_wordless_entry_holds_no_other_tag():

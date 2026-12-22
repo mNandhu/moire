@@ -1,6 +1,9 @@
-import { appendTag, promptTerms, removeTerms, replaceName } from "@/features/generate/lib/prompt/promptOutline";
+import { appendPiece, appendTag, promptTerms, promptWord, removeTerms, replaceName } from "@/features/generate/lib/prompt/promptOutline";
 import type { BoardLayer } from "@/features/generate/lib/promptBoard";
 
+/** One edit: tag names, `before` empty for an addition and `after` for a
+ * removal. A weight (`(fog:1.1)`) on either side sets the tag's weight to
+ * `after`'s, 1 when it has none; without one, a swap keeps the old weight. */
 export type Change = { before: string; after: string };
 
 export function editContext(current: string, layers: BoardLayer[]) {
@@ -12,6 +15,13 @@ export function editContext(current: string, layers: BoardLayer[]) {
   };
 }
 
+/** A change's side that carries a weight, read as the prompt would be. */
+function weighted(side: string) {
+  const [term, more] = /^\(.+:-?\d*\.?\d+\)$/.test(side) ? promptTerms(side) : [];
+  return term?.kind === "tag" && !more ? { name: term.name, weight: term.weight ?? 1 } : undefined;
+}
+const pieceOf = (name: string, weight: number) => weight === 1 ? promptWord(name) : `(${promptWord(name)}:${weight})`;
+
 export function applyChanges(current: string, changes: Change[]) {
   let result = current;
   const removals = new Set<string>();
@@ -21,14 +31,25 @@ export function applyChanges(current: string, changes: Change[]) {
       removals.add(before);
       continue;
     }
-    const term = promptTerms(result).find((t) => t.kind === "tag" && !t.inEdit && t.name === before);
-    if (term) result = replaceName(result, term, after);
+    const old = weighted(before), now = weighted(after);
+    const term = promptTerms(result).find((t) => t.kind === "tag" && !t.inEdit && t.name === (old?.name ?? before));
+    if (!term) continue;
+    if (!old && !now) {
+      result = replaceName(result, term, after);
+      continue;
+    }
+    const piece = pieceOf(now?.name ?? after, now?.weight ?? 1);
+    // In a group, the group's weight would come on top: it leaves it.
+    result = term.grouped ? appendPiece(removeTerms(result, [term]), piece)
+      : result.slice(0, term.start) + piece + result.slice(term.end);
   }
   if (removals.size) {
     result = removeTerms(result, promptTerms(result).filter((t) => t.kind === "tag" && !t.inEdit && removals.has(t.name)));
   }
   for (const { before, after } of changes) {
-    if (!before && after) result = appendTag(result, after);
+    if (before || !after) continue;
+    const now = weighted(after);
+    result = now ? appendPiece(result, pieceOf(now.name, now.weight)) : appendTag(result, after);
   }
   return result;
 }

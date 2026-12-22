@@ -1620,7 +1620,9 @@ class _Edit:
                 and not _raw_edits(out)
                 and not show
             )
-            if empty and (direct or self.restore):
+            # Only weights to put back: no operations is the right answer.
+            weights_only = bool(self.restore and not self.restore.changes())
+            if empty and not weights_only and (direct or self.restore):
                 repaired = fresh = True
                 notes.append(
                     "The request asks for an edit but your response had no operations. "
@@ -1629,7 +1631,7 @@ class _Edit:
                     + (" " + self.restore.line() if self.restore else "")
                 )
                 _trace(trace, "Retry", "Explicit edit request received no operations")
-            elif empty and self.chat and _says_done(_reply(out)):
+            elif empty and not weights_only and self.chat and _says_done(_reply(out)):
                 corrected = fresh = True
                 notes.append(
                     "Your reply says a change was made but your response had no operations, so "
@@ -2039,6 +2041,8 @@ class _Edit:
                 },
             )
         changes = checked
+        # The weights that come back with them, each under its tag's name.
+        made = self.restore.made(changes) if self.restore else []
         reason = str(out.get("reason") or "")[:400]
         exception = bool(rules and rules.allows_avoid_exception() and _asked(out))
         if recovery or exception or not sensitivity_filter.text_allowed(reason):
@@ -2056,6 +2060,7 @@ class _Edit:
                         break
         if (
             not changes
+            and not made
             and not negative
             and cast == self.characters
             and not reply
@@ -2101,7 +2106,7 @@ class _Edit:
             reply = reconciled(
                 reply,
                 proposed,
-                changes,
+                [*changes, *made],
                 negative,
                 held,
                 cast != self.characters,
@@ -2117,7 +2122,7 @@ class _Edit:
                 if self.chat
                 else {}
             ),
-            "changes": changes,
+            "changes": self.restore.weighed(changes) if self.restore else changes,
             "negative": negative,
             "characters": cast,
             "reason": reason,

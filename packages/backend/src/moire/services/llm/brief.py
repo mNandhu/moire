@@ -29,6 +29,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ..tags import sensitivity_filter
+from ..tags.names import escape_parens
 from . import client, trials
 
 log = logging.getLogger(__name__)
@@ -897,12 +898,18 @@ def asks_back(message: str, baseline: str | None) -> bool:
     return False
 
 
+def _weighed(name: str, weight: float) -> str:
+    """A tag as a prompt gives it a weight; its bare name at 1. Pure."""
+    return name if weight == 1 else f"({escape_parens(name)}:{weight:g})"
+
+
 class Restore:
     """The edits that turn the current prompt back into the baseline's,
     worked out here so a model only has to copy them. ``current`` and
     ``base``: each prompt's tags (name -> weight), ``tags`` the editable
     ones as the request spells them, ``prose`` the free text only one of
-    the two prompts has."""
+    the two prompts has. Weights are never the model's to copy:
+    :meth:`weighed` puts them on its edits."""
 
     def __init__(
         self,
@@ -915,16 +922,21 @@ class Restore:
         self.label = _flat(label)
         self.remove = [raw for name, raw in tags.items() if name not in base]
         self.add = [name for name in base if name not in current]
+        self._base = {n: round(w, 3) for n, w in base.items()}
+        self._current = {n: round(w, 3) for n, w in current.items()}
+        reweigh = [n for n, w in self._base.items() if w != self._current.get(n, w)]
+        #: The tags both have at another weight.
+        self.reweigh = [n for n in reweigh if n in tags]
         #: What these edits can't bring to the baseline: locked tags it
-        #: doesn't have, weights and free text.
+        #: doesn't have or has at another weight, and free text.
         self.left = [
             *(n for n in current if n not in base and n not in tags),
-            *(n for n, w in base.items() if w != current.get(n, 1)),
+            *(n for n in reweigh if n not in tags),
             *(_flat(x)[:60] for x in prose or []),
         ]
 
     def __bool__(self) -> bool:
-        return bool(self.remove or self.add)
+        return bool(self.remove or self.add or self.reweigh)
 
     def excepting(self, message: str) -> Restore:
         """Without what ``message`` itself holds back ("but keep the rim
@@ -933,6 +945,7 @@ class Restore:
         said = Rules(None, None, message)
         self.remove = [t for t in self.remove if said.asked(t, _TOUCH) is not False]
         self.add = [t for t in self.add if said.asked(t, _AGAINST) is not True]
+        self.reweigh = [t for t in self.reweigh if said.asked(t, _TOUCH) is None]
         return self
 
     def changes(self) -> list[dict[str, str]]:
@@ -947,21 +960,58 @@ class Restore:
             not after or after in self.add
         )
 
+    def made(self, changes: list[dict[str, str]]) -> list[dict[str, str]]:
+        """The weight changes that go with ``changes``, the edits that
+        survived, each naming its tag as before and after: none when the
+        tags' own way back wasn't taken."""
+        if self.changes() and not any(self.covers(c) for c in changes):
+            return []
+        return [{"before": n, "after": n} for n in self.reweigh]
+
+    def weighed(self, changes: list[dict[str, str]]) -> list[dict[str, str]]:
+        """``changes`` with the baseline's weights on the tags they bring
+        back, and :meth:`made`: a weight is written as in a prompt
+        (``(fog:1.1)``)."""
+        out = []
+        for c in changes:
+            before, after = c["before"], c["after"]
+            if after not in self.add or not self.covers(c):
+                out.append(c)
+                continue
+            # A swap would hand the new tag the old one's weight.
+            if before:
+                out.append({"before": before, "after": ""})
+            out.append({"before": "", "after": _weighed(after, self._base[after])})
+        return out + [
+            {
+                "before": _weighed(n, self._current[n]),
+                "after": _weighed(n, self._base[n]),
+            }
+            for n in (c["after"] for c in self.made(changes))
+        ]
+
     def line(self) -> str:
         """What the model reads beside a request to go back."""
         out = (
-            f"To go back to the baseline {self.label}, return exactly these changes, "
-            "every one of them, then what else they ask for: "
-            + json.dumps(self.changes())
-            + ". They bring back the prompt's tags only, not the seed or settings: "
+            (
+                f"To go back to the baseline {self.label}, return exactly these "
+                "changes, every one of them, then what else they ask for: "
+                + json.dumps(self.changes())
+                if self.changes()
+                else f"The prompt has the baseline {self.label}'s tags, at other "
+                "weights: return only what else they ask for"
+            )
+            + ". The app itself sets each tag to the weight it had there: leave "
+            "weights out of the changes"
+            + ". That brings back the prompt's tags only, not the seed or settings: "
             "in reply say the prompt is back to the baseline's, never that its "
             "settings, seed or recipe are; Back to baseline on the comparison "
             "restores those"
         )
         if self.left:
             out += (
-                ". Edits can't bring these back as they were (locked, weighted or free "
-                "text): " + ", ".join(self.left[:12]) + "; say so in reply"
+                ". Edits can't bring these back as they were (locked or free text): "
+                "" + ", ".join(self.left[:12]) + "; say so in reply"
             )
         return out + "."
 
