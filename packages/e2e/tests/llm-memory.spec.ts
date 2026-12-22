@@ -17,6 +17,7 @@ test.afterEach(async ({ request }) => {
 
 const toggle = (page: Page, name: string) => page.getByRole("switch", { name, exact: true });
 const saved = (page: Page) => page.getByRole("list", { name: "Saved memories" });
+const addNote = (page: Page) => page.getByRole("button", { name: "Add a note" });
 const withheld = async (request: APIRequestContext) =>
   (await (await request.post(`${MEMORY}/preview`, { data: {} })).json()).withheld as string | null;
 
@@ -60,34 +61,40 @@ test("Memory sharing starts off for hosted providers, and each switch and Pause 
   await expect(toggle(page, "Pause memory")).toHaveAttribute("aria-checked", "true");
   await shows([false, true, false, true]);
   // Paused, Settings can still add a note.
+  await addNote(page).click();
   await page.getByRole("textbox", { name: "Note", exact: true }).fill("Written while paused");
-  await page.getByRole("button", { name: "Remember" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(saved(page).getByText("Written while paused")).toBeVisible();
 });
 
 test("notes are added with a scope and aspect, edited, forgotten and cleared", async ({ page }) => {
   await page.goto("/settings?section=llm#llm-memory");
-  await expect(page.getByText("Nothing saved yet")).toBeVisible();
+  await expect(addNote(page)).toBeVisible();
+  await expect(saved(page)).toHaveCount(0);
+  await page.getByLabel("About saved notes").hover();
+  await expect(page.getByRole("tooltip")).toContainText("Remember this:");
+  await addNote(page).click();
   const note = page.getByRole("textbox", { name: "Note", exact: true });
-  const remember = page.getByRole("button", { name: "Remember" });
-  await expect(remember).toBeDisabled();
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
   await note.fill("Keep the grain and the empty space");
-  await pick(page, "Applies to", "A style");
-  await expect(remember).toBeDisabled();
+  await pick(page, "Use for", "A style");
+  await expect(save).toBeDisabled();
   await page.getByLabel("Style", { exact: true }).fill("Film_Noir");
-  await pick(page, "Aspect", "Texture");
-  await remember.click();
-  await expect(note).toHaveValue("");
+  await pick(page, "What it is about", "Texture");
+  await save.click();
+  await expect(note).toHaveCount(0);
 
+  await addNote(page).click();
   await note.fill("Leave room around the subject");
-  await remember.click();
+  await save.click();
   const items = saved(page).getByRole("listitem");
   await expect(items).toHaveCount(2);
   const grain = items.filter({ hasText: "grain" });
   await expect(grain).toContainText("Style: film noir");
   await expect(grain.getByText("texture", { exact: true })).toBeVisible();
   await expect(grain).toContainText("Added here");
-  await expect(items.filter({ hasText: "Leave room" })).toContainText("Always");
+  await expect(items.filter({ hasText: "Leave room" })).toContainText("Every chat");
 
   await page.reload();
   await expect(items).toHaveCount(2);
@@ -97,7 +104,7 @@ test("notes are added with a scope and aspect, edited, forgotten and cleared", a
   const first = items.first();
   await expect(first).toContainText("Leave room");
   await first.getByRole("button", { name: "Edit" }).click();
-  await first.getByRole("button", { name: "Applies to" }).click();
+  await first.getByRole("button", { name: "Use for" }).click();
   await page.getByRole("option", { name: "A checkpoint", exact: true }).click();
   await expect(first.getByRole("button", { name: "Save" })).toBeDisabled();
   await first.getByLabel("Checkpoint", { exact: true }).fill("SDXL/e2e_model.safetensors");
@@ -122,9 +129,11 @@ test("notes are added with a scope and aspect, edited, forgotten and cleared", a
 
   await page.getByRole("button", { name: "Forget all" }).click();
   await page.getByRole("dialog", { name: "Forget everything?" }).getByRole("button", { name: "Forget all" }).click();
-  await expect(page.getByText("Nothing saved yet")).toBeVisible();
+  await expect(addNote(page)).toBeVisible();
+  await expect(saved(page)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("Nothing saved yet")).toBeVisible();
+  await expect(addNote(page)).toBeVisible();
+  await expect(saved(page)).toHaveCount(0);
 });
 
 test("an edit of a note that changed elsewhere is refused, not written over it", async ({ page, request }) => {
@@ -165,6 +174,10 @@ test("Memory lands below the header and fits a small phone", async ({ page, requ
   await expect.poll(() => scope.evaluate((e) => e.getBoundingClientRect().right)).toBeLessThanOrEqual(360);
   await fits();
   await saved(page).getByRole("button", { name: "Edit" }).click();
+  await fits();
+  await saved(page).getByRole("button", { name: "Cancel" }).click();
+  await addNote(page).click();
+  await pick(page, "Use for", "A style");
   await fits();
 });
 
@@ -233,7 +246,7 @@ for (const state of ["visible", "hidden", "missing"] as const) {
       await checkImage();
       await row.getByRole("button", { name: "Edit" }).click();
       await row.getByRole("textbox", { name: "Why this image" }).fill("Soft edges around the subject");
-      await row.getByRole("button", { name: "Aspect", exact: true }).click();
+      await row.getByRole("button", { name: "What it is about", exact: true }).click();
       await page.getByRole("option", { name: "Texture", exact: true }).click();
       await row.getByRole("button", { name: "Save" }).click();
       await expect(row).toContainText("edited");
@@ -244,9 +257,11 @@ for (const state of ["visible", "hidden", "missing"] as const) {
 
       await row.getByRole("button", { name: "Forget" }).click();
       await page.getByRole("dialog", { name: "Forget this?" }).getByRole("button", { name: "Forget" }).click();
-      await expect(page.getByText("Nothing saved yet")).toBeVisible();
+      await expect(addNote(page)).toBeVisible();
+  await expect(saved(page)).toHaveCount(0);
       await page.reload();
-      await expect(page.getByText("Nothing saved yet")).toBeVisible();
+      await expect(addNote(page)).toBeVisible();
+  await expect(saved(page)).toHaveCount(0);
       expect(await readExample()).toBeUndefined();
 
       if (state === "hidden") {

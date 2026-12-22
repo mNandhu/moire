@@ -54,21 +54,35 @@ it("lists notes and examples with where they apply and where they came from", as
 it("adds a scoped note", async () => {
   const calls = serve([]);
   show();
-  expect(await screen.findByText("Nothing saved yet")).toBeTruthy();
-  const remember = screen.getByRole("button", { name: "Remember" });
-  expect(remember).toBeDisabled();
+  fireEvent.click(await screen.findByRole("button", { name: "Add a note" }));
+  expect(screen.getByLabelText("Note")).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Keep the grain" } });
-  fireEvent.click(screen.getByRole("button", { name: "Applies to" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use for" }));
   fireEvent.mouseDown(screen.getByRole("option", { name: /A style/ }));
-  expect(screen.getByRole("button", { name: "Remember" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Style"), { target: { value: "rainy street" } });
-  fireEvent.click(screen.getByRole("button", { name: "Remember" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(calls[0]).toMatchObject({
     method: "POST",
     url: "/api/v1/llm/memory",
     body: { kind: "note", text: "Keep the grain", scope: "style", scope_key: "rainy street", facet: "" },
   });
+  // Saved: the editor folds back to its button.
+  expect(await screen.findByRole("button", { name: "Add a note" })).toBeTruthy();
+  expect(screen.queryByLabelText("Note")).toBeNull();
+});
+
+it("keeps what was written when a note can't be saved", async () => {
+  serve([]);
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Add a note" }));
+  fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Keep the grain" } });
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail: "Memory is full" }, { status: 409 })));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText(/Couldn't save the note/)).toBeTruthy();
+  expect(screen.getByLabelText("Note")).toHaveValue("Keep the grain");
 });
 
 it("keeps the edit revision when the list refreshes with a concurrent change", async () => {

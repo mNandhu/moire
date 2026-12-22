@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ImageOff, Pencil, Trash2 } from "lucide-react";
+import { Fragment, useState } from "react";
+import { ImageOff, Info, Pencil, Plus, Trash2 } from "lucide-react";
 import { Section } from "@/components/ui/Card";
 import { Badge, Button, Input, Picker, Tooltip } from "@/components/ui";
 import { AutoTextarea } from "@/components/ui/AutoTextarea";
@@ -20,119 +20,168 @@ import {
   useMemory,
   useSaveMemorySettings,
 } from "../lib/memoryApi";
-import { FACET_OPTIONS, MAX_TEXT, SCOPE_OPTIONS, fieldsError, fieldsOf, keyLabel, scopeText, sourceText } from "../lib/memory";
+import { ABOUT_OPTIONS, KEY_EXAMPLE, MAX_TEXT, SCOPE_OPTIONS, fieldsError, fieldsOf, keyLabel, scopeText, sourceText } from "../lib/memory";
 
 type Side = "local" | "hosted";
 const SIDES: readonly [Side, string][] = [["local", "Your server"], ["hosted", "Hosted"]];
 const KINDS = [
   ["text", "Notes", null],
-  ["pixels", "Example images", "Only images you pick to attach. A note never attaches one."],
+  ["pixels", "Example images", "The picture itself, sent only when you attach it to a message."],
 ] as const;
 
-/** Pause, and what may go to a server you run and to a hosted provider:
- * notes apart from example images. */
-function Sharing({ settings }: { settings: MemorySettings }) {
+/** An info mark beside a label: hover or focus it for what the label means. */
+function About({ what, children }: { what: string; children: React.ReactNode }) {
+  return (
+    <Tooltip content={children}>
+      <span tabIndex={0} role="img" aria-label={`About ${what}`} className="inline-flex rounded p-1 text-faint hover:text-muted">
+        <Info size={13} />
+      </span>
+    </Tooltip>
+  );
+}
+
+function useSet() {
   const save = useSaveMemorySettings();
   const toast = useToast();
   const set = (patch: Partial<MemorySettings>) =>
     save.mutate(patch, { onError: (e) => toast.push(`Couldn't save the setting: ${errorText(e)}`, "error") });
-  const now: Side = settings.hosted ? "hosted" : "local";
+  return { set, pending: save.isPending };
+}
+
+/** Whether memory is used at all, and whether comparisons join it. */
+function Use({ settings }: { settings: MemorySettings }) {
+  const { set, pending } = useSet();
   return (
     <div className="divide-y divide-line/60">
-      <div className="flex min-h-9 items-center justify-between gap-4 py-1">
+      <div className="flex min-h-10 items-center justify-between gap-4 py-1">
         <span className="text-sm text-neutral-100">Pause memory</span>
-        <Switch size="md" aria-label="Pause memory" on={settings.paused} disabled={save.isPending}
+        <Switch size="md" aria-label="Pause memory" on={settings.paused} disabled={pending}
           onChange={(on) => set({ paused: on })} />
       </div>
-      <div className={cn("flex min-h-9 items-center justify-between gap-4 py-1", settings.paused && "opacity-60")}>
-        <Tooltip content="Your comparisons and trials in Conversation, kept with each thread so later ones can be counted together. Deleting the thread deletes them.">
-          <span className="text-sm text-neutral-100">Keep trial history</span>
-        </Tooltip>
-        <Switch size="md" aria-label="Keep trial history" on={settings.trial_history}
-          disabled={save.isPending || settings.paused} onChange={(on) => set({ trial_history: on })} />
-      </div>
-      <div role="group" aria-label="What memory may send" className={cn("grid grid-cols-[1fr_auto_auto] items-center gap-x-6 gap-y-1 py-2", settings.paused && "opacity-60")}>
-        <span />
-        {SIDES.map(([side, label]) => (
-          <span key={side} className="flex items-center justify-center gap-1.5 text-xs text-muted">
-            {label}
-            {settings.configured && side === now && <Badge tone="brand">In use</Badge>}
-          </span>
-        ))}
-        {KINDS.map(([kind, label, why]) => (
-          <Row key={kind} label={label} why={why}>
-            {SIDES.map(([side, sideLabel]) => {
-              const key = `${kind}_${side}` as const;
-              return (
-                <span key={side} className="flex justify-center">
-                  <Switch size="md" aria-label={`${label}: ${sideLabel}`} on={settings[key]}
-                    disabled={save.isPending || settings.paused} onChange={(on) => set({ [key]: on })} />
-                </span>
-              );
-            })}
-          </Row>
-        ))}
+      <div className={cn("flex min-h-10 items-center justify-between gap-4 py-1", settings.paused && "opacity-60")}>
+        <span className="flex items-center gap-1 text-sm text-neutral-100">
+          Remember comparisons
+          <About what="remembering comparisons">
+            Which result you preferred when you compare two in Conversation, and what changed between them. The assistant can then
+            tell which changes keep working. Deleting the conversation deletes them.
+          </About>
+        </span>
+        <Switch size="md" aria-label="Remember comparisons" on={settings.trial_history}
+          disabled={pending || settings.paused} onChange={(on) => set({ trial_history: on })} />
       </div>
     </div>
   );
 }
 
-function Row({ label, why, children }: { label: string; why: string | null; children: React.ReactNode }) {
-  const name = <span className="py-1 text-sm text-neutral-100">{label}</span>;
+/** What may go to a server you run and to a hosted provider: notes apart
+ * from example images. */
+function Sharing({ settings }: { settings: MemorySettings }) {
+  const { set, pending } = useSet();
+  const now: Side = settings.hosted ? "hosted" : "local";
   return (
-    <>
-      {why ? <Tooltip content={why}>{name}</Tooltip> : name}
-      {children}
-    </>
+    <div role="group" aria-label="What memory may send" className={cn("grid grid-cols-[1fr_auto_auto] items-center gap-x-6 gap-y-2", settings.paused && "opacity-60")}>
+      <span />
+      {SIDES.map(([side, label]) => (
+        <span key={side} className="flex items-center justify-center gap-1.5 text-xs text-muted">
+          {label}
+          {settings.configured && side === now && <Badge tone="brand">In use</Badge>}
+        </span>
+      ))}
+      {KINDS.map(([kind, label, why]) => (
+        <Fragment key={kind}>
+          <span className="flex min-h-7 items-center gap-1 text-sm text-neutral-100">
+            {label}
+            {why && <About what={label.toLowerCase()}>{why}</About>}
+          </span>
+          {SIDES.map(([side, sideLabel]) => {
+            const key = `${kind}_${side}` as const;
+            return (
+              <span key={side} className="flex justify-center">
+                <Switch size="md" aria-label={`${label}: ${sideLabel}`} on={settings[key]}
+                  disabled={pending || settings.paused} onChange={(on) => set({ [key]: on })} />
+              </span>
+            );
+          })}
+        </Fragment>
+      ))}
+    </div>
   );
 }
 
-/** A note's text, where it applies and which aspect: new, or an edit. */
-function Fields({ value, onChange, kind = "note" }: { value: MemoryFields; onChange: (f: MemoryFields) => void; kind?: Memory["kind"] }) {
+/** One framed editor for a note or an example's reason: the text, then when
+ * it is used and what it is about, with Cancel and Save on the same bar. */
+function Editor({ value, onChange, onSave, onCancel, pending, kind = "note" }: {
+  value: MemoryFields;
+  onChange: (f: MemoryFields) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  pending: boolean;
+  kind?: Memory["kind"];
+}) {
   const key = keyLabel(value.scope);
+  const why = fieldsError(value, kind);
   return (
-    <div className="space-y-2">
+    <div className="rounded-xl border border-line-strong bg-surface focus-within:border-brand-500/60">
       <AutoTextarea
+        autoFocus
         aria-label={kind === "note" ? "Note" : "Why this image"}
-        placeholder={kind === "note" ? "Keep the grain and the empty space" : "Why this image (optional)"}
+        placeholder={kind === "note" ? "e.g. I like film grain and lots of empty space" : "Why this image (optional)"}
         maxLength={MAX_TEXT}
         value={value.text}
         onChange={(e) => onChange({ ...value, text: e.target.value })}
-        className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-neutral-100 placeholder:text-faint focus:border-brand-500/70"
+        className="block min-h-16 w-full bg-transparent px-3.5 py-3 text-sm text-neutral-100 outline-none placeholder:text-faint focus-visible:shadow-none"
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <Picker aria-label="Applies to" value={value.scope} options={SCOPE_OPTIONS}
-          onChange={(v) => onChange({ ...value, scope: v as MemoryScope, scope_key: v === "global" ? "" : value.scope_key })} />
-        {key && (
-          <Input aria-label={key} placeholder={key} value={value.scope_key} className="w-48"
-            onChange={(e) => onChange({ ...value, scope_key: e.target.value })} />
-        )}
-        <Picker aria-label="Aspect" value={value.facet} options={FACET_OPTIONS}
-          onChange={(v) => onChange({ ...value, facet: v as MemoryFields["facet"] })} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/60 px-3 py-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-xs text-muted">Use for</span>
+          <Picker aria-label="Use for" value={value.scope} options={SCOPE_OPTIONS}
+            onChange={(v) => onChange({ ...value, scope: v as MemoryScope, scope_key: v === "global" ? "" : value.scope_key })} />
+          {key && (
+            <Input aria-label={key} placeholder={KEY_EXAMPLE[value.scope]} value={value.scope_key} className="w-44"
+              onChange={(e) => onChange({ ...value, scope_key: e.target.value })} />
+          )}
+          {value.scope === "style" && (
+            <About what="styles">
+              {`Used when your message names the style in quotes: style "${value.scope_key.trim() || "film noir"}"`}
+            </About>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted">About</span>
+          <Picker aria-label="What it is about" value={value.facet} options={ABOUT_OPTIONS}
+            onChange={(v) => onChange({ ...value, facet: v as MemoryFields["facet"] })} />
+          <About what="aspects">Left out when your message is only about something else: a note on light sits out a request about framing.</About>
+        </div>
+        <div className="ml-auto flex gap-2">
+          <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+          <Tooltip content={value.text.trim() ? why : null}>
+            <Button size="sm" variant="primary" disabled={!!why} pending={pending} onClick={onSave}>Save</Button>
+          </Tooltip>
+        </div>
       </div>
     </div>
   );
 }
 
+/** "Add a note", which opens the editor in its place. */
 function AddNote() {
-  const [fields, setFields] = useState<MemoryFields>(fieldsOf());
+  const [fields, setFields] = useState<MemoryFields | null>(null);
   const add = useAddMemory();
   const toast = useToast();
-  const why = fieldsError(fields);
-  const submit = () =>
-    add.mutate(fields, {
-      onSuccess: () => setFields(fieldsOf()),
-      onError: (e) => toast.push(`Couldn't save the note: ${errorText(e)}`, "error"),
-    });
+  if (!fields) {
+    return (
+      <button type="button" onClick={() => setFields(fieldsOf())}
+        className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong text-sm text-muted transition-colors hover:border-brand-500/60 hover:text-neutral-100">
+        <Plus size={15} />Add a note
+      </button>
+    );
+  }
   return (
-    <div className="space-y-2 py-2">
-      <Fields value={fields} onChange={setFields} />
-      <div className="flex justify-end">
-        <Tooltip content={fields.text.trim() ? why : null}>
-          <Button variant="primary" size="sm" disabled={!!why} pending={add.isPending} onClick={submit}>Remember</Button>
-        </Tooltip>
-      </div>
-    </div>
+    <Editor value={fields} onChange={setFields} onCancel={() => setFields(null)} pending={add.isPending}
+      onSave={() => add.mutate(fields, {
+        onSuccess: () => setFields(null),
+        onError: (e) => toast.push(`Couldn't save the note: ${errorText(e)}`, "error"),
+      })} />
   );
 }
 
@@ -162,21 +211,13 @@ function Item({ m }: { m: Memory }) {
     const ok = await confirm({ title: "Forget this?", message: m.text || "This example image", confirmLabel: "Forget", tone: "danger" });
     if (ok) forget.mutate(m.id, { onError: (e) => toast.push(`Couldn't forget it: ${errorText(e)}`, "error") });
   };
-  const why = draft && fieldsError(draft.fields, m.kind);
   return (
     <li className="flex gap-3 py-3" aria-label={m.kind === "example" ? "Example" : "Note"}>
       {m.kind === "example" && <Thumb m={m} />}
       <div className="min-w-0 flex-1 space-y-1.5">
         {draft ? (
-          <>
-            <Fields value={draft.fields} onChange={(fields) => setDraft({ ...draft, fields })} kind={m.kind} />
-            <div className="flex justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
-              <Tooltip content={why}>
-                <Button size="sm" variant="primary" disabled={!!why} pending={edit.isPending} onClick={save}>Save</Button>
-              </Tooltip>
-            </div>
-          </>
+          <Editor value={draft.fields} onChange={(fields) => setDraft({ ...draft, fields })} kind={m.kind}
+            onCancel={() => setDraft(null)} onSave={save} pending={edit.isPending} />
         ) : (
           <>
             {m.text && <p className="break-words text-sm text-neutral-100">{m.text}</p>}
@@ -212,23 +253,39 @@ export function MemorySection() {
   };
   return (
     <div className="space-y-4">
-      <Section title="Sharing">
-        <Sharing settings={data.settings} />
-      </Section>
       <Section
-        title="Saved"
+        title={
+          <span className="flex items-center gap-1">
+            Saved notes
+            <About what="saved notes">
+              Your lasting preferences, which the assistant follows in Conversation. You can also save one there by typing
+              “Remember this: soft light”, or save an output as an example image.
+            </About>
+          </span>
+        }
         actions={data.items.length > 0 && (
-          <Button size="sm" variant="ghost" onClick={clearAll} pending={clear.isPending}>Forget all</Button>
+          <Button size="sm" variant="ghost" className="-ml-2.5" onClick={clearAll} pending={clear.isPending}>Forget all</Button>
         )}
       >
-        <AddNote />
-        {data.items.length > 0 ? (
-          <ul aria-label="Saved memories" className="divide-y divide-line/60 border-t border-line/60">
+        {data.items.length > 0 && (
+          <ul aria-label="Saved memories" className="-mt-3 mb-3 divide-y divide-line/60">
             {data.items.map((m) => <Item key={m.id} m={m} />)}
           </ul>
-        ) : (
-          <p className="border-t border-line/60 py-3 text-sm text-faint">Nothing saved yet</p>
         )}
+        <AddNote />
+      </Section>
+      <Section title="Options">
+        <Use settings={data.settings} />
+      </Section>
+      <Section
+        title={
+          <span className="flex items-center gap-1">
+            Sharing
+            <About what="sharing">What may be sent along with your messages, to a model on your own server and to a hosted provider.</About>
+          </span>
+        }
+      >
+        <Sharing settings={data.settings} />
       </Section>
     </div>
   );

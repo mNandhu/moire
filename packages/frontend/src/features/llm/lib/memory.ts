@@ -5,7 +5,7 @@ import type { Memory, MemoryFields, MemoryScope } from "./memoryApi";
 export const MAX_TEXT = 500;
 
 export const SCOPE_OPTIONS: PickerOption[] = [
-  { value: "global", label: "Always" },
+  { value: "global", label: "Every chat" },
   { value: "style", label: "A style" },
   { value: "checkpoint", label: "A checkpoint" },
   { value: "character", label: "A character" },
@@ -19,18 +19,29 @@ export const FACET_OPTIONS: PickerOption[] = [
   })),
 ];
 
+/** The aspects as the note editor's "About" picker reads them. */
+export const ABOUT_OPTIONS: PickerOption[] = FACET_OPTIONS.map((o) => (o.value ? o : { ...o, label: "Anything" }));
+
+/** What the scope key field shows while empty. */
+export const KEY_EXAMPLE: Record<MemoryScope, string> = {
+  global: "",
+  style: "e.g. film noir",
+  checkpoint: "Checkpoint name",
+  character: "Character name",
+};
+
 const KEY_NOUN: Record<Exclude<MemoryScope, "global">, string> = {
   style: "Style",
   checkpoint: "Checkpoint",
   character: "Character",
 };
 
-/** The scope key field's name for `scope` (none for Always). Pure. */
+/** The scope key field's name for `scope` (none for every chat). Pure. */
 export const keyLabel = (scope: MemoryScope): string | null => (scope === "global" ? null : KEY_NOUN[scope]);
 
-/** Where a memory applies, as its chip reads: "Always", "Style: film noir". Pure. */
+/** Where a memory applies, as its chip reads: "Every chat", "Style: film noir". Pure. */
 export function scopeText(m: Pick<Memory, "scope" | "scope_key">): string {
-  return m.scope === "global" ? "Always" : `${KEY_NOUN[m.scope]}: ${m.scope_key}`;
+  return m.scope === "global" ? "Every chat" : `${KEY_NOUN[m.scope]}: ${m.scope_key}`;
 }
 
 /** Why the fields can't be saved yet, or null. Mirrors the server's checks. Pure. */

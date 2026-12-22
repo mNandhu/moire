@@ -3,7 +3,7 @@ import { fieldsError, fieldsOf, keyLabel, scopeText, sourceText, MAX_TEXT } from
 
 describe("memory fields", () => {
   it("names where a memory applies", () => {
-    expect(scopeText({ scope: "global", scope_key: "" })).toBe("Always");
+    expect(scopeText({ scope: "global", scope_key: "" })).toBe("Every chat");
     expect(scopeText({ scope: "style", scope_key: "film noir" })).toBe("Style: film noir");
     expect(keyLabel("global")).toBeNull();
     expect(keyLabel("checkpoint")).toBe("Checkpoint");
