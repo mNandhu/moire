@@ -17,6 +17,24 @@ async def test_a_failed_download_raises_its_own_error(monkeypatch, tmp_path):
         await dl.download_wd_tagger("org/typo", cache_dir=str(tmp_path))
 
 
+async def test_a_file_of_known_size_counts_before_its_turn(monkeypatch, tmp_path):
+    mgr = dl.ModelDownloadManager()
+    seen = []
+
+    async def one(st, f):
+        seen.append(st.progress())
+        f.downloaded = f.total
+
+    monkeypatch.setattr(mgr, "_download_one", one)
+    files = [
+        dl.RemoteFile(n, "u", str(tmp_path / n), size)
+        for n, size in (("a", 60), ("b", 40), ("c", None))
+    ]
+    await mgr.start(model_repo="org/a", cache_dir=str(tmp_path), files=files)
+    await mgr.wait(model_repo="org/a", cache_dir=str(tmp_path))
+    assert seen == [(0, 100), (60, 100), (100, 100)]
+
+
 async def test_a_download_counts_as_ended_under_its_kind(monkeypatch, tmp_path):
     from moire.services import activity
 

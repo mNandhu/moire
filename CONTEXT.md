@@ -6,7 +6,7 @@ belongs in this file.
 
 ## Concepts
 
-- **AI Insights** compare the prompt and tagger results with the image. A finding may contain up to four **regions** in the displayed image orientation, each a `[left, top, right, bottom]` rectangle in fractions of width and height from the top left. Absent and whole-image findings have no location. Older checks remain valid and Check again can add locations. (`services/llm/feedback.py`, `features/llm/components/Locations.tsx`)
+- **AI Insights** compare the prompt and tagger results with the image. A finding may contain up to four **regions** in the displayed image orientation, each a `[left, top, right, bottom]` rectangle in fractions of width and height from the top left. Absent and whole-image findings have no location. Older checks remain valid and Check again can add locations. Pointing at a finding lifts its regions off the picture while the rest dims: along the real outline where there is one (Insight outlines), else through a soft window. (`services/llm/feedback.py`, `features/llm/components/Locations.tsx`)
 
 - **Library**: a root directory of images registered for indexing. Owns scan
   progress state. (`api/libraries.py`, lifecycle in `services/library/ops.py`,
@@ -101,6 +101,15 @@ belongs in this file.
   crop to it; a centre the user sets wins. Several faces: the largest
   confident one, so a hand-set centre fixes shared images.
   (`services/ai/face_detect.py`, `features/characters/lib/character.ts` `avatarCrop`)
+- **Insight outlines**: an optional model (MobileSAM, ONNX, downloaded from
+  Settings > Tagging or the welcome steps) that finds the outline of what an
+  AI insight points at, from the thumbnail and the region's box. Traced after
+  each check, or on the first look at an older one, and kept in
+  `image_outlines` for that check only. A region without a clean outline is
+  kept as such; a model that is missing, switched off or failing keeps
+  nothing, so it is tried again. The sensitivity filter hides a finding's
+  outline with the finding. (`services/ai/outline_model.py`,
+  `services/llm/outlines.py`, `features/llm/lib/outlines.ts`)
 - **Rating**: one of `-`, `general`, `sensitive`, `questionable`, `explicit`.
   Normalized in one place (`image_tags.normalize_rating`) and written only
   through `image_tags.set_rating` (with `set_score` / `set_quarantine` for the

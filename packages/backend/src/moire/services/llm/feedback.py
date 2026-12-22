@@ -45,7 +45,7 @@ from ..tags import sensitivity_filter
 from ..tags.image_tags import find_image
 from ..tags.kinds import is_prompt
 from ..tags.names import canonical_name
-from . import client
+from . import client, outlines
 from .strengths import UNJUDGED
 from .vocab import grounding, prompt_pieces
 
@@ -530,4 +530,5 @@ async def _run(image_id: str) -> dict[str, Any] | None:
         "matched": matched,
     }
     await _save(result)
+    outlines.make_soon(result)
     return shown(result)

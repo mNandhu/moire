@@ -19,6 +19,7 @@ from ..services.llm import (
     client,
     connection,
     feedback,
+    outlines,
     progress,
     strengths,
     trial_store,
@@ -197,6 +198,17 @@ async def run_feedback(image_id: str) -> dict:
         raise HTTPException(404, "Image not found")
     await auto.forget(image_id)
     return got
+
+
+@router.get("/outlines/{image_id:path}")
+async def get_outlines(image_id: str) -> dict:
+    """The outlines of the image's findings, made now if they aren't yet.
+    ``ready`` is false without the outline model, or with it switched off."""
+    got = await feedback.cached(image_id)
+    if got is None:
+        raise HTTPException(404, "No feedback yet")
+    found = await outlines.of_check(got)
+    return outlines.only(found, await feedback.cached(image_id))
 
 
 @router.get("/pending/{image_id:path}")
