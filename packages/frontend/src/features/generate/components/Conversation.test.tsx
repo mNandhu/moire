@@ -167,6 +167,10 @@ it("refines an open proposal with a message: its answer replaces it", async () =
   expect(screen.getByText(/refined/)).toBeInTheDocument();
   const asked = fetch.mock.calls.filter(([url]) => url.endsWith("/edit")).map(([, init]) => JSON.parse(String(init?.body)));
   expect(asked[asked.length - 1].conversation).toMatch(/still open \(not applied\).*\+rain, .*\+smile/);
+  // Sent with the suggestion taken in, and what it is made of.
+  const last = asked[asked.length - 1];
+  expect(last).toMatchObject({ current: "sky, rain, smile", tags: ["sky", "rain", "smile"] });
+  expect(last.open_suggestion).toEqual({ on: ["rain", "smile"].map(after => ({ field: "Prompt", before: "", after })), off: [] });
   fireEvent.click(screen.getByText("Apply changes"));
   expect(screen.getByRole("status")).toHaveTextContent("blush");
   expect(screen.getByRole("status")).not.toHaveTextContent("smile");
@@ -177,19 +181,45 @@ it.each([
   [" of a private turn", { private: true }, false],
   [" with an image attached", { reference: "first" }, false],
   [" answered with memories", { usedMemories: ["m1"] }, false],
-])("tells the writer it refines a first draft not applied%s: %j", async (_, turn, refines) => {
-  const option = writtenProposal({ title: "Sunset", terms: [{ tag: "sky", status: "known" }], characters: [], dropped: [] } as never);
+])("sends a first draft not applied to be refined, never one the history leaves out%s: %j", async (_, turn, refines) => {
+  const option = writtenProposal({ title: "Sunset", terms: ["sky", "red_hair"].map(tag => ({ tag, status: "known" })), characters: [], dropped: [] } as never);
   saved({ name: "First", turns: [{ id: 1, message: "A sunset", reply: "", ...turn }],
-    pending: { options: [option], base: DEFAULT_FORM, option: 0, skipped: [], turn: 1 } });
+    pending: { options: [option], base: DEFAULT_FORM, option: 0, skipped: [1], turn: 1 } });
   const fetch = mount(url => url.endsWith("/llm/memory") ? { items: [], settings: {} } : undefined);
   sendAs("Make it warmer");
-  const written = () => fetch.mock.calls.filter(([url]) => url.endsWith("/write"));
-  await waitFor(() => expect(written()).toHaveLength(1));
-  const body = JSON.parse(String(written()[0][1]?.body));
+  const sent = () => fetch.mock.calls.filter(([url]) => /\/(write|edit)$/.test(url));
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  const [url, init] = sent()[0];
+  const body = JSON.parse(String(init?.body));
+  expect(url).toMatch(refines ? /edit$/ : /write$/);
+  if (refines) {
+    expect(body).toMatchObject({ current: "sky", tags: ["sky"] });
+    expect(body.open_suggestion).toEqual({
+      on: [{ field: "Prompt", before: "", after: "sky" }], off: [{ field: "Prompt", before: "", after: "red hair" }],
+    });
+  } else expect(body.open_suggestion).toBe(false);
   // What the history leaves out isn't named as open either.
-  expect(body.open_suggestion).toBe(refines);
   expect(/still open \(not applied\)/.test(body.conversation)).toBe(refines);
+  if (!refines) expect(JSON.stringify(body)).not.toMatch(/sky|red.hair/);
   await screen.findByText("Apply changes");
+});
+
+it("asks a refinement again over the suggestion it was sent over", async () => {
+  const fetch = mount((url, body) => !url.endsWith("/edit") ? undefined
+    : /fog/.test(body.text ?? "") ? said("Fog could help.") : said("Rain could suit it.", [{ before: "", after: "rain" }]));
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("Anything else?");
+  await screen.findByText("Rain could suit it.");
+  sendAs("Would fog do?");
+  await screen.findByText("Fog could help.");
+  const asked = () => fetch.mock.calls.filter(([url]) => url.endsWith("/edit")).map(([, init]) => JSON.parse(String(init?.body)));
+  const again = screen.getAllByRole("button", { name: /Retry/ });
+  fireEvent.click(again[again.length - 1]);
+  await waitFor(() => expect(asked()).toHaveLength(3));
+  expect(asked()[2]).toMatchObject({ text: "Would fog do?", current: "sky, rain", open_suggestion: { on: [{ after: "rain" }], off: [] } });
+  expect(asked()[2].conversation).toBe(asked()[1].conversation);
+  await waitFor(() => expect(screen.queryByLabelText("Waiting for the reply")).toBeNull());
 });
 
 it("doesn't call a first message a refinement", async () => {
@@ -1245,7 +1275,8 @@ it("tells the model a suggestion is open only where it is in what is sent", asyn
   const fetch = mount(undefined, false, { ...DEFAULT_FORM, prompt: "sky" });
   sendAs("denser");
   await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith("/edit"))).toBe(true));
-  expect(JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))![1]!.body)).open_suggestion).toBe(true);
+  expect(JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))![1]!.body)).open_suggestion)
+    .toEqual({ on: [{ field: "Prompt", before: "", after: "rain" }], off: [] });
 });
 
 it("keeps the keyboard in the phone's sheet and its row menus, and gives the focus back", async () => {

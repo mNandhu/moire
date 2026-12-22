@@ -26,6 +26,7 @@ from ..services.llm import (
     trial_store,
     writer,
 )
+from ..services.llm.open_suggestion import OpenSuggestion
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -281,8 +282,7 @@ class WriteBody(BaseModel):
     picture: str | None = Field(default=None, max_length=3_000_000, repr=False)
     text: str = Field(min_length=1, max_length=1000)
     current: str | None = Field(default=None, max_length=4000)
-    #: The last prompt written is still open and this refines it: it is
-    #: ``current``, or in a chat what the conversation says of it.
+    #: ``current`` is the last prompt written, still open: this refines it.
     open_suggestion: bool = False
     variants: int = Field(default=1, ge=1, le=4)
     #: None: as Settings says for the connection in use.
@@ -369,9 +369,9 @@ class EditBody(BaseModel):
     variants: int = Field(default=1, ge=1, le=3)
     checkpoint: str | None = Field(default=None, max_length=400)
     workflow: str | None = Field(default=None, max_length=200)
-    #: The conversation's last suggestion is still open and this message
-    #: refines it (the history has it).
-    open_suggestion: bool = False
+    #: The last suggestion, still open, that this message is sent over: the
+    #: prompt fields here are then as it would make them.
+    open_suggestion: OpenSuggestion | None = None
 
 
 @router.post("/edit", response_model=None)
@@ -388,6 +388,7 @@ async def edit(body: EditBody) -> dict | StreamingResponse:
 async def _edit(body: EditBody, picture: bytes | None) -> dict:
     args = body.model_dump(exclude={"workflow", "stream", "brief", "picture"})
     args["picture"] = picture
+    args["open_suggestion"] = body.open_suggestion
     args["brief"] = await trial_store.checked(body.brief)
     args["checkpoint"] = await _target(body.checkpoint, body.workflow)
     return await writer.edit(**args)

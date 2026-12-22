@@ -1,0 +1,48 @@
+/**
+ * A message sent over a suggestion not applied yet, in Manual and in
+ * Conversation: the draft goes to the model as the suggestion would make it,
+ * with what the suggestion changed as data, and the answer comes back as the
+ * whole suggestion for the draft as it is. Pure.
+ */
+import { applyProposal, fitting, protectedBy, type Proposal, type Suggestion } from "../components/conversationLocks";
+import { selectedChanges, toProposals, type Pending } from "../components/conversationState";
+import type { EditVariant } from "@/features/llm/lib/llmApi";
+import { editContext } from "@/features/llm/lib/promptChanges";
+import { fullNegative, type GenerateForm } from "./generateForm";
+import type { BoardLayer } from "./promptBoard";
+import { promptTerms } from "./prompt/promptOutline";
+
+/** What of a suggestion is on, and what the user turned off. */
+export type OpenSuggestion = { on: Suggestion[]; off: Suggestion[] };
+
+/** `pending` as the user left it, for the draft as it is `now`: without what
+ * they applied, undid or edited by hand since, or hold with a lock. */
+export function openSuggestion(pending: Pick<Pending, "options" | "option" | "skipped" | "base">, now: GenerateForm, locks: string[] = []): OpenSuggestion {
+  const { proposal, skipped } = fitting(pending.options[pending.option], pending.skipped, pending.base, now, locks);
+  return {
+    on: selectedChanges(proposal, skipped, locks),
+    off: proposal.changes.filter((c, i) => skipped.includes(i) && !protectedBy(c, locks)),
+  };
+}
+
+const plain = ({ field, before, after }: Suggestion) => ({ field, before, after });
+
+/** What an edit of the draft `form` sends of it, `open` taken into it. */
+export function editRequest(form: GenerateForm, board: BoardLayer[], open?: OpenSuggestion) {
+  const taken = open ? applyProposal(form, open.on, []) : form;
+  return {
+    ...editContext(taken.prompt, board),
+    characters: taken.characters,
+    negative_tags: promptTerms(fullNegative(taken)).filter(t => t.kind === "tag").map(t => t.name),
+    ...(open ? { open_suggestion: { on: open.on.map(plain), off: open.off.map(plain) } } : {}),
+  };
+}
+
+/** An edit's answers as proposals for the draft `form`. What `open` had stays
+ * as it was, a written prompt's words as they were written. */
+export function editProposals(variants: EditVariant[], form: GenerateForm, open?: OpenSuggestion): Proposal[] {
+  return toProposals(variants, form.characters).map(p => ({
+    ...p,
+    changes: p.changes.map(c => open?.on.find(o => o.field === c.field && o.before === c.before && o.after === c.after) ?? c),
+  }));
+}

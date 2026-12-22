@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { feedbackOf, useEditPrompt, useWritePrompt, withCall, type Feedback, type LiveCall } from "@/features/llm/lib/llmApi";
-import { editContext } from "@/features/llm/lib/promptChanges";
-import { fullNegative, type GenerateForm } from "../lib/generateForm";
+import type { GenerateForm } from "../lib/generateForm";
 import type { BoardLayer } from "../lib/promptBoard";
-import { promptTerms } from "../lib/prompt/promptOutline";
+import { editProposals, editRequest, openSuggestion } from "../lib/openSuggestion";
 import { writtenProposal, type Proposal } from "../components/conversationLocks";
-import { conversationContext, inHistory, NEW_THREAD_NAME, threadName, toProposals, turnAt, type Thread, type Turn } from "../components/conversationState";
+import { conversationContext, inHistory, NEW_THREAD_NAME, threadName, turnAt, type Thread, type Turn } from "../components/conversationState";
 import { pendingTurn, reopening, settledBy, withoutReopens, withPending } from "../components/conversationTurns";
 import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
 import { newId } from "../lib/ids";
@@ -151,7 +150,11 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       // The image asked about: the one picked for review, else the one viewed.
       const fb = about ? about.feedback : viewed.feedback;
       const image = !o.private && about ? about.shot.image._id : attached;
-      const base = replaces != null ? upTo(thread.turns, replaces) : settledBy(thread, over);
+      // Asked again, the message is over what it was sent over then.
+      const was = replaces != null ? thread.turns[turnAt(thread.turns, replaces)]?.reopens : undefined;
+      const waiting = was?.pending ?? (over != null ? thread.pending : undefined);
+      const base = replaces == null ? settledBy(thread, over)
+        : settledBy({ locks, pending: was?.pending, turns: upTo(thread.turns, replaces).map(t => was && t.id === was.turn.id ? was.turn : t) }, was?.turn.id);
       // The app's own comment on a private output's verdict says that verdict.
       const history = base.filter(t => !(t.auto && t.about && isPrivate(t.about)));
       const common = {
@@ -165,30 +168,30 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           isPrivate,
           baselinePrompt: baselinePrompt(thread.turns, branch.baseline, liveRun),
         }),
-        // Never of a turn the history leaves out: private, with an image
-        // attached, or answered with memories.
-        open_suggestion: over != null && history.filter(inHistory).pop()?.id === over,
         // The app's own message says nothing of what the user wants.
         capture: !auto && !o.private,
         signal: control.signal,
         // Each lookup shown as it happens, in the reply's place.
         onCall: (call: LiveCall) => setAsking(a => a && { ...a, calls: withCall(a.calls ?? [], call) }),
       };
+      // Never of a turn the history leaves out (private, with an image
+      // attached, or answered with memories), nor for the app's own message.
+      const open = waiting && !auto && history.filter(inHistory).pop()?.id === (was ? was.turn.id : over)
+        ? openSuggestion(waiting, form, locks) : undefined;
       let options: Proposal[];
       // What the user's message adds to the brief: one answer's (the first
       // that says), for the turn, whichever option is picked.
       let noted: BriefUpdate | undefined;
       let usedMemories: string[] | undefined;
-      if (form.prompt.trim() || form.characters.length) {
+      if (form.prompt.trim() || form.characters.length || open?.on.length) {
         const result = await edit.mutateAsync({
-          ...common, ...editContext(form.prompt, board),
-          negative_tags: promptTerms(fullNegative(form)).filter(t => t.kind === "tag").map(t => t.name),
+          ...common, ...editRequest(form, board, open),
         });
         usedMemories = result.used_memories;
         noted = result.variants.find(v => v.brief)?.brief;
-        options = toProposals(result.variants, form.characters);
+        options = editProposals(result.variants, form, open);
       } else {
-        const result = await write.mutateAsync(common);
+        const result = await write.mutateAsync({ ...common, open_suggestion: !!open });
         usedMemories = result.used_memories;
         noted = result.variants.find(v => v.brief)?.brief;
         options = result.variants.map(writtenProposal);

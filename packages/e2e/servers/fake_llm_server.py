@@ -254,8 +254,12 @@ async def chat(request: Request):
                 },
             )
         if "still open (not applied)" in text and "instead" in asked:
+            # An edit of the prompt with the suggestion in it.
             reply = {
-                "changes": [{"before": "", "after": "frost"}],
+                "changes": [
+                    {"before": "snow", "after": "frost"},
+                    {"before": "lake", "after": ""},
+                ],
                 "reason": "",
                 "negative_add": [],
                 "cast_changes": [],

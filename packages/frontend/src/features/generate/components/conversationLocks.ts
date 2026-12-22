@@ -113,10 +113,12 @@ export function applyProposal(form: GenerateForm, selected: Suggestion[], locks:
     if (at >= 0) characters[at] = c.after;
     else if (!c.before && !characters.includes(c.after)) characters.push(c.after);
   }
+  const words = allowed.filter(c => c.field === "Prompt");
   const next = {
     ...form,
-    prompt: allowed.filter(c => c.literal).reduce((text, c) => appendPiece(text, c.after),
-      applyChanges(form.prompt, allowed.filter(c => c.field === "Prompt" && !c.literal))),
+    // Added in their order, a written prompt's own words among them.
+    prompt: words.filter(c => !c.before).reduce((text, c) => c.literal ? appendPiece(text, c.after) : applyChanges(text, [c]),
+      applyChanges(form.prompt, words.filter(c => c.before))),
     negative: applyChanges(form.negative, allowed.filter(c => c.field === "Negative")),
   };
   // No cut to the limit here: what is taken was counted (`misfits`).

@@ -168,7 +168,8 @@ it("refines an edit: the whole suggestion again, told what was turned off", asyn
   say("paper ones");
   expect(await screen.findByRole("button", { name: "+ paper lantern" })).toBeTruthy();
   const { body } = page.asked[1];
-  expect(body).toMatchObject({ text: "paper ones", current: "smile", open_suggestion: true });
+  expect(body).toMatchObject({ text: "paper ones", current: "smile, lantern", tags: ["smile", "lantern"] });
+  expect(body.open_suggestion).toEqual({ on: [{ field: "Prompt", before: "", after: "lantern" }], off: [{ field: "Prompt", before: "", after: "crowd" }] });
   expect(body).not.toHaveProperty("chat");
   expect(body.conversation).toMatch(/lanterns[\s\S]*still open \(not applied\).*\+lantern/);
   expect(body.conversation).toMatch(/User turned down.*\+crowd/);

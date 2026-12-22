@@ -151,15 +151,17 @@ test("Conversation: a message over the first draft, nothing applied yet, refines
   await message.fill("A smiling person in a garden");
   await send.click();
   await expect(apply).toBeEnabled({ timeout: 30_000 });
-  await message.fill("Make the light warmer");
-  const asked = page.waitForRequest(r => r.url().endsWith("/llm/write"));
+  await message.fill("Make it outdoors");
+  const asked = page.waitForRequest(r => r.url().endsWith("/llm/edit"));
   await send.click();
   const body = (await asked).postDataJSON();
-  expect(body.open_suggestion).toBe(true);
-  expect(body.conversation).toContain("still open (not applied)");
+  // Sent as the prompt it would make, and as data.
+  expect(body.current).toMatch(/garden.*smile/);
+  expect(body.open_suggestion).toEqual({ off: [], on: ["garden", "smile"].map(after => ({ field: "Prompt", before: "", after })) });
   await expect(page.getByText(/· refined/)).toBeVisible({ timeout: 30_000 });
   await apply.click();
-  await expect(prompt).toHaveValue(/garden.*smile/);
+  // What the model didn't repeat is still there.
+  await expect(prompt).toHaveValue(/garden.*smile.*snow/);
 });
 
 /** What in a settings group spills: a control or its text past its own

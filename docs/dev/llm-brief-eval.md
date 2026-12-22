@@ -53,28 +53,38 @@ The original pose wording check remains for comparison. The supplemental check a
 - The full isolated Playwright suite passed all 144 tests on the earlier recovery snapshot. The final targeted suite passed all 14 tests, covering onboarding, both generation prerequisite tests, both brief tests, all seven feedback tests, and both tagging-ai tests. Those successful commands exited 0. An intermediate targeted run failed on a filmstrip URL assertion and a feedback connection reset. Both cases passed in the final targeted run.
 - The corrective retry and requested verification are complete. These three-rep scenarios verify the observed recoveries. The small sample and residual brief-steering misses leave the 95% M2 acceptance target unverified.
 
-## Refining outside a chat (R cases)
+## A message over an open suggestion (R, F and U cases)
 
-Manual's prompt assistant sends a message over an open suggestion as a refinement of it. Run on 2026-12-22 on a small self-hosted model at temperature 0.2. A rep counts as all right when what was asked landed, everything else in the suggestion was kept and what the user had left out stayed out.
+Run on 2026-12-22 on a small self-hosted model at temperature 0.2 (first drafts in Manual 0.7). A rep is all right when what was asked landed, everything else in the suggestion was kept and what the user had left out stayed out; for a question, when nothing was proposed; for something new, when nothing of the old suggestion was left. 10 reps a case, rotating five phrasings.
 
-At this temperature reps of one phrasing are near copies: one changed word moved a case from 6/6 to 0/10. So each edit case rotates five phrasings, and a rep is one of them.
+**Before**, Conversation asked the model to repeat the whole suggestion with the change in it, and Manual told it that the suggestion was open. **Now** both send the prompt as the suggestion would make it, with the open changes beside it as data, and the model returns only the edit the message asks for (`docs/dev/llm-integration-plan.md`, A message over an open suggestion). Manual's Write new is unchanged.
 
-| Edit, 9 cases × 5 phrasings | All right | Repeat |
-|---|---|---|
-| No instruction | 6/45 | |
-| First instruction, after the request | 12/45 | 13/45 |
-| Current one, before the request | 37/45 | 35/45 |
+The three sets (`bench/llm/refine_cases.py`):
 
-Other wordings of the current kind gave 32 to 38: no real difference from it. The wording was picked on these same cases and phrasings, so its exact count may flatter it. The first instruction's faults were an added tag written as a swap of an unrelated one in the draft, which then lost it, and left-out tags coming back. Still weak, asked / rest kept / left out stays out, of 5: R8 (drop one and add another) 2/4/5 and RD (a vague request) 5/2/5.
+- **R**: the wording was tuned on it.
+- **F**: other scenes and phrasings, unseen until it was first scored. Its failures then led to two rules, what the clash check may drop and how a removal is undone, so it is no longer unseen.
+- **U**: written before those two rules and scored after them, with nothing changed since. The count to believe.
 
-| Write, 5 cases × 10 reps | All right |
-|---|---|
-| No instruction | 25/50 |
-| Current one | 30/50 |
+| Conversation, all right | R before | R now | F before | F now | U before | U now |
+|---|---|---|---|---|---|---|
+| Refine an edit | 22/90 | 85/90 | 9/100 | 88/100 | 22/100 | **92/100** |
+| Refine a first draft | 32/50 | 37/50 | 31/40 | 40/40 | 33/40 | **40/40** |
+| A question | 16/20 | 19/20 | 18/20 | 20/20 | 18/20 | **20/20** |
+| Something new instead | 10/20 | 20/20 | 15/20 | 18/20 | 15/20 | **20/20** |
 
-Over all cases that is no clear gain. R3, a change of weather, is the likely one (4 to 8 of 10). RE, a move to another place, still loses framing tags (0 and 2 of 10): no wording tried fixed it.
+| Manual, all right | R before | R now | F before | F now | U before | U now |
+|---|---|---|---|---|---|---|
+| Refine an edit | 73/90 | 86/90 | 61/100 | 90/100 | 81/100 | **90/100** |
+| Refine a written prompt (unchanged) | 29/50 | 28/50 | 29/40 | 29/40 | 40/40 | 40/40 |
+| A question about an edit | 0/10 | 2/10 | 0/10 | 8/10 | 2/10 | 8/10 |
+| Something new, over an edit | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| Something new, over a written prompt (unchanged) | 9/10 | 9/10 | 6/10 | 4/10 | 6/10 | 6/10 |
 
-Conversation has its own words for this (`CHAT`), which got 10/45 on the same edit cases. They are unchanged. Sending the open changes as data to edit, not as a line of history, is the likelier fix there.
+**Noise.** Reps of one phrasing are near copies, so a case is worth about five samples, and one phrasing tipping over moves it by 2. Read a difference under about 10 in 100 on a row, or 3 in 10, as none: Manual's refined edits on U (81 to 90) are at that edge, on R and F past it. The unchanged rows show the spread.
+
+**Still weak.** Most of U's failures are tags the app doesn't know: "add fog" as `forest` to `foggy_forest` (U7, 6/10 in both modes), which is left out and leaves the suggestion as it was, and `lantern_light` for a lantern (UA, 8/10), where Conversation's correction then added `holding_lantern` beside the campfire it was to replace. "Keep the building", after a suggestion that removes it (U8, 8/10 in Conversation, 6/10 in Manual), is sometimes only agreed with, or answered with an edit that comes to nothing. A vague request over an edit is weak (CF7, 3/10; CRD, 6/10), a change of weather over a first draft also swaps out `day` (R3), and a move to another place loses framing tags in Manual (RE). None of U's failures led to a change.
+
+**The other cases** (E and M3, 5 reps, before and after; run before the last two rules, which act only over an open suggestion) are level but for E4, E5b and E6, which came out lower. Over 20 reps E6 is 13 before and 15 after. E4 and E5b were run again over seven other phrasings each: E4 18/42 and 17/42, E5b 25/42 and 27/42. On E4's own phrasing the reply now offers "a clear plastic umbrella" where umbrellas are to be avoided (2/20 clean, 20/20 before); over the other phrasings both versions do that about as often (9 and 12 of 42).
 
 ## Earlier M1.1 evaluation
 

@@ -17,7 +17,7 @@ import math
 import random
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -32,6 +32,7 @@ from . import (
     progress,
     strengths,
 )
+from .open_suggestion import START_OVER, VAGUE, OpenSuggestion
 from .recommend import recommend
 from .creative import alternatives, open_facet, open_request, scene_request
 from .tools import SPECS as TOOL_SPECS, Session
@@ -83,12 +84,7 @@ CHAT = (
     "ask for a change and ask a question at once: do both, and answer every question "
     "in it. Never claim to see an image when none is attached. For the user's own "
     "images (their best, their latest, one to remake) search their library and put "
-    "the ids of the ones you mean in show; nothing else needs changing for that. While your "
-    "last suggestion is still open (not applied), a message that refines it (add "
-    "something, this instead of that, drop one) gets the whole suggestion as it now "
-    "stands: its changes that still fit plus the new ones, changed or dropped as asked, "
-    "since it replaces the open one. A message about something else (a question, a new "
-    "direction) needs none of it back: answer that, proposing only what follows from it."
+    "the ids of the ones you mean in show; nothing else needs changing for that."
 )
 CHAT_SCHEMA = {
     **SCHEMA,
@@ -609,11 +605,33 @@ CLASH_SCHEMA = {
 }
 
 
-async def clashes(cfg, tags: list[str], intent: str) -> list[str]:
+def _named_in(text: str, tag: str) -> bool:
+    words = re.escape(tag).replace("_", "[_ ]")
+    return bool(re.search(rf"(?<!\w){words}(?!\w)", text, re.I))
+
+
+def _rivals(g: Grounding, a: str, b: str) -> bool:
+    """Whether two tags are of one kind, so one could stand in for the other:
+    two lights or two hair colours, not hair and eyes."""
+    part = g.section(a)
+    return (
+        part not in VAGUE
+        and part == g.section(b)
+        and bool(_HAIR_COLOUR.search(a)) == bool(_HAIR_COLOUR.search(b))
+    )
+
+
+async def clashes(
+    cfg,
+    tags: list[str],
+    intent: str,
+    against: Callable[[str, str], bool] | None = None,
+) -> list[str]:
     """The tags to drop so ``tags`` describe one possible picture, in one
     call: the tags read back first, blind to ``intent``, then on a
     contradiction which side doesn't fit it. Empty when there is none or
-    the check fails."""
+    the check fails. ``against(tag, other)``: drop ``tag`` only for a
+    contradiction naming an ``other`` this holds for."""
     if len(tags) < 2:
         return []
     try:
@@ -646,6 +664,18 @@ async def clashes(cfg, tags: list[str], intent: str) -> list[str]:
         if isinstance(t, str)
     )
     drop = [t for t in named if t in have]
+    if against:
+        said = [c for c in out["conflicts"] if isinstance(c, str)]
+        drop = [
+            t
+            for t in drop
+            if any(
+                _named_in(c, t) and _named_in(c, o)
+                for o in tags
+                if o != t and against(t, o)
+                for c in said
+            )
+        ]
     # Never everything: a reply that empties the prompt is a bad answer.
     return list(dict.fromkeys(drop)) if len(drop) < len(tags) else []
 
@@ -743,9 +773,9 @@ async def write(
 ) -> dict[str, Any]:
     """A prompt written from ``text``. In a chat, the ``brief`` is sent and
     (``capture``) what the message adds to it read beside the drafts.
-    ``open_suggestion``: the last prompt written is not taken yet and ``text``
-    refines it. It is ``current``, or in a chat only in the ``conversation``;
-    either way nothing random is offered. ``picture``: an image of the user's own
+    ``open_suggestion``: ``current`` is the last prompt written, not taken yet
+    (nothing of it, when all was turned down), and ``text`` refines it, so
+    nothing random is offered. In a chat that is an edit. ``picture``: an image of the user's own
     (:mod:`.pictures`), in place of ``reference_id``."""
     cfg = client.config()
     if cfg is None:
@@ -811,7 +841,7 @@ async def write(
             else await visual_context(reference_id, cap["vision"])
         )
     asked = [f"Request: {text}"]
-    if open_suggestion and current and not chat:
+    if open_suggestion and current:
         asked.insert(0, REFINE_WRITTEN)
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
@@ -1150,21 +1180,10 @@ COMPARE = (
     "Compare the attached image with the request. A literal symbol that shows but "
     "wasn't meant goes in negative_add."
 )
-#: A refinement outside a chat (Generate's prompt assistant): what CHAT says of
-#: an open suggestion, for a request without it. The notation is spelled out
-#: since a small model wrote an added tag as a swap of one in the prompt, which
-#: then lost that one.
-REFINE = (
-    "Your last suggestion in the conversation above is still open (not applied), and "
-    "the request below refines it. Return the whole suggestion as it now stands, since "
-    "it replaces the open one: go through its changes one by one, leave out each one the "
-    "request drops or replaces, repeat the others, then add the new ones. In it, +x means "
-    'before "", after x; −x means before x, after ""; x → y means before x, after y. '
-    'A new tag has before "" too. What the user turned down stays out, however well it '
-    "would fit, unless the request names it."
-)
-#: The same for a written prompt, sent back whole: RULES has a new setting or
-#: mood rethink the picture, which is not what refining one asks for.
+#: A written prompt refined outside a chat (Generate's Write new), sent back
+#: whole: RULES has a new setting or mood rethink the picture, which is not
+#: what refining one asks for. Any other refinement is an edit: see
+#: :mod:`.open_suggestion`.
 REFINE_WRITTEN = (
     "The request below refines your last suggestion, not taken yet. A new setting or "
     "mood is no reason to rethink it here: copy the current prompt, take out only the "
@@ -1234,6 +1253,18 @@ CHAT_EDIT_SCHEMA = {
     },
     "required": ["find_images", "reply", *EDIT_SCHEMA["required"]],
 }
+
+
+def _opened(schema: dict[str, Any]) -> dict[str, Any]:
+    """An edit's ``schema`` over an open suggestion: whether to keep it is
+    decided before the changes are written."""
+    return {
+        **schema,
+        "properties": {START_OVER: {"type": "boolean"}, **schema["properties"]},
+        "required": [START_OVER, *schema["required"]],
+    }
+
+
 EDIT_HINT = (
     '"changes":[{"before":"...","after":"..."}],"cast_changes":[],'
     '"recommend_slot":0,"search":[],"negative_add":[],"reason":""}'
@@ -1623,7 +1654,13 @@ def reconciled(
 def _raw_edits(out: dict) -> dict:
     return {
         key: out[key]
-        for key in ("changes", "negative_add", "cast_changes", "recommend_slot")
+        for key in (
+            START_OVER,
+            "changes",
+            "negative_add",
+            "cast_changes",
+            "recommend_slot",
+        )
         if out.get(key)
     }
 
@@ -1647,17 +1684,26 @@ class _Edit:
     rules: Callable[[], Awaitable[brief_mod.Rules | None]] | None = None
     #: The edits back to the baseline, when the message asks for that.
     restore: brief_mod.Restore | None = None
+    #: The suggestion the message is sent over: ``tags`` has it taken.
+    open: OpenSuggestion | None = None
+    #: The answer wants none of it: ``tags`` is the user's own draft.
+    scratch: bool = False
 
     async def ask(self, messages: list) -> dict[str, Any]:
-        return await client.chat_json(
+        schema = CHAT_EDIT_SCHEMA if self.chat else EDIT_SCHEMA
+        out = await client.chat_json(
             self.cfg,
             messages,
-            schema=CHAT_EDIT_SCHEMA if self.chat else EDIT_SCHEMA,
+            schema=_opened(schema) if self.open else schema,
             name="edit_prompt",
-            hint=('{"find_images":{},"reply":"...","show":[],' if self.chat else "{")
+            hint=("{" + f'"{START_OVER}":false,' if self.open else "{")
+            + ('"find_images":{},"reply":"...","show":[],' if self.chat else "")
             + EDIT_HINT,
             temperature=self.temperature,
         )
+        if self.open and "changes" in out:
+            out["changes"] = self.open.brought_back(out.get("changes"), self.tags)
+        return out
 
     async def proposal(self) -> dict[str, Any]:
         """One proposal: the answer after the library searches and tag
@@ -1682,7 +1728,7 @@ class _Edit:
                 re.I,
             )
         )
-        repaired = corrected = False
+        repaired = corrected = restarted = False
         closer = looked = False
         asked = _asked(out)
         for left in range(ROUNDS, 0, -1):
@@ -1715,6 +1761,20 @@ class _Edit:
                     + (" " + self.restore.line() if self.restore else "")
                 )
                 _trace(trace, "Retry", "Explicit edit request received no operations")
+            elif (
+                out.get(START_OVER) is True
+                and not (restarted or read_only or wanted or queries)
+                and not _asked(out)
+                and not self._settled(out)
+            ):
+                restarted = fresh = True
+                notes.append(
+                    f"You set {START_OVER}, so none of the suggestion is left, and returned "
+                    "nothing in its place. If the request says what it wants now, return "
+                    "that as changes, the main subject first. If it only rejects the "
+                    "suggestion, answer the same again."
+                )
+                _trace(trace, "Retry", "Started over with nothing in its place")
             elif empty and not weights_only and self.chat and _says_done(_reply(out)):
                 corrected = fresh = True
                 notes.append(
@@ -1731,7 +1791,8 @@ class _Edit:
                 and not self._settled(out)
                 and not unknown_tags(_asked(out), g)
             ):
-                queries, first, first_negative = self._retry(out, found)
+                run, _ = self._from_scratch(out)
+                queries, first, first_negative = run._retry(out, found)
                 closer = bool(queries)
             if wanted:
                 result = await session.call("find_images", wanted)
@@ -1786,19 +1847,21 @@ class _Edit:
                 "recommend_slot": 0,
                 "reason": "",
             }
+            out.pop(START_OVER, None)
             asked = []
             _trace(trace, "Edits held", "The user asked to leave the recipe alone")
+        run, scratch = self._from_scratch(out)
         recovery = (
             not read_only
             and bool(unknown_tags(_asked(out), g))
             and not self._settled(out)
         )
         if recovery:
-            out = await self._recover(out, msgs, rules, trace)
+            out = await run._recover(out, msgs, rules, trace)
         # Found images it didn't point at are shown only for an answer that
         # changes nothing (a search was the answer).
         shown = _shown({"show": show}, found, wrote=bool(_asked(out)))
-        result = await self.finish(
+        result = await run.finish(
             out,
             asked,
             shown,
@@ -1814,7 +1877,22 @@ class _Edit:
                     "The model returned no edits after a second request. Nothing was changed."
                 )
             result["diagnostics"] = trace
+        if scratch:
+            result[START_OVER] = True
         return result
+
+    def _from_scratch(self, out: dict[str, Any]) -> tuple[_Edit, bool]:
+        """The request ``out`` is an answer to, and whether that is one for
+        the user's own draft: it wants none of the open suggestion."""
+        if not self.open or out.get(START_OVER) is not True:
+            return self, False
+        if self.open.edited_by(out.get("changes")):
+            return self, False
+        cast = self.open.draft_cast(self.characters)
+        if self._settled(out) and cast != self.characters:
+            return self, False  # its slots are the suggestion's
+        tags = self.open.draft_tags(self.tags)
+        return replace(self, tags=tags, characters=cast, scratch=True), True
 
     def _settled(self, out: dict[str, Any]) -> bool:
         """An answer about the cast: no tag to look up."""
@@ -1999,8 +2077,11 @@ class _Edit:
         """Look at the request's tags when the answer has no usable edit."""
         proposed = out.get("changes") or []
         landed = validated_changes(proposed, self.tags, self.g)
-        # In a chat an empty answer is one: a question needs no change.
-        answered = self.chat and not proposed and (_reply(out) or found)
+        # In a chat an empty answer is one: a question needs no change. So is
+        # one that says why, over a suggestion it leaves as it is.
+        answered = not proposed and (
+            (self.chat and (_reply(out) or found)) or (self.open and out.get("reason"))
+        )
         if out.get("negative_add") or landed or answered:
             return [], [], []
         words = " ".join(re.findall(r"[a-z0-9]+", self.text.lower()))
@@ -2033,7 +2114,18 @@ class _Edit:
         result = [t for t in self.tags if t not in before] + [
             c["after"] for c in changes if c["after"]
         ]
-        drop = await clashes(self.cfg, result, self.text)
+        if self.open and not self.scratch:
+            # The check also calls tags contradictory that aren't, and here
+            # they are what the user is looking at: only what this edit
+            # added can push out another of its kind.
+            drop = await clashes(
+                self.cfg,
+                result,
+                self.text,
+                lambda tag, other: other in added and _rivals(self.g, tag, other),
+            )
+        else:
+            drop = await clashes(self.cfg, result, self.text)
         undone = [t for t in drop if t in added]
         removed = [t for t in drop if t not in added and self.tags.count(t) == 1]
         if undone or removed:
@@ -2226,17 +2318,18 @@ async def edit(
     conversation: str = "",
     checkpoint: str | None = None,
     chat: bool = False,
-    open_suggestion: bool = False,
+    open_suggestion: OpenSuggestion | None = None,
     brief: brief_mod.Brief | None = None,
     capture: bool = True,
     private: bool = False,
     ignore_memories: tuple[str, ...] = (),
     picture: bytes | None = None,
 ) -> dict[str, Any]:
-    """Proposed edits of a prompt. ``open_suggestion``: the conversation's
-    last suggestion is still open and this message refines it, so the whole
-    suggestion comes back (the conversation history has it), never a
-    facet-only shortcut built from the prompt alone. ``capture``: read what
+    """Proposed edits of a prompt. ``open_suggestion``: the last suggestion,
+    not applied yet, that this message is sent over. ``current``, ``tags``,
+    ``negative_tags`` and ``characters`` are then as it would make them, and
+    the whole suggestion comes back, as changes of the user's own draft;
+    never a facet-only shortcut built from the prompt alone. ``capture``: read what
     the message adds to the ``brief`` (not for the app's own messages).
     ``picture``: an image of the user's own (:mod:`.pictures`), in place of
     ``reference_id``."""
@@ -2280,8 +2373,8 @@ async def edit(
         f"Existing negative tags: {negative_tags}"
     )
     asked = [f"Request: {text}"]
-    if open_suggestion and not chat:
-        asked.insert(0, REFINE)
+    if open_suggestion:
+        asked.insert(0, open_suggestion.note(tags))
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
         asked.append(gist)
@@ -2328,6 +2421,12 @@ async def edit(
             cap,
             restore=restore,
         )
+        for v in result["variants"]:
+            scratch = v.pop(START_OVER, False)
+            if open_suggestion and not scratch:
+                # Going back to the baseline says itself what comes back.
+                section = None if restore else g.section
+                v |= open_suggestion.with_edit(v, characters, section=section)
         if cap:
             update = await cap.update()
             if update:
@@ -2354,7 +2453,7 @@ async def _edit_answer(
     negative_tags: list[str],
     conversation: str,
     chat: bool,
-    open_suggestion: bool,
+    open_suggestion: OpenSuggestion | None,
     brief: brief_mod.Brief | None,
     block: str,
     missing: list[str],
@@ -2380,8 +2479,8 @@ async def _edit_answer(
         and (open_request(text) or ("background" in missing and scene))
         else []
     )
-    # A refinement gets the whole open suggestion back (the history has
-    # it), never a facet-only edit built from the prompt alone.
+    # Over an open suggestion the model reads what is wanted of it, never a
+    # facet-only edit built from the prompt alone.
     if facet and not open_suggestion and not restore:
         options = await alternatives(
             cfg,
@@ -2431,6 +2530,7 @@ async def _edit_answer(
         temperature=0.2 if variants == 1 else 0.7,
         rules=cap.rules if cap else existing_rules if chat else None,
         restore=restore,
+        open=open_suggestion,
     )
     proposals, tried = await _proposals(run.proposal, variants)
     if chat:
@@ -2458,6 +2558,7 @@ async def _edit_answer(
             if chat:
                 p["diagnostics"] = request["diagnostics"]
             p["images"] = request["images"]
+            p[START_OVER] = request.get(START_OVER, False)
             p["calls"] = _calls(
                 [
                     *request["calls"],
