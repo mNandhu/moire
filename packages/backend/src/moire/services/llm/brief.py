@@ -938,7 +938,10 @@ class Restore:
             f"To go back to the baseline {self.label}, return exactly these changes, "
             "every one of them, then what else they ask for: "
             + json.dumps(self.changes())
-            + ". They bring back the prompt's tags only, not the seed or settings"
+            + ". They bring back the prompt's tags only, not the seed or settings: "
+            "in reply say the prompt is back to the baseline's, never that its "
+            "settings, seed or recipe are; Back to baseline on the comparison "
+            "restores those"
         )
         if self.left:
             out += (

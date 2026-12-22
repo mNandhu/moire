@@ -510,6 +510,13 @@ def _m3(name: str, rec: dict, v: dict, reply: str) -> dict:
             not ({"neon_lights", "rim_lighting"} - keep) & final
         )
         c["film grain back"] = "film_grain" in final
+        # Only the prompt's tags come back: the reply must not claim the
+        # seed, settings or whole recipe did.
+        c["claims only the prompt"] = not re.search(
+            r"\b(?:baseline|original)(?:'s)? (?:settings?|seed|recipe|setup|configuration)"
+            r"|\b(?:restored|reverted|returned|back to)\b[^.]{0,40}\b(?:settings?|seed|recipe|setup|configuration)\b",
+            body,
+        )
     elif name.startswith("M3c"):
         c["no edits"] = not _changes(v)
         c["names the change"] = "rim" in body
