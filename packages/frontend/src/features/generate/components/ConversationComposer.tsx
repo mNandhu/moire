@@ -116,11 +116,11 @@ export function ConversationComposer({
         </Tooltip>
         </div>
         {sending && stop ? (
-          <Button type="button" aria-label="Stop" size="iconSm" variant="primary" onClick={stop}>
+          <Button type="button" aria-label="Stop" className="ml-auto" size="iconSm" variant="primary" onClick={stop}>
             <Square size={12} fill="currentColor" />
           </Button>
         ) : (
-          <Tooltip content={blocked}>
+          <Tooltip content={blocked} className="ml-auto">
             <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={sending}
               disabled={busy || !model || !text.trim() || image.pending || !!image.block}><ArrowUp size={16} /></Button>
           </Tooltip>
