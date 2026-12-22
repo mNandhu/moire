@@ -2,6 +2,20 @@
 
 Proposed design, 2026-12-21. Extends the preference notes in [G7](llm-audit.md). No model training required. Moiré owns the evidence and can use it across chat providers.
 
+## Phases at a glance
+
+| Phase | In one line | Status |
+| --- | --- | --- |
+| M1 | Chat keeps a brief for each conversation: what to keep, change and avoid, and your verdict on each image. | Done |
+| M1.1 | Makes the brief reliable: long chats, branches, one-off exceptions and checked edits. | Done |
+| M2 | Remembers what you ask it to across conversations, as notes and visual examples you can edit, forget or keep private. | Done |
+| M3 | Compares a new image with the one it came from, records what helped, and takes you back to the earlier one. | Built, being tested and refined |
+| M4 | Learns what each checkpoint is good at, suggests which to use, and adjusts tag weights as edits you can see. | Not started |
+| M5 | Runs a small experiment or a model calibration on its own, only when you start it and within a budget you set. | Not started |
+| M6 | Notices patterns in your choices and offers to remember them, never saving one by itself. | Not started |
+
+The details are in the [implementation sequence](#implementation-sequence).
+
 ## What should improve
 
 A user asks for a quiet rainy street. All the objects appear, yet the result feels like an advertisement. They pick an earlier frame with imperfect reflections and say “keep the grain and the empty space, lose the glossy lighting.” The next draft should preserve those two qualities, try a specific change to the lighting, and remember the earlier frame as a fallback. A new conversation about a glossy fashion campaign should still work.
