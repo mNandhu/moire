@@ -95,12 +95,16 @@ test("Conversation drafts: Option N, an unticked change left out, locks holding 
   await recipe.getByRole("button", { name: "Done" }).click();
   await expect(apply).toBeEnabled();
 
-  // The recipe changed under the proposal: Apply is off and says why.
-  await prompt.fill((await prompt.inputValue()) + ", hat");
+  // Another tag added under the proposal leaves it as it is; the tag it
+  // removes gone, there is nothing left to apply, and that is said.
+  const before = await prompt.inputValue();
+  await prompt.fill(before + ", hat");
+  await expect(apply).toBeEnabled();
+  await prompt.fill("hat");
   await expect(apply).toBeDisabled();
-  // Off, the button takes no pointer: its tooltip's wrapper does.
-  await apply.locator("..").hover();
-  await expect(page.getByRole("tooltip")).toHaveText("The recipe changed. Dismiss and ask again to use the current recipe.");
+  await expect(page.getByText("The recipe changed. This suggestion is out of date.")).toBeVisible();
+  await prompt.fill(before + ", hat");
+  await expect(apply).toBeEnabled();
   await page.getByRole("region", { name: "Conversation history" }).getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByText("Suggested", { exact: true })).toBeVisible();
   await expect(prompt).toHaveValue(/smile.*hat|hat.*smile/);

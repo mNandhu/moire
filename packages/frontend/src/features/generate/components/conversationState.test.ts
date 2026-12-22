@@ -73,7 +73,7 @@ it("settles a dismissed proposal with everything it suggested", () => {
   });
 });
 
-it("reads the edit route's answers as proposals, with only the character slots that changed", () => {
+it("reads the edit route's answers as proposals, with only the characters that changed", () => {
   const [p] = toProposals([{
     reason: "Why", changes: [{ before: "a", after: "b" }], negative: [{ before: "", after: "blurry" }],
     characters: ["x", "z"],
@@ -82,7 +82,7 @@ it("reads the edit route's answers as proposals, with only the character slots t
   expect(p.changes).toEqual([
     { field: "Prompt", before: "a", after: "b" },
     { field: "Negative", before: "", after: "blurry" },
-    { field: "Characters", slot: 1, before: "y", after: "z" },
+    { field: "Characters", before: "y", after: "z" },
   ]);
 });
 

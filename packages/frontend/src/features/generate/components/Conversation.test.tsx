@@ -1,6 +1,6 @@
 import { ConversationReply } from "./ConversationReply";
 import { VERDICT_SETTLE } from "../hooks/useAutoReview";
-import { useState } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -27,13 +27,16 @@ afterEach(() => {
   localStorage.removeItem(storageKey);
 });
 
-function Harness({ start = DEFAULT_FORM }: { start?: typeof DEFAULT_FORM }) {
+type SetDraft = Dispatch<SetStateAction<typeof DEFAULT_FORM>>;
+function Harness({ start = DEFAULT_FORM, edit }: { start?: typeof DEFAULT_FORM; edit?: (set: SetDraft) => void }) {
   const [form, setForm] = useState(start);
+  // The user's own hand on the draft, from outside.
+  useEffect(() => edit?.(setForm), [edit]);
   return <Conversation visible form={form} setForm={setForm} switchDraft={setForm}
     board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
     blocked={null} queuePending={false} enqueue={enqueue} autoName="Demo" defaultPerRequest={1} />;
 }
-function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM) {
+function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["llm", "status"], { configured: true, ok: true, vision, model: "Test" });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -51,7 +54,7 @@ function mount(answer?: (url: string, body: { text?: string }, init?: RequestIni
     return Response.json([]);
   });
   vi.stubGlobal("fetch", fetch);
-  render(<MemoryRouter><QueryClientProvider client={client}><Harness start={start} /></QueryClientProvider></MemoryRouter>);
+  render(<MemoryRouter><QueryClientProvider client={client}><Harness start={start} edit={edit} /></QueryClientProvider></MemoryRouter>);
   return fetch;
 }
 
@@ -957,16 +960,54 @@ it("sends an interrupted message again on Retry", async () => {
   expect(readThreads(DEFAULT_FORM)[0].sending).toBeUndefined();
 });
 
-it("makes a proposal stale when the negative preset changes under it", async () => {
-  mount(url => url.includes("/generate/usual") ? {
-    prefix: null, negative: { preset: { id: "n1", text: "blurry" }, text: "" },
-  } : undefined);
+it("keeps a proposal through a prefix and a negative preset set under it, waiting or shown", async () => {
+  let writing: ReturnType<typeof held> | undefined;
+  mount((url, _body, init) => url.includes("/generate/usual") ? {
+    prefix: { preset: { id: "p1", text: "masterpiece" }, text: "" }, negative: { preset: { id: "n1", text: "blurry" }, text: "" },
+  } : url.endsWith("/write") ? (writing = held(init)).reply : undefined);
   sendAs("A sunset");
-  const apply = await screen.findByText("Apply changes");
-  expect(apply).toBeEnabled();
+  await waitFor(() => expect(writing).toBeDefined());
+  // While the answer is on its way.
   fireEvent.click(screen.getByRole("button", { name: /^Negative/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Use your usual" }));
+  writing!.release({ variants: [{ title: "Sunset", terms: [{ tag: "sky", status: "known" }], characters: [], dropped: [] }] });
+  expect(await screen.findByText("Apply changes")).toBeEnabled();
+  expect(screen.queryByText(/out of date/)).toBeNull();
+  fireEvent.click(screen.getByText("Apply changes"));
+  // The negative the user set meanwhile stays.
+  expect(screen.queryByRole("button", { name: "Use your usual" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^Prompt/ }));
+  expect(screen.getByRole("status")).toHaveTextContent("sky");
+});
+
+it("holds back only the changes the draft no longer fits, and doesn't tell the model they were turned down", async () => {
+  let setDraft!: SetDraft;
+  const fetch = mount(url => url.endsWith("/edit") ? { variants: [{
+    changes: [{ before: "sky", after: "clouds" }, { before: "", after: "birds" }], characters: [],
+  }] } : undefined, false, { ...DEFAULT_FORM, prompt: "sky, hill" }, set => { setDraft = set; });
+  sendAs("more clouds");
+  await screen.findByText("Apply changes");
+  act(() => setDraft(f => ({ ...f, prompt: "hill, hat" })));
+  const gone = screen.getByRole("button", { name: /sky → clouds/ });
+  expect(gone).toBeDisabled();
+  expect(screen.getByRole("button", { name: "+ birds" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByText("Apply changes"));
+  expect(screen.getByRole("status")).toHaveTextContent("hill, hat, birds");
+  sendAs("and now?");
+  await waitFor(() => expect(fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))).toHaveLength(2));
+  const { conversation } = JSON.parse(String(fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))[1][1]?.body));
+  expect(conversation).toContain("User applied: Prompt +birds");
+  expect(conversation).not.toContain("turned down");
+});
+
+it("calls a proposal out of date once none of it fits", async () => {
+  let setDraft!: SetDraft;
+  mount(undefined, false, { ...DEFAULT_FORM, prompt: "sky" }, set => { setDraft = set; });
+  sendAs("more clouds");
+  expect(await screen.findByText("Apply changes")).toBeEnabled();
+  act(() => setDraft(f => ({ ...f, prompt: "hill" })));
   expect(screen.getByText("Apply changes")).toBeDisabled();
+  expect(screen.getByText(/out of date/)).toBeInTheDocument();
 });
 
 it("reads a library image into the thread it was asked in, holding the rest meanwhile", async () => {

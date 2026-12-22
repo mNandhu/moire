@@ -46,7 +46,7 @@ Model memory stays deferred (`llm-audit.md` G7).
 
 ## Side panel
 
-- **R14** (medium, done, bef097b2 + 53c57739) A negative preset change doesn't make a proposal stale (`Conversation.tsx:198`, `useConversationAsk.ts:92`): the model read preset + extra, the check compares the extra only. "Use your usual" after a proposal, then Apply, can add negative tags that repeat or fight the preset. Put the effective negative in the snapshot.
+- **R14** (medium, done, bef097b2 + 53c57739) A negative preset change doesn't make a proposal stale (`Conversation.tsx:198`, `useConversationAsk.ts:92`): the model read preset + extra, the check compares the extra only. "Use your usual" after a proposal, then Apply, can add negative tags that repeat or fight the preset. Put the effective negative in the snapshot. Replaced 2026-12-22: any difference made a proposal stale, so a prefix or preset set meanwhile did too. Now each change is checked on its own (`misfit` in `conversationLocks.ts`): a negative the preset already has is held back, the rest still applies.
 - **R15** (medium, done, bcef0d70) The quick rows are too wide for the narrowest panel (`ConversationQuick.tsx:156`, `ConversationRecipe.tsx:109`): fixed cells leave the seed almost nothing at 320px, and the 288px seed dropdown has little room. A container breakpoint; two columns when narrow.
 - **R16** (low, done, bcef0d70) The workflow reset dot is hard to find and to tap (`ConversationQuick.tsx:60`): a 6px dot in a 14px target reads as state only. Keep the dot; a larger target or a clear undo mark for the reset.
 

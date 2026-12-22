@@ -14,7 +14,7 @@ import { AssistantContext, ProposalsContext } from "@/features/llm/components/As
 import { useFeedback, useLlmSettings, useLlmStatus } from "@/features/llm/lib/llmApi";
 import { type Batch, type BatchInputs, fetchRemix, remixKey, useGenerators } from "../lib/generate";
 import { formFromBatch, formFromRemix } from "../lib/remixForm";
-import { DEFAULT_FORM, fullNegative, type GenerateForm } from "../lib/generateForm";
+import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
 import { takeRecipe } from "../lib/takeRecipe";
 import type { BoardLayer } from "../lib/promptBoard";
 import { useThreads, type ThreadPatch } from "../hooks/useThreads";
@@ -33,7 +33,7 @@ import { ConversationReview, VerdictsIn } from "./ConversationReview";
 import { PhoneConversationHeader } from "./PhoneConversationHeader";
 import { ConversationThreadPicker, ConversationThreads } from "./ConversationThreads";
 import { ConversationComposer } from "./ConversationComposer";
-import { applyProposal } from "./conversationLocks";
+import { applyProposal, fitting } from "./conversationLocks";
 import { finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, type Thread, type Turn } from "./conversationState";
 import { takeBack } from "./conversationTurns";
 import { ConversationBrief } from "./ConversationBrief";
@@ -442,21 +442,19 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   }
 
   const proposal = pending?.options[pending.option];
-  const selected = proposal && pending ? selectedChanges(proposal, pending.skipped, locks) : [];
-  // Only fields a proposal can overwrite make it stale. In particular a
-  // default checkpoint arriving after the first message must not block Apply.
-  // The negative as the model read it: the preset's text and the extra.
-  const editable = (f: GenerateForm) => JSON.stringify([f.prompt, fullNegative(f), f.characters]);
-  const stale = !!pending && editable(pending.base) !== editable(form);
+  // Only a change the draft no longer fits is held back; the rest apply.
+  const fits = proposal && pending ? fitting(proposal, pending.skipped, pending.base, form, locks) : undefined;
+  const selected = fits ? selectedChanges(fits.proposal, fits.skipped, locks) : [];
   function finish(apply: boolean) {
     // Held while a turn is on its way: its answer settles the proposal.
-    if (busy || !pending || !proposal || (apply && stale)) return;
-    if (apply) setForm(applyProposal(form, selected, locks));
+    if (busy || !pending || !proposal || (apply && !selected.length)) return;
+    if (apply) setForm(f => applyProposal(f, selected, locks));
+    const settled = apply && fits ? fits : { proposal, skipped: pending.skipped };
     // The model knows what it changed; the user's own edits stay to log.
     const known = thread.seen ? restore(thread.seen) : pending.base;
     update(t => ({
       pending: undefined, seen: apply ? applyProposal(known, selected, locks) : t.seen,
-      turns: t.turns.map((x, i) => i !== t.turns.length - 1 ? x : finishTurn(x, proposal, apply, pending.skipped, locks)),
+      turns: t.turns.map((x, i) => i !== t.turns.length - 1 ? x : finishTurn(x, settled.proposal, apply, settled.skipped, locks)),
     }));
   }
 
@@ -657,7 +655,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                   </div>
                 )}
                 {pending && !(shown?.replaces != null && shown.replaces === lastTurn?.id) && (
-                  <ConversationProposal pending={pending} locks={locks} selected={selected} stale={stale} busy={busy}
+                  <ConversationProposal pending={pending} locks={locks} selected={selected} form={form} busy={busy}
                     setPending={next => { if (!busy) update({ pending: next }); }} takeLibrary={takeLibrary}
                     retry={() => retry(turns[turns.length - 1])} finish={finish} />
                 )}
