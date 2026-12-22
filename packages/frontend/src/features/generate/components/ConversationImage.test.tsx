@@ -21,7 +21,7 @@ function Harness() {
 function mount({ vision = true } = {}) {
   const server = conversationServer();
   const asked: { url: string; body: Record<string, unknown> }[] = [];
-  const state: { refuse?: string; answer: () => Promise<Response> | Response } = {
+  const state: { refuse?: string; library?: { status?: number; quarantined?: boolean }; answer: () => Promise<Response> | Response } = {
     answer: () => Response.json({ variants: [{ title: "Lake", terms: [], characters: [], dropped: [], reply: "A calm lake." }] }),
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -32,6 +32,7 @@ function mount({ vision = true } = {}) {
       asked.push({ url, body: JSON.parse(String(init!.body)) });
       return state.answer();
     }
+    if (/\/images\/lib%3Aa\.png$/.test(url)) return Response.json({ quarantined: state.library?.quarantined }, { status: state.library?.status ?? 200 });
     if (url.endsWith("/thumb-url")) return Response.json({ thumb_url: "/thumb/library" });
     if (url.endsWith("/thumb")) return new Response("thumb");
     if (url.endsWith("/llm/connection")) return Response.json({ profiles: [], active: "", current_model: "", providers: [] });
@@ -197,3 +198,68 @@ it("says so when what is dropped is only a link", () => {
   expect(fireEvent.drop(log(), { dataTransfer })).toBe(false);
   expect(screen.getByText(/only gave a link/)).toBeInTheDocument();
 });
+
+const GONE = "The attached image is no longer here. Remove it, or add it again.";
+const dropLibrary = async () => {
+  fireEvent.drop(log(), { dataTransfer: clip({ "text/uri-list": `${window.location.origin}/image/${encodeURIComponent("lib:a.png")}` }) });
+  await removable();
+};
+/** What the server answers for a library image it can't show. */
+const gone = () => Response.json({ detail: GONE }, { status: 422 });
+
+it("says so when a library image is gone, on Send, Retry and an interrupted Retry, and keeps the message", async () => {
+  const { asked, state, show } = mount();
+  const works = state.answer;
+  type("Like this");
+  await dropLibrary();
+  state.answer = gone;
+  send();
+  expect(await screen.findByText(GONE)).toBeInTheDocument();
+  await waitFor(() => expect(box().value).toBe("Like this"));
+  await removable();
+  // Asked to say so, never to leave it out.
+  expect(asked[0].body).toMatchObject({ reference_id: "lib:a.png", attachment: true });
+  state.answer = works;
+  send();
+  await within(log()).findByText("A calm lake.");
+  state.answer = gone;
+  fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+  expect(await screen.findByText(GONE)).toBeInTheDocument();
+  expect(asked[2].body).toMatchObject({ reference_id: "lib:a.png", attachment: true });
+  // The answer it had stays.
+  expect(within(log()).getByText("A calm lake.")).toBeInTheDocument();
+
+  state.answer = () => new Promise(() => { });
+  type("And this");
+  await dropLibrary();
+  send();
+  await waitFor(() => expect(asked).toHaveLength(4));
+  cleanup();
+  show();
+  state.answer = gone;
+  const line = () => screen.getByRole("group", { name: "Interrupted message" });
+  fireEvent.click(within(line()).getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText(GONE)).toBeInTheDocument();
+  expect(asked[4].body).toMatchObject({ text: "And this", reference_id: "lib:a.png", attachment: true });
+  expect(within(line()).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+});
+
+it.each([["hidden", { status: 403 }], ["deleted", { status: 404 }], ["quarantined", { quarantined: true }]])(
+  "never sends a %s library image with a private turn, and says so", async (_, library) => {
+    const { asked, state } = mount();
+    fireEvent.click(screen.getByLabelText("Memory options"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Use private turn" }));
+    await dropLibrary();
+    type("Between us");
+    state.library = library;
+    send();
+    expect(await screen.findByText(GONE)).toBeInTheDocument();
+    expect(asked).toHaveLength(0);
+    state.library = undefined;
+    await waitFor(() => expect(box().value).toBe("Between us"));
+    send();
+    await waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0].body).toMatchObject({ private: true, picture: DATA });
+    expect(asked[0].body.reference_id).toBeUndefined();
+    expect(asked[0].body.attachment).toBeUndefined();
+  });

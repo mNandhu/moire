@@ -702,8 +702,19 @@ def _history(conversation: str, brief: str = "") -> str:
 
 
 async def _turn_memory(
-    cfg, text, checkpoint, characters, private, ignore, reference_id, vision
+    cfg,
+    text,
+    checkpoint,
+    characters,
+    private,
+    ignore,
+    reference_id,
+    vision,
+    attachment=False,
 ):
+    """What memory adds to a turn, and the image shown with it. One that may
+    not be shown is left out, unless the user added it to the message
+    (``attachment``)."""
     ctx = memory.turn_context(
         text,
         checkpoint,
@@ -726,6 +737,18 @@ async def _turn_memory(
             break
 
     attached = allowed[0] if allowed and visual else None
+    if attachment and reference_id and not attached:
+        if not vision:
+            raise client.CannotAttach("The selected model cannot see images.")
+        if not memory.sharing(await memory.get_settings(), ctx.hosted)["pixels"]:
+            raise client.CannotAttach(
+                "Sending images to this provider is off (Settings, LLM, Memory)."
+            )
+        raise client.CannotAttach(
+            "The attached image is still being scanned. Try again in a moment."
+            if allowed
+            else "The attached image is no longer here. Remove it, or add it again."
+        )
     block = memory.render(retrieved)
 
     async def check():
@@ -770,13 +793,15 @@ async def write(
     ignore_memories: tuple[str, ...] = (),
     open_suggestion: bool = False,
     picture: bytes | None = None,
+    attachment: bool = False,
 ) -> dict[str, Any]:
     """A prompt written from ``text``. In a chat, the ``brief`` is sent and
     (``capture``) what the message adds to it read beside the drafts.
     ``open_suggestion``: ``current`` is the last prompt written, not taken yet
     (nothing of it, when all was turned down), and ``text`` refines it, so
     nothing random is offered. In a chat that is an edit. ``picture``: an image of the user's own
-    (:mod:`.pictures`), in place of ``reference_id``."""
+    (:mod:`.pictures`), in place of ``reference_id``. ``attachment``: the
+    user added ``reference_id`` to the message, so it is never left out."""
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
@@ -807,6 +832,7 @@ async def write(
             ignore_memories,
             reference_id if picture is None else None,
             cap["vision"],
+            attachment,
         )
     if picture is not None:
         visual, check = await pictures.attach(cfg, picture, cap["vision"], check)
@@ -2324,6 +2350,7 @@ async def edit(
     private: bool = False,
     ignore_memories: tuple[str, ...] = (),
     picture: bytes | None = None,
+    attachment: bool = False,
 ) -> dict[str, Any]:
     """Proposed edits of a prompt. ``open_suggestion``: the last suggestion,
     not applied yet, that this message is sent over. ``current``, ``tags``,
@@ -2332,7 +2359,7 @@ async def edit(
     never a facet-only shortcut built from the prompt alone. ``capture``: read what
     the message adds to the ``brief`` (not for the app's own messages).
     ``picture``: an image of the user's own (:mod:`.pictures`), in place of
-    ``reference_id``."""
+    ``reference_id``; ``attachment`` as for :func:`write`."""
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
@@ -2359,6 +2386,7 @@ async def edit(
             ignore_memories,
             reference_id,
             vision,
+            attachment,
         )
     if picture is not None:
         visual, check = await pictures.attach(cfg, picture, vision, check)

@@ -69,6 +69,11 @@ class NotSetUp(LlmError):
         super().__init__("No LLM is set up")
 
 
+class CannotAttach(LlmError):
+    """The image the user added to a message can't go with it, and why: the
+    message isn't sent without it."""
+
+
 class ContextChanged(LlmError):
     """A turn's approved context changed while it was waiting to send."""
 

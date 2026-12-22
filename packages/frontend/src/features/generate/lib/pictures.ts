@@ -223,16 +223,29 @@ export async function sendPicture(key: string, id: string) {
   }
 }
 
+const GONE = "The attached image is no longer here. Remove it, or add it again.";
+/** A library image's thumbnail, when the library still shows it: the address
+ * alone answers for a hidden one too. */
+async function libraryThumb(id: string): Promise<Blob> {
+  try {
+    const { quarantined } = await api<{ quarantined?: boolean }>(`/api/v1/images/${encodeURIComponent(id)}`);
+    if (!quarantined) return await (await apiRaw(imageUrl(id, "thumb"))).blob();
+  } catch (e) {
+    if (!(e instanceof ApiError) || (e.status !== 403 && e.status !== 404)) throw e;
+  }
+  throw new Error(GONE);
+}
 /** What a request shows the model for `a`: an image of the user's own as it
  * is. On a private turn a library one goes the same way, as nothing on the
- * server is to know which it was. */
+ * server is to know which it was; on any other the server shows it, or says
+ * why it can't. */
 export async function picturePixels(a: Attachment, key: string, isPrivate: boolean): Promise<string | undefined> {
   if ("library" in a) {
     if (!isPrivate) return undefined;
-    return (await preparePicture(await (await apiRaw(imageUrl(a.library, "thumb"))).blob())).data;
+    return (await preparePicture(await libraryThumb(a.library))).data;
   }
   const data = await readPicture(key, a.picture, isPrivate);
-  if (!data) throw new Error("The attached image is no longer here. Remove it, or add it again.");
+  if (!data) throw new Error(GONE);
   return data;
 }
 

@@ -339,7 +339,7 @@ type Target = {
 };
 
 export type WriteRequest = Target & {
-  text: string; reference_id?: string; picture?: string; current?: string; variants?: number; characters?: string[];
+  text: string; reference_id?: string; attachment?: boolean; picture?: string; current?: string; variants?: number; characters?: string[];
   /** The last prompt written is not taken yet and this refines it: what is
    * left on of it is `current`. */
   open_suggestion?: boolean;
@@ -379,6 +379,8 @@ type OpenChange = Change & { field: "Prompt" | "Negative" | "Characters" };
 export type EditRequest = Target & {
   text: string;
   reference_id?: string;
+  /** The user added `reference_id` to the message: not sent without it. */
+  attachment?: boolean;
   /** An image of the user's own (base64), in place of `reference_id`. */
   picture?: string;
   current: string;

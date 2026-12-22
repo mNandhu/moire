@@ -82,11 +82,22 @@ function NewConversation({ busy, start, className }: { busy: boolean; start: () 
   );
 }
 
-/** The conversations beside the one shown, on a wide screen; `hide` folds
+/** Where the list is beside the chat: on a wide screen, and next to the
+ * recipe only with room for all three. The recipe takes 38% of the row (`ROW`),
+ * so from 62.1rem the chat keeps 22.5rem for its text. */
+export const ROW = "[container-type:inline-size]";
+const LIST_SHOWN = { alone: "lg:flex", recipe: "lg:[@container_(min-width:62.1rem)]:flex" };
+/** What stands in for the list elsewhere. */
+export const LIST_HIDES = { alone: "lg:hidden", recipe: "lg:[@container_(min-width:62.1rem)]:hidden" };
+/** What only has a use where the list has room. */
+export const LIST_SHOWS = { alone: "hidden lg:inline-flex", recipe: "hidden lg:[@container_(min-width:62.1rem)]:inline-flex" };
+type Beside = keyof typeof LIST_HIDES;
+
+/** The conversations beside the one shown, where there is room; `hide` folds
  * them away. */
-export function ConversationThreads({ hide, ...list }: ListProps & { hide: () => void }) {
+export function ConversationThreads({ hide, beside, ...list }: ListProps & { hide: () => void; beside: Beside }) {
   return (
-    <aside aria-label="Conversation list" className="hidden w-56 shrink-0 flex-col gap-1 border-r border-line px-3 lg:flex">
+    <aside aria-label="Conversation list" className={cn("hidden w-56 shrink-0 flex-col gap-1 border-r border-line px-3", LIST_SHOWN[beside])}>
       <div className="mb-1.5 flex shrink-0 items-center gap-1">
         <NewConversation busy={list.busy} start={list.start} className="h-9 flex-1 text-sm" />
         <Tooltip content="Hide conversations" bubble>
@@ -98,11 +109,11 @@ export function ConversationThreads({ hide, ...list }: ListProps & { hide: () =>
   );
 }
 
-/** The same as a menu, where the list beside isn't shown: a narrow screen,
- * or `folded` away on a wide one. */
-export function ConversationThreadPicker({ threads, busy, open, folded }: Props & { folded: boolean }) {
+/** The same as a menu, where the list beside isn't shown: without the room
+ * for it, or `folded` away. */
+export function ConversationThreadPicker({ threads, busy, open, folded, beside }: Props & { folded: boolean; beside: Beside }) {
   return (
-    <Tooltip content="Switch conversation" bubble className={cn("shrink-0", !folded && "lg:hidden")}>
+    <Tooltip content="Switch conversation" bubble className={cn("shrink-0", !folded && LIST_HIDES[beside])}>
       <Picker aria-label="Conversations" value={String(threads[0].id)} disabled={busy}
         options={byRecency(threads).map(t => ({ value: String(t.id), label: threadLabel(t) }))}
         onChange={id => { const t = threads.find(t => String(t.id) === id); if (t) open(t); }}
