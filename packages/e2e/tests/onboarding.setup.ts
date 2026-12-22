@@ -31,15 +31,16 @@ setup("onboarding adds a library and connects ComfyUI", async ({ page, request }
   await expect(page.getByRole("navigation", { name: "Setup steps" }).getByText("On", { exact: true })).toBeVisible();
   await autoTag.click();
   await expect(autoTag).toHaveAttribute("aria-checked", "false");
-  // The face model switch shows until the model is downloaded; left off
-  // so the sandbox never downloads it.
-  const faces = page.getByRole("switch", { name: /Crop character avatars to faces/ });
-  if (await faces.count()) {
-    await expect(faces).toHaveAttribute("aria-checked", "false");
-    await faces.click();
-    await expect(faces).toHaveAttribute("aria-checked", "true");
-    await faces.click();
-    await expect(faces).toHaveAttribute("aria-checked", "false");
+  // The face and outline model switches show until their model is there; left
+  // off so the sandbox never downloads either.
+  for (const name of [/Crop character avatars to faces/, /Lift AI insights off the picture/]) {
+    const model = page.getByRole("switch", { name });
+    if (!(await model.count())) continue;
+    await expect(model).toHaveAttribute("aria-checked", "false");
+    await model.click();
+    await expect(model).toHaveAttribute("aria-checked", "true");
+    await model.click();
+    await expect(model).toHaveAttribute("aria-checked", "false");
   }
   await page.getByRole("button", { name: "Open Moiré", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);

@@ -1,7 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useToast } from "@/components/ui/Toasts";
-import { fetchAiSettings, saveAiSettings, type AISettings } from "@/features/ai/lib/ai";
+import { fetchAiSettings, OUTLINE_MODEL_KEY, saveAiSettings, type AISettings } from "@/features/ai/lib/ai";
+import { INSIGHT_OUTLINES_KEY } from "@/features/llm/lib/outlines";
 import { errorText } from "@/lib/api";
 
 type Field = keyof AISettings;
@@ -30,6 +31,7 @@ const pick = (from: AISettings, fields: readonly Field[]) =>
 
 function useAiSettingsFormState(): AiSettingsForm {
   const { push } = useToast();
+  const qc = useQueryClient();
   const [settings, setSettings] = useState<AISettings | null>(null);
   const [saved, setSaved] = useState<AISettings | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -52,6 +54,11 @@ function useAiSettingsFormState(): AiSettingsForm {
 
   const mutation = useMutation({
     mutationFn: saveAiSettings,
+    onSuccess: () => {
+      // The switch, or the folder the model is in, may have changed.
+      void qc.invalidateQueries({ queryKey: OUTLINE_MODEL_KEY });
+      void qc.invalidateQueries({ queryKey: INSIGHT_OUTLINES_KEY });
+    },
     onError: (e) => push(`Failed to save: ${errorText(e)}`, "error"),
   });
 

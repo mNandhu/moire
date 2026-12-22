@@ -46,6 +46,13 @@ describe("describeTask", () => {
   });
 });
 
+it("names the optional model that downloads", () => {
+  expect(describeTask({ key: "o", kind: "outline_download", done: 10, total: 40 })).toMatchObject({
+    title: "Downloading the outline model",
+    pct: 25,
+  });
+});
+
 it("never reads past 100%", () => {
   expect(taskPct({ done: 12, total: 10 })).toBe(100);
   expect(taskPct({ done: 1, total: 0 })).toBeNull();

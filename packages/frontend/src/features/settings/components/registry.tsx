@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Tags, FileText, Plug, Palette, ShieldCheck, Info, ScanFace, Tag, Wand2, EyeOff, Highlighter, GalleryHorizontal, Bell, Sparkles, Brain } from "lucide-react";
+import { Tags, FileText, Plug, Palette, ShieldCheck, Info, ScanFace, Lasso, Tag, Wand2, EyeOff, Highlighter, GalleryHorizontal, Bell, Sparkles, Brain } from "lucide-react";
 import type { ComponentType } from "react";
 import { lazyPage } from "@/lib/lazyPage";
 
@@ -43,9 +43,12 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "tagging",
     label: "Tagging",
     icon: Tags,
-    description: "How the AI tagger and the face detector run, and what they keep.",
+    description: "How the AI tagger, the face detector and the insight outlines run, and what they keep.",
     Component: panel("TaggingSection"),
-    parts: [{ id: "face-detection", label: "Face detection", icon: ScanFace }],
+    parts: [
+      { id: "face-detection", label: "Face detection", icon: ScanFace },
+      { id: "insight-outlines", label: "Insight outlines", icon: Lasso },
+    ],
   },
   {
     id: "prompts",

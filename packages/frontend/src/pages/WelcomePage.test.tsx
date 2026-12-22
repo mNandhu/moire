@@ -9,6 +9,10 @@ import WelcomePage from "./WelcomePage";
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[];
+/** Models the server holds already: no switch for those on the AI step. */
+let downloaded: { faces: boolean; outlines: boolean };
+/** A path that fails once with a 500. */
+let failOnce: string | null;
 
 const source = (path: string, ok = true) => ({
   path,
@@ -24,6 +28,8 @@ const source = (path: string, ok = true) => ({
 
 beforeEach(() => {
   calls = [];
+  downloaded = { faces: true, outlines: true };
+  failOnce = null;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -42,10 +48,16 @@ beforeEach(() => {
       if (url.endsWith("/libraries") && method === "POST") return json({ _id: "lib1", ...(body as object) });
       if (url.includes("/libraries/") && method === "DELETE") return json({ ok: true });
       if (url.endsWith("/generate/comfyui")) return json({ address: "" });
-      // The face model is there already: no face switch on the AI step.
-      if (url.endsWith("/ai/faces")) {
-        const download = { status: "done", error: null, cancel_requested: false, done: null, total: null };
-        return json({ model: "m", enabled: true, downloaded: true, download, pending: 0 });
+      if (failOnce && url.endsWith(failOnce)) {
+        failOnce = null;
+        return new Response(JSON.stringify({ detail: "Disk is full" }), { status: 500 });
+      }
+      const model = /\/ai\/(faces|outlines)(\/download)?$/.exec(url);
+      if (model) {
+        const has = downloaded[model[1] as keyof typeof downloaded];
+        const status = model[2] ? "downloading" : has ? "done" : "idle";
+        const download = { status, error: null, cancel_requested: false, done: null, total: null };
+        return json({ model: "m", enabled: true, downloaded: has, download, pending: 0 });
       }
       return json([]);
     }),
@@ -146,5 +158,61 @@ describe("WelcomePage setup", () => {
       { path: "C:\\ComfyUI\\output", name: "output" },
       { path: "D:\\renders", name: "output" },
     ]);
+  });
+
+  /** The AI step, past a folder and ComfyUI. */
+  async function openAiStep() {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up Moiré" }));
+    await addPath("C:\\ComfyUI\\output");
+    await screen.findByText("42 images");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("heading", { name: "ComfyUI" });
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await screen.findByRole("heading", { name: "AI tagging" });
+  }
+  const outlinesSwitch = () => screen.queryByRole("switch", { name: /Lift AI insights off the picture/ });
+  const sent = (part: string) => calls.filter((c) => c.method !== "GET" && c.url.includes(part));
+
+  it("offers the outline model, off, and downloads it only when switched on", async () => {
+    downloaded.outlines = false;
+    await openAiStep();
+    const row = await screen.findByRole("switch", { name: /Lift AI insights off the picture/ });
+    expect(row.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(row);
+    expect(row.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Open Moiré" }));
+    await waitFor(() => expect(sent("/ai/outlines/download")).toHaveLength(1));
+    expect(sent("/ai/settings").map((c) => c.body)).toEqual([{ insight_outlines: true }]);
+    expect(sent("/ai/faces")).toHaveLength(0);
+  });
+
+  it("leaves the outline model alone when its switch stays off", async () => {
+    downloaded.outlines = false;
+    await openAiStep();
+    await screen.findByRole("switch", { name: /Lift AI insights off the picture/ });
+    fireEvent.click(screen.getByRole("button", { name: "Open Moiré" }));
+    await waitFor(() => expect(sent("/onboarding")).not.toHaveLength(0));
+    expect(sent("/ai/")).toHaveLength(0);
+  });
+
+  it("hides the switches for models that are there", async () => {
+    await openAiStep();
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/ai/outlines"))).toBe(true));
+    expect(outlinesSwitch()).toBeNull();
+    expect(screen.queryByRole("switch", { name: /Crop character avatars/ })).toBeNull();
+  });
+
+  it("says a download that couldn't start, and a retry redoes only that", async () => {
+    downloaded = { faces: false, outlines: false };
+    failOnce = "/ai/outlines/download";
+    await openAiStep();
+    fireEvent.click(await screen.findByRole("switch", { name: /Crop character avatars/ }));
+    fireEvent.click(await screen.findByRole("switch", { name: /Lift AI insights off the picture/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Moiré" }));
+    expect(await screen.findByText(/The outline model couldn't start downloading/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(sent("/ai/outlines/download")).toHaveLength(2));
+    expect(sent("/ai/faces/download")).toHaveLength(1);
   });
 });

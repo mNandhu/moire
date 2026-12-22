@@ -19,6 +19,9 @@ export type AISettings = {
   prompt_positive_only: boolean;
   /** Crop character avatars to the face, once the face model is downloaded. */
   face_detect: boolean;
+  /** Lift what an AI insight points at off the picture, once the outline
+   * model is downloaded. */
+  insight_outlines: boolean;
   /** Tag new images as they arrive, and the backlog when switched on. */
   auto_tag: boolean;
 };
@@ -31,9 +34,8 @@ export type AiEstimate = {
   seconds_per_image: number | null;
 };
 
-/** The face detector that crops character avatars: its model download and
- * the avatars waiting to be looked at. */
-export type FaceStatus = {
+/** A small model that is downloaded only when asked for (faces, outlines). */
+export type OptionalModelStatus = {
   model: string;
   enabled: boolean;
   downloaded: boolean;
@@ -44,6 +46,18 @@ export type FaceStatus = {
     done: number | null;
     total: number | null;
   };
+};
+
+export type OptionalModelCommand = "download" | "download-cancel";
+
+/** Whether to offer the download: known, and neither here nor on its way. Pure. */
+export function canOffer(s: OptionalModelStatus | undefined | null): boolean {
+  return !!s && !s.downloaded && s.download.status !== "downloading";
+}
+
+/** The face detector that crops character avatars: its model download and
+ * the avatars waiting to be looked at. */
+export type FaceStatus = OptionalModelStatus & {
   /** Avatar images waiting to be looked at. */
   pending: number;
 };
@@ -319,6 +333,11 @@ export function fetchFaces(signal?: AbortSignal): Promise<FaceStatus> {
   return api<FaceStatus>("/api/v1/ai/faces", { signal });
 }
 
+/** The model that finds the outline of what an AI insight points at. */
+export function fetchOutlineModel(signal?: AbortSignal): Promise<OptionalModelStatus> {
+  return api<OptionalModelStatus>("/api/v1/ai/outlines", { signal });
+}
+
 /** One image's face (null without one, or with face detection off) and
  * shape (width / height): where the avatar crop editor starts. */
 export type ImageFace = { face: [number, number, number, number] | null; aspect: number | null };
@@ -340,6 +359,7 @@ export function fetchAiSettings(): Promise<AISettings> {
 
 export const AI_STATUS_KEY = ["aiStatus"] as const;
 export const FACES_KEY = ["ai", "faces"] as const;
+export const OUTLINE_MODEL_KEY = ["ai", "outlines"] as const;
 export const aiJobKey = (jobId: string | null) => ["aiJob", jobId] as const;
 
 const POST = { method: "POST" } as const;
@@ -413,8 +433,13 @@ export function postModelUnload(): Promise<unknown> {
 }
 
 /** A face-model command (`download`, `download-cancel`); returns the new status. */
-export function postFaces(command: "download" | "download-cancel"): Promise<FaceStatus> {
+export function postFaces(command: OptionalModelCommand): Promise<FaceStatus> {
   return api<FaceStatus>(`/api/v1/ai/faces/${command}`, POST);
+}
+
+/** The same for the outline model. */
+export function postOutlineModel(command: OptionalModelCommand): Promise<OptionalModelStatus> {
+  return api<OptionalModelStatus>(`/api/v1/ai/outlines/${command}`, POST);
 }
 
 /** Queue AI tagging for the images that have no AI tags yet, newest first:

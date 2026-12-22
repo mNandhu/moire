@@ -13,8 +13,9 @@ import { Dot } from "@/features/onboarding/components/parts";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { getSettings } from "@/features/generate/lib/generate";
-import { AI_STATUS_KEY, fetchAiStatus, postAiSettingsPatch, postFaces } from "@/features/ai/lib/ai";
+import { AI_STATUS_KEY, canOffer, fetchAiStatus, postAiSettingsPatch, postFaces, postOutlineModel } from "@/features/ai/lib/ai";
 import { useFaceStatus } from "@/features/ai/hooks/useFaceStatus";
+import { useOutlineModel } from "@/features/ai/hooks/useOutlineModel";
 import { discoverLibraries } from "@/features/library/lib/libraryPlan";
 import {
   ONBOARDING_KEY,
@@ -145,12 +146,15 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
   const [autoTag, setAutoTag] = useState(false);
   const [faces, setFaces] = useState(false);
   const { data: faceStatus } = useFaceStatus();
+  const [outlines, setOutlines] = useState(false);
+  const { data: outlineModel } = useOutlineModel();
   // No switch once the model is there (or downloading).
-  const facesOffered = !!faceStatus && !faceStatus.downloaded && faceStatus.download?.status !== "downloading";
+  const facesOffered = canOffer(faceStatus);
+  const outlinesOffered = canOffer(outlineModel);
   const [finishing, setFinishing] = useState(false);
   // What Open Moiré couldn't save; a retry only redoes those.
   const [finishError, setFinishError] = useState<string | null>(null);
-  const saved = useRef({ autoTag: false, faces: false });
+  const saved = useRef({ autoTag: false, faces: false, outlines: false });
   const { data: aiStatus } = useQuery({ queryKey: AI_STATUS_KEY, queryFn: ({ signal }) => fetchAiStatus(signal) });
   useEffect(() => {
     let live = true;
@@ -234,24 +238,33 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
       setFinishing(true);
       setFinishError(null);
       const failed: string[] = [];
-      if (autoTag && !saved.current.autoTag) {
+      const save = async (choice: keyof typeof saved.current, run: () => Promise<unknown>, problem: string) => {
+        if (saved.current[choice]) return;
         try {
-          // Tags what is indexed once the scans end, then each new image.
-          await postAiSettingsPatch({ auto_tag: true });
-          saved.current.autoTag = true;
+          await run();
+          saved.current[choice] = true;
         } catch (e) {
-          failed.push(`Auto-tagging couldn't be turned on: ${errorText(e)}`);
+          failed.push(`${problem}: ${errorText(e)}`);
         }
+      };
+      if (autoTag) {
+        // Tags what is indexed once the scans end, then each new image.
+        await save("autoTag", () => postAiSettingsPatch({ auto_tag: true }), "Auto-tagging couldn't be turned on");
       }
-      if (faces && facesOffered && !saved.current.faces) {
-        try {
-          // Downloads in the background; crops avatars once it lands.
-          await postAiSettingsPatch({ face_detect: true });
-          await postFaces("download");
-          saved.current.faces = true;
-        } catch (e) {
-          failed.push(`The face model couldn't start downloading: ${errorText(e)}`);
-        }
+      if (faces && facesOffered) {
+        // Downloads in the background; crops avatars once it lands.
+        await save(
+          "faces",
+          () => postAiSettingsPatch({ face_detect: true }).then(() => postFaces("download")),
+          "The face model couldn't start downloading",
+        );
+      }
+      if (outlines && outlinesOffered) {
+        await save(
+          "outlines",
+          () => postAiSettingsPatch({ insight_outlines: true }).then(() => postOutlineModel("download")),
+          "The outline model couldn't start downloading",
+        );
       }
       if (failed.length) {
         setFinishError(failed.join("\n"));
@@ -374,6 +387,8 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
               estimate={aiStatus?.estimate}
               faces={facesOffered ? faces : null}
               onFacesChange={setFaces}
+              outlines={outlinesOffered ? outlines : null}
+              onOutlinesChange={setOutlines}
             />
           )}
           {at === 2 && finishError && (

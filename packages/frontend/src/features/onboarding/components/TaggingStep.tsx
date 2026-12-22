@@ -12,8 +12,8 @@ import { Group, StatusLine, StepHeading, SwitchRow } from "./parts";
 
 /**
  * Step 3: switch on auto-tag, which tags every image once the scan is done
- * and each new one as it arrives, and the face model download (character
- * avatars), unless it is already there. No time on the switch: nothing is measured
+ * and each new one as it arrives, and the face model (character avatars) and
+ * outline model (AI insights) downloads, unless they are already there. No time on the switch: nothing is measured
  * yet. On the CPU build, typical CPU and GPU times side by side, with how to
  * switch.
  */
@@ -26,6 +26,8 @@ export function TaggingStep({
   estimate,
   faces,
   onFacesChange,
+  outlines,
+  onOutlinesChange,
 }: {
   images: number;
   capped: boolean;
@@ -36,6 +38,9 @@ export function TaggingStep({
   /** The face model switch, or null once the model is downloaded. */
   faces: boolean | null;
   onFacesChange: (on: boolean) => void;
+  /** The same for the outline model. */
+  outlines: boolean | null;
+  onOutlinesChange: (on: boolean) => void;
 }) {
   // This computer's measured rate, else the typical one for its device
   // (CPU without the status: an older backend). Only for the bars.
@@ -115,6 +120,16 @@ export function TaggingStep({
             onChange={onFacesChange}
             title="Crop character avatars to faces"
             detail="A small face model for anime art, about 12 MB"
+          />
+        </Group>
+      )}
+      {outlines !== null && (
+        <Group>
+          <SwitchRow
+            checked={outlines}
+            onChange={onOutlinesChange}
+            title="Lift AI insights off the picture"
+            detail="A small outline model, about 45 MB, for when you connect an LLM"
           />
         </Group>
       )}
