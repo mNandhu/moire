@@ -292,10 +292,12 @@ The prompt assistant at the top of Generate's Prompt card (Manual): one composer
 Conversation, and Manual's Edit prompt, send it to Edit the same way (`features/generate/lib/openSuggestion.ts`, `services/llm/open_suggestion.py`):
 
 - **The prompt as the suggestion would make it** is what the model edits (`current`, the tags, the negative prompt, the characters), fitted to the draft as it is now, so an edit made by hand meanwhile stays.
-- **The open changes go beside it as data** (`open_suggestion`): `on`, what is still ticked, and `off`, what was turned down and stays out unless the message names it.
-- **The model returns only what the message asks for.** The server puts that together with the open changes into one suggestion for the user's own draft, so nothing depends on the model repeating the rest. No edit at all proposes nothing: a question leaves the suggestion open.
-- **Something new instead** is the answer's own `start_over`: the suggestion is dropped and the edits are read against the user's own prompt. It is ignored when the edits still change a tag of the suggestion.
-- **The clash check** may drop a tag here only for one of its own kind that this edit added: it also calls unrelated tags contradictory.
+- **The open changes go beside it as data** (`open_suggestion`): `on`, what is still ticked, and `off`, what was turned down and stays out unless the message names it. `draft` is the user's own recipe without them. The prompt may then be longer than one alone may be.
+- **The model returns only what the message asks for.** The server puts that together with the open changes into one suggestion for the user's own draft, so nothing depends on the model repeating the rest. Taking that suggestion gives the prompt the model edited, with its edit: every tag at its weight, the cast in its order (`tests/fixtures/mirrored/open_suggestion.json` holds both sides to it). One exception: a tag or character of the user's own that the suggestion took out and the message wants again comes back as they had it: a tag at its weight, a character in its place in the cast.
+- **Something new instead** is the answer's own `start_over`: the suggestion is dropped and the edits are read against `draft`, its negative prompt and character slots too. It is ignored when the edits still change a tag of the suggestion.
+- **Each answer says what it made of the suggestion** (`outcome`). `reply`: nothing, it stays open, to apply or refine after any number of questions. `refined` or `restarted`: it is settled, also when nothing is left to propose ("no hat" over +hat alone).
+- **The clash check** may drop a tag here only for one of its own kind that this edit added: it also calls unrelated tags contradictory. A contradiction counts when it speaks of both, in any form (nighttime for `night`).
+- **Asked again**, a message goes over the suggestion it was sent over (Retry, and Retry of an interrupted one, which keeps its turn's id), while that one is still open and never over another.
 - In Conversation a suggestion goes along only when its turn is in the history the model gets, so never that of a private turn, one with an image, or one that used memories.
 
 ### Conversation (decided 2026-12-20)

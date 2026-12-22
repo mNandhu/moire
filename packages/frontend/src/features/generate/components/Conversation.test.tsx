@@ -170,7 +170,7 @@ it("refines an open proposal with a message: its answer replaces it", async () =
   // Sent with the suggestion taken in, and what it is made of.
   const last = asked[asked.length - 1];
   expect(last).toMatchObject({ current: "sky, rain, smile", tags: ["sky", "rain", "smile"] });
-  expect(last.open_suggestion).toEqual({ on: ["rain", "smile"].map(after => ({ field: "Prompt", before: "", after })), off: [] });
+  expect(last.open_suggestion).toEqual({ on: ["rain", "smile"].map(after => ({ field: "Prompt", before: "", after })), off: [], draft: { current: "sky", tags: ["sky"], negative_tags: [], characters: [] } });
   fireEvent.click(screen.getByText("Apply changes"));
   expect(screen.getByRole("status")).toHaveTextContent("blush");
   expect(screen.getByRole("status")).not.toHaveTextContent("smile");
@@ -196,6 +196,7 @@ it.each([
     expect(body).toMatchObject({ current: "sky", tags: ["sky"] });
     expect(body.open_suggestion).toEqual({
       on: [{ field: "Prompt", before: "", after: "sky" }], off: [{ field: "Prompt", before: "", after: "red hair" }],
+      draft: { current: "", tags: [], negative_tags: [], characters: [] },
     });
   } else expect(body.open_suggestion).toBe(false);
   // What the history leaves out isn't named as open either.
@@ -215,11 +216,51 @@ it("asks a refinement again over the suggestion it was sent over", async () => {
   await screen.findByText("Fog could help.");
   const asked = () => fetch.mock.calls.filter(([url]) => url.endsWith("/edit")).map(([, init]) => JSON.parse(String(init?.body)));
   const again = screen.getAllByRole("button", { name: /Retry/ });
-  fireEvent.click(again[again.length - 1]);
+  // The last is the open suggestion's own.
+  fireEvent.click(again[again.length - 2]);
   await waitFor(() => expect(asked()).toHaveLength(3));
   expect(asked()[2]).toMatchObject({ text: "Would fog do?", current: "sky, rain", open_suggestion: { on: [{ after: "rain" }], off: [] } });
   expect(asked()[2].conversation).toBe(asked()[1].conversation);
   await waitFor(() => expect(screen.queryByLabelText("Waiting for the reply")).toBeNull());
+  // Still there to refine, past the reply.
+  sendAs("Make it a storm");
+  await waitFor(() => expect(asked()).toHaveLength(4));
+  expect(asked()[3]).toMatchObject({ current: "sky, rain", open_suggestion: { on: [{ after: "rain" }] } });
+});
+
+it.each([["refined", "refined"], ["restarted", "not applied"]])("closes the suggestion a message left nothing of: %s", async (outcome, label) => {
+  mount((url, body) => !url.endsWith("/edit") ? undefined
+    : /no rain/.test(body.text ?? "") ? { variants: [{ changes: [], characters: [], reply: "", outcome }] }
+    : said("Rain could suit it.", [{ before: "", after: "rain" }]));
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("Anything else?");
+  await screen.findByText("Apply changes");
+  sendAs("no rain");
+  expect(await screen.findByText("Nothing is left of the suggestion.")).toBeInTheDocument();
+  expect(screen.queryByText("Apply changes")).toBeNull();
+  expect(screen.getByText(new RegExp(label))).toBeInTheDocument();
+  // Taken back, it is open again.
+  fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
+  expect(await screen.findByText("Apply changes")).toBeInTheDocument();
+});
+
+const openRain = (turn: number) => ({
+  options: [{ reply: "", title: "", dropped: [], images: [], calls: [], changes: [{ field: "Prompt", before: "", after: "rain" }] }],
+  base: { ...DEFAULT_FORM, prompt: "sky" }, option: 0, skipped: [], turn,
+});
+
+it.each([[1, true], [7, false], [undefined, false]])("sends an interrupted message again over the suggestion it was sent over (%s), never another", async (over, same) => {
+  const draft = { ...DEFAULT_FORM, prompt: "sky" };
+  localStorage.setItem(storageKey, JSON.stringify([{ id: 1, name: "First", draft, seen: draft, text: "", locks: [],
+    turns: [{ id: 1, message: "Weather?", reply: "" }], pending: openRain(1), sending: { message: "Make it a storm", over } }]));
+  const fetch = mount(undefined, false, draft);
+  fireEvent.click(within(await screen.findByRole("group", { name: "Interrupted message" })).getByRole("button", { name: "Retry" }));
+  const sent = () => fetch.mock.calls.filter(([url]) => url.endsWith("/edit"));
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  const body = JSON.parse(String(sent()[0][1]?.body));
+  expect(body.current).toBe(same ? "sky, rain" : "sky");
+  expect("open_suggestion" in body).toBe(same);
 });
 
 it("doesn't call a first message a refinement", async () => {
@@ -252,7 +293,7 @@ it("shows each lookup while the answer is on its way", async () => {
   expect(await screen.findByText("Found it.")).toBeInTheDocument();
 });
 
-it("answers a question sent over an open proposal, leaving the proposal as not applied", async () => {
+it("answers a question sent over an open proposal, leaving the proposal open", async () => {
   mount((url, body) => !url.endsWith("/edit") ? undefined
     : /generic/.test(body.text ?? "") ? said("The plain sky reads as stock.")
     : said("Rain could suit it.", [{ before: "", after: "rain" }]));
@@ -262,8 +303,10 @@ it("answers a question sent over an open proposal, leaving the proposal as not a
   await screen.findByText("Rain could suit it.");
   sendAs("What makes this image generic?");
   expect(await screen.findByText("The plain sky reads as stock.")).toBeInTheDocument();
-  expect(screen.queryByText("Apply changes")).toBeNull();
-  expect(screen.getByText(/not applied/)).toBeInTheDocument();
+  expect(screen.queryByText(/not applied/)).toBeNull();
+  fireEvent.click(screen.getByText("Apply changes"));
+  // Applied from under the reply, it still offers to render.
+  expect(await screen.findByRole("button", { name: "Generate" })).toBeInTheDocument();
 });
 
 it("takes a turn on its own once the newest output has Insights", async () => {
@@ -1276,7 +1319,7 @@ it("tells the model a suggestion is open only where it is in what is sent", asyn
   sendAs("denser");
   await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith("/edit"))).toBe(true));
   expect(JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))![1]!.body)).open_suggestion)
-    .toEqual({ on: [{ field: "Prompt", before: "", after: "rain" }], off: [] });
+    .toEqual({ on: [{ field: "Prompt", before: "", after: "rain" }], off: [], draft: { current: "sky", tags: ["sky"], negative_tags: [], characters: [] } });
 });
 
 it("keeps the keyboard in the phone's sheet and its row menus, and gives the focus back", async () => {

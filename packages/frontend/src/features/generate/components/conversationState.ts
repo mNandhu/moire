@@ -123,7 +123,9 @@ export type Thread = {
   privateRecipe?: boolean;
   /** A typed message on its way, saved so that a reload doesn't lose it:
    * found with no answer coming, it was interrupted. */
-  sending?: { message: string; private?: boolean; reference?: string; attachment?: Attachment; ignoreMemories?: string[] };
+  sending?: { message: string; private?: boolean; reference?: string; attachment?: Attachment; ignoreMemories?: string[];
+    /** The turn (id) whose suggestion it was sent over. */
+    over?: number };
   /** When its latest turn was added (ms), else when it was started. */
   last?: number;
   /** Each output's number (#N) by image id, given once when its batch is

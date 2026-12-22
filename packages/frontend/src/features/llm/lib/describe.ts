@@ -35,6 +35,8 @@ export type Desk = {
   /** What the model said when it had nothing to propose. */
   note?: string;
 };
+/** Said for a message that left nothing of the open suggestion. */
+export const NOTHING_LEFT = "Nothing is left of the suggestion.";
 export const EMPTY_DESK: Desk = { text: "", open: {} };
 
 /** Whether the draft holds anything an edit can change. */
@@ -84,17 +86,19 @@ export function writtenOptions(variants: Written[], carried: string[] = []): { o
 
 /** An answer on the desk: the new suggestion in place of the one it refined
  * and the message sent (unless typed over since), or, proposing nothing,
- * only what it said: the open one and the message stay. */
-export function landed(desk: Desk, kind: AskKind, next: Omit<Open, "option" | "skipped">): Partial<Desk> {
+ * only what it said: the open one and the message stay, unless the message
+ * took the last of it out (`closes`). */
+export function landed(desk: Desk, kind: AskKind, next: Omit<Open, "option" | "skipped">, closes = false): Partial<Desk> {
+  const text = desk.text.trim() === next.asked ? "" : desk.text;
   if (!next.options.some((p) => p.changes.length)) {
     const said = next.options[0];
     const skipped = [...new Set(next.options.flatMap((p) => p.dropped))];
-    return { note: [said?.reply || "Nothing to change for that.", skipped.length && `Skipped · ${skipped.join(", ")}`].filter(Boolean).join(" ") };
+    return {
+      note: [said?.reply || (closes ? NOTHING_LEFT : "Nothing to change for that."), skipped.length && `Skipped · ${skipped.join(", ")}`].filter(Boolean).join(" "),
+      ...(closes ? { open: { ...desk.open, [kind]: undefined }, text } : {}),
+    };
   }
-  return {
-    open: { ...desk.open, [kind]: { ...next, option: 0, skipped: [] } },
-    text: desk.text.trim() === next.asked ? "" : desk.text,
-  };
+  return { open: { ...desk.open, [kind]: { ...next, option: 0, skipped: [] } }, text };
 }
 
 /** The draft with a written prompt's `selected` parts taken in: its words in

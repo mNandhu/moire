@@ -29,14 +29,23 @@ const plain = ({ field, before, after }: Suggestion) => ({ field, before, after 
 
 /** What an edit of the draft `form` sends of it, `open` taken into it. */
 export function editRequest(form: GenerateForm, board: BoardLayer[], open?: OpenSuggestion) {
-  const taken = open ? applyProposal(form, open.on, []) : form;
+  const recipe = (f: GenerateForm) => {
+    const { layers, ...prompt } = editContext(f.prompt, board);
+    return {
+      layers,
+      own: { ...prompt, characters: f.characters, negative_tags: promptTerms(fullNegative(f)).filter(t => t.kind === "tag").map(t => t.name) },
+    };
+  };
+  const { layers, own } = recipe(open ? applyProposal(form, open.on, []) : form);
   return {
-    ...editContext(taken.prompt, board),
-    characters: taken.characters,
-    negative_tags: promptTerms(fullNegative(taken)).filter(t => t.kind === "tag").map(t => t.name),
-    ...(open ? { open_suggestion: { on: open.on.map(plain), off: open.off.map(plain) } } : {}),
+    ...own, layers,
+    ...(open ? { open_suggestion: { on: open.on.map(plain), off: open.off.map(plain), draft: recipe(form).own } } : {}),
   };
 }
+
+/** What an answer proposing nothing made of the suggestion it was sent
+ * over, when that closes it: refined to nothing, or dropped. */
+export const closedBy = (variants: Pick<EditVariant, "outcome">[]) => variants.map(v => v.outcome).find(o => o && o !== "reply");
 
 /** An edit's answers as proposals for the draft `form`. What `open` had stays
  * as it was, a written prompt's words as they were written. */

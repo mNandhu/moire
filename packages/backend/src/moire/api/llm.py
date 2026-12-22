@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, Field, create_model, model_validator
 
 from ..services.llm import (
     auto,
@@ -362,7 +362,7 @@ class EditBody(BaseModel):
     capture: bool = True
     private: bool = False
     ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
-    negative_tags: list[str] = Field(default_factory=list, max_length=1000)
+    negative_tags: list[str] = Field(default_factory=list, max_length=2000)
     reference_id: str | None = None
     #: The user added ``reference_id`` to the message (a chat only): when it
     #: can't be shown, that is said and nothing is sent.
@@ -371,9 +371,10 @@ class EditBody(BaseModel):
     #: with this request, never kept. In place of ``reference_id``.
     picture: str | None = Field(default=None, max_length=3_000_000, repr=False)
     text: str = Field(min_length=1, max_length=1000)
-    current: str = Field(max_length=4000)
+    #: As long as a prompt may be, and what an open suggestion adds to one.
+    current: str = Field(max_length=8000)
     characters: list[str] = Field(default_factory=list, max_length=8)
-    tags: list[str] = Field(max_length=1000)
+    tags: list[str] = Field(max_length=2000)
     layers: str = Field(max_length=16000)
     variants: int = Field(default=1, ge=1, le=3)
     checkpoint: str | None = Field(default=None, max_length=400)
@@ -381,6 +382,12 @@ class EditBody(BaseModel):
     #: The last suggestion, still open, that this message is sent over: the
     #: prompt fields here are then as it would make them.
     open_suggestion: OpenSuggestion | None = None
+
+    @model_validator(mode="after")
+    def _own_length(self) -> EditBody:
+        if len(self.current) > 4000 and not self.open_suggestion:
+            raise ValueError("The prompt is longer than 4,000 characters")
+        return self
 
 
 @router.post("/edit", response_model=None)
