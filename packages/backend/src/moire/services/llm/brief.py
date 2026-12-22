@@ -21,6 +21,7 @@ for it (a correction or a one-off exception).
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from typing import Any, Literal
@@ -320,6 +321,36 @@ def _asks(said: str, message: str) -> bool:
     return False
 
 
+#: Words that point at an image or a version of the recipe.
+_POINTERS = frozenset(
+    "baseline original version image picture draft prompt recipe setup".split()
+)
+#: And those said around them: together they name nothing in the picture.
+_AROUND = frozenset(
+    "go going back return revert restore undo start use previous earlier last first "
+    "old one current latest".split()
+)
+
+
+def _only_points(text: str) -> bool:
+    """Whether ``text`` only points at an image or a version ("baseline",
+    "the original version"): a place to go back to, not something the
+    picture has ("the original pose" is)."""
+    words = {w for w in _tokens(text) if w not in _STOP and not w.isdigit()}
+    return bool(words & _POINTERS) and words <= _POINTERS | _AROUND
+
+
+#: Words for several images at once: a verdict in them is on no one image.
+_SEVERAL = re.compile(
+    r"\b(?:(?:both|neither|either|all) of (?:them|these|those)|(?:these|those|the last) two|"
+    r"(?:both|neither|these|those)(?: \w+)? (?:images?|pictures?|versions?|results?|trials?)|"
+    # Standing for the images, not for things in one ("those hands").
+    r"(?:both|neither|these|those) (?:are|were|is|was|went|came|look(?:s|ed)?|feels?|felt|"
+    r"got|turned|don['’]?t|didn['’]?t|aren['’]?t|weren['’]?t))\b",
+    re.I,
+)
+
+
 def _note(raw: Any, message: str, lean: int = 0) -> dict[str, str] | None:
     """One addition, when the user's ``message`` says it, leaning the
     list's way, and it passes the filter; its reason only when the user
@@ -329,6 +360,8 @@ def _note(raw: Any, message: str, lean: int = 0) -> dict[str, str] | None:
     if not isinstance(raw, dict):
         return None
     text = _flat(str(raw.get("text") or raw.get("said") or ""))[:120]
+    if _only_points(text):
+        return None
     said = _said_for(text, raw.get("said"), message, lean) if text else None
     if not said:
         return None
@@ -398,11 +431,16 @@ def grounded(raw: Any, message: str, brief: Brief | None = None) -> dict[str, An
             facet = _flat(str(v.get("facet") or ""))[:40]
             why = v.get("why")
             why = why if _quotes(why, message) else _reason(said)
-            if sensitivity_filter.text_allowed(said):
+            named = bool(re.fullmatch(r"#\d{1,5}", image))
+            # Without a number the verdict lands on the image being viewed:
+            # right for "this is off", wrong for one on several at once
+            # (their comparisons already carry it).
+            several = not named and _SEVERAL.search(said)
+            if not several and sensitivity_filter.text_allowed(said):
                 out["verdict"] = {
                     "verdict": v["verdict"],
                     "said": said,
-                    **({"image": image} if re.fullmatch(r"#\d{1,5}", image) else {}),
+                    **({"image": image} if named else {}),
                     **(
                         {"facet": facet}
                         if facet and sensitivity_filter.text_allowed(facet)
@@ -641,7 +679,15 @@ def _evidence(c: Comparison) -> str:
     lower = [_flat(r)[:80] for r in c.reasons if not r.endswith("changes at once")][:4]
     caveat = f"; lower confidence: {', '.join(lower)}" if lower else ""
     if c.effect in ("unchanged", "mixed") and c.level in ("change", "recipe"):
-        return "inconclusive, no lesson" + caveat
+        # A clean trial with no visible effect: only a stronger form of the
+        # same change can tell more, everything else held.
+        again = (
+            "; a cleaner next trial: same seed, everything else as it is, only a "
+            "stronger form of the same change"
+            if c.effect == "unchanged" and c.level == "change"
+            else ""
+        )
+        return "inconclusive, no lesson" + caveat + again
     if c.level == "change":
         return "one change, same seed and output: a lead to check, not a rule"
     if c.level == "recipe" and len(c.changes) > 1:
@@ -791,6 +837,117 @@ def steer(brief: Brief | None) -> str:
     )
 
 
+# Going back to the baseline.
+
+#: Names for the baseline a request to go back uses.
+_BACK_TO = r"(?:the |my |our )?(?:baseline|original|#\d+)"
+_BACK = re.compile(
+    r"\b(?:(?:go|going|get|take (?:it|me|us)|bring it|put it|switch|change it|roll(?: it)?)"
+    r" (?:all the way )?back to|return(?: it)? to|revert(?: it)?(?: back)? to|"
+    r"restore|reset(?: it)? to|start (?:again|over) from) " + _BACK_TO +
+    # The whole of it: "the baseline's framing" asks for one part.
+    r"(?: (?:prompt|recipe|version|image|setup|one))?"
+    r"(?=\s*(?:$|[.,;!?)]|\b(?:and|but|with|without|except|then|please|now|again|instead|first|for)\b))",
+    re.I,
+)
+_NOT_BACK = re.compile(
+    r"\b(?:don['’]?t|do not|not|never|no need|rather than|instead of|without|should|"
+    r"would|before)\b",
+    re.I,
+)
+#: A condition holds for the whole sentence ("if it's worse, go back to ...").
+_CONDITION = re.compile(r"\b(?:if|when|unless|until)\b", re.I)
+
+
+def asks_back(message: str, baseline: str | None) -> bool:
+    """Whether ``message`` tells the assistant to go back to the whole
+    ``baseline``: an instruction, not a question about it, a refusal, a
+    part of it ("the baseline's framing") or another image ("#2")."""
+    for sentence in re.findall(r"[^.!?\n]+[.!?]*", message):
+        m = _BACK.search(sentence)
+        if not m or _CONDITION.search(sentence[: m.start()]):
+            continue
+        # The words against it in its own clause: "that's not working, go
+        # back to the baseline" is still one.
+        clause = re.split(r"[,;:]|\b(?:so|but|and)\b", sentence[: m.start()])[-1]
+        if _NOT_BACK.search(clause):
+            continue
+        polite = re.match(r"\s*(?:please |can you|could you|will you)", sentence, re.I)
+        if sentence.rstrip().endswith("?") and not polite:
+            continue
+        named = re.findall(r"#\d+", m[0])
+        if named and baseline not in named:
+            continue
+        return True
+    return False
+
+
+class Restore:
+    """The edits that turn the current prompt back into the baseline's,
+    worked out here so a model only has to copy them. ``current`` and
+    ``base``: each prompt's tags (name -> weight), ``tags`` the editable
+    ones as the request spells them, ``prose`` the free text only one of
+    the two prompts has."""
+
+    def __init__(
+        self,
+        label: str,
+        base: dict[str, float],
+        current: dict[str, float],
+        tags: dict[str, str],
+        prose: list[str] | None = None,
+    ):
+        self.label = _flat(label)
+        self.remove = [raw for name, raw in tags.items() if name not in base]
+        self.add = [name for name in base if name not in current]
+        #: What these edits can't bring to the baseline: locked tags it
+        #: doesn't have, weights and free text.
+        self.left = [
+            *(n for n in current if n not in base and n not in tags),
+            *(n for n, w in base.items() if w != current.get(n, 1)),
+            *(_flat(x)[:60] for x in prose or []),
+        ]
+
+    def __bool__(self) -> bool:
+        return bool(self.remove or self.add)
+
+    def excepting(self, message: str) -> Restore:
+        """Without what ``message`` itself holds back ("but keep the rim
+        lighting", "without the umbrella"), so the rest can be copied whole:
+        a small model asked to make the exception itself drops other edits."""
+        said = Rules(None, None, message)
+        self.remove = [t for t in self.remove if said.asked(t, _TOUCH) is not False]
+        self.add = [t for t in self.add if said.asked(t, _AGAINST) is not True]
+        return self
+
+    def changes(self) -> list[dict[str, str]]:
+        return [{"before": t, "after": ""} for t in self.remove] + [
+            {"before": "", "after": t} for t in self.add
+        ]
+
+    def covers(self, change: dict[str, str]) -> bool:
+        """Whether ``change`` only does what going back takes."""
+        before, after = change.get("before") or "", change.get("after") or ""
+        return (not before or before in self.remove) and (
+            not after or after in self.add
+        )
+
+    def line(self) -> str:
+        """What the model reads beside a request to go back."""
+        out = (
+            f"To go back to the baseline {self.label}, return exactly these changes, "
+            "every one of them, then what else they ask for: "
+            + json.dumps(self.changes())
+            + ". They bring back the prompt's tags only, not the seed or settings"
+        )
+        if self.left:
+            out += (
+                ". Edits can't bring these back as they were (locked, weighted or free "
+                "text): " + ", ".join(self.left[:12]) + "; say so in reply"
+            )
+        return out + "."
+
+
 def with_brief(conversation: str, block: str) -> str:
     """The conversation with the brief ``block`` after its history and
     before its closing Now: block (the current state); at the end when it
@@ -835,15 +992,17 @@ class Rules:
         self.keep = texts("keep")
         self.avoid = texts("avoid")
         self.message = message
+        #: What this message alone asks to keep and avoid.
+        self.latest = Rules(None, update, message) if brief else self
 
     def __bool__(self) -> bool:
         return bool(self.keep or self.avoid)
 
-    def _asked(self, text: str, cues: frozenset[str]) -> bool | None:
+    def asked(self, text: str, cues: frozenset[str]) -> bool | None:
         """Whether the message names ``text`` in a clause with one of
         ``cues`` (True) or without (False), its last such clause deciding;
         None when it doesn't name it."""
-        want = set(content(text))
+        want = tag_words(text)
         found = None
         for clause in _clauses(self.message):
             if want <= set(content(clause)):
@@ -851,14 +1010,14 @@ class Rules:
         return found
 
     def allows_avoid_exception(self) -> bool:
-        return any(self._asked(text, _AGAINST) is False for text in self.avoid)
+        return any(self.asked(text, _AGAINST) is False for text in self.avoid)
 
     def avoided(self, tag: str) -> str | None:
         """The avoid entry adding ``tag`` goes against: every word of it in
         the tag (a variant counts), unless the message asks for it."""
         words = tag_words(tag)
         for t in self.avoid:
-            if set(content(t)) <= words and self._asked(t, _AGAINST) is not False:
+            if set(content(t)) <= words and self.asked(t, _AGAINST) is not False:
                 return t
         return None
 
@@ -868,7 +1027,7 @@ class Rules:
         words = tag_words(tag)
         for t in self.keep:
             want = set(content(t))
-            if (want <= words or (words and words <= want)) and not self._asked(
+            if (want <= words or (words and words <= want)) and not self.asked(
                 t, _TOUCH
             ):
                 return t

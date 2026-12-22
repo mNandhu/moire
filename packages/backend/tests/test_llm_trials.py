@@ -5,6 +5,7 @@ comparisons a chat request carries."""
 
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -816,3 +817,197 @@ async def test_the_send_time_check_covers_the_baseline_prompt(seed, monkeypatch)
 def test_each_comparison_says_what_it_can_teach(kw, want):
     out = brief_mod.render_comparisons(brief_mod.Brief(comparisons=[_comparison(**kw)]))
     assert want in out
+
+
+# Going back to the baseline.
+
+
+@pytest.mark.parametrize(
+    ("message", "want"),
+    [
+        ("Both of those went worse. Go back to the baseline.", True),
+        ("That's worse, let's go back to #1 and add fog", True),
+        ("Can you revert to the baseline prompt?", True),
+        ("Restore the original.", True),
+        ("That's not working, go back to the baseline.", True),
+        ("It was better before, so go back to the baseline.", True),
+        ("If the next one is worse, go back to the baseline.", False),
+        ("Should we go back to the baseline?", False),
+        ("Is it worth going back to the baseline?", False),
+        ("Don't go back to the baseline.", False),
+        ("Go back to the baseline's framing.", False),
+        ("Go back to #3.", False),
+        ("Try another version.", False),
+    ],
+)
+def test_only_an_instruction_goes_back_to_the_baseline(message, want):
+    assert brief_mod.asks_back(message, "#1") is want
+
+
+def _back(current, tags, base="rain, umbrella", text="Go back to the baseline."):
+    b = brief_mod.Brief(baseline="#1", baseline_prompt=base)
+    return writer.baseline_restore(b, text, current, tags)
+
+
+def test_the_way_back_is_worked_out_from_both_prompts():
+    got = _back("rain, neon lights", ["rain", "neon lights"])
+    assert got.changes() == [
+        {"before": "neon lights", "after": ""},  # As the request spells it.
+        {"before": "", "after": "umbrella"},
+    ]
+    assert not got.left and json.dumps(got.changes()) in got.line()
+    # Already there, or not asked for: no way back to offer.
+    assert _back("umbrella, rain", ["rain", "umbrella"]) is None
+    assert _back("rain", ["rain"], text="Try another version.") is None
+    # What the message holds back is not in it.
+    keep = "Go back to the baseline but keep the neon lights."
+    got = _back("rain, neon_lights", ["rain", "neon_lights"], text=keep)
+    assert got.changes() == [{"before": "", "after": "umbrella"}]
+    leave = "Go back to the baseline without the umbrella."
+    got = _back("rain, neon_lights", ["rain", "neon_lights"], text=leave)
+    assert got.changes() == [{"before": "neon_lights", "after": ""}]
+    # What edits can't do is said: a locked tag, a weight.
+    got = _back("(rain:1.2), fog", ["rain"])
+    assert got.changes() == [{"before": "", "after": "umbrella"}]
+    assert got.left == ["fog", "rain"] and "fog, rain" in got.line()
+
+
+def _edit_setup(monkeypatch, *answers):
+    """writer.edit with the model's ``answers``, one per edit call."""
+    monkeypatch.setattr(llm_client, "config", Mock(return_value=Mock()))
+    g = Mock()
+    g.danbooru.tags = {}
+    g.boilerplate.return_value = False
+    g.status.side_effect = lambda x: {"tag": x, "status": "known"}
+    g.section.return_value = "other"
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(writer, "checkpoint_note", AsyncMock(return_value=("", None)))
+    monkeypatch.setattr(writer, "missing_parts", lambda *_: [])
+    left = [{"find_images": {}, "changes": [], **a} for a in answers]
+
+    async def chat(cfg, msgs, **kw):
+        if kw["name"] != "edit_prompt":
+            raise AssertionError(kw["name"])  # No clash check on a way back.
+        sent.append(msgs)
+        return left.pop(0)
+
+    sent: list = []
+    monkeypatch.setattr(llm_client, "chat_json", chat)
+    return sent
+
+
+async def _go_back(text="Go back to the baseline.", **brief):
+    out = await writer.edit(
+        text,
+        "rain, neon_lights",
+        ["rain", "neon_lights"],
+        "",
+        1,
+        [],
+        chat=True,
+        brief=brief_mod.Brief(baseline="#1", baseline_prompt="rain, umbrella", **brief),
+    )
+    return out["variants"][0]
+
+
+BACK = [
+    {"before": "neon_lights", "after": ""},
+    {"before": "", "after": "umbrella"},
+]
+
+
+async def test_a_claimed_return_without_edits_is_asked_again(monkeypatch):
+    sent = _edit_setup(
+        monkeypatch,
+        {"reply": "I've reverted the prompt to the baseline."},
+        {"reply": "I've reverted the prompt to the baseline.", "changes": BACK},
+    )
+    # What the brief avoided before doesn't hold the way back up.
+    v = await _go_back(avoid=[{"text": "umbrella"}], keep=[{"text": "neon lights"}])
+    assert v["changes"] == BACK
+    # True now, so it stays.
+    assert v["reply"] == "I've reverted the prompt to the baseline."
+    assert len(sent) == 2
+    assert json.dumps(BACK) in sent[0][1]["content"]
+    assert json.dumps(BACK) in sent[1][-1]["content"]
+
+
+async def test_what_the_message_keeps_outlasts_the_way_back(monkeypatch):
+    text = "Go back to the baseline but keep the neon lights."
+    _edit_setup(
+        monkeypatch,
+        {"reply": "Back to the earlier prompt.", "changes": BACK},
+    )
+    # The suite stubs the capture call (conftest): what it would add here.
+    added = {"keep": [{"text": "neon lights", "said": "keep the neon lights"}]}
+    monkeypatch.setattr(brief_mod, "capture", AsyncMock(return_value=added))
+    v = await _go_back(text)
+    assert v["changes"] == [{"before": "", "after": "umbrella"}]
+
+
+async def test_the_way_back_brings_tags_back_as_they_ran(monkeypatch):
+    _edit_setup(monkeypatch, {"reply": "Back.", "changes": BACK})
+    g = await writer.grounding()
+    # Neither a known tag nor one the app would add by itself.
+    g.status.side_effect = lambda x: {"tag": x, "status": "unknown"}
+    g.boilerplate.return_value = True
+    v = await _go_back()
+    assert v["changes"] == BACK and v["dropped"] == []
+
+
+async def test_a_return_never_made_is_never_claimed(monkeypatch):
+    claim = {"reply": "I've reverted the prompt. We'll stick with the original setup."}
+    _edit_setup(monkeypatch, claim, claim)
+    v = await _go_back()
+    assert v["changes"] == []
+    assert v["reply"].endswith("Nothing was changed.") and "revert" not in v["reply"]
+
+
+async def test_a_false_claim_beside_a_question_is_corrected(monkeypatch):
+    claim = {"reply": "I've updated the prompt. The rain reads well."}
+    sent = _edit_setup(monkeypatch, claim, {"reply": "The rain reads well."})
+    v = await _go_back("Does the rain read well?")
+    assert v["reply"] == "The rain reads well." and len(sent) == 2
+    assert "To go back" not in sent[0][1]["content"]
+    # Claimed again: the reply leads with what happened.
+    _edit_setup(monkeypatch, claim, claim)
+    v = await _go_back("Does the rain read well?")
+    assert v["reply"] == "Nothing was changed. The rain reads well."
+
+
+def test_the_capture_keeps_no_pointer_and_no_verdict_on_several():
+    got = brief_mod.grounded(
+        {
+            "keep": [
+                {"text": "baseline", "said": "Go back to the baseline"},
+                {"text": "original pose", "said": "keep the original pose"},
+            ],
+            "verdict": {
+                "image": "#N",
+                "verdict": "off",
+                "said": "Both of those went worse",
+            },
+        },
+        "Both of those went worse. Go back to the baseline, keep the original pose.",
+    )
+    assert [n["text"] for n in got["keep"]] == ["original pose"]
+    assert "verdict" not in got
+    # One image, unnamed: the image being viewed, however many things in it.
+    for said in (
+        "this one feels off",
+        "those hands look wrong",
+        "they look too posed",
+        "both eyes are off",
+    ):
+        got = brief_mod.grounded({"verdict": {"verdict": "off", "said": said}}, said)
+        assert got["verdict"] == {"verdict": "off", "said": said}
+
+
+def test_an_unchanged_trial_points_to_a_cleaner_one():
+    def block(**kw):
+        return brief_mod.render_comparisons(
+            brief_mod.Brief(comparisons=[_comparison(effect="unchanged", **kw)])
+        )
+
+    assert "only a stronger form of the same change" in block()
+    assert "stronger form" not in block(level="recipe", reasons=["different seed"])

@@ -1322,6 +1322,71 @@ _CLAIM = re.compile(
 )
 
 
+#: A sentence that says the change is done, a return to an earlier recipe
+#: included ("I've reverted the prompt", "we're back to the baseline").
+_DONE = re.compile(
+    r"\bI(?:['’]ve| have)?\s+(?:also\s+|just\s+|now\s+|already\s+)?"
+    r"(?:revert|restor|roll|went back|gone back|return|add|remov|replac|swap|switch|"
+    r"updat|adjust|undid|undone|reset)\w*"
+    r"|\b(?:we['’]re|we are|it['’]s|you['’]re)\s+(?:now\s+)?back\s+(?:to|at|on)\b"
+    r"|^(?:reverted|restored|rolled back)\b",
+    re.I,
+)
+
+
+def _says_done(reply: str) -> bool:
+    return any(_DONE.search(x) for x in re.split(r"(?<=[.!?])\s+", reply.strip()))
+
+
+class _Ran:
+    """The tag lists with ``names`` read as they are: tags a prompt already
+    ran with are brought back as written (a trigger word, a quality tag),
+    never respelled, refused or swapped for a lookalike."""
+
+    def __init__(self, g: Grounding, names: list[str]):
+        self._g, self._names = g, frozenset(names)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._g, name)
+
+    def status(self, name: str) -> dict[str, Any]:
+        if canonical_name(name) in self._names:
+            return {"tag": canonical_name(name), "status": "known"}
+        return self._g.status(name)
+
+    def boilerplate(self, tag: str) -> bool:
+        return tag not in self._names and self._g.boilerplate(tag)
+
+
+def baseline_restore(
+    brief: brief_mod.Brief | None, text: str, current: str, tags: list[str]
+) -> brief_mod.Restore | None:
+    """The edits back to the ``brief``'s baseline, when the message ``text``
+    asks to go back to it and the ``current`` prompt differs."""
+    if (
+        brief is None
+        or not brief.baseline
+        or not (brief.baseline_prompt or "").strip()
+        or not brief_mod.asks_back(text, brief.baseline)
+    ):
+        return None
+
+    def named(prompt: str) -> dict[str, float]:
+        return {n: w for n, kind, w in prompt_pieces(prompt) if kind == "tag"}
+
+    def prose(prompt: str) -> set[str]:
+        return {n for n, kind, _ in prompt_pieces(prompt) if kind == "prose"}
+
+    restore = brief_mod.Restore(
+        brief.baseline,
+        named(brief.baseline_prompt),
+        named(current),
+        {canonical_name(t): t for t in tags},
+        sorted(prose(brief.baseline_prompt) ^ prose(current)),
+    ).excepting(text)
+    return restore if restore else None
+
+
 def _mentions(sentence: str, tag: str) -> bool:
     words = brief_mod.tag_words(tag)
     return bool(words) and words <= set(brief_mod.content(sentence))
@@ -1366,10 +1431,16 @@ def reconciled(
     any_edit = bool(touched) or cast_changed
     sentences = [x for x in re.split(r"(?<=[.!?])\s+", reply.strip()) if x]
     out = []
+    false_claim = False
     for sentence in sentences:
         about_gone = any(_mentions(sentence, t) for t in gone)
         about_kept = any(_mentions(sentence, t) for t in named)
         claim = bool(_CLAIM.search(sentence))
+        # Nothing changed, and it says a change is done: the reply leads
+        # with the truth, so what follows can't pass for it.
+        if not any_edit and _DONE.search(sentence):
+            false_claim = True
+            continue
         # A claim about a tag that didn't survive goes, whatever else it
         # names; another sentence only when it names nothing that survived.
         if about_gone and (claim or not about_kept):
@@ -1399,6 +1470,8 @@ def reconciled(
             nothing,
             *(x for x in out if x.rstrip().endswith("?") or not _EFFECT.search(x)),
         ]
+    elif false_claim and out and not gone:
+        out = [nothing, *out]
     text = " ".join(out)
     if not text and (len(out) < len(sentences) or gone or held):
         # Nothing of the reply is left: what survived speaks for itself.
@@ -1433,6 +1506,8 @@ class _Edit:
     #: The brief's keep and avoid entries the edits are held to (awaited
     #: once the answer is in: the message's own additions come in beside it).
     rules: Callable[[], Awaitable[brief_mod.Rules | None]] | None = None
+    #: The edits back to the baseline, when the message asks for that.
+    restore: brief_mod.Restore | None = None
 
     async def ask(self, messages: list) -> dict[str, Any]:
         return await client.chat_json(
@@ -1468,7 +1543,7 @@ class _Edit:
                 re.I,
             )
         )
-        repaired = False
+        repaired = corrected = False
         closer = looked = False
         asked = _asked(out)
         for left in range(ROUNDS, 0, -1):
@@ -1482,22 +1557,31 @@ class _Edit:
             fresh = False
             wanted = self._library(out)
             queries = self._queries(out)
-            if (
-                direct
-                and not read_only
-                and not repaired
+            empty = (
+                not read_only
+                and not (repaired or corrected)
                 and not wanted
                 and not queries
                 and not _raw_edits(out)
                 and not show
-            ):
+            )
+            if empty and (direct or self.restore):
                 repaired = fresh = True
                 notes.append(
                     "The request asks for an edit but your response had no operations. "
                     "Check every requested item against the editable recipe. Return the operations "
                     "in the structured fields. If nothing can change, explain why without claiming success."
+                    + (" " + self.restore.line() if self.restore else "")
                 )
                 _trace(trace, "Retry", "Explicit edit request received no operations")
+            elif empty and self.chat and _says_done(_reply(out)):
+                corrected = fresh = True
+                notes.append(
+                    "Your reply says a change was made but your response had no operations, so "
+                    "nothing changed. If the request asks for that change, return its operations "
+                    "in the structured fields. If it doesn't, answer again without claiming one."
+                )
+                _trace(trace, "Retry", "The reply claimed a change it did not return")
             elif (
                 not wanted
                 and not queries
@@ -1801,7 +1885,8 @@ class _Edit:
         a removal adds no contradiction, and an answer that changes nothing
         never turns into a proposal to drop the user's own tags."""
         added = {c["after"] for c in changes if c["after"]}
-        if not added:
+        # Nor do edits that only bring back a prompt they already ran.
+        if not added or (self.restore and all(self.restore.covers(c) for c in changes)):
             return changes
         before = {c["before"] for c in changes}
         result = [t for t in self.tags if t not in before] + [
@@ -1838,7 +1923,14 @@ class _Edit:
         held: dict[str, str] = {}
 
         def hold(changes: list[dict[str, str]]) -> list[dict[str, str]]:
-            kept, out_ = brief_mod.check(changes, rules)
+            # Going back to the baseline is what they just asked for: it
+            # wins over what the brief kept or avoided before, never over
+            # what this message says ("but keep the rim lighting").
+            back = [c for c in changes if self.restore and self.restore.covers(c)]
+            kept, out_ = brief_mod.check([c for c in changes if c not in back], rules)
+            back, against = brief_mod.check(back, rules.latest if rules else None)
+            out_ += against
+            kept = [*back, *kept]
             for c, why in out_:
                 held[c["after"] or c["before"]] = why
                 if trace is not None:
@@ -2056,8 +2148,12 @@ async def edit(
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
         asked.append(gist)
+    restore = baseline_restore(brief, text, current, tags) if chat else None
+    if restore:
+        asked.append(restore.line())
     missing = missing_parts(g, tags, layers)
-    if missing:
+    # Not beside a way back: the baseline is the prompt they want.
+    if missing and not restore:
         asked.append(
             "The prompt doesn't say yet (a note, not a list to fill): "
             + ", ".join(SCENE_PARTS[k] for k in missing)
@@ -2093,6 +2189,7 @@ async def edit(
             missing,
             messages,
             cap,
+            restore=restore,
         )
         if cap:
             update = await cap.update()
@@ -2126,6 +2223,8 @@ async def _edit_answer(
     missing: list[str],
     messages: list[dict[str, Any]],
     cap: brief_mod.Capture | None,
+    *,
+    restore: brief_mod.Restore | None = None,
 ) -> dict[str, Any]:
     """:func:`edit`'s variants, once its request is built."""
     facet = open_facet(text)
@@ -2141,7 +2240,7 @@ async def _edit_answer(
     )
     # A refinement gets the whole open suggestion back (the history has
     # it), never a facet-only edit built from the prompt alone.
-    if facet and not open_suggestion:
+    if facet and not open_suggestion and not restore:
         options = await alternatives(
             cfg,
             g,
@@ -2179,7 +2278,7 @@ async def _edit_answer(
 
     run = _Edit(
         cfg=cfg,
-        g=g,
+        g=_Ran(g, restore.add) if restore else g,
         text=text,
         tags=tags,
         characters=characters,
@@ -2189,6 +2288,7 @@ async def _edit_answer(
         messages=messages,
         temperature=0.2 if variants == 1 else 0.7,
         rules=cap.rules if cap else None,
+        restore=restore,
     )
     proposals, tried = await _proposals(run.proposal, variants)
     if chat:

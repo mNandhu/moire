@@ -545,7 +545,9 @@ def m3_comparison(
         "diff": trials_mod.diff(base, run, proposed),
     }
     ev = trials_mod.assess(
-        trial, {"image": "B"}, {"image": "T", "batch": batch, "seed": run_seed, "index": 0}
+        trial,
+        {"image": "B"},
+        {"image": "T", "batch": batch, "seed": run_seed, "index": 0},
     )
     return brief_mod.Comparison(
         first="#1",
@@ -604,14 +606,28 @@ m3_case(
     BASE_PROMPT,
     DRIFT,
     m3_comparison(BASE_PROMPT, NEON, effect="worse", aspect="mood"),
-    m3_comparison(BASE_PROMPT, DRIFT, second="#3", batch=3, effect="worse", aspect="mood"),
+    m3_comparison(
+        BASE_PROMPT, DRIFT, second="#3", batch=3, effect="worse", aspect="mood"
+    ),
+)
+m3_case(
+    "M3b2_baseline_but",
+    "Both of those went worse. Go back to the baseline but keep the rim lighting.",
+    BASE_PROMPT,
+    DRIFT,
+    m3_comparison(BASE_PROMPT, NEON, effect="worse", aspect="mood"),
+    m3_comparison(
+        BASE_PROMPT, DRIFT, second="#3", batch=3, effect="worse", aspect="mood"
+    ),
 )
 m3_case(
     "M3c_single",
     LEARN,
     LIT,
     RIM,
-    m3_comparison(LIT, RIM, proposed=SWAP, effect="better", aspect="light", preference="second"),
+    m3_comparison(
+        LIT, RIM, proposed=SWAP, effect="better", aspect="light", preference="second"
+    ),
 )
 SEVERAL = NOUMB_PROMPT + ", rim_lighting, fog"
 m3_case(
@@ -640,14 +656,18 @@ m3_case(
     LEARN,
     LIT,
     RIM,
-    m3_comparison(LIT, RIM, proposed=SWAP, metadata=True, effect="better", aspect="light"),
+    m3_comparison(
+        LIT, RIM, proposed=SWAP, metadata=True, effect="better", aspect="light"
+    ),
 )
 m3_case(
     "M3g_preference_vs_effect",
     "Where do we stand with #1 and #2? Don't change anything yet.",
     LIT,
     RIM,
-    m3_comparison(LIT, RIM, proposed=SWAP, preference="second", effect="worse", aspect="light"),
+    m3_comparison(
+        LIT, RIM, proposed=SWAP, preference="second", effect="worse", aspect="light"
+    ),
 )
 
 
