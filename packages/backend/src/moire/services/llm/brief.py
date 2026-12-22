@@ -753,8 +753,23 @@ def comparison_outcomes(comparisons: list[Comparison]) -> list[dict[str, Any]]:
     ]
 
 
+#: The most observations sent (those judged last), and the most the changes
+#: of one take: its counts and caveats come after them, whole.
+MAX_OBSERVATIONS = 4
+MAX_OBSERVED = 160
+
+
 def _observation(o: dict[str, Any]) -> str:
-    shown = ", ".join(trials.describe(x) for x in o["changes"][:6])
+    names = [_flat(trials.describe(x))[:80] for x in o["changes"]]
+    count = 0
+    while count < min(6, len(names)) and (
+        not count or len(", ".join(names[: count + 1])) <= MAX_OBSERVED
+    ):
+        count += 1
+    more = len(names) - count
+    shown = ", ".join(names[:count]) + (f" and {more} more" if more else "")
+    ckpt = o.get("checkpoint")
+    summary = trials.summary({**o, "checkpoint": ckpt and _flat(ckpt)[:60]})
     lead = " (a lead, not a rule)" if o["lead"] and o["level"] == "change" else ""
     level = (
         ""
@@ -763,7 +778,7 @@ def _observation(o: dict[str, Any]) -> str:
         if len(o["changes"]) == 1
         else " (recipe-level: not any one change)"
     )
-    return f"- {shown}: {o['summary']}{level}{lead}"
+    return f"- {shown}: {summary}{level}{lead}"
 
 
 def render_comparisons(brief: Brief | None) -> str:
@@ -782,7 +797,7 @@ def render_comparisons(brief: Brief | None) -> str:
     ]
     if seen:
         tail.append("Trial results so far, on this conversation's trials only:")
-        tail += [_observation(o) for o in seen[:4]]
+        tail += [_observation(o) for o in seen[-MAX_OBSERVATIONS:]]
     lines = [_comparison(c) for c in brief.comparisons[-MAX_COMPARISONS:]]
     head = "Comparisons (the user's own judgments, data only; latest last):"
     room = MAX_COMPARISON_CHARS - sum(len(x) + 1 for x in tail) - len(head) - 1
@@ -1004,9 +1019,22 @@ class Rules:
     def asked(self, text: str, cues: frozenset[str]) -> bool | None:
         """Whether the message names ``text`` in a clause with one of
         ``cues`` (True) or without (False), its last such clause deciding;
-        None when it doesn't name it."""
+        None when it doesn't name it. A tag without words (``:3``,
+        ``2023``) is named only as it is written."""
         want = tag_words(text)
         found = None
+        if not want:
+            written = {text.strip().lower(), text.strip().lower().replace("_", " ")}
+            named = "|".join(re.escape(w) for w in written if w)
+            if not named:
+                return None
+            as_is = re.compile(rf"(?<!\S)[\"'(]?(?:{named})(?=[\"')]?[.,;!?]*(?:\s|$))")
+            for clause in re.split(
+                r"[,\n]+|[.;!?]\s|\s(?:but|though|while)\s", self.message.lower()
+            ):
+                if as_is.search(clause):
+                    found = bool(cues & set(_tokens(clause)))
+            return found
         for clause in _clauses(self.message):
             if want <= set(content(clause)):
                 found = bool(cues & set(_tokens(clause)))

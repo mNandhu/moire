@@ -27,9 +27,11 @@ def _fail(e: Exception) -> HTTPException:
 
 
 class Change(BaseModel):
-    field: str = Field(default="", max_length=20)
-    before: str | None = Field(default=None, max_length=200)
-    after: str | None = Field(default=None, max_length=200)
+    #: Any length: clean_proposed bounds what is read and kept, since a
+    #: trial is never refused for what a proposal held.
+    field: str = ""
+    before: str | None = None
+    after: str | None = None
 
 
 class TrialBody(BaseModel):
@@ -42,7 +44,7 @@ class TrialBody(BaseModel):
     created: float | None = None
     branch: int | None = None
     #: The changes of the proposal applied before queueing; None: unknown.
-    proposed: list[Change] | None = Field(default=None, max_length=60)
+    proposed: list[Change] | None = None
     private: bool = False
 
 
@@ -84,13 +86,23 @@ class OutcomeBody(BaseModel):
     trial: dict[str, Any] | None = None
     #: The trial batch's output ids as the thread kept them.
     outputs: list[str] = Field(default_factory=list, max_length=500)
+    #: The branch it was judged on: each keeps its own judgment of a pair.
+    branch: int | None = None
     private: bool = False
 
 
 @router.post("/outcomes")
 async def record_outcome(body: OutcomeBody) -> dict:
     raw = body.model_dump(
-        exclude={"thread", "batch", "created", "trial", "outputs", "private"}
+        exclude={
+            "thread",
+            "batch",
+            "created",
+            "trial",
+            "outputs",
+            "branch",
+            "private",
+        }
     )
     try:
         return await trial_store.record_outcome(
@@ -100,6 +112,7 @@ async def record_outcome(body: OutcomeBody) -> dict:
             created=body.created,
             trial_copy=body.trial,
             outputs=body.outputs,
+            branch=body.branch,
             private=body.private,
         )
     except (trial_store.Invalid, trial_store.NotFound) as e:
@@ -107,9 +120,11 @@ async def record_outcome(body: OutcomeBody) -> dict:
 
 
 @router.delete("/outcomes")
-async def clear_outcome(thread: str, first: str, second: str) -> dict:
+async def clear_outcome(
+    thread: str, first: str, second: str, branch: int | None = None
+) -> dict:
     try:
-        return await trial_store.clear_pair(thread, first, second)
+        return await trial_store.clear_pair(thread, first, second, branch)
     except trial_store.Invalid as e:
         raise _fail(e) from e
 

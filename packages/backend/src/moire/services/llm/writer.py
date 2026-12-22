@@ -1308,12 +1308,12 @@ def _rebased(out: dict[str, Any], earlier: set[str], tags: list[str]) -> set[str
     return hit
 
 
-#: A sentence that says an edit was made.
 #: Wording that promises what an edit does ("this should", "it'll").
 _EFFECT = re.compile(
     r"\b(?:should|will|would|help\w*|make[sd]?|making)\b|['’]ll\b", re.I
 )
 
+#: A sentence that says an edit was made or is on its way.
 _CLAIM = re.compile(
     r"\b(?:i|we)(?:'ve|’ve| have|'ll|’ll| will)?\s+(?:also\s+|just\s+|now\s+)?"
     r"(?:add|remov|replac|swap|chang|includ|introduc|put|set|switch|brought|bring|"
@@ -1324,19 +1324,48 @@ _CLAIM = re.compile(
 
 
 #: A sentence that says the change is done, a return to an earlier recipe
-#: included ("I've reverted the prompt", "we're back to the baseline").
+#: included ("I've reverted the prompt", "we're back to the baseline"): the
+#: past or perfect only, never what could be done ("I add").
 _DONE = re.compile(
     r"\bI(?:['’]ve| have)?\s+(?:also\s+|just\s+|now\s+|already\s+)?"
-    r"(?:revert|restor|roll|went back|gone back|return|add|remov|replac|swap|switch|"
-    r"updat|adjust|undid|undone|reset)\w*"
+    r"(?:reverted|restored|rolled|went back|gone back|returned|added|removed|replaced|"
+    r"swapped|switched|updated|adjusted|undid|undone|reset)\b"
     r"|\b(?:we['’]re|we are|it['’]s|you['’]re)\s+(?:now\s+)?back\s+(?:to|at|on)\b"
     r"|^(?:reverted|restored|rolled back)\b",
     re.I,
 )
 
 
+#: What just before the subject makes it a question, an offer or a
+#: condition: "should I add", "what if I swapped", "how about we add".
+_OPEN = re.compile(
+    r"\b(?:should|shall|can|could|would|will|may|might|must|do|does|did|have|had|"
+    r"if|whether|unless|until|once|when|before|after|about|suppose)\s+$",
+    re.I,
+)
+#: A claim of what is already done, or only of what could be.
+_PRESENT = re.compile(
+    r"(?:i|we)(?:['’]ll| will)?\s+(?:also\s+|just\s+|now\s+)?"
+    r"(?:add|remove|replace|swap|change|include|introduce|put|set|switch|bring|"
+    r"incorporate|insert|drop|exclude|use)$",
+    re.I,
+)
+
+
+def _states(pattern: re.Pattern[str], sentence: str) -> bool:
+    """Whether ``sentence`` states what ``pattern`` finds, rather than asks,
+    offers or supposes it. A question still states what its own words say
+    is done ("I've added fog, does that work?")."""
+    asks = sentence.rstrip(" \"')*").endswith("?")
+    return any(
+        not _OPEN.search(sentence[: m.start()])
+        and not (asks and _PRESENT.fullmatch(m[0]))
+        for m in pattern.finditer(sentence)
+    )
+
+
 def _says_done(reply: str) -> bool:
-    return any(_DONE.search(x) for x in re.split(r"(?<=[.!?])\s+", reply.strip()))
+    return any(_states(_DONE, x) for x in re.split(r"(?<=[.!?])\s+", reply.strip()))
 
 
 class _Ran:
@@ -1461,10 +1490,10 @@ def reconciled(
     for sentence in sentences:
         about_gone = any(_mentions(sentence, t) for t in gone)
         about_kept = any(_mentions(sentence, t) for t in named)
-        claim = bool(_CLAIM.search(sentence))
+        claim = _states(_CLAIM, sentence)
         # Nothing changed, and it says a change is done: the reply leads
         # with the truth, so what follows can't pass for it.
-        if not any_edit and _DONE.search(sentence):
+        if not any_edit and _states(_DONE, sentence):
             false_claim = True
             continue
         # A claim about a tag that didn't survive goes, whatever else it

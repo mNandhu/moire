@@ -170,21 +170,29 @@ async def trial_recipe(batch_id: int, created: float | None) -> dict[str, Any]:
     return snap
 
 
+#: The most applied changes read (the latest), and the longest value of
+#: one: a prompt's own limit.
+MAX_PROPOSED = 1000
+MAX_VALUE = 4000
+
+
 def clean_proposed(raw: Any) -> list[dict[str, Any]] | None:
-    """The applied proposal's changes as sent: None when not said."""
+    """The applied proposal's changes as sent: None when not said. Read
+    whole, so the diff attributes every change; what is kept of them is
+    :func:`trials.explaining`."""
     if raw is None:
         return None
     if not isinstance(raw, list):
         raise Invalid("proposed is a list of changes")
     out = []
-    for c in raw[:60]:
+    for c in raw[-MAX_PROPOSED:]:
         if not isinstance(c, dict):
             continue
         out.append(
             {
                 "field": str(c.get("field") or "")[:20],
-                "before": str(c.get("before") or "")[:200] or None,
-                "after": str(c.get("after") or "")[:200] or None,
+                "before": str(c.get("before") or "")[:MAX_VALUE] or None,
+                "after": str(c.get("after") or "")[:MAX_VALUE] or None,
             }
         )
     return out
@@ -200,6 +208,8 @@ async def snapshot(
     (from the snapshots, never from the proposal). Writes nothing."""
     run = await trial_recipe(batch_id, created)
     base, state = await baseline_recipe(baseline_image)
+    proposed = clean_proposed(proposed)
+    diff = trials.diff(base, run, proposed)
     return {
         "batch": batch_id,
         "batch_created": run.get("created"),
@@ -207,8 +217,8 @@ async def snapshot(
         "baseline_state": state,
         "baseline": base,
         "trial": run,
-        "proposed": proposed,
-        "diff": trials.diff(base, run, proposed),
+        "proposed": trials.explaining(diff, proposed),
+        "diff": diff,
     }
 
 
@@ -278,7 +288,7 @@ async def record_trial(
         "baseline_image": baseline_image,
         "baseline": snap["baseline"],
         "trial": snap["trial"],
-        "proposed": proposed,
+        "proposed": snap["proposed"],
         "diff": snap["diff"],
         "created_at": time.time(),
     }
@@ -412,6 +422,7 @@ async def record_outcome(
     created: float | None = None,
     trial_copy: Any = None,
     outputs: list[str] | None = None,
+    branch: int | None = None,
     private: bool = False,
 ) -> dict[str, Any]:
     """One explicit judgment: checked, its images' provenance read now,
@@ -422,7 +433,8 @@ async def record_outcome(
     can come back); ``trial_copy``: the thread's own copy
     of that trial, used when none is kept here; ``outputs``: the trial
     batch's output ids as the thread kept them, which still place an image
-    in it once the batch is deleted (its seed then unknown)."""
+    in it once the batch is deleted (its seed then unknown); ``branch``:
+    the thread's branch it was judged on."""
     key = thread_key(key)
     event = clean_event(raw)
     # A trial snapshotted on a private turn keeps its judgments private too.
@@ -467,6 +479,7 @@ async def record_outcome(
                     created=created
                     if created is not None
                     else trial.get("batch_created"),
+                    branch=branch,
                     proposed=trial["proposed"],
                 )
                 trial, trial_id = kept, kept.get("id")
@@ -499,6 +512,7 @@ async def record_outcome(
                 _id=event["id"],
                 thread_key=key,
                 trial_id=trial_id,
+                branch=branch,
                 first=first,
                 second=second,
                 preference=event["preference"],
@@ -539,6 +553,7 @@ def _assessed(row: Any, trial: dict[str, Any] | None) -> dict[str, Any]:
         "second": second,
         "preferred": preferred(event, r1, r2),
         "trial": trial["id"] if trial else None,
+        "branch": row.branch,
         "at": row.created_at,
     }
     return {"outcome": outcome, "evidence": evidence}
@@ -552,6 +567,7 @@ def observation_input(
     run = (trial or {}).get("trial") or {}
     return {
         "trial": (trial or {}).get("id"),
+        "branch": o.get("branch"),
         "first": o["first"].get("image"),
         "second": o["second"].get("image"),
         "effect": o["effect"] if ev["level"] in ("change", "recipe") else None,
@@ -599,10 +615,13 @@ async def delete_thread(key: str) -> dict[str, int]:
     return {"trials": tr.rowcount or 0, "outcomes": o.rowcount or 0}
 
 
-async def clear_pair(key: str, a: str, b: str) -> dict[str, int]:
+async def clear_pair(
+    key: str, a: str, b: str, branch: int | None = None
+) -> dict[str, int]:
     """The outcomes kept for a thread's comparison of images ``a`` and
-    ``b`` (either order): the user cleared their judgment, so it no longer
-    counts anywhere. Its trial stays."""
+    ``b`` (either order) on ``branch`` (None: on any): the user cleared
+    their judgment, so it no longer counts anywhere. One kept without its
+    branch goes too: it could never be cleared otherwise. Its trial stays."""
     key = thread_key(key)
     if not a or not b or a == b:
         raise Invalid("a comparison is of two images")
@@ -613,6 +632,11 @@ async def clear_pair(key: str, a: str, b: str) -> dict[str, int]:
             sa.delete(_O).where(
                 _O.c.thread_key == key,
                 sa.or_(sa.and_(one == a, two == b), sa.and_(one == b, two == a)),
+                *(
+                    []
+                    if branch is None
+                    else [sa.or_(_O.c.branch == branch, _O.c.branch.is_(None))]
+                ),
             )
         )
     return {"outcomes": o.rowcount or 0}

@@ -203,8 +203,11 @@ def from_batch(
             ),
         ]
     }
-    prompt = [x for x in terms(inputs.get("positive_text")) if _name(x) not in worn]
+    composed = terms(inputs.get("positive_text"))
+    prompt = [x for x in composed if _name(x) not in worn]
     out["prompt"] = _cut(prompt, missing, "prompt")
+    # Kept apart, for a diff against a recipe that names no characters.
+    out["worn"] = [x for x in composed if _name(x) in worn][:MAX_TERMS]
     out["negative"] = _cut(terms(inputs.get("negative_text")), missing, "negative")
     char_loras = [
         c.get("lora")
@@ -314,6 +317,27 @@ def _field(raw: Any) -> str | None:
     ) or None
 
 
+def explaining(
+    entries: list[dict[str, Any]], proposed: list[dict[str, Any]] | None
+) -> list[dict[str, Any]] | None:
+    """The ``proposed`` changes that explain a diff entry, each once: all a
+    trial keeps of them, since the same diff comes out of these alone."""
+    if proposed is None:
+        return None
+    out: list[dict[str, Any]] = []
+    for c in proposed:
+        if c not in out and any(_explains(e, c) or _swap(e, c) for e in entries):
+            out.append(c)
+    return [
+        {
+            "field": c.get("field"),
+            "before": (c.get("before") or "")[:200] or None,
+            "after": (c.get("after") or "")[:200] or None,
+        }
+        for c in out[-60:]
+    ]
+
+
 def diff(
     base: dict[str, Any] | None,
     trial: dict[str, Any] | None,
@@ -322,7 +346,8 @@ def diff(
     """What the trial changed from the baseline, from the two snapshots: an
     entry per term added, removed or reweighted, per LoRA, character and
     setting. A field the baseline doesn't record is left out (its snapshot
-    lists it as missing). Each entry is ``by`` "proposal" when the applied
+    lists it as missing). With the characters of one side unknown (a file
+    names none), their tags count as prompt terms on both. Each entry is ``by`` "proposal" when the applied
     ``proposed`` changes explain it, "user" when they don't, and has no
     ``by`` when what was applied is unknown (``proposed`` None).
 
@@ -335,7 +360,13 @@ def diff(
     for f in ("prompt", "negative", "lora", "character"):
         if base.get(f) is None or trial.get(f) is None or f in base.get("missing", []):
             continue
-        out += _lists(f, list(base[f]), list(trial[f]))
+        before, after = list(base[f]), list(trial[f])
+        if f == "prompt" and (
+            base.get("character") is None or trial.get("character") is None
+        ):
+            before += base.get("worn") or []
+            after += trial.get("worn") or []
+        out += _lists(f, before, after)
     for f in SCALARS:
         b, a = base.get(f), trial.get(f)
         if b is None or a is None:
@@ -515,23 +546,25 @@ def observations(outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What ``outcomes`` teach, derived on every read and never stored.
 
     Each outcome: ``trial`` (a key for its trial batch), ``first``/``second``
-    images, ``effect`` (None for a preference only), ``preferred`` (whether
+    images, ``branch`` it was judged on, ``effect`` (None for a preference only), ``preferred`` (whether
     the trial's output was the one preferred: True, False or None),
     ``aspect``, ``checkpoint``, ``workflow``, ``at`` and its :func:`assess`
     result (``level``, ``changes``, ``reasons``).
 
-    A trial counts once: for each pair only its latest judgment, and
+    A trial counts once: for each pair only its latest judgment on each
+    branch (one branch's never replaces another's), and
     siblings of one batch together (mixed when they disagree). Trials group
     by exact checkpoint, workflow, aspect, level and changes (an unknown
     checkpoint never merges with another). "Better" supports, "worse"
     contradicts, unchanged and mixed count only in the total. Preference
-    is counted apart and never implies an effect. Pure."""
+    is counted apart and never implies an effect. The group judged last
+    comes last. Pure."""
     latest: dict[tuple, dict[str, Any]] = {}
     for o in sorted(outcomes, key=lambda o: o.get("at") or 0):
         pair = tuple(sorted((str(o.get("first")), str(o.get("second")))))
-        latest[(o.get("trial"), pair)] = o
+        latest[(o.get("trial"), o.get("branch"), pair)] = o
     by_trial: dict[Any, list[dict[str, Any]]] = {}
-    for (trial, _), o in latest.items():
+    for (trial, _, _), o in latest.items():
         if trial is None or o.get("level") not in ("change", "recipe"):
             continue
         by_trial.setdefault(trial, []).append(o)
@@ -562,18 +595,21 @@ def observations(outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "preferred": 0,
                 "judged": 0,
                 "reasons": [],
+                "at": 0,
             },
         )
+        g["at"] = max(g["at"], *(o.get("at") or 0 for o in outs))
+        images = {tuple(sorted((str(o["first"]), str(o["second"])))) for o in outs}
         entry = {
             "trial": trial,
             "effect": _trial_effect(effects) if effects else None,
-            "outputs": len(outs),
+            "outputs": len(images),
             "reasons": list(
                 dict.fromkeys(r for o in outs for r in o.get("reasons") or [])
             ),
         }
-        if len(outs) > 1:
-            entry["reasons"].append(f"{len(outs)} outputs of one batch, counted once")
+        if len(images) > 1:
+            entry["reasons"].append(f"{len(images)} outputs of one batch, counted once")
         if prefs:
             g["judged"] += 1
             g["preferred"] += int(all(prefs))
@@ -598,7 +634,7 @@ def observations(outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         g["confidence"] = "lower" if g["reasons"] else "normal"
         g["summary"] = summary(g)
         out.append(g)
-    return out
+    return sorted(out, key=lambda g: g["at"])
 
 
 def summary(o: dict[str, Any]) -> str:

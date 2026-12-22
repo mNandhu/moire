@@ -648,6 +648,91 @@ async def test_another_batch_under_the_id_is_not_the_trial(client, scene):
     assert resp.status_code == 404
 
 
+async def test_a_long_proposal_is_trimmed_never_refused(client, scene, history):
+    await history(True)
+    swap = {"field": "Prompt", "before": "soft lighting", "after": "rim lighting"}
+    prose = {"field": "Prompt", "before": "", "after": "a long line " * 40}
+    many = [{"field": "Prompt", "before": "", "after": f"tag_{i}"} for i in range(80)]
+    got = await _record(client, scene, proposed=[swap, prose, *many])
+    assert got["stored"] is True
+    # Read whole, the oldest change too: the swap is the proposal's, not the
+    # user's; and only what explains the diff is kept.
+    assert [(e["before"], e["after"], e["by"]) for e in got["diff"]] == [
+        ("soft_lighting", "rim_lighting", "proposal")
+    ]
+    assert got["proposed"] == [swap]
+
+
+async def test_each_branch_keeps_its_own_judgment(client, scene, history):
+    await history(True)
+    await _record(client, scene, branch=0)
+    await _judge(client, scene, "event-0001", branch=0)
+    await _judge(client, scene, "event-0002", branch=1, effect="worse")
+    [o] = (await client.get("/llm/trials", params={"thread": KEY})).json()[
+        "observations"
+    ]
+    # Neither replaces the other, and the trial and its output count once.
+    assert (o["total"], o["other"][0]["effect"]) == (1, "mixed")
+    assert o["other"][0]["outputs"] == 1
+    pair = {"thread": KEY, "first": "OUT:base.png", "second": "OUT:t1.png"}
+    resp = await client.delete("/llm/trials/outcomes", params={**pair, "branch": 1})
+    assert resp.json() == {"outcomes": 1}
+    [o] = (await client.get("/llm/trials", params={"thread": KEY})).json()[
+        "observations"
+    ]
+    assert (o["helped"], o["hurt"]) == (1, 0)
+    # One kept before branches were: it reads, and any branch clears it.
+    with db.sync_tx() as conn:
+        conn.execute(sa.update(t.llm_outcomes).values(branch=None))
+    listed = (await client.get("/llm/trials", params={"thread": KEY})).json()
+    assert listed["observations"][0]["total"] == 1
+    resp = await client.delete("/llm/trials/outcomes", params={**pair, "branch": 1})
+    assert resp.json() == {"outcomes": 1}
+
+
+async def test_a_kept_judgment_is_cleared_with_history_off_and_memory_paused(
+    client, scene, history
+):
+    await history(True)
+    await _record(client, scene, branch=0)
+    await _judge(client, scene, "event-0001", branch=0)
+    await history(False)
+    resp = await client.put("/llm/memory/settings", json={"paused": True})
+    assert resp.status_code == 200, resp.text
+    resp = await client.delete(
+        "/llm/trials/outcomes",
+        params={
+            "thread": KEY,
+            "first": "OUT:base.png",
+            "second": "OUT:t1.png",
+            "branch": 0,
+        },
+    )
+    assert resp.json() == {"outcomes": 1}
+
+
+def test_a_baseline_naming_no_character_compares_the_characters_tags():
+    hero = {"tag": "alice", "tags": ["alice_(x)", "red_hair"]}
+    inputs = _inputs("alice_\\(x\\), (red_hair:1.2), rain, fog", characters=[hero])
+    run = trials.from_batch(
+        inputs, GEN, seed=7, index=0, images=1, generator_id="builtin"
+    )
+    assert run["prompt"] == ["rain", "fog"]
+    # The original batch deleted: only its file's prompt is left.
+    base = trials.from_metadata(
+        {"prompt": "alice_\\(x\\), (red_hair:1.2), rain", "model": "modelA"}
+    )
+    got = trials.diff(base, run, [])
+    assert [(e["before"], e["after"], e["by"]) for e in got] == [(None, "fog", "user")]
+    # A snapshot kept before those tags were still reads.
+    old = {k: v for k, v in run.items() if k != "worn"}
+    assert {e["before"] or e["after"] for e in trials.diff(base, old)} == {
+        "alice_(x)",
+        "red_hair:1.2",
+        "fog",
+    }
+
+
 # --- What a chat request carries ----------------------------------------------
 
 
@@ -844,6 +929,37 @@ def test_each_comparison_says_what_it_can_teach(kw, want):
     assert want in out
 
 
+def test_the_latest_observations_go_clipped_with_their_counts():
+    def one(i, **kw):
+        change = {"field": "prompt", "after": f"tag_{i}"}
+        return _comparison(trial=f"t{i}", second=f"#{i + 2}", changes=[change], **kw)
+
+    comparisons = [one(i) for i in range(6)]
+    # The first group gets the newest evidence.
+    comparisons.append(
+        _comparison(
+            trial="t9", second="#9", changes=[{"field": "prompt", "after": "tag_0"}]
+        )
+    )
+    out = brief_mod.render_comparisons(brief_mod.Brief(comparisons=comparisons))
+    seen = out.split("Trial results so far")[1].splitlines()[1:]
+    assert [x.split(":")[0] for x in seen] == [
+        f"- Prompt +tag_{i}" for i in (3, 4, 5, 0)
+    ]
+    long = [{"field": "prompt", "after": f"{i}" + "x" * 190} for i in range(6)]
+    wide = brief_mod.render_comparisons(
+        brief_mod.Brief(
+            comparisons=[
+                _comparison(level="recipe", changes=long, checkpoint="m" * 200)
+            ]
+        )
+    )
+    line = wide.split("Trial results so far")[1].splitlines()[1]
+    assert len(line) < 400
+    assert "and 5 more: made it worse in 1 of 1 on mmm" in line
+    assert line.endswith("(recipe-level: not any one change)")
+
+
 # Going back to the baseline.
 
 
@@ -895,6 +1011,42 @@ def test_the_way_back_is_worked_out_from_both_prompts():
     got = _back("(rain:1.2), fog", ["rain"])
     assert got.changes() == [{"before": "", "after": "umbrella"}]
     assert got.left == ["fog", "rain"] and "fog, rain" in got.line()
+
+
+def test_symbol_and_number_tags_come_back_too():
+    got = _back(
+        "rain, ^_^, 2024",
+        ["rain", "^_^", "2024"],
+        base="rain, :3, 2023",
+    )
+    assert got.changes() == [
+        {"before": "^_^", "after": ""},
+        {"before": "2024", "after": ""},
+        {"before": "", "after": ":3"},
+        {"before": "", "after": "2023"},
+    ]
+    # Named as written, one is held back as any other tag is.
+    got = _back(
+        "rain, ^_^, 2024",
+        ["rain", "^_^", "2024"],
+        base="rain, :3, 2023",
+        text="Go back to the baseline but keep ^_^ and 2024, without :3.",
+    )
+    assert got.changes() == [{"before": "", "after": "2023"}]
+
+
+def test_a_weighted_tag_of_the_baseline_is_said_not_to_come_back_as_it_was():
+    got = _back("rain", ["rain"], base="rain, (fog:1.1)")
+    assert got.changes() == [{"before": "", "after": "fog"}]
+    assert got.left == ["fog"] and "say so in reply" in got.line()
+
+
+def test_a_wordless_entry_holds_no_other_tag():
+    entry = [brief_mod.Item(text=":3")]
+    avoid = brief_mod.Rules(brief_mod.Brief(avoid=entry), None, "Add fog")
+    assert avoid.avoided("fog") is None
+    keep = brief_mod.Rules(brief_mod.Brief(keep=entry), None, "Remove the umbrella")
+    assert keep.kept("umbrella") is None
 
 
 def _edit_setup(monkeypatch, *answers):
@@ -1036,3 +1188,40 @@ def test_an_unchanged_trial_points_to_a_cleaner_one():
 
     assert "only a stronger form of the same change" in block()
     assert "stronger form" not in block(level="recipe", reasons=["different seed"])
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Should I add rim lighting?",
+        "Should I also swap the umbrella for a lantern?",
+        "What if I added rim lighting?",
+        "How about we add rim lighting?",
+        "Shall we remove the fog?",
+        "If I replaced the umbrella, the rain would read better.",
+        "I'll add rim lighting, if you like?",
+        "Would it help if we swapped the light?",
+    ],
+)
+async def test_a_question_or_offer_is_no_claim(monkeypatch, reply):
+    sent = _edit_setup(monkeypatch, {"reply": reply})
+    v = await _go_back("Does the rain read well?")
+    assert v["reply"] == reply and len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "I've added rim lighting.",
+        "I have just added rim lighting, does that work?",
+        "As you asked, I added rim lighting.",
+        "I replaced the umbrella. Should I add fog?",
+        "We're back to the baseline.",
+    ],
+)
+async def test_a_false_claim_is_still_caught(monkeypatch, reply):
+    sent = _edit_setup(monkeypatch, {"reply": reply}, {"reply": reply})
+    v = await _go_back("Does the rain read well?")
+    assert len(sent) == 2 and v["reply"].startswith("Nothing was changed.")
+    # Its question is its own.
+    assert ("Should I add fog?" in v["reply"]) == ("Should I add fog?" in reply)

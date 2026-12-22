@@ -719,6 +719,8 @@ llm_outcomes = sa.Table(
         sa.ForeignKey("llm_trials._id", ondelete="CASCADE"),
         nullable=True,
     ),
+    # The thread's branch it was judged on (None: kept before it was sent).
+    sa.Column("branch", sa.Integer, nullable=True),
     # Each image: {image, role, batch, seed, index}, as resolved when judged.
     sa.Column("first", sa.JSON, nullable=False),
     sa.Column("second", sa.JSON, nullable=False),
