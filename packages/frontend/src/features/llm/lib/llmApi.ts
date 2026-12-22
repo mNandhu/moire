@@ -388,13 +388,20 @@ export type EditRequest = Target & {
   characters: string[];
   variants: number;
   /** The last suggestion, not applied yet, this is sent over: what is on
-   * (taken into the prompt, negative and cast sent here) and off. The answer
-   * is the whole suggestion, for the draft without it. */
-  open_suggestion?: { on: OpenChange[]; off: OpenChange[] };
+   * (taken into the prompt, negative and cast sent here) and off, and the
+   * `draft` without it. The answer is the whole suggestion for that draft. */
+  open_suggestion?: { on: OpenChange[]; off: OpenChange[]; draft: Pick<EditRequest, "current" | "tags" | "negative_tags" | "characters"> };
 };
+
+/** What an answer over an open suggestion made of it: nothing ("reply", it
+ * stays open), an edit of it, or a start over that drops it. The last two
+ * with no changes leave nothing open. */
+type Outcome = "reply" | "refined" | "restarted";
 
 /** One proposed edit: prompt and negative changes, the cast after it. */
 export interface EditVariant {
+  /** Only over an open suggestion. */
+  outcome?: Outcome;
   diagnostics?: string[];
   changes: Change[];
   negative?: Change[];

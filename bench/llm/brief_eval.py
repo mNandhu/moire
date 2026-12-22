@@ -20,8 +20,8 @@ Usage (repo root):
     node scripts/uv-backend.mjs run python $PWD/bench/llm/brief_eval.py \\
         --danbooru <danbooru-tags.csv> [--reps 3] [--cases E5,W1] [--tag after]
 
-The R, F and U cases (``refine_cases.py``) send a message over an open suggestion
-as Manual does, CR, CF and CU as Conversation does.
+The R, F, U and P cases (``refine_cases.py``) send a message over an open suggestion
+as Manual does, CR, CF, CU and CP as Conversation does.
 
 Writes ``results/brief-<tag>.jsonl`` (one line per call, raw and validated)
 and ``results/brief-<tag>.summary.json`` (per case: each check's pass count
@@ -106,7 +106,7 @@ _chat_json = client.chat_json
 def _sent(messages):
     """Text only. Synthetic visual fixtures are represented by a marker."""
     if not CUR.get("case", "").startswith(
-        ("M2", "M3", "R", "F", "U", "CR", "CF", "CU")
+        ("M2", "M3", "R", "F", "U", "P", "CR", "CF", "CU", "CP")
     ):
         return
     text = []
@@ -790,6 +790,8 @@ def r_history(case: refine_cases.Case) -> str:
         )
         if off:
             rounds.append(LEFT_OUT + off)
+    if case.reply:
+        rounds.append(f"User: {case.reply[0]}\nAssistant: {case.reply[1]}")
     return "\n".join(
         [*rounds, 'Now:\nGeneration: synthModel 832x1216 {"steps":28,"cfg":5}']
     )
@@ -823,6 +825,9 @@ def r_case(case: refine_cases.Case, chat: bool):
         open_suggestion=OpenSuggestion(
             on=[dict(field="Prompt", before=b, after=a) for b, a in case.pairs()],
             off=[dict(field="Prompt", before="", after=case.off)] if case.off else [],
+            draft=dict(
+                current=", ".join(case.start), tags=case.start, negative_tags=NEG
+            ),
         )
         if OpenSuggestion
         else True,
@@ -952,6 +957,7 @@ async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
                     "reply",
                     "changes",
                     "negative",
+                    "outcome",
                     "brief",
                     "terms",
                     "diagnostics",

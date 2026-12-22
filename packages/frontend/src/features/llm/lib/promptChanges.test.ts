@@ -1,4 +1,8 @@
 import { expect, it } from "vitest";
+import { applyProposal } from "@/features/generate/components/conversationLocks";
+import { DEFAULT_FORM } from "@/features/generate/lib/generateForm";
+import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
+import mergeCases from "../../../../../backend/tests/fixtures/mirrored/open_suggestion.json";
 import { applyChanges, castChanges, editContext } from "./promptChanges";
 
 it("preserves weights and untouched syntax across successive edits", () => {
@@ -43,6 +47,29 @@ it("reads a proposed cast as swaps, removals and additions", () => {
   expect(castChanges(["a"], ["a", "b"])).toEqual([{ before: "", after: "b" }]);
   expect(castChanges([], ["a"])).toEqual([{ before: "", after: "a" }]);
   expect(castChanges(["a", "b"], ["b", "a"])).toEqual([]);
+});
+
+it("gives a proposed cast's order when its changes are taken", () => {
+  const cast = ["a", "b", "c", "d"];
+  // Every cast an edit can make: each slot kept, swapped or emptied, then some added.
+  for (let n = 0; n < 81; n++) for (const more of [[], ["x"], ["x", "y"]]) {
+    const after = [...cast.flatMap((c, i) => [[c], ["new" + i], []][Math.floor(n / 3 ** i) % 3]), ...more];
+    const changes = castChanges(cast, after).map(c => ({ ...c, field: "Characters" as const }));
+    expect(applyProposal({ ...DEFAULT_FORM, characters: cast }, changes, []).characters).toEqual(after);
+  }
+});
+
+it("leaves a character of the user's own in its place, whatever moved around it", () => {
+  // ann swapped for xia, then bea for ann: only additions at the end can be said.
+  const changes = castChanges(["ann", "bea"], ["xia", "ann"]).map(c => ({ ...c, field: "Characters" as const }));
+  expect(applyProposal({ ...DEFAULT_FORM, characters: ["ann", "bea"] }, changes, []).characters).toEqual(["ann", "xia"]);
+});
+
+it.each(mergeCases)("takes a merged suggestion as the server means it: $draft", ({ draft, on, taken, edits, changes, result }) => {
+  const weights = (text: string) => Object.fromEntries(promptTerms(text).map(t => [t.name, t.weight ?? 1]));
+  expect(weights(applyChanges(draft, on))).toEqual(weights(taken));
+  expect(weights(applyChanges(taken, edits))).toEqual(result);
+  expect(weights(applyChanges(draft, changes))).toEqual(result);
 });
 
 it("sets only the occurrence named by its before weight", () => {

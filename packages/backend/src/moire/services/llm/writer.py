@@ -32,7 +32,7 @@ from . import (
     progress,
     strengths,
 )
-from .open_suggestion import START_OVER, VAGUE, OpenSuggestion
+from .open_suggestion import REPLY, RESTARTED, START_OVER, VAGUE, OpenSuggestion
 from .recommend import recommend
 from .creative import alternatives, open_facet, open_request, scene_request
 from .tools import SPECS as TOOL_SPECS, Session
@@ -605,9 +605,29 @@ CLASH_SCHEMA = {
 }
 
 
+def _stem(word: str) -> str:
+    """``word`` without its ending, to tell its other forms by: standing and
+    stands, rainy and raining."""
+    stem = re.sub(r"(?:ing|ed|es|s|y|e)$", "", word)
+    if len(stem) > 3 and stem[-1] == stem[-2] and stem[-1] not in "ls":
+        stem = stem[:-1]
+    return stem if len(stem) >= 3 else word
+
+
 def _named_in(text: str, tag: str) -> bool:
-    words = re.escape(tag).replace("_", "[_ ]")
-    return bool(re.search(rf"(?<!\w){words}(?!\w)", text, re.I))
+    """Whether ``text`` speaks of ``tag``, in any form and in compounds of it:
+    nighttime and midnight of night, "a black and a white dress" of
+    black_dress."""
+    said = re.findall(r"[a-z0-9]+", text.lower())
+    return all(
+        any(
+            w == part
+            or (len(part) > 2 and w.startswith(_stem(part)))
+            or (len(part) > 4 and w.endswith(part))
+            for w in said
+        )
+        for part in re.findall(r"[a-z0-9]+", tag.lower())
+    )
 
 
 def _rivals(g: Grounding, a: str, b: str) -> bool:
@@ -1878,7 +1898,17 @@ class _Edit:
                 )
             result["diagnostics"] = trace
         if scratch:
-            result[START_OVER] = True
+            # It asked for something else and none of it can be had: the
+            # suggestion isn't dropped for nothing.
+            landed = "slot" in result or any(
+                (
+                    result["changes"],
+                    result["negative"],
+                    result["characters"] != run.characters,
+                )
+            )
+            wanted = _asked(out) or self._settled(out)
+            result[START_OVER] = RESTARTED if landed or not wanted else REPLY
         return result
 
     def _from_scratch(self, out: dict[str, Any]) -> tuple[_Edit, bool]:
@@ -1888,11 +1918,14 @@ class _Edit:
             return self, False
         if self.open.edited_by(out.get("changes")):
             return self, False
-        cast = self.open.draft_cast(self.characters)
-        if self._settled(out) and cast != self.characters:
-            return self, False  # its slots are the suggestion's
-        tags = self.open.draft_tags(self.tags)
-        return replace(self, tags=tags, characters=cast, scratch=True), True
+        draft = self.open.draft
+        return replace(
+            self,
+            tags=draft.tags,
+            characters=draft.characters,
+            negative_tags=draft.negative_tags,
+            scratch=True,
+        ), True
 
     def _settled(self, out: dict[str, Any]) -> bool:
         """An answer about the cast: no tag to look up."""
@@ -2184,6 +2217,15 @@ class _Edit:
             }
         cast = self.characters
         ops = out.get("cast_changes")
+        if ops and self.scratch and isinstance(ops, list):
+            # A character only the suggestion had is gone with it.
+            ops = [
+                op
+                for op in ops
+                if not isinstance(op, dict)
+                or op.get("name")
+                or op.get("slot") in range(1, len(cast) + 1)
+            ]
         if ops:
             cast = resolve_cast(self.characters, ops, await pages.listing())
         changes = hold(validated_changes(out.get("changes") or [], tags, g, trace))
@@ -2328,7 +2370,8 @@ async def edit(
     """Proposed edits of a prompt. ``open_suggestion``: the last suggestion,
     not applied yet, that this message is sent over. ``current``, ``tags``,
     ``negative_tags`` and ``characters`` are then as it would make them, and
-    the whole suggestion comes back, as changes of the user's own draft;
+    the whole suggestion comes back, as changes of the user's own draft, each
+    answer saying what it made of it (``outcome``);
     never a facet-only shortcut built from the prompt alone. ``capture``: read what
     the message adds to the ``brief`` (not for the app's own messages).
     ``picture``: an image of the user's own (:mod:`.pictures`), in place of
@@ -2374,7 +2417,7 @@ async def edit(
     )
     asked = [f"Request: {text}"]
     if open_suggestion:
-        asked.insert(0, open_suggestion.note(tags))
+        asked.insert(0, open_suggestion.note())
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
         asked.append(gist)
@@ -2422,11 +2465,13 @@ async def edit(
             restore=restore,
         )
         for v in result["variants"]:
-            scratch = v.pop(START_OVER, False)
-            if open_suggestion and not scratch:
+            scratch = v.pop(START_OVER, None)
+            if open_suggestion and scratch:
+                v["outcome"] = scratch
+            elif open_suggestion:
                 # Going back to the baseline says itself what comes back.
                 section = None if restore else g.section
-                v |= open_suggestion.with_edit(v, characters, section=section)
+                v |= open_suggestion.with_edit(v, current, characters, section=section)
         if cap:
             update = await cap.update()
             if update:
@@ -2545,11 +2590,12 @@ async def _edit_answer(
                 )
     request = next((p for p in proposals if "slot" in p), None)
     if request:
+        scratch = request.get(START_OVER) and open_suggestion
         proposals = await recommend(
             cfg,
             messages[1]["content"],
-            tags,
-            characters,
+            open_suggestion.draft.tags if scratch else tags,
+            open_suggestion.draft.characters if scratch else characters,
             request["slot"],
             variants,
             request["changes"],
@@ -2558,7 +2604,7 @@ async def _edit_answer(
             if chat:
                 p["diagnostics"] = request["diagnostics"]
             p["images"] = request["images"]
-            p[START_OVER] = request.get(START_OVER, False)
+            p[START_OVER] = request.get(START_OVER)
             p["calls"] = _calls(
                 [
                     *request["calls"],

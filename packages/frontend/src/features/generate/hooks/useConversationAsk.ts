@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { NOTHING_LEFT } from "@/features/llm/lib/describe";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { feedbackOf, useEditPrompt, useWritePrompt, withCall, type Feedback, type LiveCall } from "@/features/llm/lib/llmApi";
 import type { GenerateForm } from "../lib/generateForm";
 import type { BoardLayer } from "../lib/promptBoard";
-import { editProposals, editRequest, openSuggestion } from "../lib/openSuggestion";
+import { closedBy, editProposals, editRequest, openSuggestion } from "../lib/openSuggestion";
 import { writtenProposal, type Proposal } from "../components/conversationLocks";
-import { conversationContext, inHistory, NEW_THREAD_NAME, threadName, turnAt, type Thread, type Turn } from "../components/conversationState";
-import { pendingTurn, reopening, settledBy, withoutReopens, withPending } from "../components/conversationTurns";
+import { conversationContext, inHistory, NEW_THREAD_NAME, threadName, type Thread, type Turn } from "../components/conversationState";
+import { before, openAt, pendingTurn, reopening, settledBy, withoutReopens, withPending } from "../components/conversationTurns";
 import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
 import { newId } from "../lib/ids";
 import { picturePixels, type Attachment } from "../lib/pictures";
@@ -43,6 +44,9 @@ export type AskOptions = {
   /** An interrupted message sent again: saved while on its way as a typed
    * one is, the box left alone, and kept on failure. */
   resent?: boolean;
+  /** `resent`: the turn (id) whose suggestion it was first sent over, used
+   * while that one is still open; never another. */
+  over?: number;
   /** The batch (id) this turn reviews: marked reviewed with the answer. */
   reviews?: number;
 };
@@ -58,12 +62,6 @@ function labelled(t: Pick<Thread, "numbers">, label?: string) {
   const n = label && /^#(\d+)$/.exec(label)?.[1];
   if (!n) return undefined;
   return Object.entries(t.numbers ?? {}).find(([, x]) => x === Number(n))?.[0];
-}
-
-/** `turns` before turn `id`: all of them when it's gone. */
-function upTo(turns: Turn[], id: number) {
-  const at = turnAt(turns, id);
-  return at < 0 ? turns : turns.slice(0, at);
 }
 
 /** The longest a turn is waited for. One turn can be several model calls
@@ -125,7 +123,10 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
     const branch = activeBranch(thread);
     // The turn whose proposal this is sent over: another may be open by the
     // time it is answered, opened on another device.
-    const over = replaces == null ? pendingTurn(thread)?.id : undefined;
+    // Asked again, the message is over what it was sent over then.
+    const then = replaces != null ? { ...thread, ...before(thread, replaces) } : { ...thread, over: resent ? o.over : pendingTurn(thread)?.id };
+    const waiting = openAt(then, then.over)?.pending;
+    const over = waiting && then.over;
     const liveRun = (id: string) => shots.find(s => s.image._id === id)?.run;
     const isPrivate = (image: string) => privateOutput(thread.turns, image, liveRun);
     const control = new AbortController();
@@ -141,7 +142,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
     if (typed || resent) updateThread(id, {
       ...(typed ? { text: "", staged: undefined, draftMemory: undefined } : {}),
       sending: { message, private: o.private || undefined, reference: attached, attachment,
-        ignoreMemories: o.ignoreMemories?.length ? o.ignoreMemories : undefined },
+        ignoreMemories: o.ignoreMemories?.length ? o.ignoreMemories : undefined, over },
     });
     try {
       if (attachment && !model?.vision) throw new Error("This model can’t see images. Pick another, or remove the image.");
@@ -150,11 +151,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       // The image asked about: the one picked for review, else the one viewed.
       const fb = about ? about.feedback : viewed.feedback;
       const image = !o.private && about ? about.shot.image._id : attached;
-      // Asked again, the message is over what it was sent over then.
-      const was = replaces != null ? thread.turns[turnAt(thread.turns, replaces)]?.reopens : undefined;
-      const waiting = was?.pending ?? (over != null ? thread.pending : undefined);
-      const base = replaces == null ? settledBy(thread, over)
-        : settledBy({ locks, pending: was?.pending, turns: upTo(thread.turns, replaces).map(t => was && t.id === was.turn.id ? was.turn : t) }, was?.turn.id);
+      const base = settledBy({ ...then, turns: "at" in then ? then.turns.slice(0, then.at) : then.turns }, over);
       // The app's own comment on a private output's verdict says that verdict.
       const history = base.filter(t => !(t.auto && t.about && isPrivate(t.about)));
       const common = {
@@ -176,13 +173,14 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       };
       // Never of a turn the history leaves out (private, with an image
       // attached, or answered with memories), nor for the app's own message.
-      const open = waiting && !auto && history.filter(inHistory).pop()?.id === (was ? was.turn.id : over)
+      const open = waiting && !auto && history.some(t => t.id === over && inHistory(t))
         ? openSuggestion(waiting, form, locks) : undefined;
       let options: Proposal[];
       // What the user's message adds to the brief: one answer's (the first
       // that says), for the turn, whichever option is picked.
       let noted: BriefUpdate | undefined;
       let usedMemories: string[] | undefined;
+      let closed: ReturnType<typeof closedBy>;
       if (form.prompt.trim() || form.characters.length || open?.on.length) {
         const result = await edit.mutateAsync({
           ...common, ...editRequest(form, board, open),
@@ -190,6 +188,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         usedMemories = result.used_memories;
         noted = result.variants.find(v => v.brief)?.brief;
         options = editProposals(result.variants, form, open);
+        closed = closedBy(result.variants);
       } else {
         const result = await write.mutateAsync({ ...common, open_suggestion: !!open });
         usedMemories = result.used_memories;
@@ -201,12 +200,14 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       const proposes = options.some(p => p.changes.length);
       const said = options[0];
       updateThread(id, t => {
-        // An answer proposing nothing was about something else: the open
-        // proposal is left as dismissed, not refined.
-        const kept = withoutReopens(replaces != null ? t.turns.filter(x => x.id !== replaces) : settledBy(t, over, proposes, locks));
-        const before = reviews == null ? kept : kept.map(turn => turn.batch?.id === reviews ? { ...turn, reviewed: true } : turn);
+        const now = replaces != null ? { ...t, ...before(t, replaces) } : t;
+        // A plain reply leaves the open proposal as it is. Refined, or
+        // dropped for something else, it is settled, whatever is proposed.
+        const settles = proposes || !!closed;
+        const kept = withoutReopens(settles ? settledBy(now, over, closed !== "restarted", locks) : now.turns, settles ? undefined : pendingTurn(now)?.id);
+        const earlier = reviews == null ? kept : kept.map(turn => turn.batch?.id === reviews ? { ...turn, reviewed: true } : turn);
         // Kept so that taking this message back opens the proposal again.
-        const reopens = replaces != null ? t.turns[turnAt(t.turns, replaces)]?.reopens : reopening(t, over);
+        const reopens = settles ? reopening(now, over) : undefined;
         // Ids given here, so the brief can name the turn that added to it.
         const used = t.turns.map(x => x.id ?? 0);
         const give = () => { const id = newId(used); used.push(id); return id; };
@@ -227,16 +228,16 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           name: t.name === NEW_THREAD_NAME ? threadName(message, options) : t.name,
           follow: undefined, seen: form,
           ...(typed || resent ? { sending: undefined } : {}),
-          ...withPending(t, [...before, ...logged, {
+          ...withPending(now, [...earlier, ...logged, {
             id: turnId, message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
             ...(reopens ? { reopens } : {}),
             usedMemories, ignoredMemories: o.ignoreMemories,
             private: o.private || o.privateJudgment || undefined, reference: attached, ...(attachment ? { attachment } : {}),
             diagnostics: proposes ? undefined : said.diagnostics,
-            reply: proposes ? "" : said.reply || "I have nothing to change for that.",
+            reply: proposes ? "" : said.reply || (closed ? NOTHING_LEFT : "I have nothing to change for that."),
             ...(!proposes && said.images.length ? { images: said.images } : {}),
             ...(!proposes && said.calls.length ? { calls: said.calls } : {}),
-          }], proposes ? { options, base: form, option: 0, skipped: [], turn: turnId } : undefined, [over, replaces]),
+          }], proposes ? { options, base: form, option: 0, skipped: [], turn: turnId } : undefined, settles ? [over] : []),
         };
       });
       return true;

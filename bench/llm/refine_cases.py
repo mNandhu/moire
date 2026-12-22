@@ -17,6 +17,7 @@ the next phrasing. For the grader: ``asked`` (any of each group must land),
 
 - ``refine`` (default): the asked change lands, the rest is kept, ``off`` stays off
 - ``answer``: a question, so nothing is proposed
+- ``nothing``: the suggestion is closed, with nothing in its place
 - ``new``: something else altogether, so none of the suggestion is left
 """
 
@@ -38,6 +39,8 @@ class Case:
     gone: list[str] = field(default_factory=list)
     may_go: list[str] = field(default_factory=list)
     want: str = "refine"
+    #: A question asked over the suggestion since, and its plain reply.
+    reply: tuple[str, str] = ()
     #: The suggestion is a whole prompt written for an empty draft.
     written: bool = False
 
@@ -808,4 +811,64 @@ UNSEEN: dict[str, Case] = {
     ),
 }
 
-CASES = {**TUNED, **FRESH, **UNSEEN}
+# ---- FOLLOW: past a plain reply, down to nothing, and starting over ----
+
+FOLLOW: dict[str, Case] = {
+    "P1_edit_after_question": skater(
+        [
+            "OK. Add a cat then.",
+            "Makes sense. And a cat, please.",
+            "fine, a cat too",
+            "good. put a cat in",
+            "right, with a cat",
+        ],
+        reply=("Why the headphones?", "They suit a relaxed night out."),
+        asked=[["cat"]],
+    ),
+    "P2_edit_swap_after_question": camper(
+        [
+            "I see. A book instead of the guitar.",
+            "Then make the guitar a book.",
+            "ok, book, no guitar",
+            "got it. swap the guitar for a book",
+            "fair. he should have a book, not a guitar",
+        ],
+        reply=("Is the guitar too much?", "It is one more thing to look at."),
+        asked=[["book", "holding_book", "open_book"]],
+        gone=["guitar"],
+    ),
+    "P3_edit_last_out": skater(
+        [
+            "No headphones.",
+            "Take the headphones out.",
+            "without the headphones",
+            "drop the headphones please",
+            "leave out the headphones",
+        ],
+        ["+headphones"],
+        want="nothing",
+    ),
+    "P4_edit_last_swap_back": camper(
+        [
+            "Keep him looking down.",
+            "Looking down was right.",
+            "eyes down like before",
+            "no, looking down please",
+            "leave him looking down",
+        ],
+        ["looking_down → looking_up"],
+        want="nothing",
+    ),
+    "P5_edit_rejected": baker(
+        [
+            "Forget all of that.",
+            "None of it, thanks.",
+            "drop the whole suggestion",
+            "no, I don't want any of those",
+            "scrap that",
+        ],
+        want="nothing",
+    ),
+}
+
+CASES = {**TUNED, **FRESH, **UNSEEN, **FOLLOW}

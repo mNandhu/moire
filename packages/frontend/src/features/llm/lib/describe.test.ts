@@ -80,6 +80,14 @@ describe("landed", () => {
   });
 });
 
+it("closes the open suggestion a message left nothing of", () => {
+  const open = { options: [], base: DEFAULT_FORM, option: 0, skipped: [], asked: "x", turns: [] };
+  const none = { options: [{ reply: "", title: "", changes: [], dropped: [], images: [], calls: [] }], base: DEFAULT_FORM, asked: "no hat", turns: [] };
+  const desk = { text: "no hat", open: { edit: open } };
+  expect(landed(desk, "edit", none, true)).toEqual({ note: "Nothing is left of the suggestion.", open: { edit: undefined }, text: "" });
+  expect(landed(desk, "edit", none)).toEqual({ note: "Nothing to change for that." });
+});
+
 describe("the session store", () => {
   beforeEach(() => sessionStorage.clear());
   it("keeps what is typed and what waits, not what was on its way", () => {

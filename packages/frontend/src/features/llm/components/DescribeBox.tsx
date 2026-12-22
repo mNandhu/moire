@@ -13,7 +13,7 @@ import { useThumbUrl } from "@/features/images/lib/queries";
 import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
 import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
-import { editProposals, editRequest, openSuggestion } from "@/features/generate/lib/openSuggestion";
+import { closedBy, editProposals, editRequest, openSuggestion } from "@/features/generate/lib/openSuggestion";
 import type { BoardLayer } from "@/features/generate/lib/promptBoard";
 import { applyProposal, fitting } from "@/features/generate/components/conversationLocks";
 import { selectedChanges } from "@/features/generate/components/conversationState";
@@ -156,7 +156,7 @@ export function DescribeBox({
         const got = await editPrompt.mutateAsync({
           ...common, ...wait, ...editRequest(form, layers, waiting),
         });
-        return (now) => landed(now, kind, { ...next, options: editProposals(got.variants, form, waiting) });
+        return (now) => landed(now, kind, { ...next, options: editProposals(got.variants, form, waiting) }, !!closedBy(got.variants));
       });
       return;
     }

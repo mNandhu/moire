@@ -333,7 +333,9 @@ async def test_a_refinement_of_an_open_suggestion_skips_the_facet_shortcut(
         1,
         [],
         chat=True,
-        open_suggestion=OpenSuggestion(on=[{"field": "Prompt", "after": "hat"}]),
+        open_suggestion=OpenSuggestion(
+            on=[{"field": "Prompt", "after": "hat"}], draft={}
+        ),
     )
     shortcut.assert_not_awaited()
     assert chat.await_args.kwargs["name"] == "edit_prompt"

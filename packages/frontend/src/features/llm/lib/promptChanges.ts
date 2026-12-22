@@ -59,15 +59,20 @@ export function applyChanges(current: string, changes: Change[]) {
   return result;
 }
 
-/** The cast changes from `before` to `after` (the cast an edit proposes):
- * a character gone and one new pair up as a swap, the rest are removals
- * (`after` empty) and additions (`before` empty). Unchanged characters are
- * left out, wherever they moved. Pure. */
+/** The cast changes from `before` to `after` (the cast an edit proposes),
+ * that taken one by one give its order: a character gone and one new in its
+ * place, between the same others, pair up as a swap; the rest are removals
+ * (`after` empty) and additions at the end (`before` empty). Unchanged
+ * characters are left out, wherever they moved. Pure. */
 export function castChanges(before: string[], after: string[]): Change[] {
-  const gone = before.filter((c) => !after.includes(c));
-  const added = after.filter((c) => !before.includes(c));
-  return [
-    ...gone.map((c, i) => ({ before: c, after: added[i] ?? "" })),
-    ...added.slice(gone.length).map((c) => ({ before: "", after: c })),
-  ];
+  const stay = before.filter((c) => after.includes(c));
+  /** The ones not in both, by how many that are come before them. */
+  const runs = (cast: string[]) => {
+    const out: string[][] = [[]];
+    for (const c of cast) if (stay.includes(c)) out.push([]); else out[out.length - 1].push(c);
+    return out;
+  };
+  const added = runs(after);
+  const swaps = runs(before).flatMap((gone, i) => gone.map((c) => ({ before: c, after: added[i].shift() ?? "" })));
+  return [...swaps, ...added.flat().map((c) => ({ before: "", after: c }))];
 }

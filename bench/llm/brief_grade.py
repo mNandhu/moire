@@ -214,7 +214,12 @@ def _refined(rec: dict, v: dict) -> dict:
         now = _applied(spec["start"], _changes(v))
     if spec["want"] == "answer":
         still = now == (set() if rec["kind"] == "write" else set(spec["start"]))
+        # Nor is the open suggestion closed by it.
+        still = still and v.get("outcome", "reply") == "reply"
         return {"ok": still, "proposes nothing": still}
+    if spec["want"] == "nothing":
+        closed = v.get("outcome", "reply") != "reply" and now == set(spec["start"])
+        return {"ok": closed, "closes it": closed}
     gone, may_go = set(spec["gone"]), set(spec["may_go"])
     asked = {x for group in spec["asked"] for x in group}
     landed = all(now & set(group) for group in spec["asked"]) and not now & gone

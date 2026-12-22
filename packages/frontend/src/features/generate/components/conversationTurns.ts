@@ -9,7 +9,7 @@ const withoutOpen = ({ open: _open, ...turn }: Turn): Turn => turn;
 
 /** The proposal turn `id` still has open: the one worked on, or one set
  * aside when another device's took its place. */
-function openAt(t: Pick<Thread, "turns" | "pending">, id: number | undefined): { turn: Turn; pending: Pending } | undefined {
+export function openAt(t: Pick<Thread, "turns" | "pending">, id: number | undefined): { turn: Turn; pending: Pending } | undefined {
   const now = pendingTurn(t);
   if (t.pending && now && now.id === id) return { turn: withoutOpen(now), pending: t.pending };
   const turn = t.turns[turnAt(t.turns, id)];
@@ -52,30 +52,59 @@ export function withPending(t: Thread, turns: Turn[], next: Pending | undefined,
   return next ? { turns: other ? setAside(t, turns) : turns, pending: next } : { turns, pending: other ? t.pending : undefined };
 }
 
-/** `turns` with what only the newest turn needs left off the rest. Pure. */
-export function withoutReopens(turns: Turn[]): Turn[] {
-  return turns.map(x => x.reopens ? { ...x, reopens: undefined } : x);
+/** `turns` with what only the newest turn needs left off the rest, but for
+ * `open`, the one (id) whose proposal a plain reply left open. Pure. */
+export function withoutReopens(turns: Turn[], open?: number): Turn[] {
+  return turns.map(x => x.reopens && (open == null || x.id !== open) ? { ...x, reopens: undefined } : x);
+}
+
+/** `t` as it was before turn `id` was asked, to ask it again or take it
+ * back: without it, the proposal its message settled open again (`again`)
+ * unless another device applied it since. `over`, the turn whose proposal
+ * the message is over then; `at`, where turn `id` was. Pure. */
+export function before(t: Thread, id: number): Pick<Thread, "turns" | "pending"> & { over?: number; at: number; again: boolean } {
+  const at = turnAt(t.turns, id);
+  if (at < 0) return { turns: t.turns, pending: t.pending, at: t.turns.length, again: false };
+  // Only that turn: another device may have added one after it.
+  const turns = t.turns.filter((_, i) => i !== at);
+  const { reopens } = t.turns[at];
+  const was = turns[turnAt(turns, reopens?.turn.id)];
+  if (reopens && was && (!was.recipe || was.dismissed)) {
+    const over = was.id;
+    return { ...withPending(t, turns.map(x => x === was ? reopens.turn : x), { ...reopens.pending, turn: over }, [id, over]), over, at, again: true };
+  }
+  const open = pendingTurn(t);
+  return {
+    ...withPending(t, turns, undefined, [id]), at, again: false,
+    // A plain reply left the one before it open: it was over that one.
+    over: open && !reopens && t.turns.indexOf(open) < at ? open.id : undefined,
+  };
+}
+
+/** `turns` and then `notes`, with turn `id`, whose proposal waits, last of
+ * all; it keeps its place once a message came after it (a question, which
+ * reads after what it asks about). Pure. */
+export function withOpenLast(turns: Turn[], id: number | undefined, notes: Turn[] = []): Turn[] {
+  const at = turnAt(turns, id);
+  if (at < 0 || turns.slice(at + 1).some(t => t.message)) return [...turns, ...notes];
+  return [...turns.filter((_, i) => i !== at), ...notes, turns[at]];
 }
 
 /** Turn `id` (the last message) taken back to the box with its image, the answer to it
  * dropped. A proposal its message settled opens again as it was, its turn
- * last again (the proposal follows it), unless another device applied it
+ * last again but for questions asked since, unless another device applied it
  * since. Pure. */
 export function takeBack(t: Thread, id: number): Partial<Thread> {
   const i = turnAt(t.turns, id);
   if (i < 0) return {};
-  const { message, reopens, private: privateTurn, ignoredMemories, attachment: staged } = t.turns[i];
+  const { message, private: privateTurn, ignoredMemories, attachment: staged } = t.turns[i];
   const draftMemory = privateTurn || ignoredMemories?.length || t.draftMemory ? {
     private: privateTurn || t.draftMemory?.private,
     ignoreMemories: [...new Set([...(ignoredMemories ?? []), ...(t.draftMemory?.ignoreMemories ?? [])])].slice(0, 100),
   } : undefined;
-  // Only that turn: another device may have added one after it.
-  const before = t.turns.filter((_, x) => x !== i);
-  const at = turnAt(before, reopens?.turn.id);
-  const applied = at >= 0 && !!before[at].recipe && !before[at].dismissed;
-  const back = reopens && at >= 0 && !applied ? reopens : undefined;
+  const was = before(t, id);
   return {
     text: message, staged, ...(draftMemory ? { draftMemory } : {}),
-    ...withPending(t, back ? [...before.slice(0, at), ...before.slice(at + 1), back.turn] : before, back?.pending, [id, back?.turn.id]),
+    pending: was.pending, turns: was.again ? withOpenLast(was.turns, was.over) : was.turns,
   };
 }

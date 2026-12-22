@@ -38,7 +38,7 @@ import { useAddImage } from "../hooks/useAddImage";
 import { attachmentBlock, pictureOf, readPicture } from "../lib/pictures";
 import { applyProposal, fitting } from "./conversationLocks";
 import { byRecency, finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, threadLabel, type Thread, type Turn } from "./conversationState";
-import { pendingTurn, takeBack } from "./conversationTurns";
+import { pendingTurn, takeBack, withOpenLast } from "./conversationTurns";
 import { ConversationBrief } from "./ConversationBrief";
 import { appliedChanges, randomKey, restoreBaseline } from "../lib/trials";
 import { fetchBaseline, recordTrial } from "../lib/trialsApi";
@@ -218,12 +218,10 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   });
   const select = (shot: Shot) => update(selection(shot));
   /** `took` added to the thread after the edits so far, the recipe now
-   * `next`. A proposal still waiting stays the last turn: Apply and Dismiss
+   * `next`. A proposal still waiting stays after it: Apply and Dismiss
    * settle it. */
-  const logged = (took: Turn, next: GenerateForm, edits = editsTurn) => (t: Thread) => {
-    const open = pendingTurn(t);
-    return { seen: next, turns: [...t.turns.filter(x => x !== open), ...edits, took, ...(open ? [open] : [])] };
-  };
+  const logged = (took: Turn, next: GenerateForm, edits = editsTurn) => (t: Thread) => (
+    { seen: next, turns: withOpenLast(t.turns, pendingTurn(t)?.id, [...edits, took]) });
   /** Take an output's settings and seed into the draft, and its prompt too
    * when asked. Count and batch size stay as they are. */
   function takenForm(shot: Shot, withPrompt: boolean) {
@@ -566,7 +564,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       );
     }
     // The newest settled turn offers to render what it left in the recipe.
-    const last = i === turns.length - 1 && !pending && (turn.recipe || (!!turn.changes?.length && !turn.dismissed));
+    // Plain replies since, to questions, left it there.
+    const last = turns.slice(i + 1).every(t => t.message && !t.changes && !t.recipe && !t.batch) && !pending && (turn.recipe || (!!turn.changes?.length && !turn.dismissed));
     return (
       <div key={key} className="space-y-2">
         {turn.message && !turn.auto && <div className={cn("flex justify-end gap-1", turn.attachment ? "items-end" : "items-center")}>
@@ -580,10 +579,10 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
               setIgnoreMemories([...ignoreMemories, id]);
             }
           }}
-          ignore={!busy && model && (!pending || turn === openTurn)
+          ignore={!busy && model && (!pending || turn === openTurn || turn === lastTurn)
             ? () => retry(turn, turn.usedMemories) : undefined} />}
         <ConversationReply turn={turn}
-          retry={turn.message && !turn.recipe && !pending && !busy && model ? () => retry(turn) : undefined}
+          retry={turn.message && !turn.recipe && (!pending || (turn === lastTurn && turn !== openTurn)) && !busy && model ? () => retry(turn) : undefined}
           library={turn.images?.length ? <ConversationLibrary ids={turn.images} take={busy ? undefined : takeLibrary} /> : undefined}
           action={last && (
             <Tooltip content={blocked ?? noNegative}>
