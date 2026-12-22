@@ -76,15 +76,14 @@ export async function imageById(request: APIRequestContext, id: string): Promise
   return res.json();
 }
 
-/** An image view opened and on screen, its keys bound: the URL moves a frame
- * before the view renders, and a key pressed in that gap goes nowhere. */
+/** An image view opened and on screen, its keys bound (its code may still be
+ * loading when the address says so). */
 export async function viewOpened(page: Page) {
   await expect(page).toHaveURL(/\/image\//);
   await expect(page.getByRole("button", { name: "Back", exact: true })).toBeVisible();
 }
 
-/** The arrows are in the batch's row: it is lit, where on the feed it is dim.
- * Like `viewOpened`, the URL says so a moment before the view does. */
+/** The arrows are in the batch's row: it is lit, where on the feed it is dim. */
 export async function inBatchRow(page: Page) {
   await expect(page.getByRole("navigation", { name: "Batch filmstrip" })).toHaveCSS("opacity", "1");
 }

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { enterGroup, imageHref, parseFilters, serializeFilters, type FeedItem } from "@/features/images/lib/imageFilter";
+import { ImageLink } from "@/features/images/components/ImageLink";
 import { smallThumb } from "@/lib/media";
 import { getViewContext } from "@/lib/viewContext";
 import { batchCount, enterBatchState, inBatch, type BatchOf } from "@/features/images/lib/batchStrip";
@@ -93,7 +94,7 @@ export function BatchStrip({
         {members.map((m) => {
           const here = m._id === currentId;
           return (
-            <Link
+            <ImageLink
               key={m._id}
               ref={here ? current : undefined}
               to={imageHref(m._id, query)}
@@ -111,7 +112,7 @@ export function BatchStrip({
                 <img src={smallThumb(m.thumb_url)} alt="" loading="lazy" className="h-full w-full object-cover" />
               )}
               {here && <span className="absolute inset-0 rounded-md ring-2 ring-inset ring-brand-400" />}
-            </Link>
+            </ImageLink>
           );
         })}
       </div>

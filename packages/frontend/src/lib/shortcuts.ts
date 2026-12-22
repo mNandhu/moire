@@ -10,7 +10,7 @@
  * Pure.
  */
 
-import { QUEUE_KEYS, SEARCH_KEYS, UNDO_KEYS, WEIGHT_KEYS } from "./platform";
+import { QUEUE_KEYS, SEARCH_KEYS, UNDO_KEY, UNDO_KEYS, WEIGHT_KEYS } from "./platform";
 
 export type ShortcutPage = "everywhere" | "gallery" | "image" | "generate" | "generations";
 
@@ -61,6 +61,8 @@ export const isZoomIn = (key: string) => ZOOM_IN_KEYS.includes(key);
 export const TRIAGE = {
   score: { keys: DIGITS_0_5, label: "0 – 5", desc: "Score the hovered or focused image; its own score clears it" },
   quarantine: { keys: QUARANTINE_KEYS, label: "X / Del", desc: "Quarantine (or restore) it" },
+  // Matched by undoKey in useTriageUndo; a text field keeps its own.
+  undo: { label: UNDO_KEY, desc: "Undo the last score or quarantine" },
 } satisfies Record<string, ShortcutSpec>;
 
 export const FILTER = {
@@ -74,6 +76,8 @@ export const IMAGE = {
   step: { keys: [...PREV_IMAGE_KEYS, ...NEXT_IMAGE_KEYS], label: "← →", desc: "Previous / next image" },
   score: { keys: DIGITS_0_5, label: "0 – 5", desc: "Score it; its own score clears it" },
   quarantine: { keys: QUARANTINE_KEYS, label: "X / Del", desc: "Quarantine (or restore) it" },
+  // As in the gallery (TRIAGE.undo), over the same steps.
+  undo: { label: UNDO_KEY, desc: "Undo the last score or quarantine" },
   back: { keys: ["Escape"], label: "Esc", desc: "Back to the gallery" },
   filmstrip: { keys: ["f", "F"], label: "F", desc: "Show or hide the filmstrip" },
   rows: { keys: ["ArrowDown", "ArrowUp"], label: "↓ ↑", desc: "Into its batch's row, or back to the feed" },

@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { getBackgroundLocation } from "@/lib/backgroundLocation";
@@ -58,17 +58,26 @@ export function useCloseImageView(filterQuery: string) {
   const navigate = useNavigate();
   const location = useLocation();
   const opened = !!getBackgroundLocation(location);
-  return useCallback(() => {
+  // Going back takes the browser a moment. Until the view is gone a second
+  // close would go back past the gallery, and `closing` says a key is no
+  // longer for the image on screen.
+  const entry = location.key;
+  const closed = useRef<string | null>(null);
+  const close = useCallback(() => {
+    if (closed.current === entry) return;
+    closed.current = entry;
     if (opened) navigate(-1);
     else navigate(`/${filterQuery ? `?${filterQuery}` : ""}`);
-  }, [opened, navigate, filterQuery]);
+  }, [entry, opened, navigate, filterQuery]);
+  const closing = useCallback(() => closed.current === entry, [entry]);
+  return { close, closing };
 }
 
 /** Shown while the view's code is on the wire: the gallery's keys already
  * stand down for the overlay, so this one answers Back and Escape. */
 export function ImageViewLoading() {
   const location = useLocation();
-  const close = useCloseImageView(serializeFilters(parseFilters(new URLSearchParams(location.search))).toString());
+  const { close } = useCloseImageView(serializeFilters(parseFilters(new URLSearchParams(location.search))).toString());
   useHotkeys(
     [
       {

@@ -2,14 +2,15 @@ import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } fr
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
-import { cachedTile, invalidateFeeds, takeImageOut } from "@/features/images/lib/feedCache";
+import { cachedTile, feedsReading, invalidateFeeds, takeImageOut } from "@/features/images/lib/feedCache";
 import { batchStripQuery } from "@/features/images/lib/batchStrip";
 import { batchMembersQuery } from "./useBatchMembers";
-import { pressScore } from "@/features/images/lib/scoreImage";
+import { pressScore, putTriage } from "@/features/images/lib/triageImage";
+import { imageName } from "@/features/images/lib/triageUndo";
+import { recordTriage } from "@/features/images/lib/triageHistory";
 import { nextFocusIndex, type GridNavKey } from "@/features/images/lib/gridNav";
 import { GALLERY, TRIAGE } from "@/lib/shortcuts";
 import type { FeedItem } from "@/features/images/lib/imageFilter";
-import { setQuarantine as apiSetQuarantine } from "@/features/images/lib/imageMutations";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { useOverlayOpen } from "@/lib/backgroundLocation";
 
@@ -126,11 +127,12 @@ export function useTriage({
   const triageTarget = useCallback((): Target | undefined => {
     const over = hovered();
     if (over || focusedIndex < 0) return over;
+    const el = getScrollContainer()?.querySelector(`[data-tile-index="${focusedIndex}"]`);
+    // On the grid, the tile says what it shows (nothing to act on while that
+    // is an image just taken out); scrolled out of it, it shows its own.
+    if (el) return targetOf(el);
     const tile = items[focusedIndex];
-    return (
-      targetOf(getScrollContainer()?.querySelector(`[data-tile-index="${focusedIndex}"]`)) ??
-      (tile && { tile, image: tile })
-    );
+    return tile && { tile, image: tile };
   }, [hovered, targetOf, getScrollContainer, items, focusedIndex]);
 
   // Images whose quarantine write is in flight: a second X before the feed
@@ -161,29 +163,34 @@ export function useTriage({
       if (removed < 0 || pending.current.has(image._id)) return;
       pending.current.add(image._id);
       const batch = tile.group_id && (tile.group_count ?? 1) > 1 ? tile.group_id : null;
-      let follows: FeedItem | undefined;
-      if (batch) {
-        const members = batchMembersQuery(batchStripQuery({ groupId: batch }, peekQuery));
-        if (image._id === tile._id) {
-          const mates = await queryClient.fetchQuery(members).catch(() => undefined);
-          follows = mates?.find((m) => m._id !== image._id);
+      const run = async () => {
+        let follows: FeedItem | undefined;
+        if (batch) {
+          const members = batchMembersQuery(batchStripQuery({ groupId: batch }, peekQuery));
+          if (image._id === tile._id) {
+            const mates = await queryClient.fetchQuery(members).catch(() => undefined);
+            follows = mates?.find((m) => m._id !== image._id);
+          }
+          // One read before the write would bring the image back.
+          await queryClient.cancelQueries({ queryKey: members.queryKey, exact: true });
         }
-        // One read before the write would bring the image back.
-        await queryClient.cancelQueries({ queryKey: members.queryKey, exact: true });
-      }
-      // Only the grouped view's tiles carry a count: from the flat feed, a
-      // grouped view cached beside it can't be brought up to date here.
-      const view = tile.group_count == null ? undefined : { peek: peekQuery, groupId: batch, next: follows };
-      const exact = takeImageOut(queryClient, image._id, view);
-      if (!batch) {
-        setFocusedIndex((i) => (i < 0 ? i : i > removed ? i - 1 : Math.min(i, items.length - 2)));
-      }
+        // Only the grouped view's tiles carry a count: from the flat feed, a
+        // grouped view cached beside it can't be brought up to date here.
+        const view = tile.group_count == null ? undefined : { peek: peekQuery, groupId: batch, next: follows };
+        // A feed read under way (an undo's, the next page's) lists it still.
+        const reading = feedsReading(queryClient);
+        const exact = takeImageOut(queryClient, image._id, view);
+        if (!batch) {
+          setFocusedIndex((i) => (i < 0 ? i : i > removed ? i - 1 : Math.min(i, items.length - 2)));
+        }
+        const change = await putTriage(queryClient, "quarantine", image._id, Number(next));
+        if (!exact || reading) invalidateFeeds(queryClient);
+        return [change];
+      };
       try {
-        await apiSetQuarantine(image._id, next);
+        await recordTriage(queryClient, "quarantine", run);
         // Named, since a hovered tile has no focus ring to say which it was.
-        const name = image.path.split(/[\\/]/).pop();
-        push(`${next ? "Quarantined" : "Restored"}${name ? ` ${name}` : ""}`, "info");
-        if (!exact) invalidateFeeds(queryClient);
+        push(`${next ? "Quarantined" : "Restored"} ${imageName(image._id)}`, "info");
       } catch (e) {
         push(`Failed: ${errorText(e)}`, "error");
         // Back where the server still has it, in every list it was taken from.

@@ -1,5 +1,6 @@
 import { SaveExample } from "./ConversationMemory";
-import { Link, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { ImageLink } from "@/features/images/components/ImageLink";
 import { withBackgroundLocation } from "@/lib/backgroundLocation";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -15,10 +16,10 @@ function Shot({ id, n, take }: { id: string; n: number; take?: Take }) {
   const name = id.split(/[/\\:]/).pop() ?? id;
   return (
     <div className="w-32 shrink-0 space-y-1">
-      <Link to={imageHref(id)} state={withBackgroundLocation(location)} aria-label={`Open library image ${n}`}
+      <ImageLink to={imageHref(id)} state={withBackgroundLocation(location)} aria-label={`Open library image ${n}`}
         className="block h-40 overflow-hidden rounded-lg bg-raised hover:ring-2 hover:ring-brand-400">
         {url ? <img src={url} loading="lazy" alt={name} className="h-full w-full object-cover" /> : <Skeleton className="h-full w-full" />}
-      </Link>
+      </ImageLink>
       {take && <SaveExample image={id} />}
       {take && (
         <DropdownMenu variant="link" size="sm" label="Use image" aria-label={`Use library image ${n}`} items={[

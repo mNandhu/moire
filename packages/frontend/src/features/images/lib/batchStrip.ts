@@ -20,13 +20,17 @@ export const groupKey = (of: BatchOf): string => ("genBatch" in of ? `batch:${of
 
 /** The strip's feed query: the viewer's `scope` narrowed to the batch. Any
  * batch the scope names already is dropped first, so the strip (and the
- * arrows, which step through the same query) is this batch alone. */
+ * arrows, which step through the same query) is this batch alone. The batch
+ * is the gallery's group: an image two batches returned is in the later one
+ * only, where `gen_batch` lists it under both. A scope that walks all this
+ * batch returned (its Generation page's images) stays that. */
 export function batchStripQuery(of: BatchOf, scope: string): string {
   const sp = new URLSearchParams(scope);
-  sp.delete("gen_batch");
+  const walked = "genBatch" in of && sp.get("gen_batch") === String(of.genBatch);
   sp.delete("group_id");
-  if ("genBatch" in of) sp.set("gen_batch", String(of.genBatch));
-  else sp.set("group_id", of.groupId);
+  if (walked) return sp.toString();
+  sp.delete("gen_batch");
+  sp.set("group_id", groupKey(of));
   return sp.toString();
 }
 

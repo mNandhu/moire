@@ -61,13 +61,19 @@ const flatQueries = (qc: QueryClient) => [
   ...stripQueries(qc),
 ];
 
-/** Apply `keep` to each page's items of `q`, writing only what changed. */
-function patchPages(q: Query, keep: (items: FeedItem[]) => FeedItem[]): void {
+/** Apply `keep` to each page's items of `q`, writing only what changed. The
+ * pages `held` names are marked so (see FeedPage). */
+function patchPages(
+  q: Query,
+  keep: (items: FeedItem[]) => FeedItem[],
+  held: (items: FeedItem[]) => boolean = () => false,
+): void {
   const old = q.state.data as FeedData | undefined;
   if (!old) return;
   const pages = old.pages.map((p) => {
     const items = keep(p.items);
-    return items === p.items ? p : { ...p, items };
+    if (items === p.items) return p;
+    return held(p.items) ? { ...p, items, held: true } : { ...p, items };
   });
   if (pages.some((p, i) => p !== old.pages[i])) patchData(q, { ...old, pages });
 }
@@ -190,6 +196,17 @@ export function cachedTile(qc: QueryClient, id: string): FeedItem | undefined {
   return undefined;
 }
 
+/** Whether a feed or grouped view on screen (or under the image view) lists
+ * the image. */
+export const listedInFeeds = (qc: QueryClient, id: string): boolean =>
+  feedAndGroupQueries(qc).some(
+    (q) => q.isActive() && (q.state.data as FeedData | undefined)?.pages.some((p) => hasImage(p.items, id)),
+  );
+
+/** Whether a feed or grouped view is being read. */
+export const feedsReading = (qc: QueryClient): boolean =>
+  feedAndGroupQueries(qc).some((q) => q.state.fetchStatus === "fetching");
+
 /** Set fields on the tiles and on the doc; with `onlyWhile`, only a field that
  * still holds that value (so a refetch that landed meanwhile is kept). */
 function setFields(
@@ -303,7 +320,9 @@ export type GroupedView = { peek: string; groupId?: string | null; next?: FeedIt
  * Take one image out of every cached list (quarantined, or restored out of the
  * Quarantined view). A batch's tile stays while it has images left, a count
  * lower, on its next image if it showed this one: exactly so in `view`, the
- * grouped view it was done in. Any other grouped view refetches when it is
+ * grouped view it was done in. That tile keeps its place, so the list holds
+ * still under the triage; the server's order comes with the next visit (the
+ * page is marked `held`). Any other grouped view refetches when it is
  * next shown. False when `view` couldn't be brought up to date (no `next`):
  * refetch it once the write is in.
  */
@@ -318,6 +337,7 @@ export function takeImageOut(qc: QueryClient, id: string, view?: GroupedView): b
   for (const q of groupQueries(qc)) {
     const ours = !!view && serializeFiltersForPeek(q.queryKey[2] as Filters) === view.peek;
     const inBatch = (d: FeedItem) => ours && !!view.groupId && d.group_id === view.groupId;
+    const coverGoes = (page: FeedItem[]) => page.some((d) => d._id === id && inBatch(d) && (d.group_count ?? 1) > 1);
     patchPages(q, (page) => {
       if (!page.some((d) => d._id === id || inBatch(d))) return page;
       return page.flatMap((d): FeedItem[] => {
@@ -329,7 +349,7 @@ export function takeImageOut(qc: QueryClient, id: string, view?: GroupedView): b
         exact = false;
         return [d];
       });
-    });
+    }, coverGoes);
     if (!ours) void qc.invalidateQueries({ queryKey: q.queryKey, exact: true, refetchType: "none" });
   }
   return exact;

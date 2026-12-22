@@ -2,7 +2,8 @@ import { useContext, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { UndoActionContext } from "@/features/generate/lib/undoActions";
 import { GEN_KEY, invalidateQueue, type Output } from "@/features/generate/lib/generate";
-import { Link, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { ImageLink } from "@/features/images/components/ImageLink";
 import { EyeOff, ImageOff, Loader2, Undo2, X } from "lucide-react";
 import { withBackgroundLocation } from "@/lib/backgroundLocation";
 import { cn } from "@/lib/cn";
@@ -103,7 +104,7 @@ export function ResultTile({ out, ratio, onChanged }: { out: Output; ratio: numb
       className="group relative overflow-hidden rounded-lg bg-raised outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
       style={{ aspectRatio: ratio }}
     >
-      <Link
+      <ImageLink
         to={imageHref(out.image_id)}
         state={steps ? { ...withBackgroundLocation(location), ...stepsState(steps) } : withBackgroundLocation(location)}
         tabIndex={-1}
@@ -117,7 +118,7 @@ export function ResultTile({ out, ratio, onChanged }: { out: Output; ratio: numb
             className={cn("h-full w-full object-cover transition-[opacity,filter]", rejected && "opacity-40 grayscale")}
           />
         )}
-      </Link>
+      </ImageLink>
       {/* Rejected is marked like a score: a red grease-pencil X on the print. */}
       {rejected && (
         <span

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { useNavigateNow } from "@/hooks/useNavigateNow";
+import { useQueryClient } from "@tanstack/react-query";
 import { VirtualizedGrid } from "@/features/images/components/VirtualizedGrid";
 import { GallerySkeleton } from "@/features/images/components/GallerySkeleton";
 import { DensityControl } from "@/features/images/components/DensityControl";
-import { openShortcutHelp } from "@/lib/shortcuts";
+import { TRIAGE, openShortcutHelp } from "@/lib/shortcuts";
 import { useToast } from "@/components/ui/Toasts";
 import { BulkTagDialog } from "@/features/images/components/BulkTagDialog";
 import { Keyboard, ImageOff, ArrowLeft, FolderSearch, Plus, Wand2 } from "lucide-react";
@@ -39,6 +41,9 @@ import { useFilters } from "@/features/images/hooks/useFilters";
 import { useFilterOptions } from "@/features/images/hooks/useFilterOptions";
 import { useGalleryShortcuts } from "@/features/images/hooks/useGalleryShortcuts";
 import { useTriage } from "@/features/images/hooks/useTriage";
+import { useTriageUndo } from "@/features/images/hooks/useTriageUndo";
+import { useHotkeys } from "@/hooks/useHotkeys";
+import { invalidateFeeds } from "@/features/images/lib/feedCache";
 import { useBulkActions } from "@/features/images/hooks/useBulkActions";
 import { useSelectionMode } from "@/features/images/hooks/useSelectionMode";
 import { useDensity } from "@/features/images/hooks/useDensity";
@@ -64,7 +69,7 @@ const withoutLibrary = (f: Filters): Filters => ({ ...f, libraryId: undefined })
 export default function AllImagesPage() {
   const { push } = useToast();
   const [addOpen, setAddOpen] = useState(false);
-  const navigate = useNavigate();
+  const navigate = useNavigateNow();
   const location = useLocation();
   // ImageView opens as an overlay on top of this page rather than routing in
   // place of it (see RootRoutes), so this page never unmounts while it's
@@ -374,6 +379,13 @@ export default function AllImagesPage() {
     openTile: openImage,
     peekQuery,
   });
+
+  // Apart from useTriage, which stands down in selection mode: a bulk
+  // quarantine is undone too. Read again, an image out of quarantine comes
+  // back in its place.
+  const queryClient = useQueryClient();
+  const undoTriage = useTriageUndo(() => invalidateFeeds(queryClient));
+  useHotkeys([{ ...TRIAGE.undo, ...undoTriage }], { fields: true });
 
   // --- Bulk actions ----------------------------------------------------------
   const { runBulkQuarantine, runBulkTag, runBulkManualTags, bulkTagOpen, setBulkTagOpen } = useBulkActions({

@@ -15,6 +15,10 @@ export function isFormField(target: EventTarget | null): boolean {
   );
 }
 
+/** Whether an event came from inside a dialog, whose keys are its own. */
+export const inDialog = (target: EventTarget | null): boolean =>
+  !!(target as Element | null)?.closest?.('[role="dialog"]');
+
 const NOT_TEXT = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image", "hidden"]);
 
 /**

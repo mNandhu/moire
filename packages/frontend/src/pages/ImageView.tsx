@@ -17,14 +17,13 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Ban, Download, EyeOff, FolderOpen
 import { imageFileUrl } from "@/lib/media";
 import { useToast } from "@/components/ui/Toasts";
 import { ImageCharacters } from "@/features/images/components/viewer/ImageCharacters";
-import { parseFilters } from "@/features/images/lib/imageFilter";
+import { parseFilters, type ImageDetail, type ImageFields } from "@/features/images/lib/imageFilter";
 import { useBatchRows, useFoldedBatches } from "@/features/images/hooks/useBatchRows";
 import { useBatchPlacement } from "@/features/images/hooks/useBatchPlacement";
 import { fetchImage, markImageViewed } from "@/features/images/lib/imageApi";
 import { IMAGE_DOC_STALE_MS, useImageStepper } from "@/features/images/hooks/useImageStepper";
 import { useLucky } from "@/features/images/hooks/useLucky";
 import { fetchWorkflow, workflowClipboardText } from "@/features/metadata/lib/rules";
-import { setQuarantine as apiSetQuarantine } from "@/features/images/lib/imageMutations";
 import { accentFromBlurhash } from "@/lib/blurhash";
 import { pickRating } from "@/lib/rating";
 import { tagFlow, toPromptText } from "@/features/tags/lib/tags";
@@ -51,8 +50,10 @@ import { FilmStripRows } from "@/features/images/components/viewer/FilmStripRows
 import { useLocalPref } from "@/hooks/useLocalPref";
 
 import { OVERLAY_BTN, ViewContext } from "@/features/images/components/viewer/ImageViewLoading";
-import { imageDocKey, invalidateFeeds, syncFeedsFromDoc } from "@/features/images/lib/feedCache";
-import { pressScore, writeScore } from "@/features/images/lib/scoreImage";
+import { cachedTile, imageDocKey, invalidateFeeds, syncFeedsFromDoc } from "@/features/images/lib/feedCache";
+import { pressScore, toggleQuarantine, writeScore } from "@/features/images/lib/triageImage";
+import { imageName } from "@/features/images/lib/triageUndo";
+import { useTriageUndo } from "@/features/images/hooks/useTriageUndo";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { QuarantineBar } from "@/features/images/components/viewer/QuarantineBar";
 
@@ -93,7 +94,7 @@ export default function ImageView() {
   // Batches the view has read show as one tile in the feed (see useBatchRows).
   const [batchPlacement] = useBatchPlacement();
   const folded = useFoldedBatches(routeId, batchPlacement);
-  const { id, shown, pending, index, list, fileUrl, goPrev, goNext, goBack, hasMore, jumpTo, loadMore } =
+  const { id, shown, pending, index, list, fileUrl, goPrev, goNext, onTarget, goBack, closing, hasMore, jumpTo, loadMore } =
     useImageStepper(filters, routeId, folded.batchFrom ? undefined : folded.fold);
   const [stripOn, setStripOn] = useLocalPref("imageView:filmstrip", true);
   // Somewhere for a strip: the image is in the list (or, just into its
@@ -158,59 +159,86 @@ export default function ImageView() {
 
   // A score set here lands on the image's corner as the gallery tile's mark,
   // holds a moment, then fades, the details panel open or shut. It carries the score
-  // being set (the cache takes it a tick later); keyed by a count so a repeat
-  // pops it in again.
-  const [scoreMark, setScoreMark] = useState<{ n: number; key: number; leaving: boolean } | null>(null);
+  // being set (the cache takes it a tick later) and the image it is for: one
+  // stepped to may not be on screen yet, and the mark waits for it. Keyed by
+  // a count so a repeat pops it in again.
+  const [scoreMark, setScoreMark] = useState<{ id: string; n: number; key: number; leaving: boolean } | null>(null);
+  const markShown = !!scoreMark && scoreMark.id === id;
   useEffect(() => {
     if (!scoreMark) return;
+    if (!markShown) {
+      // Stepped past.
+      if (scoreMark.id !== routeId) setScoreMark(null);
+      return;
+    }
     const timer = scoreMark.leaving
       ? setTimeout(() => setScoreMark(null), MARK_FADE_MS)
       : setTimeout(() => setScoreMark((m) => m && { ...m, leaving: true }), MARK_HOLD_MS);
     return () => clearTimeout(timer);
-  }, [scoreMark]);
-  // It belongs to the image it was set on.
-  useEffect(() => setScoreMark(null), [id]);
+  }, [scoreMark, markShown, routeId]);
 
-  /** Score it `n`, or with `digit` what pressing that key means: the score it
-   * has clears it. */
+  /** An image's document or tile, whichever is at hand, else read: what a key
+   * on it starts from. Not `data`, which is the image on screen's. */
+  const knownImage = useCallback(
+    (at: string): ImageFields | Promise<ImageFields> =>
+      queryClient.getQueryData<ImageDetail>(imageDocKey(at)) ??
+      cachedTile(queryClient, at) ??
+      queryClient.fetchQuery({ queryKey: imageDocKey(at), queryFn: ({ signal }) => fetchImage(at, { signal }) }),
+    [queryClient],
+  );
+  const refreshDoc = useCallback(
+    (at: string) => void queryClient.invalidateQueries({ queryKey: imageDocKey(at), exact: true }),
+    [queryClient],
+  );
+
+  /** Score image `at` as `n`, or with `digit` what pressing that key means:
+   * the score it has clears it. */
   const applyScore = useCallback(
-    async (set: { n: number } | { digit: number }) => {
-      if (!id) return;
-      const canonical = data?._id ?? id;
-      const { score: n, done } =
-        "n" in set
-          ? { score: set.n, done: writeScore(queryClient, canonical, set.n, id) }
-          : pressScore(queryClient, canonical, data?.score, set.digit, id);
-      setScoreMark((m) => (n > 0 ? { n, key: (m?.key ?? 0) + 1, leaving: false } : null));
+    async (at: string, set: { n: number } | { digit: number }) => {
       // Shown at once, here and on the gallery tile; undone if the write fails.
       try {
+        const known = knownImage(at);
+        const im = known instanceof Promise ? await known : known;
+        const { score: n, done } =
+          "n" in set
+            ? { score: set.n, done: writeScore(queryClient, im._id, set.n, at) }
+            : pressScore(queryClient, im._id, im.score, set.digit, at);
+        setScoreMark((m) => (n > 0 ? { id: at, n, key: (m?.key ?? 0) + 1, leaving: false } : null));
         await done;
-        refreshImage();
+        refreshDoc(at);
       } catch (e) {
-        setScoreMark(null);
+        setScoreMark((m) => (m?.id === at ? null : m));
         push(`Failed to set score: ${errorText(e)}`, "error");
       }
     },
-    [id, data?._id, data?.score, push, refreshImage, queryClient],
+    [knownImage, refreshDoc, push, queryClient],
   );
 
-  const toggleQuarantine = useCallback(async () => {
-    if (!id) return;
-    const next = !quarantined;
-    try {
-      await apiSetQuarantine(id, next);
-      const name = data?.path?.split(/[\\/]/).pop();
-      push(`${next ? "Quarantined" : "Restored"}${name ? ` ${name}` : ""}`, "info");
-      // It stays in the feed this view steps through (dropping it would
-      // strand the arrows: the open image no longer has a place in the
-      // list); the tile takes the flag from the doc, and the feeds refetch
-      // when the view closes, as after a tag edit.
-      refreshImage();
-      feedsDirty.current = true;
-    } catch (e) {
-      push(`Failed to update quarantine: ${errorText(e)}`, "error");
-    }
-  }, [id, quarantined, data?.path, push, refreshImage]);
+  const flipQuarantine = useCallback(
+    async (at: string) => {
+      try {
+        const known = knownImage(at);
+        const im = known instanceof Promise ? await known : known;
+        const { quarantined: next, done } = toggleQuarantine(queryClient, im._id, im.quarantined, at);
+        // It stays in the feed this view steps through (dropping it would
+        // strand the arrows: the open image no longer has a place in the
+        // list), and the feeds refetch when the view closes, as after a tag
+        // edit.
+        feedsDirty.current = true;
+        await done;
+        push(`${next ? "Quarantined" : "Restored"} ${imageName(im._id)}`, "info");
+        refreshDoc(at);
+      } catch (e) {
+        push(`Failed to update quarantine: ${errorText(e)}`, "error");
+      }
+    },
+    [knownImage, refreshDoc, push, queryClient],
+  );
+  // The gallery's steps too, and the other way round; an image it brings
+  // back is in the gallery's feeds once they refetch.
+  const undoTriage = useTriageUndo(() => {
+    feedsDirty.current = true;
+  });
 
   const copyWorkflow = useCallback(async () => {
     if (!id) return;
@@ -295,31 +323,28 @@ export default function ImageView() {
           if (!e.repeat) void feelLucky();
         },
       },
-      // Curation acts on the image on screen. While the view is held mid-swap
-      // that is not the one the URL has moved to, so ignore these until the
-      // stage and the route agree; better than scoring an image you have
-      // already stepped past.
       // Curation: 1-5 set score, 0 or the same digit clears, X quarantines/restores.
+      // It acts on the image stepped to, also while the stage still holds the
+      // one before (see onTarget).
       {
         ...IMAGE.score,
         run: (e) => {
-          if (pending) return;
           e.preventDefault();
           // Held down, it would set and clear the score by turns.
-          if (!e.repeat) void applyScore({ digit: Number(e.key) });
+          if (!e.repeat) onTarget((at) => void applyScore(at, { digit: Number(e.key) }));
         },
       },
       {
         ...IMAGE.quarantine,
         run: (e) => {
-          if (pending) return;
           e.preventDefault();
-          if (!e.repeat) void toggleQuarantine();
+          if (!e.repeat) onTarget((at) => void flipQuarantine(at));
         },
       },
     ],
-    { overlay: "ignore" },
+    { overlay: "ignore", paused: closing },
   );
+  useHotkeys([{ ...IMAGE.undo, ...undoTriage }], { overlay: "ignore", fields: true, paused: closing });
 
   // Touch/swipe navigation
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
@@ -451,7 +476,7 @@ export default function ImageView() {
           <ArrowLeft />
         </button>
         <ViewContext onBack={goBack} />
-        {quarantined && <QuarantineBar bottom={stageInset} onRestore={() => void toggleQuarantine()} />}
+        {quarantined && <QuarantineBar bottom={stageInset} onRestore={() => void flipQuarantine(id)} />}
         {/* Reopen details panel (overlay when collapsed) */}
         {!infoOpen && (
           <button
@@ -552,9 +577,9 @@ export default function ImageView() {
           {/* One live region, mounted for good: a region that appears with
               its text already in is often not read out. */}
           <span role="status" className="sr-only">
-            {scoreMark ? `Score ${scoreMark.n} of 5` : ""}
+            {markShown ? `Score ${scoreMark.n} of 5` : ""}
           </span>
-          {scoreMark && (
+          {markShown && (
             <div
               key={scoreMark.key}
               aria-hidden="true"
@@ -739,11 +764,11 @@ export default function ImageView() {
                           onDone={refreshImage}
                         />
                         <div className="flex items-center gap-1">
-                          <ScorePicker value={score} onSet={(n) => void applyScore({ n })} />
+                          <ScorePicker value={score} onSet={(n) => void applyScore(id, { n })} />
                           <Tooltip content={quarantined ? "Restore (X)" : "Quarantine (X)"} bubble className="ml-1">
                             <button
                               type="button"
-                              onClick={() => void toggleQuarantine()}
+                              onClick={() => void flipQuarantine(id)}
                               aria-pressed={quarantined}
                               aria-label={quarantined ? "Restore" : "Quarantine"}
                               className={`p-2 rounded-lg transition-colors ${

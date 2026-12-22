@@ -188,3 +188,86 @@ def test_grouping_leaves_images_moire_did_not_make(temp_db):
         conn.execute(image_batch.group_outputs(["L1:a"]))
         conn.execute(image_batch.group_all_outputs())
     assert _groups() == before
+
+
+def _outputs(ids: list[str], batch_id: int, idx: int) -> int:
+    """Another request of the batch, which returned ``ids``."""
+    with db.sync_tx() as conn:
+        rid = conn.execute(
+            sa.insert(t.generation_requests).values(
+                batch_id=batch_id, idx=idx, state="failed"
+            )
+        ).inserted_primary_key[0]
+        for i, image_id in enumerate(ids):
+            conn.execute(
+                sa.insert(t.generation_outputs).values(
+                    request_id=rid, idx=i, filename=image_id, image_id=image_id
+                )
+            )
+    return rid
+
+
+def _group_ids() -> dict[str, str | None]:
+    with db.sync_conn() as conn:
+        rows = conn.execute(sa.select(t.images.c._id, t.images.c.gen_group_id))
+        return {r._id: r.gen_group_id for r in rows}
+
+
+async def test_a_retry_regroups_the_images_it_drops(client, comfy):
+    # "shared" came back from an older batch too; "bare" has no metadata.
+    older = _batch(["L1:shared"])
+    newer = _batch(["L1:kept"])
+    failed = _outputs(["L1:shared", "L1:plain", "L1:bare"], newer, 1)
+    _scan(["L1:shared", "L1:kept", "L1:plain", "L1:other"])
+    _scan(["L1:bare"], None)
+    assert _group_ids()["L1:shared"] == f"batch:{newer}"
+    r = await client.post(f"/generate/batches/{newer}/requests/{failed}/retry", json={})
+    assert r.status_code == 200, r.text
+    got = _group_ids()
+    assert got["L1:kept"] == f"batch:{newer}"
+    assert got["L1:shared"] == f"batch:{older}"
+    # The group its metadata gives it, as an image Moiré didn't make.
+    assert got["L1:plain"] == got["L1:other"] is not None
+    assert got["L1:bare"] is None
+
+
+async def test_a_deleted_batch_leaves_no_group_behind(client, comfy):
+    # A request retried one image at a time keeps its images, hidden; with
+    # the rest cleared, the batch goes and takes the links along.
+    batch = _batch([])
+    rid = _outputs(["L1:a"], batch, 1)
+    with db.sync_tx() as conn:
+        r = t.generation_requests.c
+        conn.execute(
+            sa.update(t.generation_requests)
+            .where(r.batch_id == batch)
+            .values(state=sa.case((r._id == rid, "replaced"), else_="failed"))
+        )
+    _scan(["L1:a", "L1:b"])
+    assert _groups() == [["a"], ["b"]]
+    assert await get_generation_manager().clear_failed(batch)
+    assert _groups() == [["a", "b"]]
+
+
+async def test_a_request_finalized_again_regroups_what_it_no_longer_lists(comfy):
+    batch = _batch([])
+    rid = _outputs(["L1:a"], batch, 1)
+    _scan(["L1:a", "L1:b"])
+    assert _groups() == [["a"], ["b"]]
+    await get_generation_manager()._finalize(rid, "p", {"outputs": {}, "status": {}})
+    assert _groups() == [["a", "b"]]
+
+
+async def test_an_image_two_batches_returned_is_in_the_later_ones_group(client):
+    older = _batch(["L1:a", "L1:shared"])
+    newer = _batch(["L1:shared", "L1:b"])
+    _scan(["L1:a", "L1:shared", "L1:b"])
+
+    async def ids(**params) -> set[str]:
+        rows = (await client.get("/images", params=params)).json()
+        return {r["_id"].split(":")[1] for r in rows}
+
+    # The viewer's strip reads the group; the batch's own page, all it returned.
+    assert await ids(group_id=f"batch:{older}") == {"a"}
+    assert await ids(group_id=f"batch:{newer}") == {"shared", "b"}
+    assert await ids(gen_batch=older) == {"a", "shared"}

@@ -216,8 +216,11 @@ belongs in this file.
   Moiré output its Generation batch, one press of Queue (`batch:<id>`,
   `generate/image_batch.py`); for any other image, and a test run, what its
   metadata says (`gen.group_id`: same workflow signature, positive prompt and
-  checkpoint). The viewer's "This batch" strip follows the same rule, so a
-  tile, the strip and the batch page agree. A batch's tile opens in the whole
+  checkpoint). An image two batches returned is in the later one's group, and
+  whatever drops a request's outputs regroups the images in the same
+  transaction (`regroup`). The viewer's "This batch" strip reads the group too,
+  so a tile and the strip agree; a batch's Generation page (`gen_batch`) lists
+  all it returned. A batch's tile opens in the whole
   grouped list, which the arrows walk; one batch alone is its Generation page
   or a `group_id` link.
 - **Attire tag**: a general tag naming something worn (`serafuku`,
@@ -388,6 +391,13 @@ belongs in this file.
   mirror of `services/tags/image_tags.py`. Their feed-cache consequences live in
   `features/images/lib/feedCache.ts`, which patches *every* cached feed rather than one exact
   key, since an Image can be cached under several filters.
+- **Triage history**: the scores and quarantines made by hand in the gallery and
+  the image view, one list for both (`features/images/lib/triageHistory.ts`),
+  which Ctrl+Z takes back a step at a time (a bulk quarantine is one step).
+  Every such write goes through `recordTriage`. The write's answer says the
+  value it replaced (`previous`), and the undo writes that back only over the
+  value the step set (`expected`, else 409), so a newer change stays.
+  Generate's own reject keeps its own history.
 - **Load slot**: a thumbnail's permission to fetch. `features/images/hooks/useImageLoadSlot.ts`
   owns the global concurrency limit and the per-tile lifecycle (enqueue-once,
   token-matched release, unmount/stale-src guards). Leaked slots silently stop
@@ -408,7 +418,9 @@ belongs in this file.
   One shared query (`features/images/hooks/useImageFeed.ts`, TanStack `useInfiniteQuery` keyed
   by the filter); the gallery (`AllImagesPage`) and `ImageView` read the same
   cache, so paging done in one is visible to the other (with Group batches on, both
-  walk the grouped view's cache instead). Ordered newest first
+  walk the grouped view's cache instead). A batch whose cover is quarantined
+  keeps its tile's place there, on its next image (the page is marked `held`),
+  and the next visit reads the server's order. Ordered newest first
   by file mtime (the generation-time proxy; a copy or move can reset it), or
   oldest first / top rated / shuffled by the filter's `sort`; `_id` breaks ties.
 - **Shuffle**: the `shuffle` order walks each Image's random `shuffle_key`

@@ -28,8 +28,9 @@ const MAX_FRAMES = 12;
  *
  * `peekQuery` carries the gallery's active filters (tags, quarantined, etc.)
  * so the peek is scoped the same way the grouped feed picked this tile's
- * representative; see serializeFiltersForPeek. `member` is the image on
- * screen while it cycles (null: the tile's own).
+ * representative; see serializeFiltersForPeek. `member` is the image it is
+ * on (null: the tile's own), which the tile fades to: what is on screen is
+ * the fade's to say (useCrossfade). `frames` are all it cycles through.
  */
 export function useBatchScrub(
   groupId: string | null | undefined,
@@ -86,7 +87,6 @@ export function useBatchScrub(
   // it is an ordinary crossfade rather than a snap: the plain list endpoint and
   // the grouped feed sort alike, so frames[0] is the same image, same URL, as
   // the tile's own representative thumbnail.
-  const position = total ? frame % total : 0;
-  const member = active && rested && frames ? frames[position] : null;
-  return { member, total, position };
+  const member = active && rested && frames ? frames[frame % total] : null;
+  return { member, frames };
 }
