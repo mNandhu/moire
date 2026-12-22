@@ -8,6 +8,7 @@ import type { Proposal } from "../components/conversationLocks";
 import { quiet, type Pending, type Thread, type Turn } from "../components/conversationState";
 import type { BriefItem, Superseded, Verdict } from "./brief";
 import { hashOf, omit } from "./ids";
+import { turnPictures } from "./pictures";
 import { branchOf, kindOf, partId, plain, toParts, type Parts } from "./threadParts";
 import { sharing, type Comparison } from "./trials";
 
@@ -15,6 +16,8 @@ export type Shared = {
   parts: Parts;
   /** Parts there are that stay here. */
   withheld: Set<string>;
+  /** The images of the user's own that may go: those a turn that goes names. */
+  pictures: Set<string>;
 };
 
 const place = (t: Turn) => ({ private: true, order: t.order });
@@ -116,9 +119,10 @@ export function share(t: Thread, foreign: Foreign): Shared {
       if (from(g.turn) && entry(g.item)) parts[partId.item(b.id, id)] = plain({ list: g.list, ...item });
     }
   }
-  return { parts, withheld };
+  const pictures = new Set(Object.entries(parts).flatMap(([id, x]) => kindOf(id) === "turn" ? turnPictures(x as Turn) : []));
+  return { parts, withheld, pictures };
 }
 
 /** Whether this device holds something of `t` no other can have. */
 export const holdsPrivate = (t: Thread, foreign: Foreign) =>
-  sharingOf(t, foreign).any || !!t.sending || !!t.text.trim() || !!t.nameLocal || !!t.privateRecipe;
+  sharingOf(t, foreign).any || !!t.sending || !!t.text.trim() || !!t.staged || !!t.nameLocal || !!t.privateRecipe;

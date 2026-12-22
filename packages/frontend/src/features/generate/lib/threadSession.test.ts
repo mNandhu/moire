@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { conversationServer } from "@/test/conversationServer";
 import { NEW_THREAD_NAME, newThread, threadLabel, type Pending, type Thread, type Turn } from "../components/conversationState";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
+import { keepPicture, readPicture } from "./pictures";
 import { ThreadSession } from "./threadSession";
 import { OLD_KEY, readThreads, writeStored } from "./threadStore";
 import { NOT_SYNCED } from "./threadSync";
@@ -659,5 +660,90 @@ describe("a full browser", () => {
     await a.sync(); await a.sync();
     expect(server.bodies.length).toBe(n);
     expect(a.messages()).toEqual(["a harbour", "rain"]);
+  });
+});
+
+describe("images of one's own", () => {
+  // Each test its own: this browser's copies outlive a conversation server.
+  let n = 0;
+  const image = () => (++n).toString(16).padStart(32, "0");
+  const add = async (device: Device, picture: string) => { await keepPicture(device.thread.key!, picture, btoa("webp")); return { attachment: { picture } }; };
+
+  it("follow the turn that names them to the server, and go with it", async () => {
+    const { a, b } = await pair();
+    const id = image();
+    await a.say("like this", await add(a, id));
+    expect([...server.pictures]).toEqual([`${a.thread.key}/${id}`]);
+    await b.sync();
+    expect(b.thread.turns[1].attachment).toEqual({ picture: id });
+    await b.update(t => ({ turns: t.turns.slice(0, 1) }));
+    expect(server.pictures.size).toBe(0);
+  });
+
+  it("are sent again when they didn't get there", async () => {
+    const { a } = await pair();
+    const id = image();
+    server.state.noPictures = true;
+    await a.say("like this", await add(a, id));
+    expect(server.pictures.size).toBe(0);
+    server.state.noPictures = false;
+    await a.sync();
+    expect(server.pictures.size).toBe(1);
+    const sent = server.bodies.length;
+    await a.sync();
+    expect(server.bodies.length).toBe(sent);
+  });
+
+  it("stay on this device with a private turn, and what goes on from one", async () => {
+    const { a, b } = await pair();
+    const first = image(), then = image(), typed = image();
+    const applied = { recipe: true, changes: [{ field: "Prompt" as const, before: "", after: "rain" }] };
+    await a.say("hush", { private: true, ...applied, ...await add(a, first) });
+    await a.say("and this", await add(a, then));
+    await a.update({ staged: (await add(a, typed)).attachment });
+    await b.sync();
+    expect(b.messages()).toEqual(["a harbour", "(private)", "(private)"]);
+    expect(server.pictures.size).toBe(0);
+    const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url)).join("\n");
+    for (const id of [first, then, typed]) {
+      expect(seen()).not.toContain(id);
+      expect(asked).not.toContain(id);
+      expect(b.store.text()).not.toContain(id);
+    }
+    // Here still, after a reload too.
+    await a.load();
+    expect(a.thread.turns.map(t => t.attachment)).toEqual([undefined, { picture: first }, { picture: then }]);
+    expect(a.thread.staged).toEqual({ picture: typed });
+  });
+
+  it("leave the server when their turn turns private", async () => {
+    const { a } = await pair();
+    await a.say("like this", await add(a, image()));
+    expect(server.pictures.size).toBe(1);
+    await a.update(t => ({ turns: t.turns.map((x, i) => i ? { ...x, private: true } : x) }));
+    expect(server.pictures.size).toBe(0);
+  });
+
+  it("go on with a conversation kept after it was deleted elsewhere", async () => {
+    const { a, b } = await pair();
+    const id = image();
+    await a.say("like this", await add(a, id));
+    const was = a.thread.key!;
+    await a.update({ text: "half a thought" });
+    await b.sync();
+    b.use();
+    b.session.switchTo(newThread(99, DEFAULT_FORM));
+    b.session.remove(b.threads.find(t => t.key === was)!.id);
+    await b.rest();
+    expect(server.pictures.size).toBe(0);
+    // The two pages share this browser store in the test: put back as `a` has it.
+    await keepPicture(was, id, btoa("webp"));
+    await a.sync();
+    expect(a.thread.gone).toBe("kept");
+    a.use(); a.session.keep(a.thread.id);
+    await a.rest();
+    expect(a.thread.key).not.toBe(was);
+    expect([...server.pictures]).toEqual([`${a.thread.key}/${id}`]);
+    expect(await readPicture(a.thread.key!, id, true)).toBe(btoa("webp"));
   });
 });

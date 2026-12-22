@@ -8,6 +8,7 @@ import { lockable, protectedBy, type Proposal, type Section, type Suggestion } f
 import { readBranches, type Branch } from "../lib/brief";
 import { readCards, type CompareCard } from "../lib/compare";
 import { newId } from "../lib/ids";
+import type { Attachment } from "../lib/pictures";
 import { randomKey, readComparisons, readTrial, validKey, type Comparison, type Trial } from "../lib/trials";
 
 export type Turn = {
@@ -31,6 +32,9 @@ export type Turn = {
    * (`trials.sharing`). */
   kept?: "note" | "recipe";
   reference?: string;
+  /** The image the user added to the message by hand. A library one is its
+   * `reference` too, but on a private turn. */
+  attachment?: Attachment;
   /** What the reply proposed: applied, or only suggested when `dismissed`. */
   changes?: Suggestion[];
   dismissed?: boolean;
@@ -97,6 +101,8 @@ export type Thread = {
   name: string;
   draft: GenerateForm;
   text: string;
+  /** The image added to the message being typed. */
+  staged?: Attachment;
   locks: string[];
   turns: Turn[];
   active?: string;
@@ -117,7 +123,7 @@ export type Thread = {
   privateRecipe?: boolean;
   /** A typed message on its way, saved so that a reload doesn't lose it:
    * found with no answer coming, it was interrupted. */
-  sending?: { message: string; private?: boolean; reference?: string; ignoreMemories?: string[] };
+  sending?: { message: string; private?: boolean; reference?: string; attachment?: Attachment; ignoreMemories?: string[] };
   /** When its latest turn was added (ms), else when it was started. */
   last?: number;
   /** Each output's number (#N) by image id, given once when its batch is
@@ -366,7 +372,7 @@ function turnText(turn: Turn, before?: string) {
   const changes = changeList(turn.changes);
   const declined = changeList(turn.declined);
   const held = changeList(turn.held);
-  return clip([turn.message && (turn.auto ? "(Insights arrived) " : "User: ") + turn.message,
+  return clip([turn.message && (turn.auto ? "(Insights arrived) " : "User: ") + turn.message + (turn.attachment ? " (with an image attached, shown then only)" : ""),
     !turn.changes && turn.reply && "Assistant: " + turn.reply,
     turn.edits?.length && "User edited the recipe: " + turn.edits.join("; "),
     turn.images?.length && "Shown from the library: " + turn.images.map(imageName).join(", "),

@@ -15,14 +15,16 @@ export const fetchThreads = async (): Promise<ThreadRow[]> => {
   return rows.filter(r => validKey(r?.key) && typeof r.rev === "number");
 };
 
-export type Changes = { rev: number; last: number; parts: Change[] };
+/** `missing`: images its turns name that the server doesn't have (ids). */
+type Missing = { missing?: string[] };
+export type Changes = { rev: number; last: number; parts: Change[] } & Missing;
 const checked = <T extends { rev: number }>(x: T): T => {
   if (typeof x?.rev !== "number") throw new Error("The server's answer doesn't read.");
   return x;
 };
 export const fetchChanges = async (key: string, since: number) => checked(await api<Changes>(`${at(key)}?since=${since}`));
 
-type Written = { rev: number; behind?: false; refused?: string[] } | (Changes & { behind: true });
+type Written = ({ rev: number; behind?: false; refused?: string[] } & Missing) | (Changes & { behind: true });
 export const writeParts = async (key: string, body: { rev: number; last: number; parts: Parts; by: string }) =>
   checked(await apiJson<Written>(at(key), "POST", body));
 

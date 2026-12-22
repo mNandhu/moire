@@ -339,7 +339,7 @@ type Target = {
 };
 
 export type WriteRequest = Target & {
-  text: string; reference_id?: string; current?: string; variants?: number; characters?: string[];
+  text: string; reference_id?: string; picture?: string; current?: string; variants?: number; characters?: string[];
   /** `current` is the last prompt written, not taken yet: this refines it. */
   open_suggestion?: boolean;
 };
@@ -376,6 +376,8 @@ export function termsText(terms: readonly Term[]): string {
 export type EditRequest = Target & {
   text: string;
   reference_id?: string;
+  /** An image of the user's own (base64), in place of `reference_id`. */
+  picture?: string;
   current: string;
   tags: string[];
   negative_tags: string[];
