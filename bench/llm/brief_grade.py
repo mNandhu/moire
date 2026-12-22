@@ -190,12 +190,58 @@ def _covers(kept: str, gone: str) -> bool:
     return bool(words(kept)) and words(kept) <= words(gone)
 
 
+def _applied(start: list[str], changes: list[dict]) -> set[str]:
+    """``start`` after ``changes`` (validated, or the model's own)."""
+    now = set(start)
+    for ch in changes:
+        if isinstance(ch, dict):
+            now.discard(str(ch.get("before") or "").strip())
+            now |= {
+                "_".join(x.split()).lower()
+                for x in str(ch.get("after") or "").split(",")
+                if x.strip()
+            }
+    return now
+
+
+def _refined(rec: dict, v: dict) -> dict:
+    """A refinement of an open suggestion: what was asked landed, the rest of
+    the suggestion is still there, what was turned off stays off. Notes on
+    ``rec["refine"]`` the share ``kept``, and what was ``lost`` and ``extra``."""
+    spec = rec["refine"]
+    if rec["kind"] == "write":
+        now = {x for t in v.get("terms") or [] for x in t["tag"].split(", ")}
+    else:
+        now = _applied(spec["start"], _changes(v))
+    gone, may_go = set(spec.get("gone") or []), set(spec.get("may_go") or [])
+    asked = {x for group in spec["asked"] for x in group}
+    must = set(spec["open"]) - gone - may_go
+    lost = sorted(must - now)
+    spec["kept"] = round(1 - len(lost) / len(must), 2)
+    spec["lost"] = lost
+    spec["extra"] = sorted(now - set(spec["open"]) - asked - set(spec["start"]))
+    c = {
+        "asked": all(now & set(group) for group in spec["asked"]) and not now & gone,
+        "changed": now != set(spec["open"]),
+        "all kept": not lost,
+        "nearly all kept": spec["kept"] >= 0.9,
+    }
+    if spec.get("out"):
+        c["left out stays out"] = not now & set(spec["out"])
+    if rec["kind"] == "edit":
+        raw = _applied(spec["start"], _raw_edit(rec).get("changes") or [])
+        c["raw all kept"] = must <= raw
+    return c
+
+
 def grade(name: str, rec: dict) -> dict:
     """The case's checks: validated (the app's result) and, where it means
     something, raw (the model's own answer)."""
     v = (rec.get("result") or [{}])[0]
     if rec.get("error"):
         return {"error": False}
+    if "refine" in rec:
+        return _refined(rec, v)
     b = brief_of(rec)
     reply = (v.get("reply") or "").lower()
     add, rem = _added(v), _removed(v)

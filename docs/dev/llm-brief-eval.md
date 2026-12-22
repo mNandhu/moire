@@ -53,6 +53,29 @@ The original pose wording check remains for comparison. The supplemental check a
 - The full isolated Playwright suite passed all 144 tests on the earlier recovery snapshot. The final targeted suite passed all 14 tests, covering onboarding, both generation prerequisite tests, both brief tests, all seven feedback tests, and both tagging-ai tests. Those successful commands exited 0. An intermediate targeted run failed on a filmstrip URL assertion and a feedback connection reset. Both cases passed in the final targeted run.
 - The corrective retry and requested verification are complete. These three-rep scenarios verify the observed recoveries. The small sample and residual brief-steering misses leave the 95% M2 acceptance target unverified.
 
+## Refining outside a chat (R cases)
+
+Manual's prompt assistant sends a message over an open suggestion as a refinement of it. Run on 2026-12-22 on a small self-hosted model at temperature 0.2. A rep counts as all right when what was asked landed, everything else in the suggestion was kept and what the user had left out stayed out.
+
+At this temperature reps of one phrasing are near copies: one changed word moved a case from 6/6 to 0/10. So each edit case rotates five phrasings, and a rep is one of them.
+
+| Edit, 9 cases × 5 phrasings | All right | Repeat |
+|---|---|---|
+| No instruction | 6/45 | |
+| First instruction, after the request | 12/45 | 13/45 |
+| Current one, before the request | 37/45 | 35/45 |
+
+Other wordings of the current kind gave 32 to 38: no real difference from it. The wording was picked on these same cases and phrasings, so its exact count may flatter it. The first instruction's faults were an added tag written as a swap of an unrelated one in the draft, which then lost it, and left-out tags coming back. Still weak, asked / rest kept / left out stays out, of 5: R8 (drop one and add another) 2/4/5 and RD (a vague request) 5/2/5.
+
+| Write, 5 cases × 10 reps | All right |
+|---|---|
+| No instruction | 25/50 |
+| Current one | 30/50 |
+
+Over all cases that is no clear gain. R3, a change of weather, is the likely one (4 to 8 of 10). RE, a move to another place, still loses framing tags (0 and 2 of 10): no wording tried fixed it.
+
+Conversation has its own words for this (`CHAT`), which got 10/45 on the same edit cases. They are unchanged. Sending the open changes as data to edit, not as a line of history, is the likelier fix there.
+
 ## Earlier M1.1 evaluation
 
 ### Setup

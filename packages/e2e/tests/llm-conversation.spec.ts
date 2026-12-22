@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FAKE_LLM, connectFakeLlm, resetLlm } from "./helpers";
 
 // Generate's Conversation against the fake LLM server
@@ -142,6 +142,72 @@ test("Conversation: a message over an open proposal refines it, a question leave
   await expect(page.getByText("Softer light would help the face read better.")).toBeVisible({ timeout: 30_000 });
   await expect(apply).toHaveCount(0);
   await expect(page.getByText(/· not applied/)).toBeVisible();
+});
+
+test("Conversation: a message over the first draft, nothing applied yet, refines it", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/generate?mode=conversation");
+  const { message, send, apply, prompt } = conversation(page);
+  await message.fill("A smiling person in a garden");
+  await send.click();
+  await expect(apply).toBeEnabled({ timeout: 30_000 });
+  await message.fill("Make the light warmer");
+  const asked = page.waitForRequest(r => r.url().endsWith("/llm/write"));
+  await send.click();
+  const body = (await asked).postDataJSON();
+  expect(body.open_suggestion).toBe(true);
+  expect(body.conversation).toContain("still open (not applied)");
+  await expect(page.getByText(/· refined/)).toBeVisible({ timeout: 30_000 });
+  await apply.click();
+  await expect(prompt).toHaveValue(/garden.*smile/);
+});
+
+/** What in a settings group spills: a control or its text past its own
+ * cell, or two controls over each other. Cut-off names are meant. */
+function misfits(group: Locator) {
+  return group.evaluate((el) => {
+    const right = (e: Element) => {
+      const text = document.createRange();
+      text.selectNodeContents(e);
+      return Math.max(e.getBoundingClientRect().right, text.getBoundingClientRect().right);
+    };
+    const name = (e: Element) => e.getAttribute("aria-label") || e.textContent || e.tagName;
+    const seen = (what: string) => [...el.querySelectorAll(what)].filter(e => e.getBoundingClientRect().width > 2);
+    const controls = seen("button, input, label");
+    const found = seen("button, input, label, span").flatMap((e) => {
+      const grid = e.closest(".grid, .run-settings-grid");
+      const cell = grid && [...grid.children].find(c => c.contains(e));
+      const cut = e.closest(".truncate") || e.querySelector(".truncate");
+      const edge = cut ? e.getBoundingClientRect().right : right(e);
+      return cell && edge > cell.getBoundingClientRect().right + 1 ? [`${name(e)} past its cell`] : [];
+    });
+    controls.forEach((a, i) => controls.slice(i + 1).forEach((b) => {
+      if (a.contains(b) || b.contains(a)) return;
+      const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+      if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > 2 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 2)
+        found.push(`${name(a)} over ${name(b)}`);
+    }));
+    if (el.getBoundingClientRect().right > innerWidth) found.push("group past the window");
+    return found;
+  });
+}
+
+test("Generate's settings fit beside an open or folded sidebar on a small laptop", async ({ page }) => {
+  test.setTimeout(90_000);
+  for (const [mode, name] of [["manual", "Run settings"], ["conversation", "Quick settings"]]) {
+    for (const folded of [false, true]) {
+      await page.goto("/overview");
+      await page.evaluate(f => localStorage.setItem("sidebar:collapsed", f ? "1" : "0"), folded);
+      await page.goto(`/generate?mode=${mode}`);
+      const group = page.getByRole("group", { name, exact: true });
+      // The last cell to come, once the workflow is read.
+      await expect(group.getByText(/^(Per request|Batch size)$/)).toBeVisible();
+      for (const width of [1024, 1100, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect.poll(() => misfits(group), { message: `${mode} at ${width}, sidebar ${folded ? "folded" : "open"}` }).toEqual([]);
+      }
+    }
+  }
 });
 
 test("Conversation threads: new, renamed, switched with their own draft and locks, deleted", async ({ page }) => {

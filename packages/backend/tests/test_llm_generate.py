@@ -75,6 +75,46 @@ async def test_refining_a_written_prompt_asks_for_all_of_it_back(monkeypatch):
     # All of it turned down: refined from the conversation, no random setting.
     assert "a pier" in await said()
     assert "a pier" not in await said(open_suggestion=True)
+    # What it refines is kept: said only with the prompt it is about.
+    refined = await said(current="pier", open_suggestion=True)
+    assert refined.index(writer.REFINE_WRITTEN) < refined.index("Request: warmer")
+    assert writer.REFINE_WRITTEN not in await said(current="pier")
+    assert writer.REFINE_WRITTEN not in await said(open_suggestion=True)
+
+
+@pytest.mark.asyncio
+async def test_a_chat_refining_its_first_draft_gets_no_random_setting(monkeypatch):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(
+        client, "probe", AsyncMock(return_value={"vision": False, "model": "m"})
+    )
+    g = Mock()
+    g.boilerplate.return_value = False
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(writer, "checkpoint_note", AsyncMock(return_value=("", None)))
+    monkeypatch.setattr(writer, "sparks", Mock(return_value=["a pier"]))
+    monkeypatch.setattr(writer, "look_sparks", Mock(return_value=["ponytail"]))
+    answer = '{"reply": "Noted.", "title": "", "prompt": ""}'
+    run = AsyncMock(side_effect=lambda cfg, msgs, **kw: (msgs, answer, True))
+    monkeypatch.setattr(client, "run_tools", run)
+    monkeypatch.setattr(client, "chat_json", AsyncMock(return_value={}))
+
+    async def said(**kw) -> str:
+        await writer.write(
+            "warmer light",
+            chat=True,
+            use_taste=False,
+            conversation="User: a quiet scene\nAssistant's suggestion, still open: pond",
+            **kw,
+        )
+        return str(run.call_args.args[1])
+
+    first = await said()
+    assert "a pier" in first and "ponytail" in first
+    refined = await said(open_suggestion=True)
+    assert "a pier" not in refined and "ponytail" not in refined
+    # A chat's rules say how to refine already.
+    assert writer.REFINE_WRITTEN not in refined
 
 
 @pytest.mark.asyncio

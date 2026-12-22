@@ -340,7 +340,8 @@ type Target = {
 
 export type WriteRequest = Target & {
   text: string; reference_id?: string; current?: string; variants?: number; characters?: string[];
-  /** `current` is the last prompt written, not taken yet: this refines it. */
+  /** The last prompt written is not taken yet and this refines it: it is
+   * `current`, or in a chat what the conversation says of it. */
   open_suggestion?: boolean;
 };
 

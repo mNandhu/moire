@@ -734,8 +734,9 @@ async def write(
 ) -> dict[str, Any]:
     """A prompt written from ``text``. In a chat, the ``brief`` is sent and
     (``capture``) what the message adds to it read beside the drafts.
-    ``open_suggestion``: ``current`` is the last prompt written, not taken
-    yet, and ``text`` refines it."""
+    ``open_suggestion``: the last prompt written is not taken yet and ``text``
+    refines it. It is ``current``, or in a chat only in the ``conversation``;
+    either way nothing random is offered."""
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
@@ -795,6 +796,8 @@ async def write(
             visual if chat else await visual_context(reference_id, cap["vision"])
         )
     asked = [f"Request: {text}"]
+    if open_suggestion and current and not chat:
+        asked.insert(0, REFINE_WRITTEN)
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
         asked.append(gist)
@@ -1133,12 +1136,25 @@ COMPARE = (
     "wasn't meant goes in negative_add."
 )
 #: A refinement outside a chat (Generate's prompt assistant): what CHAT says of
-#: an open suggestion, for a request without it.
+#: an open suggestion, for a request without it. The notation is spelled out
+#: since a small model wrote an added tag as a swap of one in the prompt, which
+#: then lost that one.
 REFINE = (
     "Your last suggestion in the conversation above is still open (not applied), and "
-    "this request refines it. Return the whole suggestion as it now stands, since it "
-    "replaces the open one: its changes that still fit plus the new ones, changed or "
-    "dropped as asked. Changes the user turned down stay out unless they ask for them."
+    "the request below refines it. Return the whole suggestion as it now stands, since "
+    "it replaces the open one: go through its changes one by one, leave out each one the "
+    "request drops or replaces, repeat the others, then add the new ones. In it, +x means "
+    'before "", after x; −x means before x, after ""; x → y means before x, after y. '
+    'A new tag has before "" too. What the user turned down stays out, however well it '
+    "would fit, unless the request names it."
+)
+#: The same for a written prompt, sent back whole: RULES has a new setting or
+#: mood rethink the picture, which is not what refining one asks for.
+REFINE_WRITTEN = (
+    "The request below refines your last suggestion, not taken yet. A new setting or "
+    "mood is no reason to rethink it here: copy the current prompt, take out only the "
+    "tags the request replaces or contradicts, and add what it needs. What the user "
+    "turned down stays out, however well it would fit, unless the request names it."
 )
 #: The edit path has no tools: a library search is asked for in the answer,
 #: run, and its results given back for the next one.
@@ -2239,7 +2255,7 @@ async def edit(
     )
     asked = [f"Request: {text}"]
     if open_suggestion and not chat:
-        asked.append(REFINE)
+        asked.insert(0, REFINE)
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
         asked.append(gist)
