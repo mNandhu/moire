@@ -7,12 +7,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import json
 from unittest.mock import AsyncMock
 
 import pytest
 from PIL import Image
 
 from moire.core.config import settings
+from moire.services.library import storage_fs
 from moire.services.llm import client as llm, memory, pictures, writer
 
 KEY = "thread-key-0001"
@@ -287,3 +289,51 @@ async def test_one_the_model_cant_have_is_said_never_left_out(
     r = await client.post(f"/llm/{route}", json=body(route, png(), stream=True))
     assert r.status_code == 422 and "Add it again" in r.json()["detail"]
     assert seen == []
+
+
+GONE = "The attached image is no longer here. Remove it, or add it again."
+
+
+def library_body(route: str, image: str, **kw) -> dict:
+    got = body(route, b"", reference_id=image, **kw)
+    del got["picture"]
+    return got
+
+
+@pytest.mark.parametrize("route", ["write", "edit"])
+@pytest.mark.parametrize("stream", [False, True])
+async def test_a_library_image_added_by_hand_goes_or_is_said(
+    client, seed, seen, route, stream
+):
+    def row(image: str, **kw) -> None:
+        key = storage_fs.put_thumb("L1", image, png(fmt="WEBP"))
+        seed(image, thumb_key=key, **kw)
+
+    row("L1:here.png", rating="general", rating_manual=True)
+    row("L1:hidden.png", rating="explicit", rating_manual=True)
+    row("L1:rejected.png", quarantined=True)
+    seed("L1:new.png")
+
+    async def said(image: str, **kw) -> str | None:
+        r = await client.post(
+            f"/llm/{route}", json=library_body(route, image, stream=stream, **kw)
+        )
+        got = r.json() if not stream else json.loads(r.text.splitlines()[-1])
+        if "result" in got or "variants" in got:
+            return None
+        assert (got["status"] if stream else r.status_code) == 422
+        return got["error" if stream else "detail"]
+
+    assert await said("L1:here.png", attachment=True) is None
+    assert len(shown(seen[0])) == 1
+    seen.clear()
+    assert (await said("L1:new.png", attachment=True)).endswith("in a moment.")
+    await client.post("/sensitivity", json={"max_level": "general"})
+    for image in ("L1:hidden.png", "L1:rejected.png", "L1:deleted.png"):
+        assert await said(image, attachment=True) == GONE
+    await memory.put_settings({"pixels_local": False})
+    assert "provider is off" in await said("L1:here.png", attachment=True)
+    assert seen == []
+    # One the app attaches by itself is left out, as ever.
+    assert await said("L1:hidden.png") is None
+    assert seen and not any(shown(m) for m in seen)

@@ -148,6 +148,8 @@ test("Two tabs keep their own unsent messages, and a private recipe taken from o
   await say(a.page, "A smiling person in a garden");
   await apply(a.page);
   await expect(prompt(a.page)).toHaveValue(/garden.*smile/);
+  // Stored a moment after the last change: only then does a new tab open on it.
+  await a.page.waitForTimeout(1200);
   const tab = await a.context.newPage();
   const wire: string[] = [];
   tab.on("request", r => { if (r.url().includes("/llm/conversations")) wire.push(r.postData() ?? ""); });
@@ -174,6 +176,43 @@ test("Two tabs keep their own unsent messages, and a private recipe taken from o
   for (const { key } of await (await request.get(`${API}/llm/conversations`)).json() as { key: string }[]) {
     expect(await (await request.get(`${API}/llm/conversations/${key}`)).text()).not.toMatch(/hushhush/);
   }
+  await a.context.close();
+});
+
+test("A duplicated tab leaves the original its unsent message, and never shows the one it is sending", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await device(browser);
+  const box = (page: Page) => page.getByLabel("Message", { exact: true });
+  await say(a.page, "A smiling person in a garden");
+  await apply(a.page);
+  await box(a.page).fill("From the first");
+  await a.page.waitForTimeout(1200);
+  // Opened by a script: with a copy of the tab's session storage, as Duplicate gives.
+  const duplicate = async () => {
+    const [copy] = await Promise.all([a.context.waitForEvent("page"), a.page.evaluate(() => { window.open(location.href); })]);
+    await expect(history(copy).getByText("A smiling person in a garden")).toBeVisible();
+    return copy;
+  };
+  const copy = await duplicate();
+  await box(copy).fill("From the copy");
+  await copy.waitForTimeout(1200);
+  await Promise.all([a.page.reload(), copy.reload()]);
+  await expect(box(a.page)).toHaveValue("From the first");
+  await expect(box(copy)).toHaveValue("From the copy");
+  await copy.close();
+
+  let release = () => {};
+  const held = new Promise<void>(r => (release = r));
+  await a.page.route(/\/llm\/edit$/, async route => { await held; await route.continue().catch(() => {}); });
+  await say(a.page, "Make it outdoors");
+  await a.page.waitForTimeout(1200);
+  const second = await duplicate();
+  // Longer than the original has to answer.
+  await second.waitForTimeout(1500);
+  await expect(second.getByText("Interrupted", { exact: true })).toHaveCount(0);
+  await expect(second.getByText("Make it outdoors")).toHaveCount(0);
+  release();
+  await expect(a.page.getByRole("button", { name: "Apply changes" })).toBeEnabled({ timeout: 30_000 });
   await a.context.close();
 });
 

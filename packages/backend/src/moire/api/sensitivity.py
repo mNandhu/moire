@@ -125,9 +125,15 @@ async def get_tag_levels():
 
 @router.post("/tags")
 async def set_tag_level(body: TagLevelPatch):
-    """Set one tag's level for this library (by hand), or drop it."""
+    """Set one tag's level for this library (by hand), or drop it.
+    ``changed``: how many images it gave another level; ``max_level`` as the
+    filter has it."""
     try:
         changed = await tag_sensitivity.set_level(body.tag, body.level)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    return {"changed": changed, "counts": await _counts()}
+    return {
+        "changed": changed,
+        **sensitivity_filter.state(),
+        "counts": await _counts(),
+    }

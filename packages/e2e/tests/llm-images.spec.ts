@@ -102,6 +102,27 @@ test("A library image dropped in is the library's own", async ({ page, request }
   expect(conversationImageFiles()).toEqual([]);
 });
 
+test("A library image rejected since says so on Retry, and nothing is sent without it", async ({ page, request }) => {
+  const { _id } = await imageByPath(request, "weighted/weighted.png");
+  const reject = (quarantined: boolean) => request.post(`${API}/images/${encodeURIComponent(_id)}/quarantine`, { data: { quarantined } });
+  await giveImage(page, "drop", await drawnImage(page), { "text/uri-list": new URL(`/image/${encodeURIComponent(_id)}`, page.url()).href });
+  await expect(remove(page)).toBeVisible();
+  await message(page).fill("A smiling person in a garden");
+  await send(page).click();
+  await expect(page.getByRole("button", { name: "Apply changes" })).toBeEnabled({ timeout: 30_000 });
+  const before = (await fakeLlmImages(request)).length;
+  try {
+    expect((await reject(true)).ok()).toBeTruthy();
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByText("The attached image is no longer here. Remove it, or add it again.")).toBeVisible();
+    expect(await fakeLlmImages(request)).toHaveLength(before);
+    // What was answered stays.
+    await expect(page.getByRole("button", { name: "Apply changes" })).toBeEnabled();
+  } finally {
+    await reject(false);
+  }
+});
+
 test("A load clears the browser's copies that nothing uses, but no fresh one and none in use", async ({ page }) => {
   await giveImage(page, "paste", await drawnImage(page));
   await expect(remove(page)).toBeVisible();

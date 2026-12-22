@@ -11,8 +11,9 @@ import { copyPictures, dropPictures, sendPicture, sweepPictures, threadPictures 
 import { recipeKey } from "./threadParts";
 import { holdsPrivate, share, sharingOf } from "./threadShare";
 import {
-  dropOld, dropStored, noteTab, readAll, readStored, stillHere, storedAt, tabName, tabPictures, withStored, writeShown, writeStored, writtenElsewhere, type SaveProblem,
+  dropOld, dropStored, holdsMessage, readAll, readStored, storedAt, tabPictures, takeMessage, withStored, writeShown, writeStored, writtenElsewhere, type SaveProblem,
 } from "./threadStore";
+import { claimTab, noteTab, stillHere, whenAsked } from "./tabs";
 import { NOT_SYNCED, outgoing, reconcile, sent, takeDesk, worthSaving, type Change, type Outgoing, type Sync } from "./threadSync";
 import { deleteThreads, fetchChanges, isDeleted, pendingDeletes, pendingNames, setPendingName, writeParts, type Changes, type ThreadRow } from "./threadsApi";
 import { randomKey, taints } from "./trials";
@@ -119,12 +120,21 @@ export class ThreadSession {
   private dropped = new Set<string>();
   /** Names given to conversations only listed so far (`setPendingName`). */
   private names = pendingNames();
-  readonly tab = tabName();
+  readonly tab: string;
+  /** Not known yet whether the tab this one is, or is a copy of, is still
+   * here: what others left waits until then. */
+  private settling: boolean;
+  private running = false;
+  private unasked?: () => void;
 
   constructor(form: GenerateForm) {
     this.form = form;
+    const { tab, settling } = claimTab(browserStorage());
+    this.tab = tab;
+    this.settling = !!settling;
+    void settling?.then(this.settled);
     noteTab(browserStorage(), this.tab);
-    const { stored, old } = readAll(form, this.tab);
+    const { stored, old } = readAll(form, this.tab, !this.settling);
     const gone = pendingDeletes();
     const left = stored.filter(s => !gone.includes(s.thread.key!));
     this.entries = (left.length ? left : [{ thread: newThread(nextThreadId(stored.map(s => s.thread)), form), sync: NOT_SYNCED, written: new Map() }])
@@ -159,7 +169,9 @@ export class ThreadSession {
   }
 
   start() {
+    this.running = true;
     watchTab(this.tab);
+    this.unasked = whenAsked(this.rewrite);
     window.addEventListener("pageshow", this.back);
     window.addEventListener("pagehide", this.leave);
     window.addEventListener("storage", this.stored);
@@ -179,6 +191,8 @@ export class ThreadSession {
     this.schedule();
   }
   stop() {
+    this.running = false;
+    this.unasked?.();
     this.leave();
     window.removeEventListener("pageshow", this.back);
     window.removeEventListener("pagehide", this.leave);
@@ -192,10 +206,23 @@ export class ThreadSession {
   /** Saves now, here and there: the page may not come back. */
   leave = () => { this.save(); this.send(); };
   /** The page came back as it was: another tab may have taken it for gone. */
-  private back = (event: PageTransitionEvent) => {
-    if (!event.persisted) return;
-    for (const e of this.entries) if (e.thread.text || e.thread.staged || e.thread.sending) e.unsaved = true;
+  private back = (event: PageTransitionEvent) => { if (event.persisted) this.rewrite(); };
+  /** Stores this tab's messages again where another took them. */
+  private rewrite = () => {
+    for (const e of this.entries) if (holdsMessage(e.thread)) e.unsaved = true;
     this.schedule();
+  };
+  /** The tab whose name this one had is known to be here, or to have gone:
+   * what it, or one before it, left is this one's now. */
+  private settled = () => {
+    this.settling = false;
+    if (!this.running) return;
+    try {
+      const store = browserStorage();
+      if (store) for (const e of this.entries) if (!e.thread.stub && takeMessage(store, e, this.tab)) e.unsaved = true;
+    } catch { /* Storage unavailable: nothing was left there. */ }
+    this.schedule();
+    this.publish();
   };
   private touch = () => { this.touched = true; };
   private seen = () => {
@@ -450,7 +477,7 @@ export class ThreadSession {
   private fromStore(e: Entry): boolean {
     try {
       const store = browserStorage();
-      const got = store && readStored(store, e.thread.key!, this.tab);
+      const got = store && readStored(store, e.thread.key!, this.tab, !this.settling);
       if (!got) return false;
       Object.assign(e, got, { thread: { ...got.thread, id: e.thread.id }, unsent: true });
       return true;

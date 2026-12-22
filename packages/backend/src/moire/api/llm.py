@@ -176,6 +176,8 @@ async def put_settings(body: SettingsBody) -> dict:  # type: ignore[valid-type]
 
 
 def _fail(e: Exception) -> HTTPException:
+    if isinstance(e, client.CannotAttach):
+        return HTTPException(422, str(e))
     # Not set up is this app's state, not a bad answer from the LLM.
     return HTTPException(
         409 if isinstance(e, client.NotSetUp) else 502, f"LLM: {client.plain(e)}"[:400]
@@ -277,6 +279,9 @@ class WriteBody(BaseModel):
     private: bool = False
     ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
     reference_id: str | None = None
+    #: The user added ``reference_id`` to the message (a chat only): when it
+    #: can't be shown, that is said and nothing is sent.
+    attachment: bool = False
     #: An image of the user's own, prepared (base64): shown to the model
     #: with this request, never kept. In place of ``reference_id``.
     picture: str | None = Field(default=None, max_length=3_000_000, repr=False)
@@ -337,6 +342,7 @@ async def _write(body: WriteBody, picture: bytes | None) -> dict:
             else body.use_taste
         ),
         reference_id=body.reference_id,
+        attachment=body.attachment,
         picture=picture,
         characters=body.characters,
         checkpoint=await _target(body.checkpoint, body.workflow),
@@ -358,6 +364,9 @@ class EditBody(BaseModel):
     ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
     negative_tags: list[str] = Field(default_factory=list, max_length=1000)
     reference_id: str | None = None
+    #: The user added ``reference_id`` to the message (a chat only): when it
+    #: can't be shown, that is said and nothing is sent.
+    attachment: bool = False
     #: An image of the user's own, prepared (base64): shown to the model
     #: with this request, never kept. In place of ``reference_id``.
     picture: str | None = Field(default=None, max_length=3_000_000, repr=False)

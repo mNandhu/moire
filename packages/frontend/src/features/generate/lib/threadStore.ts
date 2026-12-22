@@ -10,16 +10,14 @@ import { hashOf, omit } from "./ids";
 import { pictureOf, readAttachment } from "./pictures";
 import { fromParts, kindOf, plain, readDesk, toParts, type Parts } from "./threadParts";
 import { NOT_SYNCED, sameDesk, type Sync } from "./threadSync";
-import { randomKey, validKey } from "./trials";
+import { stillHere, tabName, tabNote, TABS } from "./tabs";
+import { validKey } from "./trials";
 
 /** The one entry all conversations were in, before the server kept them. */
 export const OLD_KEY = "moire.generate.conversations.v1";
 const PREFIX = "moire.generate.conversation/";
 const SHOWN = "moire.generate.conversationShown";
-const TAB = "moire.generate.tab";
-const TABS = "moire.generate.conversationTab/";
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
+const DAY = 24 * 3_600_000;
 /** One not heard of this long went without a word (a crash): what it left
  * is anyone's. */
 const SILENT = DAY;
@@ -58,34 +56,6 @@ function ownParts(t: Thread, tab: string): Parts {
 }
 const tabOf = (part: string) => part.split(":")[1] ?? "";
 
-let pageTab: string | undefined;
-/** This tab, by a name that outlives a reload. */
-export function tabName(): string {
-  try {
-    const had = validKey(window.sessionStorage.getItem(TAB));
-    if (had) return had;
-    const made = randomKey();
-    window.sessionStorage.setItem(TAB, made);
-    return made;
-  } catch { /* Storage unavailable: named for as long as the page is. */ }
-  return pageTab ??= randomKey();
-}
-
-/** When a tab was last here, and whether it has gone since. */
-type TabNote = { at: number; left?: boolean };
-const tabNote = (store: Storage, tab: string) => parsed(store.getItem(TABS + tab)) as TabNote | null;
-/** Notes that `tab` is here, or has gone: what it left in the message box
- * goes to the next one opened. */
-export function noteTab(store: Storage | null, tab: string, left = false) {
-  try { store?.setItem(TABS + tab, JSON.stringify({ at: Date.now(), ...(left ? { left } : {}) } satisfies TabNote)); } catch { /* As one not heard of. */ }
-}
-/** Says now and then that `tab` is still here, unless it has gone. */
-export function stillHere(store: Storage | null, tab: string) {
-  try {
-    const note = store && tabNote(store, tab);
-    if (!note || (!note.left && Date.now() - note.at >= HOUR)) noteTab(store, tab);
-  } catch { /* As one not heard of. */ }
-}
 const hasGone = (store: Storage, tab: string) => {
   // Written before tabs had names.
   if (!tab) return true;
@@ -102,6 +72,20 @@ function forgetTabs(store: Storage) {
     if (isTabbed(part) && old.has(tabOf(part))) store.removeItem(k);
   }
   for (const tab of old) store.removeItem(TABS + tab);
+}
+
+/** What a tab has of its own in a thread. */
+export const holdsMessage = (t: Thread) => !!(t.text || t.staged || t.draftMemory || t.sending);
+/** Gives `s`, with none of its own, the message `tab` has or can take over
+ * in it. False when there is none. */
+export function takeMessage(store: Storage, s: Stored, tab: string): boolean {
+  if (holdsMessage(s.thread)) return false;
+  const got = readStored(store, s.thread.key!, tab);
+  if (!got || !holdsMessage(got.thread)) return false;
+  const { text, staged, draftMemory, sending, privateRecipe } = got.thread;
+  s.thread = { ...s.thread, text, staged, draftMemory, sending, ...(privateRecipe ? { privateRecipe } : {}) };
+  for (const [part, raw] of got.written) if (isTabbed(part)) s.written.set(part, raw);
+  return true;
 }
 
 /** Whether another tab has a message half written, or on its way, in `key`. */
@@ -154,11 +138,12 @@ function keysOf(store: Storage, key: string): string[] {
   return allKeys(store).filter(k => k === headKey(key) || k.startsWith(headKey(key) + "/"));
 }
 
-/** Thread `key` as `tab` has it in this browser, private turns and all. */
-export function readStored(store: Storage, key: string, tab: string): Stored | null {
+/** Thread `key` as `tab` has it in this browser, private turns and all;
+ * `adopting`, with the message a tab that has gone left in it. */
+export function readStored(store: Storage, key: string, tab: string, adopting = true): Stored | null {
   const head = parsed(store.getItem(headKey(key))) as Head | null;
   if (!head || typeof head !== "object" || typeof head.id !== "number") return null;
-  adopt(store, key, tab);
+  if (adopting) adopt(store, key, tab);
   const written = new Map<string, string>();
   const parts: Parts = {};
   for (const k of keysOf(store, key)) {
@@ -335,7 +320,7 @@ export function writeShown(store: Storage, key: string) {
 
 /** Every thread this browser has, the one last shown first, then the
  * latest, or a new one with `form`; `old`, the keys still in the old entry. */
-export function readAll(form: GenerateForm, tab = tabName()): { stored: Stored[]; old: Set<string> } {
+export function readAll(form: GenerateForm, tab = tabName(), adopting = true): { stored: Stored[]; old: Set<string> } {
   const stored: Stored[] = [];
   const old = new Set<string>();
   try {
@@ -343,7 +328,7 @@ export function readAll(form: GenerateForm, tab = tabName()): { stored: Stored[]
     if (store) {
       forgetTabs(store);
       for (const key of storedKeys(store)) {
-        try { const t = readStored(store, key, tab); if (t) stored.push(t); } catch { /* One that doesn't read is left alone. */ }
+        try { const t = readStored(store, key, tab, adopting); if (t) stored.push(t); } catch { /* One that doesn't read is left alone. */ }
       }
       const have = new Set(stored.map(s => s.thread.key));
       const before = readOld(store);

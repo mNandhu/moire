@@ -31,7 +31,7 @@ import { ConversationBatch } from "./ConversationBatch";
 import { ConversationProposal } from "./ConversationProposal";
 import { ConversationReview, VerdictsIn } from "./ConversationReview";
 import { PhoneConversationHeader } from "./PhoneConversationHeader";
-import { ConversationThreadPicker, ConversationThreads } from "./ConversationThreads";
+import { ConversationThreadPicker, ConversationThreads, LIST_HIDES, LIST_SHOWS, ROW } from "./ConversationThreads";
 import { ConversationComposer } from "./ConversationComposer";
 import { SentMessage } from "./ConversationAttachment";
 import { useAddImage } from "../hooks/useAddImage";
@@ -597,6 +597,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   }
 
   const recipeShown = phone ? phoneRecipe : showRecipe;
+  const beside = recipeShown ? "recipe" : "alone";
   const recipePanel = recipeShown && <ConversationRecipe
     number={active ? number(active) : 0} index={active ? shots.indexOf(active) : -1} {...recipe}
           count={shots.length} select={i => { const shot = shots[i]; if (shot) select(shot); }}
@@ -632,8 +633,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           setPhoneView(dx < 0 ? "recipe" : "chat");
         }
       }}>
+      <div className={cn("flex min-h-0 flex-1 flex-col", ROW)}>
       <div className="flex min-h-0 flex-1 flex-col gap-1 md:pt-3 md:flex-row">
-        {!folded && <ConversationThreads hide={() => setFolded(true)} threads={threads} busy={busy} open={switchTo} start={newConversation}
+        {!folded && <ConversationThreads beside={beside} hide={() => setFolded(true)} threads={threads} busy={busy} open={switchTo} start={newConversation}
           rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />}
         <section {...adding.drop} className={cn("relative mx-auto flex min-h-0 w-full min-w-0 flex-col px-3 pb-4", folded ? "max-w-3xl lg:max-w-[62rem]" : "max-w-3xl",
           phoneRecipe ? "shrink-0 pb-0" : "flex-1")}>
@@ -642,18 +644,18 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             tools={phoneTools} status={phoneStatus} threads={threads} busy={busy}
             open={switchTo} start={newConversation} rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
             : <div className="flex items-center gap-2 pb-2">
-            {folded && <Tooltip content="Show conversations" bubble className="hidden shrink-0 lg:inline-flex">
+            {folded && <Tooltip content="Show conversations" bubble className={cn("shrink-0", LIST_SHOWS[beside])}>
               <Button size="iconSm" variant="ghost" aria-label="Show conversations"
                 onClick={() => setFolded(false)}><PanelLeftOpen size={16} /></Button>
             </Tooltip>}
-            {threads.length > 1 && <ConversationThreadPicker threads={threads} busy={busy} open={switchTo} folded={folded} />}
+            {threads.length > 1 && <ConversationThreadPicker threads={threads} busy={busy} open={switchTo} folded={folded} beside={beside} />}
             <InlineRename className="min-w-0" textClassName="truncate font-semibold" label="conversation" value={threadLabel(thread)}
               onCommit={name => { if (name) update({ name }); }} />
-            <Tooltip content="New conversation" bubble className={cn("shrink-0", !folded && "lg:hidden")}>
+            <Tooltip content="New conversation" bubble className={cn("shrink-0", !folded && LIST_HIDES[beside])}>
               <Button aria-label="New conversation" size="iconSm" disabled={busy} onClick={newConversation}><Plus size={14} /></Button>
             </Tooltip>
-            {/* The list beside, on a wide screen, holds each one's menu. */}
-            <Tooltip content="Delete conversation" bubble className={cn("shrink-0", !folded && "lg:hidden")}>
+            {/* The list, where it is beside, holds each one's menu. */}
+            <Tooltip content="Delete conversation" bubble className={cn("shrink-0", !folded && LIST_HIDES[beside])}>
               <Button aria-label="Delete conversation" size="iconSm" variant="ghost" disabled={busy} onClick={() => void remove()}><Trash2 size={14} /></Button>
             </Tooltip>
             <Button className="ml-auto shrink-0" size="iconSm" variant="ghost" active={showRecipe} aria-expanded={showRecipe}
@@ -771,6 +773,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           </>}
         </section>
         {recipePanel}
+      </div>
       </div>
     </div>
   );

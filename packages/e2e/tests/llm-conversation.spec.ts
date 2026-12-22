@@ -446,6 +446,48 @@ test("Conversation list beside the chat folds away and comes back, remembered", 
   await expect(list.getByRole("button", { name: "Garden scene", exact: true })).toBeVisible();
 });
 
+test("Conversation list gives way to the chat beside an open sidebar and recipe, and comes back with room", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/generate?mode=conversation");
+  const { recipe } = conversation(page);
+  const list = page.getByRole("complementary", { name: "Conversation list" });
+  const chat = page.getByRole("region", { name: "Conversation history" });
+  const picker = page.getByRole("button", { name: "Conversations", exact: true });
+  const add = page.getByRole("button", { name: "New conversation", exact: true });
+  await writeFirst(page);
+  await add.click();
+  await expect(page.getByText("Describe the image you want to make.")).toBeVisible();
+  const room = async () => (await chat.boundingBox())!.width;
+  await expect(recipe).toBeVisible();
+  await expect(list).toBeHidden();
+  expect(await room()).toBeGreaterThanOrEqual(360);
+  // Switching, starting and deleting one are in the header instead.
+  await expect(page.getByRole("button", { name: "Delete conversation" })).toBeVisible();
+  await picker.click();
+  await page.getByRole("option", { name: "Garden scene" }).click();
+  await expect(page.getByText("A smiling person in a garden")).toBeVisible();
+
+  // With the recipe away there is room for it, and on a wider screen for both.
+  await page.getByRole("button", { name: "Hide recipe" }).click();
+  await expect(list).toBeVisible();
+  await expect(picker).toBeHidden();
+  expect(await room()).toBeGreaterThanOrEqual(360);
+  await page.getByRole("button", { name: "Show recipe" }).click();
+  await expect(list).toBeHidden();
+  for (const width of [1240, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(list).toBeVisible();
+    await expect(picker).toBeHidden();
+    expect(await room()).toBeGreaterThanOrEqual(360);
+  }
+  // Folded away by hand, nothing offers it where it has no room.
+  await list.getByRole("button", { name: "Hide conversations" }).click();
+  await expect(page.getByRole("button", { name: "Show conversations" })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.getByRole("button", { name: "Show conversations" })).toBeHidden();
+  await expect(add).toBeVisible();
+});
+
 test("Phone swipes between Chat and Recipe", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 720 });
   await page.goto("/generate?mode=conversation");

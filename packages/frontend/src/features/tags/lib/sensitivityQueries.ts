@@ -4,7 +4,7 @@
 import { notifyManager, useQuery, type Query, type QueryClient } from "@tanstack/react-query";
 import { api, apiJson, ApiError } from "@/lib/api";
 import type { Rating } from "@/lib/rating";
-import { isStricter, type FilterLevel, type SensitivityState, type TagLevels } from "./sensitivity";
+import { isStricter, mayHide, type FilterLevel, type SensitivityState, type TagLevels } from "./sensitivity";
 
 export const SENSITIVITY_KEY = ["sensitivity"] as const;
 const TAG_LEVELS_KEY = [...SENSITIVITY_KEY, "tags"] as const;
@@ -36,26 +36,31 @@ function holdsImages(data: unknown): boolean {
   return (Array.isArray(data) ? data : Object.values(data)).some(holdsImages);
 }
 
-/** Set the filter's maximum (null: off). Every cached list was read under the
- * old setting, so all of it refetches. Resolves once the setting is saved, not
- * when the refetches land: on a big library they take seconds, and the picker
- * waits on this. A fetch still running was asked under an earlier level, so it
- * is cancelled first rather than left to land as fresh. A stricter level drops
- * what holds images at once, since any of them may be one it hides; a looser
- * one hides nothing more, so the old rows stay until the new ones are in. */
-export async function setFilterLevel(qc: QueryClient, max: FilterLevel | null): Promise<void> {
-  const before = qc.getQueryData<SensitivityState>(SENSITIVITY_KEY);
-  const state = await apiJson<SensitivityState>("/api/v1/sensitivity", "POST", { max_level: max });
-  qc.setQueryData(SENSITIVITY_KEY, state);
+/** Every cached list was read under the old levels, so all of it refetches.
+ * Not waited for: on a big library that takes seconds, and the pickers wait on
+ * the save. A fetch still running was asked under the old levels, so it is
+ * cancelled first rather than left to land as fresh. `hides`: what holds
+ * images is dropped at once, since any of them may be hidden now; else the
+ * old rows stay until the new ones are in. */
+async function rereadLists(qc: QueryClient, hides: boolean): Promise<void> {
   const lists = { predicate: (q: Query) => q.queryKey[0] !== SENSITIVITY_KEY[0] };
   await Promise.all([qc.cancelQueries(lists), qc.cancelQueries({ queryKey: TAG_LEVELS_KEY })]);
-  if (max !== null && (!before || isStricter(max, before.max_level))) {
+  if (hides) {
     notifyManager.batch(() => {
       for (const q of qc.getQueryCache().findAll(lists)) if (holdsImages(q.state.data)) q.reset();
     });
   }
   void qc.invalidateQueries(lists);
   void qc.invalidateQueries({ queryKey: TAG_LEVELS_KEY });
+}
+
+/** Set the filter's maximum (null: off). Resolves once the setting is saved.
+ * A looser level hides nothing more. */
+export async function setFilterLevel(qc: QueryClient, max: FilterLevel | null): Promise<void> {
+  const before = qc.getQueryData<SensitivityState>(SENSITIVITY_KEY);
+  const state = await apiJson<SensitivityState>("/api/v1/sensitivity", "POST", { max_level: max });
+  qc.setQueryData(SENSITIVITY_KEY, state);
+  await rereadLists(qc, max !== null && (!before || isStricter(max, before.max_level)));
 }
 
 /** Turn the viewer's blur on prompt words above the level on or off. Image
@@ -67,10 +72,12 @@ export async function setPromptBlur(qc: QueryClient, on: boolean): Promise<void>
 }
 
 /** Set (or with null, drop) this library's level for a tag. Images change
- * level with it, so everything refetches. */
+ * level with it. Resolves once it is saved. */
 export async function setTagLevel(qc: QueryClient, tag: string, level: Rating | null): Promise<void> {
-  await apiJson("/api/v1/sensitivity/tags", "POST", { tag, level });
-  await qc.invalidateQueries();
+  const { changed, max_level: max } = await apiJson<{ changed: number; max_level: FilterLevel | null }>(
+    "/api/v1/sensitivity/tags", "POST", { tag, level });
+  await rereadLists(qc, changed > 0 && mayHide(level, max));
+  void qc.invalidateQueries({ queryKey: SENSITIVITY_KEY, exact: true });
 }
 
 /** An image route's answer for an image the filter hides. */

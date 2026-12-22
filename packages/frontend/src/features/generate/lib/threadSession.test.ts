@@ -5,7 +5,8 @@ import { branchesOf, foldUpdate, setVerdict } from "./brief";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import { keepPicture, readPicture } from "./pictures";
 import { ThreadSession } from "./threadSession";
-import { noteTab, OLD_KEY, readThreads, writeStored } from "./threadStore";
+import { noteTab } from "./tabs";
+import { OLD_KEY, readThreads, writeStored } from "./threadStore";
 import { NOT_SYNCED } from "./threadSync";
 
 /** Two devices and a server: each device its own browser store, run in

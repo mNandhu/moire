@@ -48,6 +48,12 @@ export const fromOption = (value: string): FilterLevel | null => (isFilterLevel(
 export const isStricter = (to: FilterLevel | null, from: FilterLevel | null): boolean =>
   to !== null && (from === null || FILTER_LEVELS.indexOf(to) < FILTER_LEVELS.indexOf(from));
 
+/** Whether a tag's new level (null: back to the shipped one, not known here)
+ * may hide images shown up to `max`. General may too: a prompt's words alone
+ * give an image no level once none of them is above it. */
+export const mayHide = (level: Rating | null, max: FilterLevel | null): boolean =>
+  max !== null && (level === null || level === "general" || RATINGS.indexOf(level) > RATINGS.indexOf(max));
+
 /** A short label for the setting. */
 export function filterLabel(max: FilterLevel | null): string {
   return FILTER_OPTIONS.find((o) => o.value === toOption(max))!.label;
