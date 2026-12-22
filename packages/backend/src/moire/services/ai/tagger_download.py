@@ -38,11 +38,13 @@ def model_target(settings: dict[str, Any]) -> tuple[str, str]:
 
 @dataclass(frozen=True)
 class RemoteFile:
-    """One file of a model download: its display name, URL and local path."""
+    """One file of a model download: its display name, URL and local path,
+    and its size where known, so the progress counts a big file that waits."""
 
     name: str
     url: str
     dst_path: str
+    size: int | None = None
 
 
 def hf_url(repo: str, path: str) -> str:
@@ -283,7 +285,7 @@ class ModelDownloadManager:
 
     async def _download_all(self, st: ModelDownloadState) -> None:
         files = [
-            DownloadFileState(name=f.name, url=f.url, dst_path=f.dst_path)
+            DownloadFileState(name=f.name, url=f.url, dst_path=f.dst_path, total=f.size)
             for f in self._spec(st)
         ]
         st.files = files
@@ -314,7 +316,6 @@ class ModelDownloadManager:
 
         f.status = "downloading"
         f.downloaded = 0
-        f.total = None
         f.error = None
         st.updated_at = time.time()
 
@@ -324,9 +325,9 @@ class ModelDownloadManager:
                     r.raise_for_status()
                     try:
                         cl = r.headers.get("Content-Length")
-                        f.total = int(cl) if cl else None
-                    except Exception:
-                        f.total = None
+                        f.total = int(cl) if cl else f.total
+                    except ValueError:
+                        pass  # the size expected, if any, stays
 
                     with open(tmp_path, "wb") as out:
                         async for chunk in r.aiter_bytes(chunk_size=1024 * 256):

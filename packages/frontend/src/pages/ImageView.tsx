@@ -425,6 +425,7 @@ export default function ImageView() {
       // (see main.tsx's RootRoutes) rather than replacing it, so it needs to
       // cover the sidebar and grid itself instead of relying on being the only
       // thing on the page.
+      data-insight-scope
       className="fixed inset-0 z-[100] overflow-hidden bg-canvas text-white flex"
     >
       {/* Image stage. Swipes count only here: one that starts in the details
@@ -528,6 +529,7 @@ export default function ImageView() {
           )}
           <img
             src={fileUrl ?? undefined}
+            data-insight-image={infoOpen && !pending ? id : undefined}
             alt="image"
             onLoad={() => setLoadedId(id ?? null)}
             // Absolutely positioned over the blurred thumb, which owns the
@@ -755,7 +757,7 @@ export default function ImageView() {
                       hasGen={!!data.gen?.source}
                       feedback={
                         feedbackTab.ready
-                          ? { panel: <FeedbackPanel key={data._id} imageId={data._id} />, open: feedbackTab.open, start: feedbackTab.start }
+                          ? { panel: <FeedbackPanel preview={!phone || sheet === "full"} key={data._id} imageId={data._id} />, open: feedbackTab.open, start: feedbackTab.start }
                           : undefined
                       }
                       tagCount={shownTagCount}

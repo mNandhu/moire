@@ -19,7 +19,7 @@ from fastapi import APIRouter
 from ..database import schema as t
 from ..database.db import async_conn
 from ..services import activity
-from ..services.ai import face_worker
+from ..services.ai import face_worker, outline_model
 from ..services.generate import estimate as generation_estimate
 from ..services.ai.jobs import get_ai_job_manager
 from ..services.ai.settings import get_ai_settings
@@ -68,7 +68,9 @@ async def background_activity():
         items.append({"key": "model-load", "kind": "model_load"})
 
     items.extend(job.activity_item() for job in get_ai_job_manager().active_jobs())
-    items.extend(face_worker.activity_items(resolved_model_target(settings)[1]))
+    cache_dir = resolved_model_target(settings)[1]
+    items.extend(face_worker.activity_items(cache_dir))
+    items.extend(outline_model.activity_items(cache_dir))
 
     manager = get_generation_manager()
     gen = manager.status()

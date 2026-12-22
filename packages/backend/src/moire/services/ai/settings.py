@@ -32,6 +32,9 @@ DEFAULT_AI_SETTINGS: dict[str, Any] = {
     # Crop character avatars to the face once the face model is downloaded
     # (services/ai/face_detect.py). On by default: it does nothing until then.
     "face_detect": True,
+    # Lift what an AI insight found off the picture once the outline model is
+    # downloaded (services/ai/outline_model.py). On by default, like faces.
+    "insight_outlines": True,
     # Tag images with AI as they arrive (after a scan, or a file the watcher
     # picks up), and the ones still untagged when it is switched on.
     "auto_tag": False,
@@ -80,6 +83,8 @@ def clean_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
         clean["prompt_positive_only"] = bool(clean["prompt_positive_only"])
     if "face_detect" in clean:
         clean["face_detect"] = bool(clean["face_detect"])
+    if "insight_outlines" in clean:
+        clean["insight_outlines"] = bool(clean["insight_outlines"])
     if "auto_tag" in clean:
         clean["auto_tag"] = bool(clean["auto_tag"])
 

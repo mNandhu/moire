@@ -110,6 +110,7 @@ export function ResultTile({ out, ratio, onChanged }: { out: Output; ratio: numb
       >
         {out.thumb_url && (
           <img
+            data-insight-image={out.image_id}
             src={out.thumb_url}
             alt=""
             loading="lazy"

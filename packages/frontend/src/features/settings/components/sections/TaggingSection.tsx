@@ -1,6 +1,7 @@
 import { Section } from "@/components/ui/Card";
 import { ModelSection } from "./ModelSection";
 import { FaceDetectionPart } from "./FaceDetectionSection";
+import { InsightOutlinesPart } from "./InsightOutlinesSection";
 import { AiControllerProvider } from "@/features/ai/hooks/useAiController";
 import { SaveBar } from "@/features/settings/components/SaveBar";
 import { Input, Field } from "@/components/ui/Input";
@@ -191,6 +192,7 @@ function TaggingForm() {
           </Section>
 
           <FaceDetectionPart />
+          <InsightOutlinesPart />
         </>
       ) : (
         <div className="text-sm text-faint">Loading settings…</div>

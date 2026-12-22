@@ -29,6 +29,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import time
 from typing import Any
 
@@ -44,7 +45,7 @@ from ..tags import sensitivity_filter
 from ..tags.image_tags import find_image
 from ..tags.kinds import is_prompt
 from ..tags.names import canonical_name
-from . import client
+from . import client, outlines
 from .strengths import UNJUDGED
 from .vocab import grounding, prompt_pieces
 
@@ -57,9 +58,20 @@ You get the image, its prompt, and the prompted tags an automatic tagger did NOT
 - unwanted: things in the image the prompt didn't ask for that hurt it: mistakes, clutter, the wrong character. Extras that look fine are not unwanted. Look at the corners and edges too: any text, letters or numbers the prompt didn't ask for (a signature, an artist's name, a watermark, a logo, a web address) is always unwanted, however small, and its fix puts signature, artist_name, watermark or text in the negative. Empty is fine.
 - fixes: prompt edits for the next image, as real Danbooru tags (underscored). Never invent tags. Only missed tags that matter to the subject (who, what they wear, what they do, where), or what hurts the image. Don't chase minor tags at the cost of what the image already does. Empty is fine.
 - summary: one or two plain sentences: what the picture shows and its style, then how far it follows the prompt. Describe it; leave out praise and quality words (high quality, beautiful).
-Notes under 15 words."""
+Notes under 15 words.
+For visible missed and unwanted details include boxes: tight [ymin,xmin,ymax,xmax] integer coordinates from 0 to 1000, origin top left. Separate distinct instances. Use empty arrays for absent, uncertain or whole-image traits like style, lighting, framing and counts."""
 
 _STR = {"type": "string", "maxLength": 140}
+_BOXES = {
+    "type": "array",
+    "items": {
+        "type": "array",
+        "items": {"type": "integer", "minimum": 0, "maximum": 1000},
+        "minItems": 4,
+        "maxItems": 4,
+    },
+    "maxItems": 4,
+}
 SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -71,10 +83,11 @@ SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["tag", "verdict", "note"],
+                "required": ["tag", "verdict", "note", "boxes"],
                 "properties": {
                     "tag": _STR,
                     "verdict": {"enum": ["tagger_missed", "partial", "absent"]},
+                    "boxes": _BOXES,
                     "note": _STR,
                 },
             },
@@ -85,8 +98,8 @@ SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["what", "note"],
-                "properties": {"what": _STR, "note": _STR},
+                "required": ["what", "note", "boxes"],
+                "properties": {"what": _STR, "boxes": _BOXES, "note": _STR},
             },
         },
         "fixes": {
@@ -108,8 +121,8 @@ SCHEMA: dict[str, Any] = {
     },
 }
 HINT = (
-    '{"missed": [{"tag": "...", "verdict": "tagger_missed|partial|absent", "note": "..."}], '
-    '"unwanted": [{"what": "...", "note": "..."}], '
+    '{"missed": [{"tag": "...", "verdict": "tagger_missed|partial|absent", "note": "...", "boxes": []}], '
+    '"unwanted": [{"what": "...", "note": "...", "boxes": []}], '
     '"fixes": [{"op": "add|remove|weight_up|weight_down", "tag": "...", "where": "positive|negative", "why": "..."}], '
     '"summary": "..."}'
 )
@@ -183,8 +196,11 @@ def shown(result: dict[str, Any]) -> dict[str, Any]:
         **result,
         "summary": result.get("summary") if ok(result.get("summary")) else "",
         "missed": [
-            m if ok(m.get("note")) else {**m, "note": ""}
+            m
+            if ok(m.get("note"))
+            else {**{k: v for k, v in m.items() if k != "regions"}, "note": ""}
             for m in result.get("missed") or []
+            if sensitivity_filter.allowed(m.get("tag", ""))
         ],
         "unwanted": [
             u
@@ -317,7 +333,29 @@ async def judge(
     )
 
 
-def _rows(v: Any, fields: dict[str, Any]) -> list[dict[str, str]]:
+def _regions(raw: Any) -> list[list[float]]:
+    """Gemma yxyx thousandths to oriented image [left, top, right, bottom] fractions."""
+    result = []
+    for box in raw if isinstance(raw, list) else []:
+        if (
+            not isinstance(box, list)
+            or len(box) != 4
+            or not all(
+                type(x) in (int, float) and (type(x) is int or math.isfinite(x))
+                for x in box
+            )
+        ):
+            continue
+        top, left, bottom, right = (min(1000, max(0, x)) / 1000 for x in box)
+        w, h = right - left, bottom - top
+        if w >= 0.01 and h >= 0.01 and w * h < 0.85:
+            result.append([left, top, right, bottom])
+            if len(result) == 4:
+                break
+    return result
+
+
+def _rows(v: Any, fields: dict[str, Any]) -> list[dict[str, Any]]:
     """The dicts in ``v`` with each field a string (or one of its allowed
     values); anything else dropped."""
     out = []
@@ -329,6 +367,9 @@ def _rows(v: Any, fields: dict[str, Any]) -> list[dict[str, str]]:
             isinstance(x, str) and (allowed is None or x in allowed)
             for x, allowed in zip(row.values(), fields.values())
         ):
+            if "note" in fields and row.get("verdict") != "absent":
+                if regions := _regions(item.get("boxes")):
+                    row["regions"] = regions
             out.append(row)
     return out
 
@@ -380,7 +421,7 @@ def shaped(out: dict[str, Any], missed: list[str]) -> dict[str, Any]:
     verdict = SCHEMA["properties"]["missed"]["items"]["properties"]["verdict"]["enum"]
     fix = SCHEMA["properties"]["fixes"]["items"]["properties"]
     summary = out.get("summary")
-    verdicts: dict[str, dict[str, str]] = {}
+    verdicts: dict[str, dict[str, Any]] = {}
     for m in _rows(out.get("missed"), {"tag": None, "verdict": verdict, "note": None}):
         # The model may write a tag spaced (``blue eyes``): read it as stored.
         tag = canonical_name(m["tag"])
@@ -489,4 +530,5 @@ async def _run(image_id: str) -> dict[str, Any] | None:
         "matched": matched,
     }
     await _save(result)
+    outlines.make_soon(result)
     return shown(result)

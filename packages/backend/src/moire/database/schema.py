@@ -253,6 +253,24 @@ image_faces = sa.Table(
     sa.Column("mtime", sa.Float),
 )
 
+# The outlines of what an AI check found (services/llm/outlines.py): a list of
+# {box, bounds, mask}, one per region, the mask a small PNG or null when the
+# model found no clean outline. ``at`` is the check's, so a new check's
+# regions are traced afresh.
+image_outlines = sa.Table(
+    "image_outlines",
+    metadata,
+    sa.Column(
+        "image_id",
+        _BINARY,
+        sa.ForeignKey("images._id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("at", sa.Float, nullable=False),
+    sa.Column("model", sa.Text, nullable=False),
+    sa.Column("outlines", sa.JSON, nullable=False),
+)
+
 # Derived from images.gen.loras: one row per lora an image used, for the LoRA
 # feed filter and its counts. Rebuilt with the gen subdoc on reprojection.
 image_loras = sa.Table(

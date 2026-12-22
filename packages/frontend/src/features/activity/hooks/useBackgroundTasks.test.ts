@@ -47,4 +47,11 @@ describe("useRefreshOnFinish", () => {
     await vi.advanceTimersByTimeAsync(14000);
     expect(tags()).toBe(3);
   });
+
+  it("draws open insights again once the outline model has landed", async () => {
+    const keys = setup({ items: [], ended: { scan: 2, outline_download: 1 } });
+    await waitFor(() => expect(keys()).toContain(JSON.stringify(["llm", "outlines"])));
+    expect(keys()).toContain(JSON.stringify(["ai", "outlines"]));
+    expect(keys()).not.toContain(JSON.stringify(["images"]));
+  });
 });

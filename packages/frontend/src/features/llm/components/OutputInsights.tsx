@@ -1,4 +1,5 @@
-import { useContext, useState } from "react";
+import { Locations } from "./Locations";
+import { Fragment, useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchImage, imageDocKey } from "@/features/images/lib/imageApi";
 import type { RemixFix } from "@/features/generate/lib/generateForm";
@@ -51,7 +52,7 @@ function Insights({ id, auto }: { id: string; auto: boolean }) {
     </div>
   );
   const counts = feedbackCounts(fb);
-  const { absent, partial } = verdicts(fb);
+  const { absent, partial, found } = verdicts(fb);
   return (
     <div className="min-w-0 basis-full space-y-2 rounded-lg border border-line bg-raised/30 p-3">
       <div className="flex items-center gap-1.5 font-medium text-brand-200"><Sparkles size={13} /> Insights
@@ -59,16 +60,18 @@ function Insights({ id, auto }: { id: string; auto: boolean }) {
           <Button size="sm" variant="ghost" onClick={run.start}>Check now</Button></span>}
       </div>
       <p className="leading-relaxed text-neutral-100">{fb.summary}</p>
-      <div className="flex flex-wrap gap-x-3">
-        <span className="text-emerald-300">{counts.tagger + counts.llm} matched</span>
-        {fb.fixes.filter((f) => f.where === "positive" && f.op === "remove").map((f) => (
-          <span key={f.tag} className="text-red-300">Suggested removal · {formatTag(f.tag)}</span>
-        ))}
-        {[...absent, ...partial].map((m) => (
-          <span key={m.tag} className="text-amber-300">{m.verdict === "absent" ? "Missing" : "Partial"} · {formatTag(m.tag)}</span>
-        ))}
-        {fb.unwanted.map((u, i) => <span key={i}>Unexpected · {u.what}</span>)}
-      </div>
+      <Locations key={fb.at} fb={fb}>{(chip) => (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="text-emerald-300">{counts.tagger + counts.llm} matched</span>
+          {fb.fixes.filter((f) => f.where === "positive" && f.op === "remove").map((f) => (
+            <span key={f.tag} className="text-red-300">Suggested removal · {formatTag(f.tag)}</span>
+          ))}
+          {absent.map((m) => <span key={m.tag} className="text-amber-300">Missing · {formatTag(m.tag)}</span>)}
+          {partial.map((m) => <span key={m.tag} className="text-sky-300">Partial · {chip(m.regions) ?? formatTag(m.tag)}</span>)}
+          {fb.unwanted.map((u, i) => <span key={i} className="text-rose-300">Unexpected · {chip(u.regions) ?? u.what}</span>)}
+          {found.map((m) => <Fragment key={m.tag}>{chip(m.regions)}</Fragment>)}
+        </div>
+      )}</Locations>
       {fb.fixes.length > 0 && <Corrections key={fb.at} feedback={fb} />}
       <details><summary className="cursor-pointer">Show details</summary>
         <div className="pt-3"><Results fb={fb} inline /></div>

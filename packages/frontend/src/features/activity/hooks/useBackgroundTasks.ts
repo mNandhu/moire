@@ -13,7 +13,8 @@ import {
 import { AI_COVERAGE_KEY } from "@/features/images/lib/queries";
 import { LIBRARIES_KEY, LIBRARY_SHOWN_KEY } from "@/features/library/lib/libraries";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
-import { AI_STATUS_KEY, cancelJobMessage, postAiJobCancel } from "@/features/ai/lib/ai";
+import { AI_STATUS_KEY, OUTLINE_MODEL_KEY, cancelJobMessage, postAiJobCancel } from "@/features/ai/lib/ai";
+import { INSIGHT_OUTLINES_KEY } from "@/features/llm/lib/outlines";
 import { SENSITIVITY_KEY, useSensitivity } from "@/features/tags/lib/sensitivityQueries";
 import { useLibraries } from "@/features/library/lib/libraries";
 import { useLocalPref } from "@/hooks/useLocalPref";
@@ -128,6 +129,11 @@ export function useRefreshOnFinish() {
       void qc.invalidateQueries({ queryKey: IMAGE_DOC_PREFIX });
       invalidateFeeds(qc);
       void qc.invalidateQueries({ queryKey: TAG_SAMPLES_KEY });
+    }
+    if (ended.has("outline_download")) {
+      // An insight open now swaps its soft window for the real outline.
+      void qc.invalidateQueries({ queryKey: OUTLINE_MODEL_KEY });
+      void qc.invalidateQueries({ queryKey: INSIGHT_OUTLINES_KEY });
     }
     // Library work's and a reprojection's tag refresh is in invalidateFeeds above.
     if (["ai_job", "faces", "face_download"].some((k) => ended.has(k))) {

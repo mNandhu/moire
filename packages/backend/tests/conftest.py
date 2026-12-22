@@ -109,6 +109,18 @@ def plain_writer(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def no_outline_model(monkeypatch):
+    """The outline model not downloaded: the real one may be cached on this
+    machine, and every check would then trace its findings with it."""
+    from moire.services.ai import outline_model
+
+    outline_model.reset_for_tests()
+    monkeypatch.setattr(outline_model, "downloaded", lambda cache_dir: False)
+    yield
+    outline_model.reset_for_tests()
+
+
 @pytest_asyncio.fixture
 async def temp_db(tmp_path: Path):
     """Point the engines at a fresh temp-file DB holding the schema.

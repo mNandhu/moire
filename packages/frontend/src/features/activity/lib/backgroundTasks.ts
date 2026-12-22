@@ -17,6 +17,7 @@ type TaskKind =
   | "ai_job"
   | "face_download"
   | "faces"
+  | "outline_download"
   | "generate";
 
 export type BackgroundTask = {
@@ -108,6 +109,8 @@ export function describeTask(
       return { title: "AI tagging", detail: withEta(count(t, "images"), t.eta_s), pct };
     case "face_download":
       return { title: "Downloading the face model", detail: count(t, ""), pct };
+    case "outline_download":
+      return { title: "Downloading the outline model", detail: count(t, ""), pct };
     case "faces":
       return { title: "Centering avatars on faces", detail: count(t, "images"), pct };
     case "generate":

@@ -8,7 +8,12 @@ from PIL import Image
 from pydantic import BaseModel, Field, create_model
 
 
-from ..services.ai import coverage as ai_coverage_service, face_detect, fetch_image
+from ..services.ai import (
+    coverage as ai_coverage_service,
+    face_detect,
+    fetch_image,
+    outline_model,
+)
 from ..services.characters import attire
 from ..services.tags import image_tags
 from ..services.ai.settings import (
@@ -162,6 +167,25 @@ async def faces_download():
 async def faces_download_cancel():
     ok = await face_detect.cancel_download()
     return {"ok": ok, **(await face_detect.status())}
+
+
+@router.get("/outlines")
+async def outlines_status():
+    """The outline model (AI insights): switched on, downloaded, and the
+    download's progress."""
+    return await outline_model.status()
+
+
+@router.post("/outlines/download")
+async def outlines_download():
+    await outline_model.start_download()
+    return await outline_model.status()
+
+
+@router.post("/outlines/download-cancel")
+async def outlines_download_cancel():
+    ok = await outline_model.cancel_download()
+    return {"ok": ok, **(await outline_model.status())}
 
 
 @router.post("/model/unload")

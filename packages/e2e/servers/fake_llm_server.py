@@ -123,6 +123,7 @@ def _feedback(text: str) -> dict:
         {
             "tag": t,
             "verdict": "tagger_missed" if i == 0 else "absent",
+            "boxes": [[220, 135, 560, 480]] if i == 0 else [],
             "note": "Seen in the picture" if i == 0 else "Not drawn",
         }
         for i, t in enumerate(missed)

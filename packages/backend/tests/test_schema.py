@@ -18,6 +18,7 @@ def test_expected_tables_exist():
         "characters",
         "character_folds",
         "image_faces",
+        "image_outlines",
         "tag_rules",
         "tag_levels",
         "image_loras",
