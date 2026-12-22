@@ -86,10 +86,13 @@ export const ThumbnailTile = React.memo(function ThumbnailTile({
   );
 
   // Cross-fades the peeked members over the representative.
-  const { layers: scrubLayers, front: scrubFront } = useCrossfade(scrub.member?.thumb_url ?? null);
+  const { layers: scrubLayers, front: scrubFront, on, onLoad } = useCrossfade(scrub.member);
 
-  // The state shown is the image's on screen, the one the triage keys act on.
-  const shown = scrub.member ?? item;
+  // The state shown is the image's on screen, the one the triage keys act on:
+  // not the next member's while its thumbnail still loads or fades in. Read
+  // off the members, which take a score as it is given.
+  const place = on ? (scrub.frames?.findIndex((f) => f._id === on._id) ?? -1) : 0;
+  const shown = (on && (scrub.frames?.[place] ?? on)) ?? item;
   const score = shown.score ?? 0;
   const hasScore = score > 0;
   const quarantined = !!shown.quarantined;
@@ -141,6 +144,7 @@ export const ThumbnailTile = React.memo(function ThumbnailTile({
           <img
             key={i}
             src={layerSrc}
+            onLoad={() => onLoad(i as 0 | 1, layerSrc)}
             alt=""
             aria-hidden="true"
             className={cn(
@@ -186,11 +190,11 @@ export const ThumbnailTile = React.memo(function ThumbnailTile({
           aria-label={`${groupCount} variations in this batch`}
         >
           <Layers size={11} />{" "}
-          {/* Denominator is the batch size, not scrub.total; the peek only
+          {/* Denominator is the batch size, not the frames'; the peek only
               shows the first MAX_FRAMES, so showing its length turned a
               40-image batch into "3/12" the moment you hovered it. */}
-          {scrub.total > 1 && scrubbing
-            ? `${scrub.position + 1}/${groupCount}`
+          {scrub.frames && scrubbing && place >= 0
+            ? `${place + 1}/${groupCount}`
             : groupCount}
         </span>
       )}

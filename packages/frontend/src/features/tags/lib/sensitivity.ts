@@ -44,6 +44,10 @@ function isFilterLevel(s: string): s is FilterLevel {
 export const toOption = (max: FilterLevel | null): string => max ?? OFF;
 export const fromOption = (value: string): FilterLevel | null => (isFilterLevel(value) ? value : null);
 
+/** Whether `to` hides images `from` shows; off (null) hides none. */
+export const isStricter = (to: FilterLevel | null, from: FilterLevel | null): boolean =>
+  to !== null && (from === null || FILTER_LEVELS.indexOf(to) < FILTER_LEVELS.indexOf(from));
+
 /** A short label for the setting. */
 export function filterLabel(max: FilterLevel | null): string {
   return FILTER_OPTIONS.find((o) => o.value === toOption(max))!.label;

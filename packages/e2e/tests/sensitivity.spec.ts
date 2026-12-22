@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { API, imageByPath, viewerUrl } from "./helpers";
+import { API, imageByPath, viewerUrl, viewOpened } from "./helpers";
 
 // The filter is one setting for the whole server: every test here puts it
 // back, so the specs after this one see every image.
@@ -89,6 +89,7 @@ test("the shield opens again straight after a change, while the lists still refe
   await page.goto("/");
   const shield = page.getByRole("button", { name: "Sensitivity filter" });
   await expect(shield).toBeVisible();
+  await expect(page.locator("[data-tile-id]").first()).toBeVisible();
   // A big library's refetch takes seconds: hold the feed's back until the end.
   let release = () => {};
   const held = new Promise<void>((r) => (release = r));
@@ -103,7 +104,9 @@ test("the shield opens again straight after a change, while the lists still refe
     let save = saved();
     await page.getByRole("option", { name: /^Up to questionable/ }).click();
     expect((await save).ok()).toBeTruthy();
-    // Saved, and the feed still held: the shield takes a second change.
+    // Saved, and the feed still held: nothing from above the level stays on
+    // screen meanwhile, and the shield takes a second change.
+    await expect(page.locator("[data-tile-id]")).toHaveCount(0);
     await expect(shield).toBeEnabled({ timeout: 2000 });
     await shield.click();
     save = saved();
@@ -187,7 +190,7 @@ test("the negative prompt starts folded, and a word above the level shows blurre
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Sensitivity filter" }).click();
     await page.getByRole("option", { name: /^General only/ }).click();
-    // Hold the fresh document back so the cached one is what's on screen.
+    // Hold the fresh document back: only a cached one could be on screen.
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
     const isDoc = (url: URL) => decodeURIComponent(url.pathname) === `${API}/images/${_id}`;
@@ -196,10 +199,11 @@ test("the negative prompt starts folded, and a word above the level shows blurre
       await route.continue();
     });
     await tile.click();
+    await viewOpened(page);
+    await expect(page.getByText("lowres")).toHaveCount(0);
+    release();
     await page.getByRole("tab", { name: /^Generation/ }).click();
     await expect(negative).toHaveAttribute("aria-expanded", "true");
-    await expect(panel).not.toContainText("lowres");
-    release();
     const blurred = panel.getByRole("button", { name: "Show a word the sensitivity filter hides" });
     await expect(blurred).toHaveCount(1);
     // Not in the page at all until revealed: Find or a selection can't read it.

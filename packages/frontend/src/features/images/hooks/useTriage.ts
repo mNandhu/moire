@@ -127,11 +127,12 @@ export function useTriage({
   const triageTarget = useCallback((): Target | undefined => {
     const over = hovered();
     if (over || focusedIndex < 0) return over;
+    const el = getScrollContainer()?.querySelector(`[data-tile-index="${focusedIndex}"]`);
+    // On the grid, the tile says what it shows (nothing to act on while that
+    // is an image just taken out); scrolled out of it, it shows its own.
+    if (el) return targetOf(el);
     const tile = items[focusedIndex];
-    return (
-      targetOf(getScrollContainer()?.querySelector(`[data-tile-index="${focusedIndex}"]`)) ??
-      (tile && { tile, image: tile })
-    );
+    return tile && { tile, image: tile };
   }, [hovered, targetOf, getScrollContainer, items, focusedIndex]);
 
   // Images whose quarantine write is in flight: a second X before the feed

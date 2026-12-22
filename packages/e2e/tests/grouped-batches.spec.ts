@@ -71,7 +71,7 @@ test("a batch's tile opens in the whole grouped list, which the arrows walk past
   const batchRow = page.getByRole("navigation", { name: "Batch filmstrip" });
   await expect(batchRow.getByRole("button")).toHaveCount(2);
   await page.keyboard.press("ArrowDown");
-  await expect.poll(() => new URL(page.url()).searchParams.get("gen_batch")).toBe(String(older.id));
+  await expect.poll(() => new URL(page.url()).searchParams.get("group_id")).toBe(`batch:${older.id}`);
   await inBatchRow(page);
   await expect(page.getByRole("button", { name: "Next", exact: true })).toBeEnabled();
   await page.keyboard.press("ArrowRight");
@@ -171,11 +171,21 @@ test("pointing at a batch's tile, 0-5 and X act on the one image it shows", asyn
     await expect.poll(async () => (await Promise.all(rest.map(quarantined))).filter(Boolean).length).toBe(1);
     expect(await quarantined(cover)).toBe(false);
 
-    // Down to its last image, then gone: the next batch is first.
+    // Down to its last image, then gone: the next batch is first. The keys
+    // wait for the next image to be the one on screen.
+    const nextShown = () =>
+      expect
+        .poll(async () => {
+          const id = (await tile.getAttribute("data-shown-id"))!;
+          return newer.images.includes(id) && !(await quarantined(id));
+        }, { intervals: [50] })
+        .toBe(true);
+    await nextShown();
     await page.keyboard.press("x");
     await expect(tile.getByRole("img", { name: /variations in this batch/ })).toHaveCount(0);
     await expect(tile).toHaveAttribute("data-tile-id", new RegExp(newer.images.map(fileName).join("|")));
     await expect.poll(async () => (await Promise.all(newer.images.map(quarantined))).filter(Boolean).length).toBe(2);
+    await nextShown();
     await page.keyboard.press("x");
     await expect.poll(() => idOf(page, 0).then((id) => older.images.includes(id!))).toBe(true);
     await expect.poll(async () => (await Promise.all(newer.images.map(quarantined))).filter(Boolean).length).toBe(3);
@@ -187,6 +197,33 @@ test("pointing at a batch's tile, 0-5 and X act on the one image it shows", asyn
       await request.post(`${API}/images/${encodeURIComponent(id)}/quarantine`, { data: { quarantined: false } });
       await request.post(`${API}/images/${encodeURIComponent(id)}/score`, { data: { score: 0 } });
     }
+  }
+});
+
+test("a batch's cover quarantined leaves its tile in place, and the next visit has the server's order", async ({ page, request }) => {
+  await openGrouped(page);
+  const cover = (await idOf(page, 0))!;
+  const quarantine = (id: string, on: boolean) =>
+    request.post(`${API}/images/${encodeURIComponent(id)}/quarantine`, { data: { quarantined: on } });
+  try {
+    await page.locator('[data-tile-index="0"]').hover();
+    await page.keyboard.press("x");
+    await expect(page.locator('[data-tile-index="0"]').getByRole("img", { name: "2 variations in this batch" })).toBeVisible();
+    const next = (await idOf(page, 0))!;
+    expect(newer.images.filter((i) => i !== cover)).toContain(next);
+    // Off to another page and back: read again, though it was read just now.
+    await page.getByRole("link", { name: "Discover" }).click();
+    await expect(page).toHaveURL(/\/discover/);
+    const read = page.waitForResponse((r) => new URL(r.url()).pathname === `${API}/images/groups`);
+    await page.goBack();
+    await read;
+    await expect(page.locator(`[data-tile-id="${next}"]`)).toHaveCount(1);
+    // Taken back, the cover is the batch's again, in its place.
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(page.locator('[data-tile-index="0"]').getByRole("img", { name: "3 variations in this batch" })).toBeVisible();
+    expect(await idOf(page, 0)).toBe(cover);
+  } finally {
+    await quarantine(cover, false);
   }
 });
 

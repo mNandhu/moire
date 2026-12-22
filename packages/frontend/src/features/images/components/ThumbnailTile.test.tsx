@@ -75,6 +75,40 @@ describe("ThumbnailTile triage state", () => {
   });
 });
 
+describe("ThumbnailTile peeking at its batch", () => {
+  const members = ["a", "b", "c"].map((id) => doc({ _id: id, thumb_url: `/t/${id}`, score: id === "a" ? 1 : 2 }));
+  const layer = (id: string) => document.querySelector(`img[aria-hidden][src="/t/${id}"]`);
+  const at = () => document.querySelector("[data-tile-id]")!.getAttribute("data-shown-id");
+
+  /** Hovered until the tile starts on b, whose thumbnail hasn't loaded. */
+  async function steppingToB() {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(members), { status: 200 })));
+    const utils = renderTile({ ...members[0], group_id: "g", group_count: 3 });
+    fireEvent.mouseEnter(document.querySelector("[data-tile-id]")!);
+    await waitFor(() => expect(layer("a")).not.toBeNull(), { timeout: 2000 });
+    fireEvent.load(layer("a")!);
+    await waitFor(() => expect(layer("b")).not.toBeNull(), { timeout: 3000 });
+    return utils;
+  }
+
+  it("is still the image on screen while the next one loads and fades in", async () => {
+    await steppingToB();
+    await new Promise((r) => setTimeout(r, 400));
+    // The keys act on `data-shown-id`; the score and the place say the same.
+    expect(at()).toBe("a");
+    expect(layer("b")!.className).toContain("opacity-0");
+    expect(screen.getByLabelText("Score 1 of 5")).toBeInTheDocument();
+    expect(screen.getByLabelText("3 variations in this batch")).toHaveTextContent("1/3");
+
+    fireEvent.load(layer("b")!);
+    await waitFor(() => expect(layer("b")!.className).toContain("opacity-100"));
+    expect(at()).toBe("a");
+    await waitFor(() => expect(at()).toBe("b"));
+    expect(screen.getByLabelText("Score 2 of 5")).toBeInTheDocument();
+    expect(screen.getByLabelText("3 variations in this batch")).toHaveTextContent("2/3");
+  }, 10_000);
+});
+
 /** The thumbnail itself: the first button in the tile, before the checkbox. */
 const pictureButton = () => screen.getAllByRole("button")[0];
 

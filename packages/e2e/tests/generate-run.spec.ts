@@ -148,11 +148,11 @@ test("a second Queue press of the same prompt is its own batch", async ({ page, 
   await expect(feedRow.getByRole("button", { name: fileName(a), exact: true })).toBeVisible();
   await expect(feedRow.getByRole("button", { name: fileName(b), exact: true })).toHaveCount(0);
   await page.keyboard.press("ArrowDown");
-  await expect.poll(() => new URL(page.url()).searchParams.get("gen_batch")).toBe(String(first));
+  await expect.poll(() => new URL(page.url()).searchParams.get("group_id")).toBe(`batch:${first}`);
   await inBatchRow(page);
   await expect(batchRow.getByRole("button", { name: fileName(a), exact: true })).toHaveAttribute("aria-current", "true");
   await page.keyboard.press("ArrowUp");
-  await expect.poll(() => new URL(page.url()).searchParams.get("gen_batch")).toBeNull();
+  await expect.poll(() => new URL(page.url()).searchParams.get("group_id")).toBeNull();
   expect(decodeURIComponent(new URL(page.url()).pathname)).toBe(`/image/${a}`);
 
   // Settings, Appearance can put the batch in the feed row instead: no row
@@ -170,7 +170,7 @@ test("a second Queue press of the same prompt is its own batch", async ({ page, 
   await page.getByText("Own row", { exact: true }).click();
 
   // The second is alone in its batch: no strip, though the prompt is the same.
-  const read = page.waitForResponse((r) => new URL(r.url()).searchParams.get("gen_batch") === String(second));
+  const read = page.waitForResponse((r) => new URL(r.url()).searchParams.get("group_id") === `batch:${second}`);
   await page.goto(viewerUrl(c));
   await page.getByRole("tab", { name: /^Generation/ }).click();
   await read;

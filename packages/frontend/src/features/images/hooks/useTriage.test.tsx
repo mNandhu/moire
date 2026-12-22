@@ -68,6 +68,9 @@ afterEach(() => {
 
 const opened = vi.fn();
 
+/** The peek's thumbnails load (jsdom loads none). */
+const loadPeek = () => document.querySelectorAll("img[aria-hidden]").forEach((img) => fireEvent.load(img));
+
 /** The gallery's grid, down to its tiles and its keys. */
 function Grid({ filters }: { filters: Filters }) {
   const feed = useImageFeed(filters, undefined, !filters.group);
@@ -160,16 +163,26 @@ describe("triage keys on a batch's tile", () => {
     const { point, tiles, shown } = await show(GROUPED);
     point(0);
     // Hover intent, then a frame: past the tile's own image, on to b.
-    await waitFor(() => expect(shown()[0]).toBe("b"), { timeout: 4000 });
+    await waitFor(() => {
+      loadPeek();
+      expect(shown()[0]).toBe("b");
+    }, { timeout: 4000 });
     await press("5");
     expect(writes).toEqual(['score b {"score":5}']);
     expect(shown()[0]).toBe("b");
     expect(tiles()[0].querySelector('[aria-label="Score 5 of 5"]')).not.toBeNull();
     await press("x");
     expect(writes[writes.length - 1]).toBe('quarantine b {"quarantined":true}');
-    // The batch keeps its own image, one fewer, and the next is on screen.
+    // The batch keeps its own image, one fewer.
     expect(tiles()[0].getAttribute("data-tile-id")).toBe("a");
-    expect(shown()[0]).toBe("c");
+    // Until the next is on screen there is nothing to press X on: not c,
+    // unseen yet, nor the tile's own image.
+    await press("x");
+    expect(writes).toHaveLength(2);
+    await waitFor(() => {
+      loadPeek();
+      expect(shown()[0]).toBe("c");
+    });
     expect(tiles()[0].querySelector('[aria-label="2 variations in this batch"]')).not.toBeNull();
   }, 10_000);
 

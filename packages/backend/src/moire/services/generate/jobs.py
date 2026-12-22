@@ -28,6 +28,7 @@ from typing import Any
 
 import httpx
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ...database.db import async_conn, async_tx
 from ...database import schema as t
@@ -48,7 +49,7 @@ from .comfy_history import (
 )
 from .. import activity
 from .compose import batch_name
-from .image_batch import group_outputs
+from .image_batch import group_outputs, outputs_of, regroup
 from .errors import (
     GraphInvalid,
     Invalid,
@@ -94,6 +95,12 @@ SETUP_RETRY = 60.0
 TEST_FIRST = sa.desc(
     sa.func.coalesce(sa.func.json_extract(t.generation_batches.c.inputs, "$.test"), 0)
 )
+
+
+async def _outputs(conn: AsyncConnection, *where: sa.ColumnElement[bool]) -> set[str]:
+    """The images the matching requests returned: read before their links go,
+    to regroup after."""
+    return set((await conn.execute(outputs_of(*where))).scalars())
 
 
 class GenerationManager:
@@ -388,6 +395,7 @@ class GenerationManager:
         ids, fetch = await place_outputs(self.client, files, s)
         node, every = await self._output_context(request_id)
         async with async_tx() as conn:
+            had = await _outputs(conn, t.generation_requests.c._id == request_id)
             await conn.execute(
                 sa.delete(t.generation_outputs).where(
                     t.generation_outputs.c.request_id == request_id
@@ -410,6 +418,8 @@ class GenerationManager:
                 # Those a scan already indexed take their batch now; the rest
                 # when they are.
                 await conn.execute(group_outputs(ids))
+            if dropped := had.difference(ids):
+                await conn.execute(regroup(dropped))
             await conn.execute(
                 sa.update(t.generation_requests)
                 .where(t.generation_requests.c._id == request_id)
@@ -807,11 +817,14 @@ class GenerationManager:
 
     async def _delete_batch(self, batch_id: int) -> None:
         async with async_tx() as conn:
+            had = await _outputs(conn, t.generation_requests.c.batch_id == batch_id)
             await conn.execute(
                 sa.delete(t.generation_batches).where(
                     t.generation_batches.c._id == batch_id
                 )
             )
+            if had:
+                await conn.execute(regroup(had))
 
     async def requeue(self, batch_id: int) -> int:
         async with async_conn() as conn:
@@ -928,6 +941,7 @@ class GenerationManager:
                     ],
                 )
             else:
+                had = await _outputs(conn, r.c._id == request_id)
                 for table in (
                     t.generation_outputs,
                     t.generation_run_times,
@@ -936,6 +950,8 @@ class GenerationManager:
                     await conn.execute(
                         sa.delete(table).where(table.c.request_id == request_id)
                     )
+                if had:
+                    await conn.execute(regroup(had))
                 await conn.execute(
                     sa.update(r)
                     .where(r.c._id == request_id)

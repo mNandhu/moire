@@ -16,15 +16,26 @@ describe("stripOf", () => {
 
 describe("batchStripQuery", () => {
   it("narrows the viewer's scope to the batch", () => {
-    expect(batchStripQuery({ genBatch: 7 }, "tags=cat")).toBe("tags=cat&gen_batch=7");
+    expect(batchStripQuery({ genBatch: 7 }, "tags=cat")).toBe("tags=cat&group_id=batch%3A7");
     expect(batchStripQuery({ groupId: "g" }, "tags=cat")).toBe("tags=cat&group_id=g");
   });
 
   it("drops any batch the scope already names", () => {
-    expect(batchStripQuery({ genBatch: 7 }, "gen_batch=3")).toBe("gen_batch=7");
+    expect(batchStripQuery({ genBatch: 7 }, "gen_batch=3")).toBe("group_id=batch%3A7");
     // A group strip under a viewer opened from a batch strip: the group only.
     expect(batchStripQuery({ groupId: "g" }, "tags=cat&gen_batch=3")).toBe("tags=cat&group_id=g");
-    expect(batchStripQuery({ genBatch: 7 }, "group_id=g")).toBe("gen_batch=7");
+    expect(batchStripQuery({ genBatch: 7 }, "group_id=g")).toBe("group_id=batch%3A7");
+  });
+
+  it("reads the gallery's group, so an image two batches returned is in one strip", () => {
+    // `gen_batch` lists what a batch returned, one it shares with a later
+    // batch too: folding by that list would hide the later batch's tile.
+    expect(batchStripQuery({ genBatch: 7 }, "group=1")).toBe("group=1&group_id=batch%3A7");
+  });
+
+  it("stays everything the batch returned where that is what's walked", () => {
+    // Opened from the batch's Generation page.
+    expect(batchStripQuery({ genBatch: 7 }, "tags=cat&gen_batch=7")).toBe("tags=cat&gen_batch=7");
   });
 });
 

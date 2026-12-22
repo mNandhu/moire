@@ -41,7 +41,13 @@ export function buildImagesQuery(
  * it here from cached items went wrong as soon as a local edit (a new score
  * under "top") changed the last item's sort key.
  */
-export type FeedPage = { items: FeedItem[]; next: string | null };
+export type FeedPage = {
+  items: FeedItem[];
+  next: string | null;
+  /** A batch's tile was kept in its place here when its cover was taken out,
+   * where the server lists the batch by its next image, further down. */
+  held?: boolean;
+};
 
 type PageOpts = { cursor?: string | null; limit?: number; signal?: AbortSignal };
 

@@ -46,13 +46,36 @@ def group_key(derived: Any) -> sa.ColumnElement[str | None]:
     (``gen_metadata.group_id``). Stored, not worked out per read, so the
     grouped view stays one indexed column. An image and its batch arrive in
     either order, so whichever is written second sets it: a request's end
-    (:func:`group_outputs`), the scan, a reprojection."""
+    (:func:`group_outputs`), the scan, a reprojection. Whatever drops a
+    request's outputs regroups the images in the same transaction
+    (:func:`outputs_of`, :func:`regroup`)."""
     batch = sa.literal("batch:").op("||")(batch_id_of_image(t.images.c._id))
     return sa.func.coalesce(batch, derived)
 
 
 def _regroup():
     return sa.update(t.images).values(gen_group_id=group_key(t.images.c.gen_group_id))
+
+
+def outputs_of(*where: sa.ColumnElement[bool]) -> sa.Select:
+    """The images the matching requests (``generation_requests``) returned."""
+    return (
+        sa.select(_o.c.image_id)
+        .select_from(_o.join(_r, _r.c._id == _o.c.request_id))
+        .where(*where)
+        .distinct()
+    )
+
+
+def regroup(image_ids: Collection[str]) -> sa.Update:
+    """Group these images again once a batch dropped them: under the batch
+    that still lists them, else the group their metadata gives, else none."""
+    derived = sa.func.json_extract(t.images.c.gen, "$.group_id")
+    return (
+        sa.update(t.images)
+        .values(gen_group_id=group_key(derived))
+        .where(t.images.c._id.in_(image_ids))
+    )
 
 
 def group_outputs(image_ids: Collection[str]) -> sa.Update:

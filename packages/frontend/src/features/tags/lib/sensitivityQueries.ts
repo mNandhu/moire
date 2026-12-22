@@ -1,10 +1,10 @@
 // The Global Sensitivity Filter's setting and this library's tag levels.
 // Changing either changes what every list holds, so both refetch everything.
 
-import { useQuery, type Query, type QueryClient } from "@tanstack/react-query";
+import { notifyManager, useQuery, type Query, type QueryClient } from "@tanstack/react-query";
 import { api, apiJson, ApiError } from "@/lib/api";
 import type { Rating } from "@/lib/rating";
-import type { FilterLevel, SensitivityState, TagLevels } from "./sensitivity";
+import { isStricter, type FilterLevel, type SensitivityState, type TagLevels } from "./sensitivity";
 
 export const SENSITIVITY_KEY = ["sensitivity"] as const;
 const TAG_LEVELS_KEY = [...SENSITIVITY_KEY, "tags"] as const;
@@ -28,16 +28,32 @@ export function useTagLevels() {
   });
 }
 
+/** Whether a query's data puts an image on screen: an image's URL is
+ * somewhere in it. */
+function holdsImages(data: unknown): boolean {
+  if (typeof data === "string") return data.startsWith("/api/v1/images/");
+  if (!data || typeof data !== "object") return false;
+  return (Array.isArray(data) ? data : Object.values(data)).some(holdsImages);
+}
+
 /** Set the filter's maximum (null: off). Every cached list was read under the
  * old setting, so all of it refetches. Resolves once the setting is saved, not
  * when the refetches land: on a big library they take seconds, and the picker
  * waits on this. A fetch still running was asked under an earlier level, so it
- * is cancelled first rather than left to land as fresh. */
+ * is cancelled first rather than left to land as fresh. A stricter level drops
+ * what holds images at once, since any of them may be one it hides; a looser
+ * one hides nothing more, so the old rows stay until the new ones are in. */
 export async function setFilterLevel(qc: QueryClient, max: FilterLevel | null): Promise<void> {
+  const before = qc.getQueryData<SensitivityState>(SENSITIVITY_KEY);
   const state = await apiJson<SensitivityState>("/api/v1/sensitivity", "POST", { max_level: max });
   qc.setQueryData(SENSITIVITY_KEY, state);
   const lists = { predicate: (q: Query) => q.queryKey[0] !== SENSITIVITY_KEY[0] };
   await Promise.all([qc.cancelQueries(lists), qc.cancelQueries({ queryKey: TAG_LEVELS_KEY })]);
+  if (max !== null && (!before || isStricter(max, before.max_level))) {
+    notifyManager.batch(() => {
+      for (const q of qc.getQueryCache().findAll(lists)) if (holdsImages(q.state.data)) q.reset();
+    });
+  }
   void qc.invalidateQueries(lists);
   void qc.invalidateQueries({ queryKey: TAG_LEVELS_KEY });
 }

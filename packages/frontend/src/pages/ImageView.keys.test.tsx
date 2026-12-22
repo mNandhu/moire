@@ -10,8 +10,8 @@ import { imageDetail } from "@/test/images";
 import "./ImageView";
 
 // Keys pressed faster than the image view redraws. A real data router (as the
-// app's) and the app's own routes, where useNavigate behaves differently, and keys sent in one
-// task, so nothing can redraw between them unless the first key made it.
+// app's) and the app's own routes, where useNavigate behaves differently,
+// and keys sent in one task, so nothing can redraw between them unless the first key made it.
 
 const decoded = vi.hoisted(() => ({ hold: new Set<string>(), waiting: [] as (() => void)[] }));
 vi.mock("@/lib/media", async (orig) => ({
@@ -50,7 +50,7 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-      const { pathname } = new URL(input, "http://x");
+      const { pathname, searchParams } = new URL(input, "http://x");
       const path = decodeURIComponent(pathname);
       const one = path.match(/^\/api\/v1\/images\/(L1:\d\.png)(?:\/(\w+))?$/);
       if (one && init?.method === "POST") {
@@ -65,7 +65,8 @@ beforeEach(() => {
         return json({ _id: row._id, ...body, previous });
       }
       if (one) return json(rows.find((r) => r._id === one[1]));
-      if (path === "/api/v1/images") return json(rows);
+      const batch = searchParams.get("group_id");
+      if (path === "/api/v1/images") return json(batch ? rows.filter((r) => `batch:${r.gen_batch}` === batch) : rows);
       if (path === "/api/v1/onboarding") return json({ status: "done" });
       return json([]);
     }),
@@ -98,7 +99,7 @@ async function open(entry: string) {
     </QueryClientProvider>,
   );
   const at = () => decodeURIComponent(router.state.location.pathname).replace("/image/", "");
-  return { ...view, at };
+  return { ...view, at, query: () => new URLSearchParams(router.state.location.search) };
 }
 async function openView(n: number) {
   const v = await open(imageHref(id(n)));
@@ -143,6 +144,19 @@ describe("a key right after a step", () => {
     expect(at()).toBe(id(2));
     expect(writes.sort()).toEqual([`score ${id(2)} {"score":2}`, `score ${id(3)} {"score":5}`]);
   });
+});
+
+it("Down right after a step goes into the batch of the image stepped to", async () => {
+  rows[2].gen_batch = rows[3].gen_batch = 7;
+  const { at, query } = await openView(1);
+  await keys("ArrowRight", "ArrowDown");
+  await waitFor(() => expect(query().get("group_id")).toBe("batch:7"));
+  expect(at()).toBe(id(2));
+  await settle();
+  await keys("ArrowRight", "3");
+  await settle();
+  expect(at()).toBe(id(3));
+  expect(writes).toEqual([`score ${id(3)} {"score":3}`]);
 });
 
 it("a key right after opening an image goes to the view, not the gallery under it", async () => {

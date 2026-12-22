@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { infiniteQueryOptions, useInfiniteQuery, type QueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, useInfiniteQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { PAGE_LIMIT, isGroupedView, type Filters, type FeedItem } from "@/features/images/lib/imageFilter";
 import { filtersFrom } from "@/features/images/hooks/useFilters";
 import { ApiError } from "@/lib/api";
@@ -91,9 +91,19 @@ export function useImageGroups(
   enabled: boolean,
   limit: number = PAGE_LIMIT,
 ) {
+  const usual = useQueryClient().getDefaultOptions().queries?.staleTime;
   const query = useInfiniteQuery({
     queryKey: [...IMAGE_GROUPS_PREFIX, limit, filters] as const,
     enabled,
+    // A list with a tile held in place (see takeImageOut) is read again on
+    // the next visit, for the server's order. Not when the image view opens
+    // over the gallery still showing it: its tiles would move. On the pages,
+    // not an invalidation, which paging on would clear.
+    staleTime: (q) => {
+      const data = q.state.data as InfiniteData<FeedPage> | undefined;
+      if (q.getObserversCount() <= 1 && data?.pages.some((p) => p.held)) return 0;
+      return typeof usual === "number" ? usual : 0;
+    },
     queryFn: ({ pageParam, signal }) =>
       fetchGroupsPage(filters, { cursor: pageParam, limit, signal }),
     initialPageParam: null as string | null,
@@ -105,7 +115,8 @@ export function useImageGroups(
 
   const items = useMemo<FeedItem[]>(
     // A batch whose head stopped matching between page fetches (tagged
-    // under an Untagged filter) heads a later page too: show it once.
+    // under an Untagged filter, or quarantined, its tile kept in place) heads
+    // a later page too: show it once.
     () => {
       const seen = new Set<string>();
       return (query.data?.pages.flatMap((p) => p.items) ?? []).filter((it) => {
