@@ -29,7 +29,7 @@ import { ConversationRecipe, type RecipeProps } from "./ConversationRecipe";
 import { useOutputUrl } from "./ConversationOutput";
 import { ConversationBatch } from "./ConversationBatch";
 import { ConversationProposal } from "./ConversationProposal";
-import { ConversationReview } from "./ConversationReview";
+import { ConversationReview, VerdictsIn } from "./ConversationReview";
 import { PhoneConversationHeader } from "./PhoneConversationHeader";
 import { ConversationThreadPicker, ConversationThreads } from "./ConversationThreads";
 import { ConversationComposer } from "./ConversationComposer";
@@ -130,10 +130,14 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   useEffect(() => { latest.current = { id: thread.id, visible, form, edits: editsTurn }; });
   // Queueable all the same: said on Queue and Generate.
   const noNegative = !form.negativePreset && !form.negative.trim() ? "No negative prompt set" : undefined;
+  // The verdict just given: once all are in, the model answers them.
+  const [judged, setJudged] = useState<{ run: number; n: number }>();
   const review = useAutoReview({
     turns, runs, groups, batches, vision: !!model?.vision, number, ask,
     auto: !!llmSettings?.check_generated || !!llmSettings?.attach_latest,
     ready: visible && !!model && !busy && !pending,
+    verdict: shot => verdictOn(activeBranch(thread).brief, shot.image._id), judged,
+    pick: shot => update(t => ({ turns: t.turns.map(x => x.batch?.id === shot.run.id ? { ...x, picked: shot.image._id } : x) })),
   });
   const timeline = useStickToBottom<HTMLDivElement>([thread.id, turns.length, visible, phoneRecipe]);
 
@@ -194,7 +198,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     const next = takenForm(shot, withPrompt);
     setForm(next);
     const n = number(shot);
-    const took = { message, recipe: true, reply: withPrompt ? `Using the prompt, settings and seed of #${n}` : `Using the settings and seed of #${n}` };
+    const took = { message, recipe: true, took: shot.image._id, reply: withPrompt ? `Using the prompt, settings and seed of #${n}` : `Using the settings and seed of #${n}` };
     update(t => ({ text: "", ...selection(shot)(t), ...logged(took, next)(t) }));
   }
   const branch = activeBranch(thread);
@@ -212,7 +216,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     const next = target.draft ? restore(target.draft) : shot ? takenForm(shot, true) : form;
     setForm(next);
     const name = target.baseline ? label(target.baseline) ?? "an earlier image" : "";
-    const took: Turn = { message: "", recipe: true, reply: target.baseline ? `Back to building from ${name}` : "Back to the start" };
+    const took: Turn = { message: "", recipe: true, reply: target.baseline ? `Back to ${name}` : "Back to the start" };
     update(t => ({ ...switchBranch(t, id, form), ...(shot ? selection(shot)(t) : {}), ...logged(took, next)(t) }));
   }
   /** Build the conversation from `shot`: its prompt, settings and seed
@@ -224,12 +228,15 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     if (busy) return;
     const next = takenForm(shot, true);
     setForm(next);
-    const took: Turn = { message: "", recipe: true, reply: `Building from #${number(shot)}` };
+    const took: Turn = { message: "", recipe: true, took: shot.image._id, reply: `Continuing from #${number(shot)}` };
     update(t => ({ ...buildFrom(t, shot.image._id, form), ...selection(shot)(t), ...logged(took, next)(t) }));
   }
   const verdictFor = (shot: Shot) => ({
     current: verdictOn(branch.brief, shot.image._id),
-    set: (v: Parameters<typeof setVerdict>[2], facet?: string, note?: string) => changeBrief(b => setVerdict(b, shot.image._id, v, facet, note)),
+    set: (v: Parameters<typeof setVerdict>[2], facet?: string, note?: string) => {
+      changeBrief(b => setVerdict(b, shot.image._id, v, facet, note));
+      setJudged(j => ({ run: shot.run.id, n: (j?.n ?? 0) + 1 }));
+    },
     clear: () => changeBrief(b => clearVerdict(b, shot.image._id)),
   });
 
@@ -413,11 +420,6 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     void ask({ message, private: privateTurn, ignoreMemories });
   }
 
-  /** Pick the newest batch's image for the model to review (and view it). */
-  function pick(shot: Shot) {
-    update(t => ({ ...selection(shot)(t), turns: t.turns.map((x, i) => i === t.turns.length - 1 ? { ...x, picked: shot.image._id } : x) }));
-  }
-
   // The jump's batch has loaded: taken as if it had been there.
   const jumpShot = jumping?.thread === thread.id ? numbered(jumping.n) : undefined;
   useEffect(() => {
@@ -495,12 +497,10 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     const run = turn.batch;
     if (run) {
       const j = runs.indexOf(run);
-      const isLast = i === turns.length - 1;
       return (
         <ConversationBatch key={key} id={run.id} batch={batches[j]} loading={!!queries[j]?.isPending}
           group={groups[j] ?? []} active={active} selected={thread.selections?.[run.id]} number={number}
           vision={!!model?.vision} select={select} fix={fix} take={busy ? undefined : takeImage}
-          pick={isLast && !turn.reviewed && !busy && model?.vision ? { picked: turn.picked, onPick: pick } : undefined}
           build={{ baseline: branch.baseline, run: busy ? undefined : build }} verdict={verdictFor}
             compare={shot => ({ options: compareOptions(shot), pick: other => startCompare(shot, other) })} />
       );
@@ -617,6 +617,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                 })}
                 {(thread.compares ?? []).filter(c => !turns.some(t => t.id === c.after)).map(compareCard)}
                 {edits.length > 0 && <EditsNote edits={edits} live />}
+                {review.waiting && !shown && !pending && <VerdictsIn {...review.waiting} busy={busy} />}
                 {review.target && !shown && (
                   <ConversationReview number={number(review.target)} checked={review.checked} checkFailed={review.checkFailed}
                     readFailed={review.readFailed} refresh={review.refresh} failed={review.failed} busy={busy} recheck={review.recheck} reviewAgain={review.reviewAgain} />

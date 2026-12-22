@@ -59,7 +59,7 @@ function overlap(a: Box, b: Box) {
 }
 type Box = { x: number; y: number; width: number; height: number };
 
-test("Phone: an output's verdict, Build from this and the brief fit a narrow screen", async ({ page }) => {
+test("Phone: an output's verdict, Continue from this and the brief fit a narrow screen", async ({ page }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 360, height: 660 });
   await page.goto("/generate?mode=conversation");
@@ -73,7 +73,6 @@ test("Phone: an output's verdict, Build from this and the brief fit a narrow scr
   await expect(apply).toBeEnabled({ timeout: 30_000 });
   await apply.click();
   await recipeView.click();
-  // Two, so the output offers Review this one beside Use image.
   await recipe.getByRole("spinbutton", { name: "Images", exact: true }).fill("2");
   await chat.click();
   await page.getByRole("button", { name: "Generate", exact: true }).click();
@@ -83,7 +82,7 @@ test("Phone: an output's verdict, Build from this and the brief fit a narrow scr
   await expect(page.getByLabel("Select image #2")).toBeVisible({ timeout: 60_000 });
 
   // The output's controls keep their words on one line, not a letter a line.
-  for (const name of ["Use image", "Review this one"]) {
+  for (const name of ["Use image", "Continue from this"]) {
     const box = (await page.getByRole("button", { name, exact: true }).boundingBox())!;
     expect(box.height, name).toBeLessThan(40);
     expect(box.width, name).toBeGreaterThan(60);
@@ -122,8 +121,8 @@ test("Phone: an output's verdict, Build from this and the brief fit a narrow scr
   await page.getByRole("button", { name: "About" }).click();
   for (const option of await page.getByRole("option").all()) await expect(option).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Build from this" }).click();
-  await expect(page.getByText("Building from this")).toBeVisible();
+  await page.getByRole("button", { name: "Continue from this" }).click();
+  await expect(page.getByText("Continuing from this")).toBeVisible();
 
   await page.getByRole("button", { name: "Use image", exact: true }).click();
   await page.getByRole("menuitem", { name: "Save visual example", exact: true }).click();

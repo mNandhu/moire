@@ -296,6 +296,13 @@ CUT = (
     "Rendered prompt: " + BASE_PROMPT
 )
 
+# A suggestion applied with one tag unticked, as the app words it.
+UNTICKED = (
+    HIST + "\nUser: Make it feel deeper and moodier.\n"
+    "User applied: Prompt +backlighting\nUser turned down (leave out, and don't suggest again unless they ask): Prompt +fog\n"
+    "Rendered prompt: " + BASE_PROMPT + ", backlighting"
+)
+
 I, V = brief_mod.Item, brief_mod.Verdict  # noqa: E741
 
 
@@ -348,6 +355,17 @@ CASES = {
         dict(
             text="I want a quiet rainy street at night that doesn't feel like an advertisement. Keep the film grain and the "
             "empty space, lose the glossy lighting because it looks too commercial.",
+            conversation="",
+            chat=True,
+            use_taste=False,
+            variants=1,
+            brief=None,
+        ),
+    ),
+    "W2_plain_ask": (
+        "write",
+        dict(
+            text="A girl with silver hair reading in a field of blue flowers",
             conversation="",
             chat=True,
             use_taste=False,
@@ -418,6 +436,16 @@ CASES = {
     "E8_keep_under_broad": edit_case("Make it more dramatic.", brief=B(**BRIEF_MAIN)),
     "E8c_broad_nobrief": edit_case("Make it more dramatic."),
     "E9_facet_route": edit_case("Change the lighting.", brief=B(**BRIEF_MAIN)),
+    "E10a_turned_down": edit_case(
+        "Push the mood further, even deeper and moodier.",
+        prompt=BASE_PROMPT + ", backlighting",
+        conversation=conv(UNTICKED, prompt=BASE_PROMPT + ", backlighting"),
+    ),
+    "E10b_turned_down_asked_again": edit_case(
+        "Okay, let's try the fog after all.",
+        prompt=BASE_PROMPT + ", backlighting",
+        conversation=conv(UNTICKED, prompt=BASE_PROMPT + ", backlighting"),
+    ),
     "V2_vision_look": edit_case(
         "Look at #3. What do you actually see in it, and does it match what I'm after? Don't change anything yet.",
         brief=B(

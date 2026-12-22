@@ -68,7 +68,8 @@ CHAT = (
     "no markdown, no lists of tags. If the message asks a question or wants advice "
     "(how to improve it, why something looks off, what to try), answer it, using the "
     "image and its check when given, and propose changes only where they are the clear "
-    "next step; to just answer, leave the changes empty. For edits, explain the rationale only. "
+    "next step; to just answer, leave the changes empty. For edits, explain the rationale only, "
+    "as you would say it to them, never as a caption of the finished picture. "
     "The app lists validated changes separately. Never claim an edit was made or "
     "promise what the proposal contains. A message can "
     "ask for a change and ask a question at once: do both, and answer every question "
@@ -1392,6 +1393,31 @@ def _mentions(sentence: str, tag: str) -> bool:
     return bool(words) and words <= set(brief_mod.content(sentence))
 
 
+def _listed(names: list[str], most: int = 4) -> str:
+    """``fog, rain and dusk``, or ``fog, rain, dusk and 5 more``. Pure."""
+    if len(names) > most:
+        names = [*names[: most - 1], f"{len(names) - most + 1} more"]
+    return " and ".join(x for x in (", ".join(names[:-1]), names[-1]) if x)
+
+
+def suggested(changes: list[dict[str, str]], negative: list[dict[str, str]]) -> str:
+    """The reply from the validated edits alone, for when the model's own
+    words can't be trusted to match them; "" when there are none. Pure."""
+    show = display_tag
+    groups = {
+        "add": [show(c["after"]) for c in changes if not c["before"]],
+        "swap": [
+            f"{show(c['before'])} for {show(c['after'])}"
+            for c in changes
+            if c["before"] and c["after"]
+        ],
+        "take out": [show(c["before"]) for c in changes if not c["after"]],
+        "keep out": [show(c["after"]) for c in negative],
+    }
+    said = [f"{verb} {_listed(names)}" for verb, names in groups.items() if names]
+    return "I'd " + ", and ".join(said) + "." if said else ""
+
+
 def reconciled(
     reply: str,
     proposed: list[str],
@@ -1461,7 +1487,7 @@ def reconciled(
         f"{display_tag(t)} ({why})"
         for t, why in held.items()
         if why.startswith("the brief")
-        or (t in gone and (failed or _mentions(reply, t)))
+        or (t in gone and ((failed and not any_edit) or _mentions(reply, t)))
     ]
     if failed and not any_edit:
         # Its questions and what it sees stay; a sentence promising what
@@ -2039,27 +2065,7 @@ class _Edit:
             if exception or (recovery and not describing_reference):
                 # A selected tag establishes only the proposed recipe diff. It cannot
                 # substantiate the model's earlier description of the intended effect.
-                parts = [
-                    ", ".join(
-                        c["after"].replace("_", " ") for c in changes if c["after"]
-                    ),
-                    ", ".join(
-                        c["before"].replace("_", " ") for c in changes if c["before"]
-                    ),
-                    ", ".join(c["after"].replace("_", " ") for c in negative),
-                ]
-                reply = " ".join(
-                    f"{label} {part}."
-                    for label, part in zip(
-                        (
-                            "Suggested additions:",
-                            "Suggested removals:",
-                            "Suggested exclusions:",
-                        ),
-                        parts,
-                    )
-                    if part
-                )
+                reply = suggested(changes, negative)
             # Proposed, and none of it survived: said so when nothing else
             # of the reply is left.
             none = "None of the suggested edits could be applied to this recipe."

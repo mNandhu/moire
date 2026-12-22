@@ -1,7 +1,7 @@
 /** The working brief of a Conversation branch: the feel the user is after,
  * what to keep, change and avoid, concerns still open, and their verdicts
  * on images. A branch is where the conversation builds from: the image the
- * user chose ("Build from this"), with a brief of its own. Kept with the
+ * user chose ("Continue from this"), with a brief of its own. Kept with the
  * thread; sent, bounded, with every request, so it outlasts a history cut
  * to fit. The user's own entries are authoritative: the model only adds,
  * and only what quotes the user (the server checks), and what it added
@@ -129,6 +129,18 @@ export function setVerdict(b: Brief, image: string, verdict: VerdictKind, facet?
 
 export function clearVerdict(b: Brief, image: string): Brief {
   return { ...b, verdicts: b.verdicts.filter(v => v.image !== image) };
+}
+
+/** What the model is asked once the user has judged a batch: their verdicts
+ * on its images, then what to say. `looked`: the image it is shown. Pure. */
+export function verdictMessage(rated: (Pick<Verdict, "verdict" | "facet" | "note"> & { number: number })[], of: number, looked: number) {
+  const each = rated.map(v => {
+    const why = [v.facet, v.note && JSON.stringify(v.note)].filter(Boolean).join(": ");
+    return `#${v.number} ${v.verdict === "works" ? "works" : v.verdict === "off" ? "is off" : "is mixed"}${why && ` (${why})`}`;
+  });
+  return `The user just judged ${of === 1 ? "the new image" : `${rated.length} of the ${of} new images`}: ${each.join("; ")}. `
+    + `Answer ${rated.length === 1 ? "that verdict" : "those verdicts together"} briefly: go by what they said over the check, `
+    + `use what #${looked} shows, and suggest what to change next, if anything.`;
 }
 
 export const verdictOn = (b: Brief, image: string) => b.verdicts.find(v => v.image === image);

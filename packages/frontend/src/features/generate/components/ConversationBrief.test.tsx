@@ -138,8 +138,8 @@ it("builds from an output on a branch of its own, and goes back without losing e
   fireEvent.change(within(brief()).getByLabelText("Brief entry"), { target: { value: "quiet street" } });
   fireEvent.submit(within(brief()).getByLabelText("Brief entry"));
   fireEvent.click(screen.getByLabelText("Select image #2"));
-  fireEvent.click(screen.getByRole("button", { name: "Build from this" }));
-  expect(screen.getByText("Building from #2")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Continue from this" }));
+  expect(screen.getByText("Continuing from #2")).toBeInTheDocument();
   // The brief so far still holds on the branch; what it adds stays there.
   expect(within(brief()).getByText("quiet street")).toBeInTheDocument();
   fireEvent.change(within(brief()).getByLabelText("Brief entry"), { target: { value: "warmer light" } });
@@ -215,7 +215,7 @@ it("goes back to the baseline's own recipe, saying when the baseline itself was 
   fireEvent.click(screen.getByRole("button", { name: "Queue" }));
   await screen.findByText("Active image #1");
   fireEvent.click(screen.getByLabelText("Select image #2"));
-  fireEvent.click(screen.getByRole("button", { name: "Build from this" }));
+  fireEvent.click(screen.getByRole("button", { name: "Continue from this" }));
   fireEvent.click(within(brief()).getByRole("button", { name: "Back to #2's recipe" }));
   // Its batch is on the thread: that recipe, its own seed fixed.
   expect(await screen.findByText(/^Back to #2's recipe\. #2 itself was deleted\./)).toBeInTheDocument();

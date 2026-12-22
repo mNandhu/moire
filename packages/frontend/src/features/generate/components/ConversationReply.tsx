@@ -56,18 +56,14 @@ export function ToolCalls({ calls }: { calls?: LiveCall[] }) {
 }
 
 /** The model's words: the sparkle, then what it looked up and what it said. */
-export function ModelSays({ calls, reply, note }: { calls?: LiveCall[]; reply?: string; note?: string }) {
-  if (!calls?.length && !reply && !note) return null;
+export function ModelSays({ calls, reply }: { calls?: LiveCall[]; reply?: string }) {
+  if (!calls?.length && !reply) return null;
   return (
     <div className="flex min-w-0 gap-2 text-sm leading-relaxed text-neutral-200">
       <Sparkles size={15} className="mt-0.5 shrink-0 text-brand-300" />
       <div className="min-w-0 flex-1 space-y-1">
         <ToolCalls calls={calls} />
         {reply && <p>{reply}</p>}
-        {note && <details className="text-sm text-muted">
-          <summary className="w-fit cursor-pointer text-xs">Original model comment</summary>
-          <p>{note}</p>
-        </details>}
       </div>
     </div>
   );
@@ -97,7 +93,6 @@ export function ConversationReply({ turn, action, library, retry }: {
   const note = turn.recipe && !changes?.length;
   const said = note
     ? words && <p className="text-sm text-muted">{words}</p>
-    : turn.changes && words ? <ModelSays calls={turn.calls} note={words} />
     : (words || !!turn.calls?.length) && <ModelSays calls={turn.calls} reply={words} />;
   // Under the response, at its left edge.
   const again = retry && (

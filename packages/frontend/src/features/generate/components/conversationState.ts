@@ -34,6 +34,8 @@ export type Turn = {
   /** The turn changed the recipe (applied changes, an output taken), so it
    * offers to Generate. */
   recipe?: boolean;
+  /** The output whose recipe a note says was taken (id). */
+  took?: string;
   /** The model's own turn on new Insights: `message` is what it was asked,
    * not shown. */
   auto?: boolean;
@@ -338,6 +340,18 @@ function rendered(prompt: string, before: string | undefined) {
   return listEdit("Rendered the last batch's prompt with", terms(before), terms(prompt)) ?? "Rendered the same prompt as the last batch";
 }
 
+/** The newest batch's turn while it can still be reviewed: nothing was said
+ * since. Continuing from one of its own outputs (or taking its recipe) only
+ * leaves a note after it, so its review still comes. Pure. */
+export function reviewableTurn(turns: Turn[], outputs: (turn: Turn) => readonly string[]): Turn | undefined {
+  let i = turns.length - 1;
+  while (i >= 0 && !turns[i].batch && !turns[i].message && (turns[i].edits || turns[i].took)) i--;
+  const turn = turns[i];
+  if (!turn?.batch || turn.reviewed) return undefined;
+  const own = outputs(turn);
+  return turns.slice(i + 1).every(t => !t.took || own.includes(t.took)) ? turn : undefined;
+}
+
 /** A turn in full, as the model reads it. `before`, the prompt of the
  * batch before (in the lines given). */
 function turnText(turn: Turn, before?: string) {
@@ -350,7 +364,7 @@ function turnText(turn: Turn, before?: string) {
     turn.images?.length && "Shown from the library: " + turn.images.map(imageName).join(", "),
     changes && (turn.revised ? "Assistant's suggestion, still open (not applied) when the user's next message refined it: "
       : turn.dismissed ? "User dismissed the suggestion, nothing applied: " : "User applied: ") + changes,
-    declined && "User turned down: " + declined,
+    declined && "User turned down (leave out, and don't suggest again unless they ask): " + declined,
     held && "Held by a lock: " + held,
     turn.batch && rendered(turn.batch.recipe.prompt, before)].filter(Boolean).join("\n"), TURN_MAX);
 }
@@ -363,7 +377,8 @@ function briefText(turn: Turn) {
     : !turn.changes && turn.reply ? "Assistant: " + clip(turn.reply, 120) : "";
   const changes = changeList(turn.changes);
   const outcome = changes && (turn.revised ? "refined: " : turn.dismissed ? "dismissed: " : "applied: ") + clip(changes, 120);
-  return "- " + [said, outcome].filter(Boolean).join("; ");
+  const declined = changeList(turn.declined);
+  return "- " + [said, outcome, declined && "turned down: " + clip(declined, 120)].filter(Boolean).join("; ");
 }
 
 /** The turns that no longer fit in full, a line each, the oldest first

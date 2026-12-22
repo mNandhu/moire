@@ -1,4 +1,5 @@
 import { ConversationReply } from "./ConversationReply";
+import { VERDICT_SETTLE } from "../hooks/useAutoReview";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -107,6 +108,8 @@ const sendAs = (value: string) => {
   fireEvent.change(screen.getByLabelText("Message"), { target: { value } });
   fireEvent.click(screen.getByLabelText("Send"));
 };
+const judge = (n: number, verdict = "Works") =>
+  fireEvent.click(within(screen.getByRole("group", { name: `Your verdict on #${n}` })).getByRole("button", { name: verdict }));
 const said = (reply: string, changes: unknown[] = []) => ({ variants: [{ reply, changes, characters: [] }] });
 
 it("talks: a question is answered, and a reply stays after Apply or Dismiss", async () => {
@@ -122,10 +125,11 @@ it("talks: a question is answered, and a reply stays after Apply or Dismiss", as
   const body = JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))?.[1]?.body));
   expect(body.chat).toBe(true);
   sendAs("Make it cloudy");
-  expect(await screen.findByText("Prompt · Replace “sky” with “clouds”")).toBeVisible();
-  expect(screen.getByText("Clouds it is.")).not.toBeVisible();
+  expect(await screen.findByText("Clouds it is.")).toBeVisible();
+  // The chips list the changes: no count beside the model's own words.
+  expect(screen.queryByText(/Replace “sky”/)).toBeNull();
   fireEvent.click(screen.getByText("Apply changes"));
-  expect(screen.getByText("Clouds it is.")).toBeInTheDocument();
+  expect(screen.getByText("Clouds it is.")).toBeVisible();
   expect(screen.getAllByText("Recipe updated")).toHaveLength(2);
   sendAs("Anything else?");
   await screen.findByText("Rain could suit it.");
@@ -134,6 +138,14 @@ it("talks: a question is answered, and a reply stays after Apply or Dismiss", as
   expect(screen.getByText("Suggested")).toBeInTheDocument();
   expect(screen.queryByText("Dismissed")).toBeNull();
   expect(screen.getByRole("status")).toHaveTextContent("clouds");
+});
+
+it("says what a wordless proposal changes", async () => {
+  mount((url) => url.endsWith("/edit") ? said("", [{ before: "sky", after: "clouds" }]) : undefined);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("Make it cloudy");
+  expect(await screen.findByText("Prompt · Replace “sky” with “clouds”")).toBeVisible();
 });
 
 it("refines an open proposal with a message: its answer replaces it", async () => {
@@ -197,22 +209,23 @@ it("takes a turn on its own once the newest output has Insights", async () => {
     missed: [{ tag: "sky", verdict: "absent", note: "No sky at all", taggable: true }], unwanted: [], fixes: [],
   };
   const fetch = mount((url, body) => url.includes("/feedback/first") ? insights
-    : url.endsWith("/edit") && /came in/.test(body.text ?? "") ? said("The sky never showed; try blue_sky.", [{ before: "sky", after: "blue_sky" }])
+    : url.endsWith("/edit") && /just judged/.test(body.text ?? "") ? said("The sky never showed; try blue_sky.", [{ before: "sky", after: "blue_sky" }])
     : undefined, true);
   sendAs("A sunset");
   fireEvent.click(await screen.findByText("Apply changes"));
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
-  // Viewing an image asks nothing; picking it for review does.
+  // Viewing an image asks nothing; judging it lets the comment be asked for.
   fireEvent.click(await screen.findByLabelText("Select image #1"));
   await screen.findByText("A plain test picture.");
   expect(fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))).toHaveLength(0);
-  fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
+  judge(1);
+  fireEvent.click(screen.getByRole("button", { name: "Comment now" }));
   expect(await screen.findByText("The sky never showed; try blue_sky.")).toBeInTheDocument();
   const asked = fetch.mock.calls.filter(([url]) => url.endsWith("/edit"));
   expect(asked).toHaveLength(1);
   const body = JSON.parse(String(asked[0][1]?.body));
   expect(body.conversation).toContain("No sky at all");
-  expect(screen.queryByText(/came in/)).toBeNull();
+  expect(screen.queryByText(/just judged/)).toBeNull();
 });
 
 it("counts down a generating batch and locks only what a proposal can change", async () => {
@@ -370,7 +383,7 @@ it("starts a new conversation with the same image count and batch size", async (
   await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].draft).toMatchObject({ count: 2, perRequest: 3 }));
 });
 
-it("reviews a batch's only image without being asked to pick it", async () => {
+it("comments on a batch's only image once it is judged, never before", async () => {
   const one = { ...batch, requests: [
     { ...batch.requests[0], outputs: [batch.requests[0].outputs[0]] },
     { seed: 43, state: "cancelled", images: 1, outputs: [] },
@@ -382,22 +395,83 @@ it("reviews a batch's only image without being asked to pick it", async () => {
   const fetch = mount((url, body) => url.includes("/feedback/first") ? insights
     : url.endsWith("/llm/settings") ? { check_generated: true, attach_latest: false, check_all: false, use_taste: false }
     : url.endsWith("/batches/27") ? one
-    : url.endsWith("/edit") && /came in/.test(body.text ?? "") ? { variants: [{ reply: "Looks right.", changes: [], characters: [] }] }
+    : url.endsWith("/edit") && /just judged/.test(body.text ?? "") ? { variants: [{ reply: "Looks right.", changes: [], characters: [] }] }
     : undefined, true);
   sendAs("A sunset");
   fireEvent.click(await screen.findByText("Apply changes"));
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
-  expect(await screen.findByText("Looks right.")).toBeInTheDocument();
+  await screen.findByText("A plain test picture.");
+  expect(screen.queryByRole("button", { name: "Comment now" })).toBeNull();
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/edit"))).toBe(false);
+  judge(1, "Something's off");
+  // While the why is being typed it waits; then it comes by itself.
+  fireEvent.click(screen.getByRole("button", { name: "Add why, for #1" }));
+  const why = screen.getByLabelText("Why, for #1");
+  fireEvent.change(why, { target: { value: "too flat" } });
+  await new Promise(r => setTimeout(r, VERDICT_SETTLE + 300));
+  expect(screen.queryByText("Looks right.")).toBeNull();
+  fireEvent.submit(why);
+  expect(await screen.findByText("Looks right.", undefined, { timeout: VERDICT_SETTLE + 2000 })).toBeInTheDocument();
   expect(screen.queryByLabelText("Waiting for the check")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Review this one" })).toBeNull();
   // The review carries the image and its prompt, and stays in later history:
   // its image is not one the user attached.
   const review = fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))
-    .map(([, init]) => JSON.parse(String(init?.body))).find(b => /came in/.test(b.text));
+    .map(([, init]) => JSON.parse(String(init?.body))).find(b => /just judged/.test(b.text));
   expect(review.reference_id).toBe("first");
+  expect(review.text).toContain('the new image: #1 is off ("too flat")');
   expect(review.conversation).toContain("Selected image prompt: sky");
   await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.slice(-1)[0]?.auto).toBe(true));
   expect(readThreads(DEFAULT_FORM)[0].turns.slice(-1)[0]?.reference).toBeUndefined();
+}, 20_000);
+
+it("answers every verdict of a batch in one comment, once all its images are judged", async () => {
+  const insights = (id: string) => ({
+    image_id: id, model: "m", secs: 1, at: 1, summary: "A plain test picture.", unchecked: [], matched: [], missed: [], unwanted: [], fixes: [],
+  });
+  const fetch = mount((url, body) => url.includes("/feedback/") ? insights(url.includes("first") ? "first" : "second")
+    : url.endsWith("/llm/settings") ? { check_generated: true, attach_latest: false, check_all: false, use_taste: false }
+    : url.endsWith("/edit") && /just judged/.test(body.text ?? "") ? said("Go on from the first.") : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  await screen.findByText("Active image #1");
+  judge(1);
+  expect(screen.getByText("1 of 2 judged")).toBeInTheDocument();
+  await new Promise(r => setTimeout(r, VERDICT_SETTLE + 300));
+  const asked = () => fetch.mock.calls.filter(([url]) => String(url).endsWith("/edit")).map(([, init]) => JSON.parse(String(init?.body)));
+  expect(asked()).toHaveLength(0);
+  fireEvent.click(screen.getByLabelText("Select image #2"));
+  judge(2, "Something's off");
+  expect(await screen.findByText("Go on from the first.", undefined, { timeout: VERDICT_SETTLE + 2000 })).toBeInTheDocument();
+  expect(asked()).toHaveLength(1);
+  expect(asked()[0].text).toContain("2 of the 2 new images: #1 works; #2 is off.");
+  // It looks at the one that works.
+  expect(asked()[0].reference_id).toBe("first");
+}, 20_000);
+
+it("still says how an image came out when the user continues from it before its check is in", async () => {
+  const one = { ...batch, total: 1, state: "done", requests: [
+    { ...batch.requests[0], outputs: [batch.requests[0].outputs[0]] },
+  ] } as Batch;
+  let checkIn = (_: unknown) => {};
+  const check = new Promise(r => { checkIn = r; });
+  mount((url, body) => url.includes("/feedback/first") ? check
+    : url.endsWith("/llm/settings") ? { check_generated: true, attach_latest: false, check_all: false, use_taste: false }
+    : url.endsWith("/batches/27") ? one
+    : url.endsWith("/edit") && /just judged/.test(body.text ?? "") ? { variants: [{ reply: "Looks right.", changes: [], characters: [] }] }
+    : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  await screen.findByRole("button", { name: "Continue from this" });
+  judge(1);
+  fireEvent.click(screen.getByRole("button", { name: "Comment now" }));
+  fireEvent.click(screen.getByRole("button", { name: "Continue from this" }));
+  expect(await screen.findByText("Continuing from #1")).toBeInTheDocument();
+  expect(screen.queryByText("Looks right.")).toBeNull();
+  checkIn({ image_id: "first", model: "m", secs: 1, at: 1, summary: "A plain test picture.", unchecked: [], matched: [],
+    missed: [], unwanted: [], fixes: [] });
+  expect(await screen.findByText("Looks right.")).toBeInTheDocument();
 });
 
 it("keeps a private turn private when its send fails and is sent again", async () => {
@@ -416,7 +490,7 @@ it("keeps a private turn private when its send fails and is sent again", async (
   expect(asked.map(b => [b.private, b.capture])).toEqual([[true, false], [true, false]]);
 });
 
-it("sends no image on its own review with checks off and Attach off, and lets Review this one through", async () => {
+it("sends no image on its own review with checks off and Attach off, even once judged", async () => {
   const one = { ...batch, requests: [
     { ...batch.requests[0], outputs: [batch.requests[0].outputs[0]] },
     { seed: 43, state: "cancelled", images: 1, outputs: [] },
@@ -428,10 +502,13 @@ it("sends no image on its own review with checks off and Attach off, and lets Re
   fireEvent.click(await screen.findByText("Apply changes"));
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
   await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/batches/27"))).toBe(true));
-  await new Promise(r => setTimeout(r, 300));
+  await screen.findByRole("group", { name: "Your verdict on #1" });
+  judge(1);
+  await new Promise(r => setTimeout(r, VERDICT_SETTLE + 300));
+  expect(screen.getByRole("button", { name: "Comment now" })).toBeInTheDocument();
   expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith("/edit") || (init as RequestInit | undefined)?.method === "POST" && /\/llm\/pending\//.test(String(url)))).toBe(false);
   expect(screen.queryByLabelText("Waiting for the check")).toBeNull();
-});
+}, 20_000);
 
 it("says why Send is off while the model is being checked, and offers a retry when the check failed", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -462,7 +539,8 @@ it("shows a failed read of the check as such, refreshing without asking the mode
   fireEvent.click(await screen.findByText("Apply changes"));
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
   fireEvent.click(await screen.findByLabelText("Select image #1"));
-  fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
+  judge(1);
+  fireEvent.click(screen.getByRole("button", { name: "Comment now" }));
   const line = (await screen.findByText(/Couldn't load the check of #1/)).closest("p")!;
   fireEvent.click(within(line).getByRole("button", { name: "Refresh" }));
   expect(fetch.mock.calls.some(([url, init]) =>
@@ -488,7 +566,8 @@ it("says it is waiting while the picked image's check is still to come", async (
   fireEvent.click(await screen.findByText("Apply changes"));
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
   fireEvent.click(await screen.findByLabelText("Select image #1"));
-  fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
+  judge(1);
+  fireEvent.click(screen.getByRole("button", { name: "Comment now" }));
   expect(await screen.findByLabelText("Waiting for the check")).toHaveTextContent("Checking #1");
 });
 
@@ -502,7 +581,8 @@ it("starts the picked image's check when nothing else will", async () => {
   fireEvent.click(await screen.findByText("Apply changes"));
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
   fireEvent.click(await screen.findByLabelText("Select image #1"));
-  fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
+  judge(1);
+  fireEvent.click(screen.getByRole("button", { name: "Comment now" }));
   await waitFor(() => expect(fetch.mock.calls.some(([url, init]) =>
     String(url).includes("/llm/pending/") && (init as RequestInit | undefined)?.method === "POST")).toBe(true));
 });
@@ -533,7 +613,8 @@ it("offers to check again when the picked image's check failed", async () => {
   fireEvent.click(await screen.findByText("Apply changes"));
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
   fireEvent.click(await screen.findByLabelText("Select image #1"));
-  fireEvent.click(screen.getByRole("button", { name: "Review this one" }));
+  judge(1);
+  fireEvent.click(screen.getByRole("button", { name: "Comment now" }));
   const line = (await screen.findByText(/^Check failed for #1/)).closest("p")!;
   expect(within(line).getByRole("button", { name: "Check again" })).toBeInTheDocument();
 });
@@ -624,7 +705,7 @@ it("switches between drafts, and tells the model what was turned down or held by
   const asked = fetch.mock.calls.filter(([url]) => url.endsWith("/edit"));
   const body = JSON.parse(String(asked[asked.length - 1][1]?.body));
   expect(body.conversation).toContain("User applied: Prompt +rain");
-  expect(body.conversation).toContain("User turned down: Prompt +fog");
+  expect(body.conversation).toContain("User turned down (leave out, and don't suggest again unless they ask): Prompt +fog");
   expect(body.conversation).toContain("Held by a lock: Prompt +sky");
 });
 

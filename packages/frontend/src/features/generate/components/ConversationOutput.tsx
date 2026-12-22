@@ -3,7 +3,7 @@ import { Tilde } from "./Tilde";
 import { ComparePick, type CompareOption } from "./ComparePick";
 import { fixText } from "../lib/fixText";
 import { useState, type ComponentType, type ReactNode } from "react";
-import { Check, ChevronDown, GitBranch, Pencil, Sparkles, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { Check, ChevronDown, GitBranch, Pencil, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui";
@@ -31,6 +31,17 @@ const VERDICT_ICON: Record<VerdictKind, ComponentType<{ size?: number | string; 
 const VERDICT_ICON_TONE: Record<VerdictKind, string> = { works: "text-emerald-300", off: "text-amber-300", mixed: "text-sky-300" };
 const VERDICT_HOVER: Record<VerdictKind, string> = { works: "hover:text-emerald-300", off: "hover:text-amber-300", mixed: "hover:text-sky-300" };
 const VERDICT_TONE: Record<VerdictKind, string> = { works: "bg-emerald-400/15 text-emerald-200", off: "bg-amber-400/15 text-amber-200", mixed: "bg-sky-400/15 text-sky-200" };
+
+/** The verdict given, on an output's small thumbnail. */
+export function VerdictMark({ verdict }: { verdict?: VerdictKind }) {
+  if (!verdict) return null;
+  const Icon = VERDICT_ICON[verdict];
+  return (
+    <span role="img" aria-label={VERDICT_LABELS[verdict]} className={cn("absolute right-0 top-0 rounded-bl bg-black/70 p-1", VERDICT_ICON_TONE[verdict])}>
+      <Icon size={11} />
+    </span>
+  );
+}
 
 /** Works, off or mixed, then optionally what it is about and why: never asked. */
 function VerdictControl({ number, verdict }: { number: number; verdict: OutputVerdict }) {
@@ -74,7 +85,7 @@ function VerdictControl({ number, verdict }: { number: number; verdict: OutputVe
   const CurrentIcon = VERDICT_ICON[current.verdict];
   // Given, the verdict heads a small card with what it is about and why.
   return (
-    <div className="w-fit min-w-0 max-w-full overflow-hidden rounded-lg border border-line/70 bg-canvas/60 text-xs transition-colors focus-within:border-brand-500/70">
+    <div data-verdict-card className="w-fit min-w-0 max-w-full overflow-hidden rounded-lg border border-line/70 bg-canvas/60 text-xs transition-colors focus-within:border-brand-500/70">
       <DropdownMenu below portal aria-label={`Your verdict on #${number}`} items={items} trigger={
         <span className={cn("flex h-7 items-center gap-1.5 whitespace-nowrap px-2.5 font-medium", VERDICT_TONE[current.verdict])}>
           <CurrentIcon size={13} className="shrink-0" />
@@ -123,16 +134,13 @@ export function useOutputUrl(id?: string) {
   }).data;
 }
 
-export function ConversationOutput({ image, number, active, select, vision, fix, take, strip, pick, build, compare, verdict }: {
+export function ConversationOutput({ image, number, active, select, vision, fix, take, strip, build, compare, verdict }: {
   image: StepItem; number: number; active: boolean; select: () => void;
   vision: boolean; fix: (message: string) => void;
   /** Takes the output's settings and seed into the draft, its prompt too when asked. */
   take?: (withPrompt: boolean) => void;
   /** The batch's other outputs, under the image. */
   strip?: ReactNode;
-  /** Ask the model to review this one once its check is in; `picked`, it is
-   * the one asked about. */
-  pick?: { picked: boolean; onPick: () => void };
   /** Build the conversation from this output: `baseline`, it already is. */
   build?: { baseline: boolean; run?: () => void };
   /** Compare this output with another of the thread's. */
@@ -165,9 +173,6 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
             {active && <span className="ml-2 text-brand-300">Active</span>}
             <p className="text-faint">{image.width} × {image.height}</p>
           </div>
-          {pick && (pick.picked
-            ? <span className="flex shrink-0 items-center gap-1 text-brand-300"><Sparkles size={12} />Up for review</span>
-            : <Button size="sm" variant="ghost" className="shrink-0 px-0" onClick={pick.onPick}><Sparkles size={13} />Review this one</Button>)}
           {/* As tall as the button beside it, so the two sit on one line. */}
           {take && <div className="flex h-8 items-center"><DropdownMenu variant="link" size="sm" label="Use image" items={[
             { label: "Settings and seed", onClick: () => take(false) },
@@ -177,8 +182,10 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
         </div>
         {(build || compare) && <div className="flex flex-wrap items-center gap-x-4">
           {build && (build.baseline
-            ? <p className="flex h-8 items-center gap-1 text-brand-300"><GitBranch size={12} />Building from this</p>
-            : build.run && <Button size="sm" variant="ghost" className="px-0" onClick={build.run}><GitBranch size={13} />Build from this</Button>)}
+            ? <p className="flex h-8 items-center gap-1 text-brand-300"><GitBranch size={12} />Continuing from this</p>
+            : build.run && <Tooltip content="Takes this image's prompt, settings and seed. What you try next is compared with it, and you can come back to it any time.">
+                <Button size="sm" variant="ghost" className="px-0" onClick={build.run}><GitBranch size={13} />Continue from this</Button>
+              </Tooltip>)}
           {compare && <ComparePick number={number} options={compare.options} pick={compare.pick} />}
         </div>}
         {saveExample && <SaveExample image={image._id} initialOpen={saveExample} onClose={() => setSaveExample(false)} />}

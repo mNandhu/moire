@@ -44,23 +44,18 @@ test("phone chat: a short finished toast, output controls in line, menus that st
   await expect(toast.getByRole("button", { name: "Dismiss" })).toBeVisible();
   await expect(toast).toHaveCount(0, { timeout: 6_000 });
 
-  const review = page.getByRole("button", { name: "Review this one" }).first();
   const use = page.getByRole("button", { name: "Use image" }).first();
-  const build = page.getByRole("button", { name: "Build from this" }).first();
+  const build = page.getByRole("button", { name: "Continue from this" }).first();
   const choose = page.getByRole("group", { name: "Your verdict on #1" });
   const verdict = page.getByRole("button", { name: "Your verdict on #1" });
   for (const size of [{ width: 320, height: 640 }, { width: 360, height: 660 }, { width: 412, height: 915 }]) {
     await page.setViewportSize(size);
-    const [r, u, b, dims] = await Promise.all([review, use, build, page.getByText(/^\d+ × \d+$/).first()].map(box));
-    expect(r.height).toBeGreaterThanOrEqual(32);
-    // Wrapped under the number (the narrowest phone), it starts where the column's other controls do.
-    if (size.width === 320) expect(r.y).toBeGreaterThanOrEqual(dims.y + dims.height - 4);
-    if (r.y >= dims.y + dims.height - 4) expect(Math.abs(r.x - b.x)).toBeLessThanOrEqual(1);
-    // Use image: on its line, centred on it; else under it, in the same column.
-    if (Math.abs(u.y + u.height / 2 - (r.y + r.height / 2)) > 2) {
-      expect(u.y).toBeGreaterThanOrEqual(r.y + r.height - 2);
-      expect(Math.abs(u.x - b.x)).toBeLessThanOrEqual(2);
-    }
+    const [u, b, dims] = await Promise.all([use, build, page.getByText(/^\d+ × \d+$/).first()].map(box));
+    expect(b.height).toBeGreaterThanOrEqual(32);
+    // Beside the number, or wrapped under it in the column the others start.
+    if (u.y >= dims.y + dims.height - 4) expect(Math.abs(u.x - b.x)).toBeLessThanOrEqual(2);
+    else expect(u.x).toBeGreaterThanOrEqual(dims.x + dims.width - 2);
+    expect(b.y).toBeGreaterThanOrEqual(u.y + u.height - 4);
   }
 
   await page.setViewportSize({ width: 360, height: 660 });

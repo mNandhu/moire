@@ -6,13 +6,13 @@ import { batchProgress } from "../lib/batches";
 import { useLiveQueue } from "../hooks/useLiveQueue";
 import type { Shot } from "../hooks/useConversationRuns";
 import { legWhen } from "./QueueFrames";
-import { ConversationOutput, type OutputVerdict } from "./ConversationOutput";
+import { ConversationOutput, VerdictMark, type OutputVerdict } from "./ConversationOutput";
 import type { CompareOption } from "./ComparePick";
 
 /** A batch the conversation queued: its state line, then the output shown
  * (the active one, else the one last selected, else the first) with the
  * batch's others under it. */
-export function ConversationBatch({ id, batch, loading, group, active, selected, number, vision, select, fix, take, pick, build, compare, verdict }: {
+export function ConversationBatch({ id, batch, loading, group, active, selected, number, vision, select, fix, take, build, compare, verdict }: {
   id: number;
   batch?: Batch;
   loading: boolean;
@@ -25,8 +25,6 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
   select: (shot: Shot) => void;
   fix: (message: string) => void;
   take?: (shot: Shot, withPrompt: boolean) => void;
-  /** Ask the model to review one: the newest batch's, when it has several. */
-  pick?: { picked?: string; onPick: (shot: Shot) => void };
   /** Build from an output (`baseline`, the one built from now). */
   build?: { baseline?: string; run?: (shot: Shot) => void };
   /** Compare an output with another of the thread's. */
@@ -65,7 +63,6 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
           build={build && { baseline: build.baseline === picked.image._id, run: build.run && (() => build.run!(picked)) }}
           compare={compare?.(picked)}
           verdict={verdict?.(picked)}
-          pick={pick && group.length > 1 ? { picked: pick.picked === picked.image._id, onPick: () => pick.onPick(picked) } : undefined}
           strip={group.length > 1 && (
             <div className="flex flex-wrap gap-2 p-1" role="group" aria-label={`Batch ${id} images`}>
               {group.map(shot => (
@@ -73,6 +70,7 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
                   onClick={() => select(shot)}
                   className="relative h-16 w-14 shrink-0 overflow-hidden rounded-lg bg-raised aria-pressed:ring-2 aria-pressed:ring-brand-400">
                   {shot.image.thumb_url && <img loading="lazy" src={shot.image.thumb_url} className="h-full w-full object-cover" alt="" />}
+                  <VerdictMark verdict={verdict?.(shot).current?.verdict} />
                   <span className="absolute bottom-0 left-0 rounded-tr bg-black/70 px-1 text-2xs text-white">#{number(shot)}</span>
                 </button>
               ))}

@@ -519,7 +519,7 @@ async def test_brief_exception_reply_does_not_claim_unproposed_people(monkeypatc
     )
     v = await run.proposal()
     assert v["changes"] == [change]
-    assert v["reply"] == "Suggested additions: blurry background."
+    assert v["reply"] == "I'd add blurry background."
     assert v["reason"] == ""
     assert chat.await_count == 1
 
@@ -572,3 +572,22 @@ async def test_read_only_reference_keeps_description_and_skips_recovery(monkeypa
     assert v["changes"] == v["negative"] == []
     assert v["reply"] == "I see a red umbrella."
     assert chat.await_count == 1
+
+
+def test_a_reply_from_the_edits_alone_reads_as_a_sentence():
+    from moire.services.llm import writer
+
+    def edit(before, after):
+        return {"before": before, "after": after}
+
+    assert writer.suggested([], []) == ""
+    assert (
+        writer.suggested(
+            [edit("", "fog"), edit("", "dim_lighting"), edit("street", "")],
+            [edit("", "warm_colors")],
+        )
+        == "I'd add fog and dim lighting, and take out street, and keep out warm colors."
+    )
+    assert writer.suggested([edit("day", "night")], []) == "I'd swap day for night."
+    many = [edit("", x) for x in ("a", "b", "c", "d", "e", "f")]
+    assert writer.suggested(many, []) == "I'd add a, b, c and 3 more."

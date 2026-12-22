@@ -278,7 +278,7 @@ async def chat(request: Request):
                 "Softer light would help the face read better."
                 if question
                 else "It came out close to the prompt. The smile could go."
-                if "just came in" in asked
+                if "just judged" in asked
                 else "I took out the smile, as asked."
             )
     elif name == "feedback":

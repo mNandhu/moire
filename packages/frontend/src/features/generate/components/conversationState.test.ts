@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import {
-  byRecency, conversationContext, finishTurn, MAX_THREADS, newNumbers, newThread, nextThreadId, recipeEdits, saveThreads, storageKey, storedThreads,
+  byRecency, conversationContext, finishTurn, MAX_THREADS, newNumbers, newThread, nextThreadId, recipeEdits, reviewableTurn, saveThreads, storageKey, storedThreads,
   threadName, toProposals, type Turn,
 } from "./conversationState";
 
@@ -41,7 +41,16 @@ it("tells the model which suggestions the user dismissed or turned down", () => 
   expect(text).toContain("User dismissed the suggestion, nothing applied: Prompt +hat");
   expect(text).not.toContain("Scarf and gloves");
   expect(text).toContain("User applied: Prompt +scarf");
-  expect(text).toContain("User turned down: Prompt +gloves");
+  expect(text).toContain("User turned down (leave out, and don't suggest again unless they ask): Prompt +gloves");
+});
+
+it("keeps what was turned down when the turn is only summed up", () => {
+  const c = (after: string) => ({ field: "Prompt" as const, before: "", after });
+  const t = { ...newThread(1, DEFAULT_FORM), turns: [
+    { message: "warmer", reply: "", changes: [c("scarf")], declined: [c("gloves")], recipe: true },
+    ...Array.from({ length: 60 }, (_, i) => ({ message: `wish ${i} ` + "x".repeat(400), reply: "ok" })),
+  ] };
+  expect(conversationContext(t, DEFAULT_FORM)).toContain("- User: warmer; applied: Prompt +scarf; turned down: Prompt +gloves");
 });
 
 const sky = { field: "Prompt" as const, before: "", after: "sky" };
@@ -263,4 +272,17 @@ it("keeps replies influenced by memory, private turns and explicit references ou
   }, DEFAULT_FORM);
   expect(context).toContain("Ordinary reply");
   expect(context).not.toContain("SECRET");
+});
+
+it("keeps a batch up for review past a note about its own output, not past anything else", () => {
+  const batch: Turn = { message: "", reply: "", batch: { id: 1, created: 0, recipe: DEFAULT_FORM } };
+  const note = (took: string): Turn => ({ message: "", reply: "Continuing from #1", recipe: true, took });
+  const edits: Turn = { message: "", reply: "", edits: ["Steps 20 → 30"] };
+  const own = () => ["a", "b"];
+  expect(reviewableTurn([batch], own)).toBe(batch);
+  expect(reviewableTurn([batch, edits, note("a")], own)).toBe(batch);
+  expect(reviewableTurn([batch, note("older")], own)).toBeUndefined();
+  expect(reviewableTurn([batch, { message: "Warmer", reply: "Sure." }, note("a")], own)).toBeUndefined();
+  expect(reviewableTurn([{ ...batch, reviewed: true }, note("a")], own)).toBeUndefined();
+  expect(reviewableTurn([], own)).toBeUndefined();
 });

@@ -292,8 +292,8 @@ belongs in this file.
 - **Outcome**: one recorded comparison, with a client-made event id so a
   resend is kept once. Only an explicit comparison is an outcome: applying,
   queueing again, deleting, silence and the model's own reading never are.
-  Kept on the server only while trial history is on (a memory setting, off by
-  default), never for a private turn, and keyed by the thread's random key so
+  Kept on the server only while trial history is on (Settings → LLM → Memory,
+  **Remember comparisons**, off by default), never for a private turn, and keyed by the thread's random key so
   deleting the thread deletes them; otherwise it lives in the browser thread.
 - **Observation**: what outcomes teach, derived on every read
   (`trials.observations`) and never stored: counts per trial ("helped in 2 of

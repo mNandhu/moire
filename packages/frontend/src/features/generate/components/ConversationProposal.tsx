@@ -36,15 +36,15 @@ export function ConversationProposal({ pending, locks, selected, stale, busy, se
   finish: (apply: boolean) => void;
 }) {
   const proposal = pending.options[pending.option];
-  // The model writes before validation, locks and user selections.
-  const summary = stale ? "The recipe changed. This suggestion is out of date."
-    : describeSelection(selected);
   const toggle = (i: number) => setPending({
     ...pending, skipped: pending.skipped.includes(i) ? pending.skipped.filter(n => n !== i) : [...pending.skipped, i],
   });
   return (
     <div className="space-y-2 py-1">
-      <ModelSays calls={proposal.calls} reply={summary} note={proposal.reply} />
+      {/* The server already took out of the reply what didn't survive its
+          checks (writer.py `reconciled`); the chips say what Apply takes. */}
+      <ModelSays calls={proposal.calls} reply={proposal.reply || describeSelection(selected)} />
+      {stale && <p className="pl-6 text-xs text-amber-200">The recipe changed. This suggestion is out of date.</p>}
       <EditDiagnostics lines={proposal.diagnostics} />
       {proposal.images.length > 0 && <ConversationLibrary ids={proposal.images} take={busy ? undefined : takeLibrary} />}
       <div className="flex flex-wrap items-center gap-2">

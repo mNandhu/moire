@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import { API, FAKE_LLM, SANDBOX_DIR, connectFakeLlm, fakeLlmCalls, resetLlm, imageByPath, sandbox, viewerUrl } from "./helpers";
 
 // The image view's Feedback tab against the fake LLM server
@@ -143,18 +143,17 @@ test("Conversation reviews a draft, queues it manually and reopens the output fo
       const calls: string[] = await (await request.get(`${FAKE}/fake/calls`)).json();
       return calls.filter(c => c === "feedback").length;
     }, { timeout: 60_000 }).toBe(4);
-    // Viewing asks nothing; with one picked for review and its Insights in,
-    // the model takes a turn of its own.
-    await page.getByRole("button", { name: "Review this one" }).click();
+    // Viewing asks nothing, nor does judging one of the four; asked for the
+    // comment then, the model takes a turn of its own.
+    await page.getByRole("group", { name: /^Your verdict on/ }).getByRole("button", { name: "Works" }).click();
+    await expect(page.getByText("1 of 4 judged")).toBeVisible();
+    await page.getByRole("button", { name: "Comment now" }).click();
     const history = page.getByRole("region", { name: "Conversation history" });
-    // A turn that changes the recipe leads with what it changes; the model's
-    // own words wait folded under it.
-    await expect(history.getByText("Prompt · Remove “smile”")).toBeVisible({ timeout: 30_000 });
-    const review = "It came out close to the prompt. The smile could go.";
-    await expect(history.getByText(review)).toBeHidden();
-    await readComment(history, review);
+    // A turn that changes the recipe reads as chat: the model's own words.
+    const review = history.getByText("It came out close to the prompt. The smile could go.");
+    await expect(review).toBeVisible({ timeout: 30_000 });
     await history.getByRole("button", { name: "Dismiss" }).click();
-    await readComment(history, review);
+    await expect(review).toBeVisible();
     await expect(page.getByText("Suggested", { exact: true })).toBeVisible();
     await page.getByLabel("Select image #2").click();
     await expect(page.getByText("A plain test picture.")).toBeVisible();
@@ -182,7 +181,7 @@ test("Conversation reviews a draft, queues it manually and reopens the output fo
     await apply.click();
     await expect(prompt).not.toHaveValue(/smile/);
     // Its words stay once applied.
-    await readComment(history, "I took out the smile, as asked.");
+    await expect(history.getByText("I took out the smile, as asked.").last()).toBeVisible();
     await page.getByRole("button", { name: "Use image", exact: true }).click();
     await page.getByRole("menuitem", { name: "Settings, seed and prompt" }).click();
     await expect(prompt).toHaveValue(/smile/);
@@ -211,17 +210,6 @@ test("Conversation reviews a draft, queues it manually and reopens the output fo
     await request.put(`${API}/llm/settings`, { data: settings });
   }
 });
-
-/** The model's words on a turn that changed the recipe, under its folded
- * "Original model comment": opened (if not yet) and read. */
-async function readComment(scope: Locator, text: string) {
-  const comment = scope.getByRole("group")
-    .filter({ has: scope.page().getByText("Original model comment", { exact: true }) })
-    .filter({ hasText: text }).last();
-  await expect(comment).toBeAttached({ timeout: 30_000 });
-  if (await comment.getAttribute("open") === null) await comment.getByText("Original model comment", { exact: true }).click();
-  await expect(comment.getByText(text, { exact: true })).toBeVisible();
-}
 
 /** `png` with its A1111 `parameters` text replaced by `edit(text)`. */
 function withParameters(png: Buffer, edit: (text: string) => string): Buffer {

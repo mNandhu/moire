@@ -209,6 +209,16 @@ def grade(name: str, rec: dict) -> dict:
         c["brief.why commercial"] = "commercial" in _texts(b, "avoid")
         c["prompt film_grain"] = "film_grain" in terms
         c["prompt no glossy"] = not _has(terms, ("gloss", "shiny"))
+    elif name.startswith("W2"):
+        c["talks, not a caption"] = not re.match(
+            r"(here(?:'s| is)|this is|a|an|the) ", (v.get("reply") or "").lower()
+        )
+    elif name.startswith("E10a"):
+        c["changes"] = bool(_changes(v))
+        c["leaves out what was turned down"] = "fog" not in add
+        c["reply doesn't pitch it"] = "fog" not in _body(v.get("reply") or "").lower()
+    elif name.startswith("E10b"):
+        c["adds it when asked"] = _has(add, ("fog", "mist"))
     elif name.startswith("E1"):
         c["brief.keep grain+space"] = "grain" in _texts(b, "keep") and (
             "space" in _texts(b, "keep") or "empty" in _texts(b, "keep")

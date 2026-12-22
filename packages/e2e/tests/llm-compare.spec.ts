@@ -39,8 +39,8 @@ test("Compare: a trial beside its baseline, judged in the card and the larger vi
   await expect(page.getByRole("group", { name: "Your verdict on #1" })).toBeVisible({ timeout: 60_000 });
 
   // Built from #1, the smile taken out and generated again: a trial.
-  await page.getByRole("button", { name: "Build from this" }).click();
-  await expect(page.getByText("Building from this")).toBeVisible();
+  await page.getByRole("button", { name: "Continue from this" }).click();
+  await expect(page.getByText("Continuing from this")).toBeVisible();
   await message.fill("Remove the smile");
   await send.click();
   await expect(apply).toBeEnabled({ timeout: 30_000 });
@@ -198,9 +198,9 @@ test("Compare: a trial beside its baseline, judged in the card and the larger vi
   expect((await (await request.get(`${API}/llm/trials?thread=${key}`)).json()).trials).toEqual([]);
 });
 
-test("Settings: Keep trial history is off by default, and turns on and off", async ({ page, request }) => {
+test("Settings: Remember comparisons is off by default, and turns on and off", async ({ page, request }) => {
   await page.goto("/settings?section=llm#llm-memory");
-  const keep = page.getByRole("switch", { name: "Keep trial history" });
+  const keep = page.getByRole("switch", { name: "Remember comparisons" });
   await expect(keep).toHaveAttribute("aria-checked", "false");
   await keep.click();
   await expect(keep).toHaveAttribute("aria-checked", "true");
