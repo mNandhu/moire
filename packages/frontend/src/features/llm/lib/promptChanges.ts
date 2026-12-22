@@ -16,7 +16,7 @@ export function editContext(current: string, layers: BoardLayer[]) {
 }
 
 /** A change's side that carries a weight, read as the prompt would be. */
-function weighted(side: string) {
+export function weighted(side: string) {
   const [term, more] = /^\(.+:-?\d*\.?\d+\)$/.test(side) ? promptTerms(side) : [];
   return term?.kind === "tag" && !more ? { name: term.name, weight: term.weight ?? 1 } : undefined;
 }
@@ -60,14 +60,14 @@ export function applyChanges(current: string, changes: Change[]) {
 }
 
 /** The cast changes from `before` to `after` (the cast an edit proposes):
- * a character gone and one new pair up as a swap in the old one's slot,
- * the rest are removals (in their slot, `after` empty) and additions (no
- * slot). Unchanged characters are left out, wherever they moved. Pure. */
-export function castChanges(before: string[], after: string[]): (Change & { slot?: number })[] {
-  const gone = before.flatMap((c, slot) => (after.includes(c) ? [] : [{ slot, before: c }]));
+ * a character gone and one new pair up as a swap, the rest are removals
+ * (`after` empty) and additions (`before` empty). Unchanged characters are
+ * left out, wherever they moved. Pure. */
+export function castChanges(before: string[], after: string[]): Change[] {
+  const gone = before.filter((c) => !after.includes(c));
   const added = after.filter((c) => !before.includes(c));
   return [
-    ...gone.map((g, i) => ({ ...g, after: added[i] ?? "" })),
+    ...gone.map((c, i) => ({ before: c, after: added[i] ?? "" })),
     ...added.slice(gone.length).map((c) => ({ before: "", after: c })),
   ];
 }

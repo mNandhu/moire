@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { expect, test, type APIRequestContext } from "@playwright/test";
-import { API, FAKE_LLM, SANDBOX_DIR, connectFakeLlm, fakeLlmCalls, resetLlm, imageByPath, sandbox, viewerUrl } from "./helpers";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { API, FAKE_LLM, SANDBOX_DIR, connectFakeLlm, fakeLlmCalls, resetLlm, imageByPath, sandbox, viewOpened, viewerUrl } from "./helpers";
 
-// The image view's Feedback tab against the fake LLM server
+// The image view's AI Insights tab against the fake LLM server
 // (servers/fake_llm_server.py): of the prompted tags the tagger missed, it
 // calls the first there after all and the rest not drawn, and weights the
 // first absent one up.
@@ -19,11 +19,20 @@ test.afterEach(async ({ request }) => {
   await resetLlm(request);
 });
 
-test("Check asks the model about the image and keeps its answer", async ({ page, request }) => {
+/** Opens the viewer's AI Insights tab. */
+const openInsights = (page: Page) =>
+  page.getByRole("tablist", { name: "Image details" }).getByRole("tab", { name: "AI Insights", exact: true }).click();
+
+test("AI Insights opens on a button that asks the model about the image, and keeps its answer", async ({ page, request }) => {
   const img = await imageByPath(request, "weighted/weighted.png");
   await page.goto(viewerUrl(img._id));
   const tabs = page.getByRole("tablist", { name: "Image details" });
-  await tabs.getByRole("tab", { name: "Check" }).click();
+  // Opening the tab asks nothing: only the button does.
+  await openInsights(page);
+  const check = page.getByRole("button", { name: "Check image" });
+  await expect(check).toBeVisible();
+  expect(await fakeLlmCalls(request)).not.toContain("feedback");
+  await check.click();
 
   await expect(page.getByText("A plain test picture.")).toBeVisible();
   await expect(page.getByText(/of \d+ prompted tags made it in/)).toBeVisible();
@@ -63,7 +72,8 @@ test("a failing server shows its error and Try again asks once more", async ({ p
   // Every call fails until put back: the client retries and tries each reply format.
   await request.post(`${FAKE}/fake/mode`, { data: { fail: 500, fail_count: 1000 } });
   await page.goto(viewerUrl(img._id));
-  await page.getByRole("tablist", { name: "Image details" }).getByRole("tab", { name: "Check" }).click();
+  await openInsights(page);
+  await page.getByRole("button", { name: "Check image" }).click();
   await expect(page.getByText("LLM: The LLM server had a problem")).toBeVisible({ timeout: 60_000 });
 
   await request.post(`${FAKE}/fake/mode`, { data: { fail_count: 0 } });
@@ -78,7 +88,7 @@ test("a failing server shows its error and Try again asks once more", async ({ p
   expect(hits.map((h: { _id: string }) => h._id)).toEqual([img._id]);
 });
 
-test("a text-only model gets no Feedback tab", async ({ page, request }) => {
+test("no AI Insights tab without an LLM, or with a text-only model", async ({ page, request }) => {
   await request.post(`${FAKE}/fake/mode`, { data: { vision: false } });
   const status = await (await request.get(`${API}/llm/status?fresh=true`)).json();
   expect(status).toMatchObject({ ok: true, vision: false });
@@ -86,15 +96,57 @@ test("a text-only model gets no Feedback tab", async ({ page, request }) => {
   await page.goto(viewerUrl(img._id));
   const tabs = page.getByRole("tablist", { name: "Image details" });
   await expect(tabs.getByRole("tab", { name: "Generation" })).toBeVisible();
-  await expect(tabs.getByRole("tab", { name: /Check|AI Insights/ })).toHaveCount(0);
+  await expect(tabs.getByRole("tab", { name: "AI Insights" })).toHaveCount(0);
+
+  await resetLlm(request);
+  await page.reload();
+  await expect(tabs.getByRole("tab", { name: "Generation" })).toBeVisible();
+  await expect(tabs.getByRole("tab", { name: "AI Insights" })).toHaveCount(0);
+});
+
+test("the details panel's tabs and actions fit on one line, nothing scrolling sideways", async ({ page, request }) => {
+  const img = await imageByPath(request, "weighted/weighted.png");
+  // As many tags as a long list has, so the count is three digits wide.
+  await page.route(`**${API}/images/${encodeURIComponent(img._id)}`, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const res = await route.fetch();
+    const doc = await res.json();
+    await route.fulfill({ response: res, json: { ...doc, tags: [...doc.tags, ...Array.from({ length: 120 }, (_, i) => `manual:thing_${i}`)] } });
+  });
+  // The default panel, its narrower drawer, and phones.
+  for (const width of [1280, 1000, 390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(viewerUrl(img._id));
+    await viewOpened(page);
+    const panel = page.getByRole("region", { name: "Image details" });
+    const bar = panel.getByRole("tablist", { name: "Image details" });
+    for (const name of [/^Generation/, /^Tags/, /^AI Insights/]) {
+      await bar.getByRole("tab", { name }).evaluate((el: HTMLElement) => el.click());
+      if (name.source === "^Generation") await expect(panel.getByRole("button", { name: /^Remix/ })).toBeAttached();
+      const got = await panel.evaluate((el) => {
+        const row = el.querySelector("[role=tablist]")!.parentElement!;
+        const edge = el.getBoundingClientRect().right;
+        return {
+          sideways: [...el.querySelectorAll("*")].filter((x) => x.scrollWidth > x.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(x).overflowX)).length,
+          past: [...row.querySelectorAll("button")].filter((x) => x.getBoundingClientRect().right > edge).length,
+          lines: Math.round(row.offsetHeight / 41),
+        };
+      });
+      expect(got, `${width}px ${name.source}`).toEqual({ sideways: 0, past: 0, lines: 1 });
+    }
+  }
 });
 
 test("Remix with fixes takes the picked fixes to Generate and each output says whether they took", async ({ page, request }) => {
   test.setTimeout(120_000);
   const img = await imageByPath(request, "weighted/weighted.png");
   await page.goto(viewerUrl(img._id));
-  // Checked by the first test: the tab may already read AI Insights.
-  await page.getByRole("tablist", { name: "Image details" }).getByRole("tab", { name: /^(Check|AI Insights)$/ }).click();
+  await openInsights(page);
+  // Checked by the first test, unless this one runs alone.
+  const check = page.getByRole("button", { name: "Check image" });
+  const remixed = page.getByRole("button", { name: /^Remix with \d+ fix/ });
+  await expect(check.or(remixed)).toBeVisible();
+  if (await check.isVisible()) await check.click();
   const remix = page.getByRole("button", { name: "Remix with 1 fix" });
   await expect(remix).toBeEnabled();
   // Unticked, there is nothing to try.
@@ -130,7 +182,6 @@ test("Remix with fixes takes the picked fixes to Generate and each output says w
 test("Use as reference opens Generate with the image attached for Write new", async ({ page, request }) => {
   const img = await imageByPath(request, "weighted/weighted.png");
   await page.goto(viewerUrl(img._id));
-  await page.getByRole("tablist", { name: "Image details" }).getByRole("tab", { name: "Generation" }).click();
   await page.getByRole("button", { name: "Use as reference" }).click();
 
   await expect(page).toHaveURL(/\/generate/);
@@ -311,8 +362,8 @@ test("a check made before the prompt changed says it is outdated, and Check now 
   try {
     await expect.poll(() => promptOf(request, id), { timeout: 30_000 }).toContain("snow");
     await page.goto(viewerUrl(id));
-    const tabs = page.getByRole("tablist", { name: "Image details" });
-    await tabs.getByRole("tab", { name: "Check" }).click();
+    await openInsights(page);
+    await page.getByRole("button", { name: "Check image" }).click();
     await expect(page.getByText("A plain test picture.")).toBeVisible();
     const outdated = page.getByRole("status").filter({ hasText: "Outdated check" });
     await expect(outdated).toHaveCount(0);
@@ -325,7 +376,7 @@ test("a check made before the prompt changed says it is outdated, and Check now 
     await expect.poll(() => promptOf(request, id), { timeout: 30_000 }).toContain("lake");
 
     await page.reload();
-    await tabs.getByRole("tab", { name: "AI Insights" }).click();
+    await openInsights(page);
     await expect(outdated).toBeVisible();
     // Still shown meanwhile, and checked again on asking.
     await expect(page.getByText("A plain test picture.")).toBeVisible();

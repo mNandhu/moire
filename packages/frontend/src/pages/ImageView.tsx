@@ -41,7 +41,8 @@ import { GenPanel, PanelFit } from "@/features/images/components/viewer/GenPanel
 import { RatingEditor } from "@/features/images/components/viewer/RatingEditor";
 import { DetailTabs } from "@/features/images/components/viewer/DetailTabs";
 import { FeedbackPanel } from "@/features/llm/components/FeedbackPanel";
-import { useFeedbackTab } from "@/features/llm/lib/llmApi";
+import { ReferenceButton } from "@/features/llm/components/ReferenceButton";
+import { useInsightsTab } from "@/features/llm/lib/llmApi";
 import { CharacterHoverProvider } from "@/features/images/components/viewer/CharacterHover";
 import { TagsSection } from "@/features/images/components/viewer/TagsSection";
 import { ImagePath } from "@/features/images/components/viewer/ImagePath";
@@ -114,8 +115,7 @@ export default function ImageView() {
     // reuses the doc instead of refetching it.
     staleTime: IMAGE_DOC_STALE_MS,
   });
-  // The Feedback tab, which starts the LLM's check until it has one.
-  const feedbackTab = useFeedbackTab(data?._id ?? "", !!data?.gen?.source);
+  const hasInsights = useInsightsTab(!!data?.gen?.source);
   // An image counts as opened once it has loaded and stayed a moment, so
   // stepping past it with the arrow keys doesn't. Fire and forget: nothing
   // on screen reads it.
@@ -691,6 +691,7 @@ export default function ImageView() {
                 <ImagePath key={data._id} path={data.path} onCopy={() => void copyPath()} />
               </div>
               <div className="flex items-center gap-1 shrink-0">
+                <ReferenceButton imageId={data._id} className="p-2 rounded-lg text-muted hover:text-white hover:bg-raised transition-colors" />
                 <a
                   href={fileUrl || imageFileUrl(data._id)}
                   download={fileName || ""}
@@ -760,11 +761,9 @@ export default function ImageView() {
 
                     <DetailTabs
                       hasGen={!!data.gen?.source}
-                      feedback={
-                        feedbackTab.ready
-                          ? { panel: <FeedbackPanel preview={!phone || sheet === "full"} key={data._id} imageId={data._id} />, open: feedbackTab.open, start: feedbackTab.start }
-                          : undefined
-                      }
+                      insights={hasInsights
+                        ? <FeedbackPanel preview={!phone || sheet === "full"} key={data._id} imageId={data._id} />
+                        : undefined}
                       tagCount={shownTagCount}
                       generation={
                         <GenPanel

@@ -1,9 +1,11 @@
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { CharacterTag, EditDiagnostics, ModelSays } from "./ConversationReply";
+import { EditDiagnostics, ModelSays } from "./ConversationReply";
 import { ConversationLibrary } from "./ConversationLibrary";
-import { protectedBy, type Suggestion } from "./conversationLocks";
+import { ProposalChips } from "./ProposalChips";
+import { misfit, type Suggestion } from "./conversationLocks";
+import type { GenerateForm } from "../lib/generateForm";
 import type { Pending } from "./conversationState";
 
 function describeSelection(selected: Suggestion[]) {
@@ -20,15 +22,16 @@ function describeSelection(selected: Suggestion[]) {
 }
 
 /** The model's proposal waiting on the user: its words, Option N between
- * drafts, a chip per change (untick to leave one out; a locked one is held),
- * then Retry, Dismiss and Apply. `stale`: the recipe changed under it.
+ * drafts, a chip per change (untick to leave one out; one that is locked or
+ * no longer fits the recipe is held), then Retry, Dismiss and Apply.
  * `busy`: a turn is on its way (a message refining it), so it holds still. */
-export function ConversationProposal({ pending, locks, selected, stale, busy, setPending, takeLibrary, retry, finish }: {
+export function ConversationProposal({ pending, locks, selected, form, busy, setPending, takeLibrary, retry, finish }: {
   pending: Pending;
   locks: string[];
   /** The changes Apply takes. */
   selected: Suggestion[];
-  stale: boolean;
+  /** The recipe as it is now. */
+  form: GenerateForm;
   busy: boolean;
   setPending: (pending: Pending) => void;
   takeLibrary: (id: string, withPrompt: boolean) => void;
@@ -36,6 +39,8 @@ export function ConversationProposal({ pending, locks, selected, stale, busy, se
   finish: (apply: boolean) => void;
 }) {
   const proposal = pending.options[pending.option];
+  // Nothing of it fits the recipe any more.
+  const stale = proposal.changes.length > 0 && proposal.changes.every(c => misfit(c, pending.base, form));
   const toggle = (i: number) => setPending({
     ...pending, skipped: pending.skipped.includes(i) ? pending.skipped.filter(n => n !== i) : [...pending.skipped, i],
   });
@@ -53,19 +58,8 @@ export function ConversationProposal({ pending, locks, selected, stale, busy, se
             onClick={() => setPending({ ...pending, option: i, skipped: [] })}>Option {i + 1}</Button>
         ))}
         <div className="contents">
-          {proposal.changes.map((c, i) => {
-            const held = protectedBy(c, locks);
-            return (
-              <Button key={i} size="sm" className="h-6 px-2" disabled={!!held || busy} active={selected.includes(c)}
-                aria-pressed={selected.includes(c)} onClick={() => toggle(i)}>
-                {held ? "Locked · " : ""}{c.field === "Negative" && "Negative · "}
-                {c.field === "Characters" ? <>
-                  {c.before && <s><CharacterTag tag={c.before} /></s>}{c.before && c.after && " → "}
-                  {!c.before && "+ "}{c.after && <CharacterTag tag={c.after} />}
-                </> : <>{c.before && <s>{c.before}</s>}{c.after && (c.before ? " → " : "+ ") + c.after}</>}
-              </Button>
-            );
-          })}
+          <ProposalChips changes={proposal.changes} base={pending.base} now={form} locks={locks}
+            skipped={pending.skipped} disabled={busy} toggle={toggle} />
         </div>
         {proposal.dropped.length > 0 && <p className="text-xs text-muted">Skipped · {proposal.dropped.join(", ")}</p>}
         {!proposal.changes.length && <p className="text-muted">Nothing to change in this option.</p>}
@@ -75,7 +69,7 @@ export function ConversationProposal({ pending, locks, selected, stale, busy, se
           </Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => finish(false)}>Dismiss</Button>
           <Tooltip content={stale ? "The recipe changed. Dismiss and ask again to use the current recipe." : undefined}>
-            <Button size="sm" disabled={busy || stale || !selected.length} onClick={() => finish(true)}>Apply changes</Button>
+            <Button size="sm" disabled={busy || !selected.length} onClick={() => finish(true)}>Apply changes</Button>
           </Tooltip>
         </div>
       </div>

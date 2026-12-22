@@ -11,16 +11,17 @@ import { useBackgroundTasks } from "@/features/activity/hooks/useBackgroundTasks
 import { useToast } from "@/components/ui/Toasts";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { ProgressBar } from "@/components/ui/ProgressBar";
+import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useTagAggregate } from "@/features/tags/lib/queries";
 import { bareTagPool, canonicalName, formatTag, tagName } from "@/features/tags/lib/tags";
 import { useSuggestNav, useTagMatches } from "@/features/tags/hooks/useSuggestNav";
 import { TagSuggestList } from "@/features/tags/components/TagSuggestList";
 import { TagFlow } from "./TagFlow";
-import { TabActions, TAB_ACTION } from "./TabActions";
+import { TabActions, TAB_ACTION, TAB_WORDS } from "./TabActions";
 import { Tooltip } from "@/components/ui/Tooltip";
 
-/** A quiet text action for a section header ("Copy all", "Tag with AI"). */
+/** A quiet text action for a section header ("Add tags"). */
 const HEADER_ACTION = "inline-flex items-center gap-1 text-xs text-brand-300 hover:text-brand-200";
 
 export function TagsSection({
@@ -95,28 +96,18 @@ export function TagsSection({
       <TabActions>
         {/* In the tab bar, which stays put: reachable however long the list. */}
         {!addOpen && (
-          <button type="button" onClick={() => setAddingTo(id)} className={`${HEADER_ACTION} px-1.5`}>
-            <Plus size={12} /> Add tags
+          <button type="button" onClick={() => setAddingTo(id)} aria-label="Add tags" className={`${HEADER_ACTION} h-8 px-1.5`}>
+            <Plus size={14} /> <span className={TAB_WORDS}>Add tags</span>
           </button>
         )}
         {/* While it runs, the status line below says so. */}
-        {!busy &&
-          (aiTagged ? (
-            <Tooltip content="Re-tag with AI" bubble>
-              <button type="button" onClick={() => void retag()} className={TAB_ACTION} aria-label="Re-tag with AI">
-                <RotateCcw size={15} />
-              </button>
-            </Tooltip>
-          ) : (
-            // Untagged, tagging is the thing to do here: worth its words.
-            <button
-              type="button"
-              onClick={() => void start([id])}
-              className={HEADER_ACTION}
-            >
-              <Sparkles size={12} /> Tag with AI
+        {!busy && aiTagged && (
+          <Tooltip content="Re-tag with AI" bubble>
+            <button type="button" onClick={() => void retag()} className={TAB_ACTION} aria-label="Re-tag with AI">
+              <RotateCcw size={15} />
             </button>
-          ))}
+          </Tooltip>
+        )}
         {hasTags && (
           <button
             type="button"
@@ -128,6 +119,13 @@ export function TagsSection({
           </button>
         )}
       </TabActions>
+      {/* Untagged, tagging is the thing to do here: worth its words, where
+          its status line then shows. */}
+      {!busy && !aiTagged && (
+        <Button size="sm" onClick={() => void start([id])}>
+          <Sparkles size={13} /> Tag with AI
+        </Button>
+      )}
       {(busy || modelView) && (
         <AiTagStatus
           label={(busy ? jobLabel : modelView?.title) ?? "Tagging…"}

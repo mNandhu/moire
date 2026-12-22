@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { type QueryClient, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, apiJson, apiRaw, isNotFound, jsonInit } from "@/lib/api";
 import { escapeParens, formatTag, formatWeight } from "@/features/tags/lib/tags";
@@ -276,7 +275,7 @@ export function useFeedback(id: string, enabled: boolean, live = false) {
 }
 
 /** Starting a check, and the latest one's state for this image. Kept in
- * the mutation cache by image id, so the tab and its panel see the same
+ * the mutation cache by image id, so every view of it sees the same
  * check, and paging to another image doesn't carry it along. */
 export function useFeedbackRun(id: string) {
   const qc = useQueryClient();
@@ -295,28 +294,12 @@ export function useFeedbackRun(id: string) {
   };
 }
 
-/** The Feedback tab: whether there's anything to show for this image yet
- * (a result, a check running or one that failed). Until then the tab is the
- * button that starts one. Only an image with generation data has one. */
-export function useFeedbackTab(id: string, hasGen: boolean) {
-  const ready = useFeedbackReady();
-  const { data: fb, isError } = useFeedback(id, ready && !!id && hasGen);
-  const none = fb === null || isError;
-  const run = useCheck(id, ready && !!id && hasGen && none);
-  // A click while the kept result loads waits for it: the model is asked
-  // only once it's known there is none.
-  const [asked, setAsked] = useState<string | null>(null);
-  const { start } = run;
-  useEffect(() => {
-    if (asked !== id || (fb === undefined && !isError)) return;
-    setAsked(null);
-    if (none) start();
-  }, [asked, id, fb, isError, none, start]);
-  return {
-    ready,
-    open: !!fb || run.busy || !!run.error,
-    start: () => (none ? start() : !fb && setAsked(id)),
-  };
+/** Whether an image with generation data (`hasGen`) has an AI Insights tab:
+ * a connection is saved, and its model isn't known to be blind to images. An
+ * unreachable one keeps it, so a check made before stays readable. */
+export function useInsightsTab(hasGen: boolean): boolean {
+  const { data } = useLlmStatus();
+  return hasGen && !!data?.configured && !(data.ok && !data.vision);
 }
 
 export interface LlmSettings {
@@ -355,7 +338,11 @@ type Target = {
   checkpoint?: string | null; workflow?: string;
 };
 
-export type WriteRequest = Target & { text: string; reference_id?: string; current?: string; variants?: number; characters?: string[] };
+export type WriteRequest = Target & {
+  text: string; reference_id?: string; current?: string; variants?: number; characters?: string[];
+  /** `current` is the last prompt written, not taken yet: this refines it. */
+  open_suggestion?: boolean;
+};
 
 /** How an answer is waited for. `onCall`: it streams, each lookup heard as
  * it happens. `signal`: aborts the wait. */
@@ -447,11 +434,12 @@ export function usePendingCheck(id: string, enabled: boolean) {
 
 /** Starting a check, and whether one is on its way: started here, queued,
  * or running for another view (the server joins a second ask to it). A
- * Check button shows it and takes no second click meanwhile. */
+ * Check button shows it and takes no second click meanwhile. `failed`: why
+ * the last background one did. */
 export function useCheck(id: string, enabled: boolean) {
   const run = useFeedbackRun(id);
-  const pending = usePendingCheck(id, enabled).data?.pending;
-  return { ...run, busy: run.busy || !!pending };
+  const { data } = usePendingCheck(id, enabled);
+  return { ...run, busy: run.busy || !!data?.pending, failed: data?.failed };
 }
 
 /** Queue one image's check (whatever the auto-check setting): it waits

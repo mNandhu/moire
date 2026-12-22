@@ -335,6 +335,32 @@ async def test_a_refinement_of_an_open_suggestion_skips_the_facet_shortcut(
     shortcut.assert_awaited_once()
 
 
+async def test_a_refinement_outside_a_chat_asks_for_the_whole_suggestion_back(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    chat = AsyncMock(return_value={"changes": [{"before": "", "after": "smile"}]})
+    writer = _setup(monkeypatch, chat)
+    history = "User: friendlier\nAssistant's suggestion, still open: Prompt +smile"
+
+    async def said(**extra) -> tuple[str, str]:
+        chat.reset_mock()
+        await writer.edit("less red", "hat", ["hat"], "", 1, [], **extra)
+        system, user = chat.await_args_list[0].args[1][:2]
+        return system["content"], user["content"]
+
+    _, plain = await said()
+    assert "still open" not in plain
+    system, refined = await said(conversation=history, open_suggestion=True)
+    assert history in refined
+    assert refined.index("Request: less red") < refined.index(writer.REFINE)
+    assert writer.CHAT not in system
+    # In a chat the rules say it already.
+    _, chatted = await said(conversation=history, open_suggestion=True, chat=True)
+    assert writer.REFINE not in chatted
+
+
 async def test_setting_ideas_only_when_the_request_asks_for_scene_content(
     monkeypatch,
 ):

@@ -14,6 +14,8 @@ fields).
   and two alike); "frozen" adds snow and lake too. With a suggestion still
   open, "instead" refines it to frost alone. "what do we keep" says whether
   the request's brief keeps film grain.
+- ``prompt`` (a written one): "garden, smile"; refining an open one gives
+  the prompt it was sent back with rain added.
 - ``brief_capture`` (the working brief's own call): "keep the grain" adds
   film grain, with one entry quoting nothing the user said (the app drops
   it); any other message adds nothing.
@@ -23,12 +25,13 @@ fields).
 
 ``POST /fake/mode`` switches behaviour for the specs that need it:
 ``vision`` (bool), ``fail`` (an HTTP status the next ``fail_count``
-requests get). ``POST /fake/reset`` puts it back. ``GET /fake/calls``
+requests get), ``delay`` (seconds each answer takes). ``POST /fake/reset`` puts it back. ``GET /fake/calls``
 lists the schema names asked for, newest last.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -39,7 +42,7 @@ from fastapi.responses import JSONResponse
 
 MODEL = "fake-vision"
 app = FastAPI()
-DEFAULT = {"vision": True, "fail": 0, "fail_count": 0}
+DEFAULT = {"vision": True, "fail": 0, "fail_count": 0, "delay": 0}
 MODE: dict[str, Any] = dict(DEFAULT)
 CALLS: list[str] = []
 # "outdoors" edits answered so far: the first of each three differs.
@@ -173,6 +176,8 @@ async def chat(request: Request):
         return JSONResponse(
             {"error": {"message": "fake failure"}}, status_code=int(MODE["fail"])
         )
+    if MODE["delay"] and not probe:
+        await asyncio.sleep(float(MODE["delay"]))
     if probe:
         reply: Any = (
             {"background": "red", "shape": "blue"}
@@ -181,6 +186,9 @@ async def chat(request: Request):
         )
     elif name == "prompt":
         reply = {"title": "Garden scene", "prompt": "garden, smile"}
+        current = re.search(r"Current prompt:\n(.*)\n", text)
+        if current and "still open (not applied) when" in text:
+            reply = {"title": "Rainy scene", "prompt": f"{current.group(1)}, rain"}
         if "reply" in props:
             reply["reply"] = "A smiling figure in a garden."
     elif name == "read_back":

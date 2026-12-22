@@ -1,176 +1,293 @@
 import { useContext, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, expect, it, vi } from "vitest";
-import { DEFAULT_FORM } from "@/features/generate/lib/generateForm";
-import { AssistantProvider, ProposalsContext } from "./AssistantProvider";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/components/ui/Toasts";
+import { DEFAULT_FORM, type GenerateForm } from "@/features/generate/lib/generateForm";
+import { AssistantProvider, SetDraftContext } from "./AssistantProvider";
 import { DescribeBox } from "./DescribeBox";
 
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
 afterEach(() => vi.unstubAllGlobals());
 
-it("previews a diagnosis before applying positive and negative tag edits together", async () => {
-  const client = new QueryClient();
-  client.setQueryData(["llm", "status"], { configured: true, ok: true, vision: true });
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ variants: [{
-    changes: [{ before: "cross_swimsuit", after: "swimsuit" }],
-    negative: [{ before: "", after: "cross" }],
-    characters: [], reason: "The symbol is unintended.",
-  }] })));
-  function Draft() {
-    const [form, setForm] = useState({ ...DEFAULT_FORM, prompt: "cross_swimsuit, smile", negative: "rain" });
-    return <>
-      <DescribeBox form={form} setForm={setForm} layers={[]} onApply={vi.fn()} />
-      <output>{form.prompt} / {form.negative}</output>
-    </>;
-  }
-  render(<QueryClientProvider client={client}><Draft /></QueryClientProvider>);
-  fireEvent.click(screen.getByText("Edit prompt"));
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "The model misunderstood the swimsuit" } });
-  fireEvent.click(screen.getByText("Preview"));
-  expect(await screen.findByText("The symbol is unintended.")).toBeTruthy();
-  expect(screen.getByText("Negative · + cross")).toBeTruthy();
-  expect(screen.getByText("cross_swimsuit, smile / rain")).toBeTruthy();
-  fireEvent.click(screen.getByText("Apply"));
-  expect(screen.getByText("swimsuit, smile / rain, cross")).toBeTruthy();
-});
+const known = (...tags: string[]) => tags.map((tag) => ({ tag, status: "known" }));
+const written = (terms: object[], characters: string[] = [], title = "Library at night") =>
+  ({ model: "org/local-7b", secs: 1, variants: [{ title, terms, dropped: [], characters, hidden: 0 }] });
+const edited = (changes: object[], more: object = {}) => ({ variants: [{ changes, characters: [], reason: "", ...more }] });
 
-it("leaves Ctrl+Enter to Generate's Queue and writes on Enter", async () => {
-  const client = new QueryClient();
-  client.setQueryData(["llm", "status"], { configured: true, ok: true, vision: true });
-  const fetch = vi.fn(async () => Response.json({ model: "local", secs: 1, variants: [] }));
-  vi.stubGlobal("fetch", fetch);
-  render(
-    <QueryClientProvider client={client}>
-      <DescribeBox form={{ ...DEFAULT_FORM }} setForm={vi.fn()} layers={[]} onApply={vi.fn()} />
-    </QueryClientProvider>,
-  );
-  const box = screen.getByRole("textbox");
-  fireEvent.change(box, { target: { value: "rainy rooftop" } });
-  for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
-    expect(fireEvent.keyDown(box, { key: "Enter", ...mod })).toBe(true);
-  }
-  await new Promise((r) => setTimeout(r, 20));
-  expect(fetch).not.toHaveBeenCalled();
-  fireEvent.keyDown(box, { key: "Enter" });
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
-});
+type Body = Record<string, unknown> & { conversation?: string };
 
-it("opens a remix on Edit with the remixed image as its reference, and Write new takes it as a reference for a new idea", async () => {
-  const client = new QueryClient();
-  client.setQueryData(["llm", "status"], { configured: true, ok: true, vision: true });
-  const fetch = vi.fn(async (url: string) => Response.json(url.includes("/edit")
-    ? { variants: [{ changes: [{ before: "smile", after: "grin" }], characters: [], reason: "" }] }
-    : { model: "local", secs: 1, variants: [] }));
-  vi.stubGlobal("fetch", fetch);
-  const form = { ...DEFAULT_FORM, prompt: "smile, rain", remix: { image: "L1:a.png", seed: null } };
-  render(
-    <QueryClientProvider client={client}>
-      <DescribeBox form={form} setForm={vi.fn()} layers={[]} onApply={vi.fn()} />
-    </QueryClientProvider>,
-  );
-  expect(screen.getByRole("button", { name: /Edit prompt/ }).getAttribute("aria-pressed")).toBe("true");
-  const box = screen.getByRole("textbox");
-  fireEvent.change(box, { target: { value: "a grin instead" } });
-  fireEvent.keyDown(box, { key: "Enter" });
-  expect(await screen.findByText("+ grin")).toBeTruthy();
-  expect(screen.queryByText(/Preview again/)).toBeNull();
-  // The remix thumbnail fetches too: read only the assistant's requests.
-  const sent = () => (fetch.mock.calls as unknown as [string, RequestInit][]).filter(([url]) => url.includes("/llm/"));
-  const body = (i: number) => JSON.parse(sent()[i][1].body as string);
-  expect(body(0)).toMatchObject({ reference_id: "L1:a.png", current: "smile, rain" });
-
-  fireEvent.click(screen.getByRole("button", { name: /Write new/ }));
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "a library at night" } });
-  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
-  await vi.waitFor(() => expect(sent()).toHaveLength(2));
-  expect(body(1)).toMatchObject({ reference_id: "L1:a.png" });
-  expect(body(1).current).toBeUndefined();
-  expect(body(1).image_id).toBeUndefined();
-});
-
-const WRITTEN = {
-  model: "org/local-7b",
-  secs: 1,
-  variants: [{ title: "Library at night", terms: [{ tag: "library", status: "known" }, { tag: "night", status: "known" }], dropped: [], characters: [], hidden: 0 }],
-};
-
-it("shows a remix's Write new drafts on a model that sees the remixed image", async () => {
-  const client = new QueryClient();
-  client.setQueryData(["llm", "status"], { configured: true, ok: true, vision: true });
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json(WRITTEN)));
-  const form = { ...DEFAULT_FORM, prompt: "smile, rain", remix: { image: "L1:a.png", seed: null } };
-  render(
-    <QueryClientProvider client={client}>
-      <DescribeBox form={form} setForm={vi.fn()} layers={[]} onApply={vi.fn()} />
-    </QueryClientProvider>,
-  );
-  fireEvent.click(screen.getByRole("button", { name: /Write new/ }));
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "a library at night" } });
-  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
-  expect(await screen.findByText("Library at night")).toBeTruthy();
-  expect(screen.queryByText(/Attachment changed/)).toBeNull();
-});
-
-it("keeps a draft's last proposals across typing, a mode switch and leaving, and not under another draft", async () => {
-  const client = new QueryClient();
-  client.setQueryData(["llm", "status"], { configured: true, ok: true, vision: false });
+/** The box on a page of its own, `answer` giving each request's reply (a
+ * promise holds it). */
+function mount(initial: Partial<GenerateForm>, answer: (url: string, n: number) => unknown = () => written([]), status: object | null = { configured: true, ok: true, vision: true }) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (status) client.setQueryData(["llm", "status"], status);
+  client.setQueryData(["llm", "connection"], { profiles: [], in_use: "" });
   client.setQueryData(["llm", "settings"], { check_generated: false, check_all: false, attach_latest: false, use_taste: false });
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json(WRITTEN)));
-  let switchDraft!: (id: number) => void;
+  const asked: { url: string; body: Body }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (!status && url.includes("llm/status")) return new Response(null, { status: 500 });
+    if (!/llm\/(write|edit)/.test(url)) return Response.json(/characters/.test(url) ? [] : { profiles: [] });
+    asked.push({ url, body: JSON.parse(init!.body as string) });
+    const got = await answer(url, asked.length);
+    return got instanceof Response ? got : Response.json(got);
+  }));
+  const out = { asked, form: DEFAULT_FORM, onApply: vi.fn() } as {
+    asked: typeof asked; form: GenerateForm; onApply: ReturnType<typeof vi.fn>;
+    set: (fn: (f: GenerateForm) => GenerateForm) => void; draft: (id: number) => void; show: (on: boolean) => void; unmount: () => void;
+  };
   function Switcher() {
-    switchDraft = useContext(ProposalsContext)!.setDraft;
+    out.draft = useContext(SetDraftContext)!;
     return null;
   }
   function Page() {
-    const [form, setForm] = useState({ ...DEFAULT_FORM, prompt: "smile" });
+    const [form, setForm] = useState<GenerateForm>({ ...DEFAULT_FORM, ...initial });
     const [shown, setShown] = useState(true);
+    out.form = form;
+    out.set = setForm;
+    out.show = setShown;
     return (
       <AssistantProvider form={form} setForm={setForm} layers={[]}>
         <Switcher />
-        <button type="button" onClick={() => setShown((s) => !s)}>Toggle</button>
-        {shown && <DescribeBox form={form} setForm={setForm} layers={[]} onApply={vi.fn()} />}
+        {shown && <DescribeBox form={form} setForm={setForm} layers={[]} onApply={out.onApply} />}
       </AssistantProvider>
     );
   }
-  render(<MemoryRouter><QueryClientProvider client={client}><Page /></QueryClientProvider></MemoryRouter>);
-  fireEvent.click(screen.getByRole("button", { name: /Write new/ }));
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "a library" } });
+  const page = render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider><Page /></ToastProvider></QueryClientProvider></MemoryRouter>);
+  out.unmount = page.unmount;
+  return out;
+}
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const say = (text: string, key: object = {}) => {
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter", ...key });
+};
+const held = () => {
+  let go!: (v: unknown) => void;
+  const wait = new Promise((r) => { go = r; });
+  return { wait, go };
+};
+const PREFIX = { id: 1, name: "Usual", kind: "positive", text: "masterpiece" } as unknown as GenerateForm["prefix"];
+const PRESET = { id: 2, name: "Usual", kind: "negative", text: "blurry" } as unknown as GenerateForm["negativePreset"];
+
+it("applies positive and negative edits together, on asking only", async () => {
+  const page = mount({ prompt: "cross_swimsuit, smile", negative: "rain" }, () => edited(
+    [{ before: "cross_swimsuit", after: "swimsuit" }], { negative: [{ before: "", after: "cross" }], reason: "The symbol is unintended." }));
+  fireEvent.click(button("Edit prompt"));
+  say("The model misunderstood the swimsuit");
+  expect(await screen.findByText("The symbol is unintended.")).toBeTruthy();
+  expect(page.form.prompt).toBe("cross_swimsuit, smile");
+  fireEvent.click(button("Apply"));
+  expect(page.form).toMatchObject({ prompt: "swimsuit, smile", negative: "rain, cross" });
+  expect(page.onApply).toHaveBeenCalledWith("swimsuit, smile", [expect.objectContaining({ before: "cross_swimsuit", after: "swimsuit" })]);
+  expect(screen.queryByRole("group", { name: "Suggestion" })).toBeNull();
+});
+
+it("keeps an edit good when a prefix, preset, checkpoint, workflow or size is set while it is written, and once shown", async () => {
+  const answer = held();
+  const page = mount({ prompt: "smile, rain" }, () => answer.wait);
+  fireEvent.click(button("Edit prompt"));
+  say("softer");
+  await waitFor(() => expect(page.asked).toHaveLength(1));
+  act(() => page.set((f) => ({ ...f, prefix: PREFIX, negativePreset: PRESET })));
+  await act(async () => answer.go(edited([{ before: "smile", after: "soft smile" }])));
+  expect(await screen.findByRole("button", { name: /soft smile/ })).toBeEnabled();
+  act(() => page.set((f) => ({ ...f, checkpoint: "other.safetensors", width: 1024, prompt: `${f.prompt}, hat` })));
+  expect(screen.queryByText(/out of date/)).toBeNull();
+  fireEvent.click(button("Apply"));
+  expect(page.form).toMatchObject({ prompt: "soft smile, rain, hat", prefix: PREFIX, negativePreset: PRESET, checkpoint: "other.safetensors", width: 1024 });
+});
+
+it("holds back only the change the draft no longer fits", async () => {
+  const page = mount({ prompt: "smile, rain" }, () => edited([{ before: "rain", after: "snow" }, { before: "", after: "lantern" }]));
+  fireEvent.click(button("Edit prompt"));
+  say("winter");
+  await screen.findByRole("button", { name: /snow/ });
+  act(() => page.set((f) => ({ ...f, prompt: "smile" })));
+  expect(button(/snow/)).toBeDisabled();
+  fireEvent.click(button("Apply"));
+  expect(page.form.prompt).toBe("smile, lantern");
+});
+
+it("applies only the parts left on, for an edit and a written prompt", async () => {
+  const page = mount({ prompt: "smile" }, (url) => url.includes("/edit")
+    ? edited([{ before: "", after: "lantern" }, { before: "", after: "crowd" }])
+    : written(known("library", "night", "crowd"), ["friend_(series)"]));
+  fireEvent.click(button("Edit prompt"));
+  say("lanterns");
+  fireEvent.click(await screen.findByRole("button", { name: "+ crowd" }));
+  expect(button("+ crowd")).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(button("Apply"));
+  expect(page.form.prompt).toBe("smile, lantern");
+
+  fireEvent.click(button("Write new"));
+  say("a library");
+  fireEvent.click(await screen.findByRole("button", { name: "crowd" }));
+  fireEvent.click(button(/friend/i));
+  fireEvent.click(button("Use prompt"));
+  expect(page.form).toMatchObject({ prompt: "library, night", characters: [] });
+});
+
+it("refines an edit: the whole suggestion again, told what was turned off", async () => {
+  const page = mount({ prompt: "smile" }, (_, n) => edited(n === 1
+    ? [{ before: "", after: "lantern" }, { before: "", after: "crowd" }] : [{ before: "", after: "paper lantern" }]));
+  fireEvent.click(button("Edit prompt"));
+  say("lanterns");
+  fireEvent.click(await screen.findByRole("button", { name: "+ crowd" }));
+  expect(page.asked[0].body).not.toHaveProperty("open_suggestion");
+  expect(page.asked[0].body).not.toHaveProperty("conversation");
+  say("paper ones");
+  expect(await screen.findByRole("button", { name: "+ paper lantern" })).toBeTruthy();
+  const { body } = page.asked[1];
+  expect(body).toMatchObject({ text: "paper ones", current: "smile", open_suggestion: true });
+  expect(body).not.toHaveProperty("chat");
+  expect(body.conversation).toMatch(/lanterns[\s\S]*still open \(not applied\).*\+lantern/);
+  expect(body.conversation).toMatch(/User turned down.*\+crowd/);
+  expect(screen.queryByRole("button", { name: "+ lantern" })).toBeNull();
+  // Applied, the next ask starts over.
+  fireEvent.click(button("Apply"));
+  say("again");
+  await waitFor(() => expect(page.asked).toHaveLength(3));
+  expect(page.asked[2].body).not.toHaveProperty("conversation");
+});
+
+it("refines a written prompt from the words and characters left on", async () => {
+  const page = mount({}, (_, n) => n === 1 ? written(known("library", "crowd"), ["friend_(series)"]) : written(known("library", "lamp")));
+  say("a library");
+  fireEvent.click(await screen.findByRole("button", { name: "crowd" }));
+  say("add a lamp");
+  await screen.findByRole("button", { name: "lamp" });
+  expect(page.asked[1].body).toMatchObject({ current: "library", characters: ["friend_(series)"], open_suggestion: true });
+  fireEvent.click(button("Use prompt"));
+  expect(page.form).toMatchObject({ prompt: "library, lamp", characters: ["friend_(series)"] });
+});
+
+it("keeps the suggestion and the message when a refinement fails, is stopped or proposes nothing", async () => {
+  const stuck = held();
+  const page = mount({ prompt: "smile" }, (_, n) => n === 1 ? edited([{ before: "", after: "lantern" }])
+    : n === 2 ? Response.json({ detail: "Busy" }, { status: 502 }) : n === 3 ? stuck.wait : edited([], { reason: "It is warm already." }));
+  fireEvent.click(button("Edit prompt"));
+  say("lanterns");
+  await screen.findByRole("button", { name: "+ lantern" });
+  say("warmer");
+  expect(await screen.findByRole("alert")).toBeTruthy();
   fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+  await waitFor(() => expect(page.asked).toHaveLength(3));
+  expect(button("+ lantern")).toBeDisabled();
+  await act(async () => { stuck.go(new Response(null, { status: 500 })); fireEvent.click(button("Stop")); });
+  await screen.findByRole("button", { name: "Send" });
+  fireEvent.click(button("Send"));
+  expect(await screen.findByText("It is warm already.")).toBeTruthy();
+  expect(button("+ lantern")).toBeEnabled();
+  expect(screen.getByRole("textbox")).toHaveValue("warmer");
+});
+
+it("folds to a line that remembers, shows what waits and loses nothing typed", async () => {
+  const answer = held();
+  const page = mount({ prompt: "smile" }, () => answer.wait);
+  fireEvent.click(button("Edit prompt"));
+  say("lanterns");
+  await waitFor(() => expect(page.asked).toHaveLength(1));
+  fireEvent.click(button("Hide the prompt assistant"));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("Working");
+  await act(async () => answer.go(edited([{ before: "", after: "lantern" }, { before: "", after: "night" }])));
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("2 changes"));
+  expect(localStorage.getItem("moire.generate.assistantFolded")).toBe("1");
+  fireEvent.click(button("Show the prompt assistant"));
+  expect(button("+ lantern")).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "half a thought" } });
+  fireEvent.click(button("Hide the prompt assistant"));
+  expect(screen.getByText("half a thought")).toBeTruthy();
+  // Leaving the page and coming back: folded still, and all there.
+  page.unmount();
+  mount({ prompt: "smile" });
+  fireEvent.click(button("Show the prompt assistant"));
+  expect(screen.getByRole("textbox")).toHaveValue("half a thought");
+  expect(button("+ lantern")).toBeTruthy();
+});
+
+it("folded, shows a suggestion waiting in the other mode and opens on it", async () => {
+  mount({ prompt: "smile" }, () => written(known("library")));
+  say("a library");
+  await screen.findByRole("button", { name: "library" });
+  fireEvent.click(button("Edit prompt"));
+  fireEvent.click(button("Hide the prompt assistant"));
+  expect(screen.getByRole("status")).toHaveTextContent("Prompt ready");
+  fireEvent.click(button("Show the prompt assistant"));
+  expect(button("Write new")).toHaveAttribute("aria-pressed", "true");
+  expect(button("library")).toBeTruthy();
+});
+
+it("leaves Ctrl+Enter to Generate's Queue; Enter sends and Shift+Enter asks for three", async () => {
+  const page = mount({}, () => written(known("rooftop")));
+  const box = screen.getByRole("textbox");
+  fireEvent.change(box, { target: { value: "rainy rooftop" } });
+  for (const mod of [{ ctrlKey: true }, { metaKey: true }]) expect(fireEvent.keyDown(box, { key: "Enter", ...mod })).toBe(true);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(page.asked).toHaveLength(0);
+  fireEvent.keyDown(box, { key: "Enter" });
+  await screen.findByRole("button", { name: "rooftop" });
+  say("brighter", { shiftKey: true });
+  await waitFor(() => expect(page.asked.map((a) => a.body.variants)).toEqual([1, 3]));
+});
+
+it("opens a remix on Edit with the remixed image as its reference, and Write new takes it for a new idea", async () => {
+  const page = mount({ prompt: "smile, rain", remix: { image: "L1:a.png", seed: null } }, (url) => url.includes("/edit")
+    ? edited([{ before: "smile", after: "grin" }]) : written(known("library", "night")));
+  expect(button("Edit prompt")).toHaveAttribute("aria-pressed", "true");
+  say("a grin instead");
+  expect(await screen.findByRole("button", { name: /grin/ })).toBeTruthy();
+  expect(page.asked[0].body).toMatchObject({ reference_id: "L1:a.png", current: "smile, rain" });
+  fireEvent.click(button("Write new"));
+  say("a library at night");
   expect(await screen.findByText("Library at night")).toBeTruthy();
+  expect(page.asked[1].body).toMatchObject({ reference_id: "L1:a.png" });
+  expect(page.asked[1].body.current).toBeUndefined();
+});
 
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "a library, later" } });
-  expect(screen.getByText("Library at night")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Edit prompt/ }));
+it("keeps a draft's suggestions across typing, a mode switch and leaving, and not under another draft", async () => {
+  const page = mount({ prompt: "smile" }, () => written(known("library")), { configured: true, ok: true, vision: false });
+  say("a library");
+  expect(await screen.findByText("Library at night")).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "later" } });
+  fireEvent.click(button("Edit prompt"));
   expect(screen.queryByText("Library at night")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Write new/ }));
+  fireEvent.click(button("Write new"));
   expect(screen.getByText("Library at night")).toBeTruthy();
-  fireEvent.click(screen.getByText("Toggle"));
-  fireEvent.click(screen.getByText("Toggle"));
-  fireEvent.click(screen.getByRole("button", { name: /Write new/ }));
+  act(() => page.show(false));
+  act(() => page.show(true));
   expect(screen.getByText("Library at night")).toBeTruthy();
-
-  act(() => switchDraft(2));
+  act(() => page.draft(2));
   expect(screen.queryByText("Library at night")).toBeNull();
-  act(() => switchDraft(0));
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  act(() => page.draft(0));
   expect(screen.getByText("Library at night")).toBeTruthy();
 });
 
-it("adds nothing to the prompt when no written term is usable", async () => {
-  const client = new QueryClient();
-  client.setQueryData(["llm", "status"], { configured: true, ok: true, vision: true });
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...WRITTEN, variants: [{ ...WRITTEN.variants[0], terms: [{ tag: "made_up", status: "unknown" }] }] })));
-  function Draft() {
-    const [form, setForm] = useState({ ...DEFAULT_FORM, prompt: "smile" });
-    return <>
-      <DescribeBox form={form} setForm={setForm} layers={[]} onApply={vi.fn()} />
-      <output>[{form.prompt}]</output>
-    </>;
-  }
-  render(<QueryClientProvider client={client}><Draft /></QueryClientProvider>);
-  fireEvent.click(screen.getByRole("button", { name: /Write new/ }));
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "something" } });
-  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
-  fireEvent.click(await screen.findByText("Add"));
-  expect(screen.getByText("[smile]")).toBeTruthy();
+it("offers nothing when no written tag is usable, and says which were skipped", async () => {
+  mount({ prompt: "smile" }, () => written([{ tag: "made_up", status: "unknown" }]));
+  say("something");
+  expect(await screen.findByText(/Skipped · made_up/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Use prompt" })).toBeNull();
+});
+
+it("stays when the model can't be checked", async () => {
+  const page = mount({ prompt: "smile" }, undefined, null);
+  expect(await screen.findByText("Couldn't check the model.", {}, { timeout: 5000 })).toBeTruthy();
+  expect(button("Send")).toBeDisabled();
+  expect(page.asked).toHaveLength(0);
+});
+
+it("stays, with a way to retry, while the model isn't answering", () => {
+  mount({ prompt: "smile" }, undefined, { configured: true, ok: false, error: "Connection refused" });
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "lanterns" } });
+  expect(button("Send")).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("Connection refused");
+  expect(button("Retry")).toBeTruthy();
 });

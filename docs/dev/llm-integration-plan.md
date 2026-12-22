@@ -233,7 +233,8 @@ The LLM keeps nothing between calls, so it can't learn an image model's strength
 
 Measured cost: about 5 s per image on a local model.
 
-- **By hand:** the tab is the button. On an image with no result it reads "Check" with a scan icon; clicking it opens the tab and starts the check, with placeholders while it runs, then it reads AI Insights, with Check again in the tab bar. A Feedback tab picked on an earlier image doesn't open on an unchecked one (it falls back to Generation). Rejected along the way: a faint tab-bar icon over a blank tab (missed), a "Does this image match its prompt?" card (reads as a sales pitch), a lone button, a tagger-only preview of the unseen tags (repeats the Tags tab), and running on tab open (unasked LLM work).
+- **By hand:** the AI Insights tab is always there and always reads so (changed 2026-12-22, by the user: before, the tab itself was the button and read "Check" until there was a result). Opening it asks nothing: on an image with no result it shows a **Check image** button, then placeholders while the check runs, then the result with Check again in the tab bar, or why it failed with Try again.
+- **When there is no tab:** no connection saved, a model that can't see images, or an image without generation data. A connection that can't be reached keeps the tab: a result made before stays readable, and without one it says the model isn't answering, with Retry.
 - **Generate outputs:** Settings > LLM > "Check images from Generate as they arrive", off by default. `services/llm/auto.py` takes the ids from `jobs._finalize`, waits until each image has a thumbnail and AI tags (15 min at most), then checks them one at a time. The tab refetches an empty result every 15 s, so a background result shows up.
 - A library-wide job (accepting "tagger missed" verdicts as tags) stays out: it writes Tag-state.
 
@@ -260,17 +261,17 @@ The prompt writer calls tools through the standard OpenAI `tools` / `tool_calls`
 - **`character_look(tag)`** returns the character's recipe: identity tags (the palette) and usual outfit.
 - **`select_characters(tags, role)`** is optional. With `role: drawn_in_image` it puts the characters in Generate's Character layer; their name and identity tags then come out of the written prompt, because the recipe adds them. `colour_or_style_reference` is refused, and the model is told to write the colours as scene tags instead.
   - Without the `role` argument, the model selected Nahida for "in Nahida's palette" in 6 of 6 runs. With it, 0 of 6, while "make it Nahida instead" still selected her in 3 of 3.
-- **In the Describe box,** each picked character shows as a chip that can be switched off before Use.
+- **In the prompt assistant,** each picked character shows as a chip that can be switched off before Use.
 - **A server that rejects `tools` (400)** gets the request without them: the writer carries on without the tools, so it can't look up or pick characters.
 
 ### Remix by description (decided 2026-12-19)
 
-While Generate is remixing an image, the Describe line starts from it:
+While Generate is remixing an image, the prompt assistant starts from it:
 
 - **It sends the image's thumbnail** (when the model reads images) and the current prompt. The remixed image shows beside the input.
 - **The model keeps** the image's characters (by name), outfit, pose, framing, style and artist tags, and changes only what was asked.
 - **Example:** "similar to this image, but change the background so it fits Nahida's palette" kept the aviator outfit and character. It looked up Nahida's look and added `green_theme, green_background, white_flower, green_light`, without selecting Nahida.
-- **Entry point:** the existing Remix button, then the Describe line. A "Remix with a change" field in the image view's Feedback tab could skip that step later.
+- **Entry point:** the existing Remix button, then the prompt assistant. A "Remix with a change" field in the image view's Feedback tab could skip that step later.
 
 ### Untested idea: prompts for images without one
 
@@ -278,11 +279,12 @@ About 1,900 images have no prompt. With vision and the same grounding, the model
 
 ### Where prompt writing shows
 
-A Describe line at the top of Generate's Prompt card.
+The prompt assistant at the top of Generate's Prompt card (Manual): one composer with the mode (Write new or Edit prompt), the attached or remixed image, the draft count, the same connection and model switch as Conversation, and Send.
 
-- **Write** (Enter) gives one proposal; **3 ideas** (Shift+Enter) gives three.
-- **Edit mode** sends the current prompt along with the instruction.
-- Each proposal shows its terms coloured by status, with **Use** (replace the prompt) and **Add** (append to it).
+- **Enter** sends; **Shift+Enter** asks for three drafts, shown as options.
+- **The suggestion** opens over the message line, a chip per tag or change as in Conversation's proposals; each can be left out, and **Apply** (an edit), **Use prompt** (replace the prompt) or **Add** (what isn't there yet, after it) takes the rest, on the draft as it is then. Written tags are coloured by status. Only a change the draft no longer fits is held back: a prefix, preset, style or setting changed meanwhile never stops one.
+- **A message sent while one is open refines it.** It is not a chat (no memory, brief or replies): the request carries `open_suggestion` and, as `conversation`, the rounds so far with what was turned off. A written prompt is sent back as `current`, only what is still on. An answer with nothing to change leaves the open one.
+- **It folds to a line** (remembered on the device) that shows an answer on its way and a suggestion waiting. What is typed and what waits stay with their draft for the browser session.
 - Nothing is queued: the user presses Queue as before. The connected ComfyUI may be public, so a person reads every prompt before it leaves.
 
 ### Conversation (decided 2026-12-20)

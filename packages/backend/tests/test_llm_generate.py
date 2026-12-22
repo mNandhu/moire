@@ -50,6 +50,34 @@ async def test_reference_in_edit_and_write(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_refining_a_written_prompt_asks_for_all_of_it_back(monkeypatch):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(
+        client, "probe", AsyncMock(return_value={"vision": True, "model": "m"})
+    )
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=Mock()))
+    monkeypatch.setattr(writer, "visual_context", AsyncMock(return_value=[]))
+    monkeypatch.setattr(writer, "sparks", Mock(return_value=["a pier"]))
+    monkeypatch.setattr(writer, "look_sparks", Mock(return_value=[]))
+    one = AsyncMock(return_value={})
+    monkeypatch.setattr(writer, "_one", one)
+
+    async def said(**kw) -> str:
+        await writer.write("warmer light", use_taste=False, **kw)
+        return "\n".join(part["text"] for part in one.call_args.args[3])
+
+    whole = "Current prompt:\npier\nChange it as asked and return the whole"
+    # A reference alone is written from; an open suggestion is revised, the
+    # reference still attached.
+    ref = {"current": "pier", "reference_id": "sample"}
+    assert whole not in await said(**ref)
+    assert whole in await said(**ref, open_suggestion=True)
+    # All of it turned down: refined from the conversation, no random setting.
+    assert "a pier" in await said()
+    assert "a pier" not in await said(open_suggestion=True)
+
+
+@pytest.mark.asyncio
 async def test_reference_never_silently_downgrades(monkeypatch):
     monkeypatch.setattr(writer, "_reference", AsyncMock(return_value=([], "scene")))
     with pytest.raises(client.LlmError):
