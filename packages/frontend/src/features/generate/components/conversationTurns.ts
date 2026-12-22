@@ -21,13 +21,13 @@ export function withoutReopens(turns: Turn[]): Turn[] {
   return turns.map(x => x.reopens ? { ...x, reopens: undefined } : x);
 }
 
-/** Turn `id` (the last message) taken back to the box, the answer to it
+/** Turn `id` (the last message) taken back to the box with its image, the answer to it
  * dropped. A proposal its message settled opens again as it was, its turn
  * last again (the proposal follows it). Pure. */
 export function takeBack(t: Thread, id: number): Partial<Thread> {
   const i = turnAt(t.turns, id);
   if (i < 0) return {};
-  const { message, reopens, private: privateTurn, ignoredMemories } = t.turns[i];
+  const { message, reopens, private: privateTurn, ignoredMemories, attachment: staged } = t.turns[i];
   const draftMemory = privateTurn || ignoredMemories?.length || t.draftMemory ? {
     private: privateTurn || t.draftMemory?.private,
     ignoreMemories: [...new Set([...(ignoredMemories ?? []), ...(t.draftMemory?.ignoreMemories ?? [])])].slice(0, 100),
@@ -35,9 +35,9 @@ export function takeBack(t: Thread, id: number): Partial<Thread> {
   // Only that turn: another device may have added one after it.
   const before = t.turns.filter((_, x) => x !== i);
   const at = turnAt(before, reopens?.turn.id);
-  if (!reopens || at < 0) return { text: message, ...(draftMemory ? { draftMemory } : {}), pending: undefined, turns: before };
+  if (!reopens || at < 0) return { text: message, staged, ...(draftMemory ? { draftMemory } : {}), pending: undefined, turns: before };
   return {
-    text: message, ...(draftMemory ? { draftMemory } : {}), pending: reopens.pending,
+    text: message, staged, ...(draftMemory ? { draftMemory } : {}), pending: reopens.pending,
     turns: [...before.slice(0, at), ...before.slice(at + 1), reopens.turn],
   };
 }

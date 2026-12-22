@@ -257,3 +257,48 @@ def delete_by_prefix(prefix: str) -> None:
     target = _safe_path(prefix.rstrip("/"))
     shutil.rmtree(target, ignore_errors=True)
     _forget()
+
+
+# Images added to a conversation (services/llm/pictures.py), by conversation
+# and content id. Beside the libraries' folders, which are named by generated
+# hex ids, so none is called this. Not thumbnails: no small copy, no stamp.
+_CHATS = "_conversations"
+
+
+def _chat_image_key(chat: str, image: str) -> str:
+    return f"{_CHATS}/{chat}/{image}.webp"
+
+
+def put_chat_image(chat: str, image: str, data: bytes) -> None:
+    _write_atomic(_safe_path(_chat_image_key(chat, image)), data)
+
+
+def chat_image_path(chat: str, image: str) -> Path | None:
+    return thumb_path(_chat_image_key(chat, image))
+
+
+def chat_images(chat: str) -> set[str]:
+    """The ids of the images kept for a conversation."""
+    folder = _safe_path(f"{_CHATS}/{chat}")
+    return {p.stem for p in folder.glob("*.webp")} if folder.is_dir() else set()
+
+
+def chats_with_images() -> list[str]:
+    folder = _safe_path(_CHATS)
+    return [p.name for p in folder.iterdir() if p.is_dir()] if folder.is_dir() else []
+
+
+def drop_chat_images(chat: str, images: set[str]) -> None:
+    """Deletes these images of a conversation, with any write a stop cut off,
+    and its folder once empty."""
+    folder = _safe_path(f"{_CHATS}/{chat}")
+    if not folder.is_dir():
+        return
+    for half in folder.glob("*.tmp.*"):
+        half.unlink(missing_ok=True)
+    for image in images:
+        _safe_path(_chat_image_key(chat, image)).unlink(missing_ok=True)
+    try:
+        folder.rmdir()
+    except OSError:
+        pass  # Others are still there.

@@ -309,7 +309,7 @@ Conversations are saved by the backend, so every browser on the same Moiré show
 
 **Merge** (`lib/threadSync.ts`, pure). What is compared is always what a thread *shares*, against its hash when last in sync, so private content is never mistaken for a change. A part changed on one side is taken. Changed on both: an edit beats a delete; an applied proposal beats a dismissed one, which beats an open one; a batch's outputs, trial and review add up; else the later write stands. Two images given one number at once: the server's keeps it, the other gets the next, and the app's own notes naming it are corrected. A private placeholder always wins over an old public copy. The desk of the conversation in use is never replaced: a recipe changed elsewhere is offered with **Use it**. Two exceptions, both with nothing of this device's changed: opening a conversation takes the latest, and so does a page nobody has touched since it was brought up (a phone picked up again). What the page fills in by itself is not a change.
 
-**Never sent**: the message box and its options, an interrupted message, the brief's Undo, unticked changes, and an output picked for a comment that hasn't come (two devices would both ask).
+**Never sent**: the message box, its image and its options, an interrupted message, the brief's Undo, unticked changes, and an output picked for a comment that hasn't come (two devices would both ask).
 
 **Private** (`lib/threadShare.ts`, on the rule in `lib/trials.ts`). A private turn goes as a placeholder: its id and order. A private change *applied*, a private batch, or a recipe edited while Private turn was on is a **cause**: from the first one on, everything this device adds to the conversation is a placeholder too, since the recipe, the history and the brief all go on from it. With a cause, or while Private turn is on, the desk stays at its last shared state. Held back as well: a name taken from a private turn; brief entries a private turn added, their superseded copies and the user's rewordings of them; verdicts, comparisons, cards, numbers and branches of private outputs, and any verdict or comparison given on a private turn. Where an old conversation doesn't say where something came from and holds anything private, it is held back. Should a turn already saved turn private, it and what followed from it are taken off the server. Parts written by another device are never held back while they are as it wrote them (`Sync.foreign` keeps a hash of each): they can't carry this one's private turns. Rewritten here, they are judged like any other.
 
@@ -328,6 +328,20 @@ Other devices show **Private turn** for a placeholder (a run of them as one row)
 The list isn't filtered by the sensitivity filter, as it wasn't in the browser; what the model is sent still is.
 
 An untouched new conversation isn't uploaded, and goes when it is left. A new browser starts on one, with the list beside it.
+
+### Images of your own (2026-12-22)
+
+A message can carry one image added by hand: pasted, dropped on the conversation, or picked with **Add image**. It takes the place of the output **Attach image** would send, and stays with its message through Retry, Edit, a failed send and an interrupted one (`Turn.attachment`, `Thread.staged` while it is typed). A library image, known by its address in the app, is attached as the library's (`{library}`, sent as `reference_id`). Any other is `{picture: id}`, never in a library or the gallery.
+
+- **Made ready first** (`POST /llm/conversations/images/prepare`, `services/llm/pictures.py`). The file's own bytes say what it is, not its name. Upright, at the thumbnails' size, on white, one frame, a WebP with nothing but pixels, and its id is a hash of that. At most 25 MB and 64 million pixels. The body is read in memory and nothing is kept.
+- **Held in the browser** (IndexedDB, by conversation: `lib/pictures.ts`), and sent inline with each request that shows it to the model. So a private turn's image goes through to the model and is written nowhere else.
+- **Kept on the server only while a saved turn names it** (`<THUMB_ROOT>/_conversations/<key>/<id>.webp`, `GET`/`HEAD /llm/conversations/{key}/images/{id}`). The turn is written first and the image after, and the server refuses one no turn there names: a private turn is a place there, so its image can't be kept. `threadShare` gives the browser the same answer before it sends (`Shared.pictures`). The image goes at once when its last turn does, when its turn turns private, and with the conversation. Startup clears what a stop left behind.
+- **One that didn't arrive** is named in the conversation's next answer (`missing`), and any browser that has it sends it. Another device keeps a copy of what it shows, and has it before Edit takes the turn away.
+- **What the model can't be shown is said by the image**, and Send waits: the model can't see, or images aren't shared with that kind of provider (Memory's **Example images**, which holds for these too; pausing memory doesn't).
+- On a private turn a library image goes inline as well, from its thumbnail.
+- Later messages go without the image; the history only says there was one. Such a turn, its reply included, stays in the history, unlike one that showed a library image (`reference`), which is left out: following up on the image needs it. So what a reply said of the image does go to another provider picked later, even one images aren't shared with. A private turn stays out of it as ever.
+- Text pasted along with a file is taken as words unless it only names the file, as file managers do (`pastedImage`).
+- The browser's own copies that no conversation uses go on a later load, once a day old.
 
 ### Conversation todo (2026-12-20)
 

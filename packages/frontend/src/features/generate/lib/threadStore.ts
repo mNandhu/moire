@@ -7,6 +7,7 @@ import { browserStorage, newThread, NEW_THREAD_NAME, quiet, readThread, type Thr
 import type { ToolCall } from "@/features/llm/lib/llmApi";
 import type { GenerateForm } from "./generateForm";
 import { hashOf, omit } from "./ids";
+import { readAttachment } from "./pictures";
 import { deskOf, fromParts, kindOf, plain, readDesk, toParts, type Parts } from "./threadParts";
 import { NOT_SYNCED, sameDesk, type Sync } from "./threadSync";
 import { validKey } from "./trials";
@@ -35,7 +36,7 @@ export function storedAt(storageKey: string | null): { key: string; part: string
 const OWN = ["box", "sending", "view"];
 function ownParts(t: Thread): Parts {
   return plain({
-    box: t.text || t.draftMemory || t.privateRecipe ? { text: t.text, draftMemory: t.draftMemory, privateRecipe: t.privateRecipe } : undefined,
+    box: t.text || t.staged || t.draftMemory || t.privateRecipe ? { text: t.text, staged: t.staged, draftMemory: t.draftMemory, privateRecipe: t.privateRecipe } : undefined,
     sending: t.sending,
     view: t.follow != null || t.elsewhere ? { follow: t.follow, elsewhere: t.elsewhere } : undefined,
   });
@@ -74,10 +75,10 @@ export function readStored(store: Storage, key: string, form: GenerateForm): Sto
     written.set(part, raw);
     parts[part] = parsed(raw);
   }
-  const box = parts.box as Pick<Thread, "text" | "draftMemory" | "privateRecipe"> | undefined;
+  const box = parts.box as Pick<Thread, "text" | "staged" | "draftMemory" | "privateRecipe"> | undefined;
   const view = parts.view as Pick<Thread, "follow" | "elsewhere"> | undefined;
   const thread = fromParts(parts, {
-    ...newThread(head.id, form), key, last: head.last, text: box?.text ?? "", draftMemory: box?.draftMemory, privateRecipe: box?.privateRecipe,
+    ...newThread(head.id, form), key, last: head.last, text: box?.text ?? "", staged: readAttachment(box?.staged), draftMemory: box?.draftMemory, privateRecipe: box?.privateRecipe,
     sending: parts.sending as Thread["sending"], follow: view?.follow, elsewhere: view?.elsewhere, gone: head.gone,
   });
   return { thread, sync: { ...NOT_SYNCED, ...head.sync }, written };

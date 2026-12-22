@@ -11,6 +11,7 @@ import { conversationContext, finishTurn, NEW_THREAD_NAME, reviseTurn, threadNam
 import { pendingTurn, reopening, withoutReopens } from "../components/conversationTurns";
 import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
 import { newId } from "../lib/ids";
+import { picturePixels, type Attachment } from "../lib/pictures";
 import { baselinePrompt, comparisonsPayload, privateOutput, runOf } from "../lib/trials";
 import type { ThreadPatch } from "./useThreads";
 import type { Shot } from "./useConversationRuns";
@@ -27,6 +28,9 @@ export type AskOptions = {
   ignoreMemories?: string[];
   /** Explicit attachment saved with an interrupted or retried turn. */
   reference?: string;
+  /** The image added by hand to a message sent again; a typed one's is the
+   * thread's (`Thread.staged`). */
+  attachment?: Attachment;
   /** The model's own turn on new Insights: no message shown. */
   auto?: boolean;
   about?: About;
@@ -68,7 +72,7 @@ function upTo(turns: Turn[], id: number) {
 export const TURN_DEADLINE = 5 * 60_000;
 
 /** A turn on its way, shown in place of the answer to come. */
-export type Asking = { message: string; thread: number; replaces?: number; calls?: LiveCall[] };
+export type Asking = { message: string; attachment?: Attachment; private?: boolean; thread: number; replaces?: number; calls?: LiveCall[] };
 
 /** One model turn at a time for the thread shown. `ask` resolves whether
  * an answer came, or null when another turn was already on its way. */
@@ -102,10 +106,13 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
   const abort = useRef<AbortController>(undefined);
   useEffect(() => () => abort.current?.abort("gone"), []);
 
+  /** The image added by hand to the message `o` sends. */
+  const added = ({ auto = false, typed = !auto, ...o }: AskOptions) => auto ? undefined : typed && o.replaces == null && !o.resent ? thread.staged : o.attachment;
+
   function claim(o: AskOptions) {
     if (held.current || !model) return false;
     held.current = true;
-    setAsking({ message: o.auto ? "" : o.message, thread: thread.id, replaces: o.replaces });
+    setAsking({ message: o.auto ? "" : o.message, attachment: added(o), private: o.private, thread: thread.id, replaces: o.replaces });
     return true;
   }
 
@@ -125,14 +132,18 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
     setError("");
     // The image the user attached: saved with the message, for Retry. A
     // review's image is the conversation's own output (`about`), not this.
+    const attachment = added(o);
     const attached = o.private || auto ? undefined
+      : attachment ? "library" in attachment ? attachment.library : undefined
       : replaces != null || resent || !typed ? o.reference : include ? reference : undefined;
     if (typed || resent) updateThread(id, {
-      ...(typed ? { text: "", draftMemory: undefined } : {}),
-      sending: { message, private: o.private || undefined, reference: attached,
+      ...(typed ? { text: "", staged: undefined, draftMemory: undefined } : {}),
+      sending: { message, private: o.private || undefined, reference: attached, attachment,
         ignoreMemories: o.ignoreMemories?.length ? o.ignoreMemories : undefined },
     });
     try {
+      if (attachment && !model?.vision) throw new Error("This model can’t see images. Pick another, or remove the image.");
+      const picture = attachment && await picturePixels(attachment, thread.key!, !!o.private);
       const about = o.about ?? await readAbout?.();
       // The image asked about: the one picked for review, else the one viewed.
       const fb = about ? about.feedback : viewed.feedback;
@@ -145,7 +156,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       const history = base.filter(t => !(t.auto && t.about && isPrivate(t.about)));
       const common = {
         text: message, characters: form.characters, checkpoint: form.checkpoint, workflow: form.workflow,
-        variants, reference_id: model?.vision ? image : undefined, chat: true,
+        variants, reference_id: model?.vision && !picture ? image : undefined, picture, chat: true,
         private: o.private, ignore_memories: o.ignoreMemories,
         conversation: conversationContext({ ...thread, turns: [...history, ...edits] }, form, o.private ? undefined : fb,
           o.private ? undefined : (about?.shot ?? viewed.shot)?.run.recipe.prompt),
@@ -216,7 +227,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
             id: turnId, message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
             ...(reopens ? { reopens } : {}),
             usedMemories, ignoredMemories: o.ignoreMemories,
-            private: o.private || o.privateJudgment || undefined, reference: attached,
+            private: o.private || o.privateJudgment || undefined, reference: attached, ...(attachment ? { attachment } : {}),
             diagnostics: proposes ? undefined : said.diagnostics,
             reply: proposes ? "" : said.reply || "I have nothing to change for that.",
             ...(!proposes && said.images.length ? { images: said.images } : {}),
@@ -236,7 +247,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       if (why === "late") setError(`No answer after ${TURN_DEADLINE / 60_000} minutes. Try again.`);
       else if (why !== "stop") setError(llmErrorText(e));
       // The message goes back to the box, to send again.
-      if (typed) updateThread(id, { text: message, sending: undefined,
+      if (typed) updateThread(id, { text: message, staged: attachment, sending: undefined,
         draftMemory: { private: o.private, ignoreMemories: o.ignoreMemories },
       });
       return false;
@@ -268,7 +279,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
    * its check as it is now. */
   function retry(turn: Turn, ignoreMemories?: string[]) {
     const latest = thread.turns[thread.turns.length - 1] === turn || pendingTurn(thread) === turn;
-    const o = { message: turn.message, private: turn.private, reference: turn.reference, ignoreMemories: [...new Set([...(turn.ignoredMemories ?? []), ...(ignoreMemories ?? [])])], auto: !!turn.auto, typed: false, replaces: latest ? turn.id : undefined };
+    const o = { message: turn.message, private: turn.private, reference: turn.reference, attachment: turn.attachment, ignoreMemories: [...new Set([...(turn.ignoredMemories ?? []), ...(ignoreMemories ?? [])])], auto: !!turn.auto, typed: false, replaces: latest ? turn.id : undefined };
     if (!claim(o)) return;
     const shot = turn.about ? shots.find(s => s.image._id === turn.about) : undefined;
     void answer(o, async () => shot && {

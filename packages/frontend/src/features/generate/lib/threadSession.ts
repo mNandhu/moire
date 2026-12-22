@@ -8,12 +8,13 @@ import { isNotFound } from "@/lib/api";
 import { prunedBriefs } from "./brief";
 import type { GenerateForm } from "./generateForm";
 import { hashOf } from "./ids";
+import { copyPictures, dropPictures, sendPicture, sweepPictures, threadPictures } from "./pictures";
 import { holdsPrivate, share, sharingOf } from "./threadShare";
 import {
   dropOld, dropStored, readAll, readStored, storedAt, withStored, writeShown, writeStored, type SaveProblem,
 } from "./threadStore";
 import { NOT_SYNCED, outgoing, reconcile, sent, takeDesk, worthSaving, type Change, type Outgoing, type Sync } from "./threadSync";
-import { deleteThreads, fetchChanges, isDeleted, pendingDeletes, writeParts, type ThreadRow } from "./threadsApi";
+import { deleteThreads, fetchChanges, isDeleted, pendingDeletes, writeParts, type Changes, type ThreadRow } from "./threadsApi";
 import { randomKey } from "./trials";
 
 export type ThreadPatch = Partial<Thread> | ((t: Thread) => Partial<Thread>);
@@ -151,6 +152,7 @@ export class ThreadSession {
     window.addEventListener("input", this.touch, true);
     document.addEventListener("visibilitychange", this.seen);
     void this.retryDeletes();
+    void sweepPictures(key => { const t = this.find(key)?.thread; return t && !t.stub ? threadPictures(t) : undefined; });
     this.schedule();
   }
   stop() {
@@ -240,7 +242,7 @@ export class ThreadSession {
       this.settle(from);
       from.unsaved = from.unsent = true;
       const { thread: t, start } = from;
-      if (t.gone === "empty" || (start && !t.text.trim() && !t.sending && !worthSaving(t) && !recipeEdits(start, t.draft).length)) this.forget(from);
+      if (t.gone === "empty" || (start && !t.text.trim() && !t.staged && !t.sending && !worthSaving(t) && !recipeEdits(start, t.draft).length)) this.forget(from);
     }
     to.unsaved = true;
     this.schedule();
@@ -287,6 +289,7 @@ export class ThreadSession {
   };
   private forget(e: Entry) {
     this.entries = this.entries.filter(x => x !== e);
+    void dropPictures(e.thread.key!);
     try {
       const store = browserStorage();
       if (store) { dropStored(store, e.thread.key!); dropOld(store, e.thread.key!); }
@@ -298,6 +301,7 @@ export class ThreadSession {
     if (!e?.thread.gone) return;
     const was = e.thread.key!;
     e.thread = { ...this.whole(e), key: randomKey(), gone: undefined };
+    void copyPictures(was, e.thread.key!, threadPictures(e.thread));
     e.sync = { ...NOT_SYNCED, foreign: e.sync.foreign };
     e.written = new Map();
     e.unsaved = e.unsent = true;
@@ -397,7 +401,7 @@ export class ThreadSession {
       const got = store && readStored(store, e.thread.key!, this.form);
       if (!got) return false;
       // The other tab's box and message on its way are that tab's.
-      Object.assign(e, got, { thread: { ...got.thread, id: e.thread.id, text: "", sending: undefined }, unsent: true });
+      Object.assign(e, got, { thread: { ...got.thread, id: e.thread.id, text: "", staged: undefined, sending: undefined }, unsent: true });
       return true;
     } catch { return false; }
   }
@@ -492,7 +496,7 @@ export class ThreadSession {
         if (!rev && !worthSaving(e.thread)) { e.unsent = false; break; }
         e.unsent = false;
         const out = this.due(e);
-        let got: { rev: number; last: number; parts: Change[] } | undefined;
+        let got: Changes | undefined;
         if (Object.keys(out.parts).length) {
           const res = await writeParts(key, { rev, last: e.thread.last ?? Date.now(), parts: out.parts, by: this.me });
           if (!here()) return;
@@ -505,6 +509,7 @@ export class ThreadSession {
               e.thread = { ...e.thread, elsewhere: e.thread.elsewhere === offered ? undefined : { ...e.thread.elsewhere, asked: true } };
             }
             e.unsaved = true;
+            await this.sendPictures(e, res.missing);
             if (e.unsent) continue;
             break;
           }
@@ -522,6 +527,7 @@ export class ThreadSession {
         if (store) this.absorb(store, e);
         // Another tab took these already, and maybe more.
         if (e.sync.rev === rev && got.rev !== rev) this.take(e, got);
+        await this.sendPictures(e, got.missing);
         this.publish();
       }
       this.confirmed(e);
@@ -537,6 +543,12 @@ export class ThreadSession {
     } finally {
       this.publish();
     }
+  }
+  /** Sends the images the server is without, after the turns that name them:
+   * only those `threadShare` lets go. */
+  private async sendPictures(e: Entry, missing: string[] = []) {
+    if (!missing.length) return;
+    for (const id of missing) if (share(this.whole(e), e.sync.foreign).pictures.has(id)) await sendPicture(e.thread.key!, id);
   }
   /** `e` is on the server: it leaves the old entry, once what the server
    * doesn't have is stored. */

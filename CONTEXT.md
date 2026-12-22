@@ -306,6 +306,11 @@ belongs in this file.
   with everything made from it once it is applied. The server and other devices
   get only its **place** (that there is one, and where).
   (`features/generate/lib/threadShare.ts` decides, the server refuses the rest)
+- **Attachment**: the image the user added to a message by hand: one of the
+  library's, or a **picture** of their own, which is in no library and never in
+  the gallery. The server keeps a picture only while a saved turn names it, and
+  never a private turn's. (`services/llm/pictures.py`,
+  `features/generate/lib/pictures.ts`)
 - **Trial**: a Generation batch queued in Conversation on a branch that
   builds from a baseline image. Its snapshot copies, as values, the recipe the
   baseline actually ran with (its batch, else its file's metadata) and the

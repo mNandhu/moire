@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { API, FAKE_LLM, connectFakeLlm, resetLlm } from "./helpers";
+import { API, FAKE_LLM, connectFakeLlm, conversationImageFiles, drawnImage, fakeLlmImages, giveImage, resetLlm } from "./helpers";
 
 // Generate's conversations on two devices at once: each browser context has
 // its own storage, and the server is what they share. Against the fake LLM.
@@ -168,6 +168,74 @@ test("Conversations from before move to the server once, private turns staying b
   await expect(history(a.page).getByText("Hushhush")).toBeVisible();
   await expect(row(a.page, "Harbour")).toBeVisible();
   expect(((await (await request.get(`${API}/llm/conversations`)).json()) as unknown[]).length).toBe(2);
+  await a.context.close();
+  await b.context.close();
+});
+
+const attached = (page: Page) => history(page).getByRole("img", { name: "Attached image", exact: true });
+const loaded = (page: Page) => expect.poll(() => attached(page).evaluate((i: HTMLImageElement) => i.naturalHeight), { timeout: 30_000 }).toBe(768);
+
+test("An image from outside the library is on both devices: shown, taken back and sent again there, gone with the conversation", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const a = await device(browser), b = await device(browser);
+  await giveImage(a.page, "paste", await drawnImage(a.page));
+  await expect(a.page.getByLabel("Remove image")).toBeVisible();
+  // Not before it is sent.
+  expect(conversationImageFiles()).toEqual([]);
+  await say(a.page, "A smiling person in a garden");
+  await loaded(a.page);
+  await row(b.page, "Garden scene").click();
+  await loaded(b.page);
+  await expect.poll(() => conversationImageFiles().length).toBe(1);
+
+  // Taken back on the other device, with its image, and sent once more.
+  await b.page.getByRole("button", { name: "Edit message" }).click();
+  await expect(b.page.getByLabel("Remove image")).toBeVisible();
+  await expect(attached(a.page)).toHaveCount(0, { timeout: 30_000 });
+  expect(conversationImageFiles()).toEqual([]);
+  await say(b.page, "A smiling person under a lamp");
+  await expect(history(a.page).getByText("A smiling person under a lamp")).toBeVisible({ timeout: 30_000 });
+  await loaded(a.page);
+  const shown = (await fakeLlmImages(request)).flat();
+  expect(shown.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(shown).size).toBe(1);
+  expect(conversationImageFiles()).toHaveLength(1);
+
+  await list(a.page).getByRole("button", { name: "Options for Garden scene" }).click();
+  await a.page.getByRole("menuitem", { name: "Delete" }).click();
+  await a.page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect.poll(conversationImageFiles).toEqual([]);
+  await expect(attached(b.page)).toHaveCount(0, { timeout: 30_000 });
+  await a.context.close();
+  await b.context.close();
+});
+
+test("A private turn's image goes to the model and nowhere else", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const a = await device(browser), b = await device(browser);
+  const uploads: string[] = [];
+  a.page.on("request", r => { if (/conversations\/[^/]+\/images\//.test(r.url())) uploads.push(r.url()); });
+  await togglePrivate(a.page, true);
+  await giveImage(a.page, "paste", await drawnImage(a.page));
+  await expect(a.page.getByLabel("Remove image")).toBeVisible();
+  await say(a.page, "A smiling person in a garden");
+  await loaded(a.page);
+  await expect(a.page.getByRole("button", { name: "Apply changes" })).toBeEnabled({ timeout: 30_000 });
+  const image = (await fakeLlmImages(request)).flat()[0].split(",")[1];
+  expect(image.length).toBeGreaterThan(1000);
+
+  await row(b.page, "Private conversation").click();
+  await expect(history(b.page).getByText("Private turn", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(attached(b.page)).toHaveCount(0);
+  expect(uploads).toEqual([]);
+  expect(conversationImageFiles()).toEqual([]);
+  for (const x of b.wire) expect(x.text.includes(image) || x.text.includes("attachment"), x.url).toBe(false);
+  // From the writer: made ready, then shown to the model, and that is all.
+  for (const x of a.wire) if (x.text.includes(image)) expect(x.url).toMatch(/images\/prepare$|\/llm\/write$/);
+
+  // Whole, still, where it was written.
+  await a.page.reload();
+  await loaded(a.page);
   await a.context.close();
   await b.context.close();
 });

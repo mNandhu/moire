@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
@@ -122,4 +122,58 @@ export async function connectFakeLlm(request: APIRequestContext) {
 /** The schema names the fake LLM was asked for, newest last. */
 export async function fakeLlmCalls(request: APIRequestContext): Promise<string[]> {
   return (await request.get(`${FAKE_LLM}/fake/calls`)).json();
+}
+
+/** The images the fake LLM was sent, a request each (data URLs), newest last
+ * (an answer can take several requests, and the probe's own is left out). */
+export async function fakeLlmImages(request: APIRequestContext): Promise<string[][]> {
+  return (await request.get(`${FAKE_LLM}/fake/images`)).json();
+}
+
+/** The files of images added to conversations, as the server keeps them. */
+export function conversationImageFiles(): string[] {
+  const root = path.join(SANDBOX_DIR, "home/data/thumbs/_conversations");
+  return existsSync(root) ? readdirSync(root, { recursive: true }).map(String).filter((f) => f.includes(".webp")) : [];
+}
+
+/** A picture nobody has: a plain lamp on a wall, drawn in the page (PNG). */
+export async function drawnImage(page: Page, width = 900, height = 1200): Promise<Buffer> {
+  const url = await page.evaluate(([w, h]) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+    const draw = canvas.getContext("2d")!;
+    const wall = draw.createLinearGradient(0, 0, w, h);
+    wall.addColorStop(0, "#31506b");
+    wall.addColorStop(1, "#d8a25e");
+    draw.fillStyle = wall;
+    draw.fillRect(0, 0, w, h);
+    draw.fillStyle = "#ffe9b0";
+    draw.beginPath();
+    draw.arc(w / 2, h / 3, w / 6, 0, 7);
+    draw.fill();
+    draw.fillStyle = "#1d2630";
+    draw.fillRect(w / 2 - 12, h / 3 + w / 6, 24, h / 2);
+    return canvas.toDataURL("image/png");
+  }, [width, height]);
+  return Buffer.from(url.split(",")[1], "base64");
+}
+
+/** `image` pasted into the message box, or dropped on the conversation. */
+export async function giveImage(page: Page, how: "paste" | "drop", image: Buffer | null, types: Record<string, string> = {}) {
+  const data = await page.evaluateHandle(([base64, extra]) => {
+    const dt = new DataTransfer();
+    if (base64) dt.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], "picture.png", { type: "image/png" }));
+    for (const [type, text] of Object.entries(extra)) dt.setData(type, text);
+    return dt;
+  }, [image?.toString("base64") ?? "", types] as const);
+  if (how === "drop") {
+    const log = page.getByRole("region", { name: "Conversation history" });
+    await log.dispatchEvent("dragover", { dataTransfer: data });
+    await expect(page.getByText("Drop image")).toBeVisible();
+    await log.dispatchEvent("drop", { dataTransfer: data });
+    await expect(page.getByText("Drop image")).toHaveCount(0);
+  } else {
+    await page.getByLabel("Message", { exact: true }).evaluate((box, clipboardData) => {
+      box.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, data);
+  }
 }

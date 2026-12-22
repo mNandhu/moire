@@ -9,6 +9,7 @@ import { pendingTurn } from "../components/conversationTurns";
 import { BRIEF_LISTS, distinct, prunedBriefs, readBranches, type Branch, type Brief, type BriefItem, type BriefList, type Verdict } from "./brief";
 import { readCards } from "./compare";
 import { canonical, hashOf, omit } from "./ids";
+import { readAttachment } from "./pictures";
 import { readComparisons } from "./trials";
 
 export type Parts = Record<string, unknown>;
@@ -90,6 +91,7 @@ function readTurn(id: number, raw: Raw): Turn {
   }
   const turn = { ...raw, id, message: text(raw.message), reply: text(raw.reply) } as Turn;
   if (turn.batch && !isRaw(turn.batch.recipe)) delete turn.batch;
+  if (turn.attachment && !readAttachment(turn.attachment)) delete turn.attachment;
   if (turn.open && (!Array.isArray(turn.open.options) || !turn.open.options.length || !isRaw(turn.open.base))) delete turn.open;
   return readTurnTrial(turn);
 }

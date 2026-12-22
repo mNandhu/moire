@@ -10,12 +10,14 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import { useLlmConnection, useLlmStatus } from "@/features/llm/lib/llmApi";
 import { modelState, sendBlock } from "@/features/llm/lib/llmState";
+import { AddImage, StagedImage } from "./ConversationAttachment";
+import { pastedImage, type Attachment, type Given } from "../lib/pictures";
 import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 
 /** The message box and what goes with a message: the model, the image to
  * attach, how many drafts, then Queue and Send. */
 export function ConversationComposer({
-  compact, input, text, setText, send, stop, model, waiting, sending, busy, hasPrompt, attach, privateTurn, setPrivateTurn, memoryPreview, memoryPreviewKey, variants, setVariants, queue,
+  compact, input, text, setText, send, stop, model, waiting, sending, busy, hasPrompt, attach, image, privateTurn, setPrivateTurn, memoryPreview, memoryPreviewKey, variants, setVariants, queue,
 }: {
   compact?: boolean;
   input: RefObject<HTMLTextAreaElement>;
@@ -33,6 +35,12 @@ export function ConversationComposer({
   /** The image a message would carry, `number` its place in the
    * conversation (else a library or Remix image). */
   attach?: { checked: boolean; number?: number; set: (checked: boolean) => void };
+  /** The image added by hand, in place of that one: `block`, why the model
+   * can't be shown it. */
+  image: {
+    thread: string; staged?: Attachment; block: "vision" | "sharing" | null; pending: boolean;
+    add: (given: Given) => void; remove: () => void;
+  };
   privateTurn?: boolean;
   setPrivateTurn?: (value: boolean) => void;
   memoryPreview?: () => Promise<{ text: string; attach: string[]; hosted: boolean; withheld?: string }>;
@@ -46,7 +54,7 @@ export function ConversationComposer({
   const [preview, setPreview] = useState<{ key?: string; text: string }>();
   const [focused, setFocused] = useState(false);
   const currentPreview = preview?.key === memoryPreviewKey ? preview : undefined;
-  const small = compact && !focused && !currentPreview;
+  const small = compact && !focused && !currentPreview && !image.staged;
   const state = modelState(statusQuery);
   const blocked = model ? null : sendBlock(state);
   const { data: connections } = useLlmConnection();
@@ -54,7 +62,14 @@ export function ConversationComposer({
     <form className={cn("shrink-0 rounded-xl border border-line-strong bg-surface shadow-panel",
         small ? "flex items-center gap-2 p-2" : "p-3")}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
+      onPaste={e => {
+        const given = pastedImage(e.clipboardData);
+        if (!given) return;
+        e.preventDefault();
+        image.add(given);
+      }}
       onSubmit={e => { e.preventDefault(); send(); }}>
+      {image.staged && <StagedImage thread={image.thread} attachment={image.staged} block={image.block} disabled={busy} remove={image.remove} />}
       <div className={cn("relative min-w-0", small && "flex-1")}>
         <AutoTextarea ref={input} onFocus={() => setFocused(true)} aria-label="Message" maxLength={1000} disabled={busy}
           className={cn("block min-w-0 w-full bg-transparent p-1 focus-visible:shadow-none", (setPrivateTurn || memoryPreview) && "pr-10", small ? "max-h-7" : "mb-3")} value={text}
@@ -87,8 +102,11 @@ export function ConversationComposer({
         {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-[1_1_8rem]" disabled={busy} />
           : model ? <span className="min-w-0 flex-1 truncate text-xs text-muted">{model.model}</span>
           : <Link className="text-xs text-brand-300" to="/settings?section=llm">Configure LLM</Link>}
-        {attach && <Checkbox className="text-xs" checked={attach.checked} onChange={attach.set}
-          label={"Attach image" + (attach.number ? ` #${attach.number}` : "")} />}
+        <span className="inline-flex items-center gap-1">
+          {attach && !image.staged && <Checkbox className="text-xs" checked={attach.checked} onChange={attach.set}
+            label={"Attach image" + (attach.number ? ` #${attach.number}` : "")} />}
+          <AddImage add={file => image.add({ file, more: false })} pending={image.pending} disabled={busy} />
+        </span>
         <Picker aria-label="Drafts" className="w-24" side="up" value={String(variants)} onChange={v => setVariants(Number(v))}
           options={[1, 2, 3].map(n => ({ value: String(n), label: `${n} draft${n > 1 ? "s" : ""}` }))} />
         <Tooltip content={queue.blocked ?? queue.warn}>
@@ -104,7 +122,7 @@ export function ConversationComposer({
         ) : (
           <Tooltip content={blocked}>
             <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={sending}
-              disabled={busy || !model || !text.trim()}><ArrowUp size={16} /></Button>
+              disabled={busy || !model || !text.trim() || image.pending || !!image.block}><ArrowUp size={16} /></Button>
           </Tooltip>
         )}
       </div>

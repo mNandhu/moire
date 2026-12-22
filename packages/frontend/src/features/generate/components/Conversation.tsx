@@ -1,7 +1,7 @@
 import { SavedMemory, UsedMemories } from "./ConversationMemory";
-import { useChatMemorySave, previewTurnMemory } from "@/features/llm/lib/memoryApi";
+import { useChatMemorySave, useMemory, previewTurnMemory } from "@/features/llm/lib/memoryApi";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
-import { ArrowDown, ChevronUp, Lock, PanelLeftOpen, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, ChevronUp, ImagePlus, Lock, PanelLeftOpen, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
@@ -33,6 +33,9 @@ import { ConversationReview, VerdictsIn } from "./ConversationReview";
 import { PhoneConversationHeader } from "./PhoneConversationHeader";
 import { ConversationThreadPicker, ConversationThreads } from "./ConversationThreads";
 import { ConversationComposer } from "./ConversationComposer";
+import { SentMessage } from "./ConversationAttachment";
+import { useAddImage } from "../hooks/useAddImage";
+import { attachmentBlock, pictureOf, readPicture } from "../lib/pictures";
 import { applyProposal, fitting } from "./conversationLocks";
 import { byRecency, finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, threadLabel, type Thread, type Turn } from "./conversationState";
 import { pendingTurn, takeBack } from "./conversationTurns";
@@ -129,6 +132,10 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const takingRef = useRef(false);
   // A conversation only listed so far, on its way to be opened.
   const [opening, setOpening] = useState(false);
+  const adding = useAddImage({ thread, updateThread, setError, off: !!asking || queuePending || taking || opening });
+  const sharing = useMemory().data?.settings;
+  const staged = thread.staged;
+  const block = attachmentBlock(staged, privateTurn, model, sharing);
   const busy = !!asking || queuePending || taking || opening || saveMemory.isPending;
   // What a wait (the library take) finds when it ends.
   const latest = useRef({ id: thread.id, visible, form, edits: editsTurn });
@@ -416,7 +423,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   }
 
   function submit() {
-    if (!model || busy || !text.trim()) return;
+    if (!model || busy || adding.pending || block || !text.trim()) return;
     const message = text.trim();
     if (/^remember this(?=[:\s.!?]|$)/i.test(message)) {
       if (privateTurn) { setError("Turn off Private turn to save a memory."); return; }
@@ -463,9 +470,18 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   // nothing yet: it can be taken back to edit.
   const retakable = !busy && lastTurn?.message && !lastTurn.auto && !lastTurn.batch && !lastTurn.recipe ? lastTurn.id : undefined;
   /** Take the last message back into the box, dropping the model's turn. */
-  function editLast(id: number) {
+  async function editLast(id: number) {
+    const turn = turns.find(t => t.id === id);
+    const own = pictureOf(turn?.attachment);
+    if (own) {
+      // Held here first: with its turn gone, the server lets go of it.
+      setError("");
+      setTaking(true);
+      try { await readPicture(thread.key!, own, turn?.private); } catch (e) { setError(llmErrorText(e)); return; } finally { setTaking(false); }
+      if (latest.current.id !== thread.id || !latest.current.visible) return;
+    }
     setAttach(undefined);
-    update(t => takeBack(t, id));
+    updateThread(thread.id, t => takeBack(t, id));
     input.current?.focus();
   }
 
@@ -549,10 +565,10 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     const last = i === turns.length - 1 && !pending && (turn.recipe || (!!turn.changes?.length && !turn.dismissed));
     return (
       <div key={key} className="space-y-2">
-        {turn.message && !turn.auto && <div className="flex items-center justify-end gap-1">
+        {turn.message && !turn.auto && <div className={cn("flex justify-end gap-1", turn.attachment ? "items-end" : "items-center")}>
           {retakable != null && turn.id === retakable && <Button size="iconSm" variant="ghost" aria-label="Edit message" className="shrink-0 text-muted"
-            onClick={() => editLast(retakable)}><Pencil size={13} /></Button>}
-          <p className="w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{turn.message}</p>
+            onClick={() => void editLast(retakable)}><Pencil size={13} /></Button>}
+          <SentMessage message={turn.message} attachment={turn.attachment} thread={thread.key!} mine={turn.private || !!turn.kept} />
         </div>}
         {!!turn.usedMemories?.length && <UsedMemories ids={turn.usedMemories}
           ignoreNext={id => {
@@ -615,7 +631,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       <div className="flex min-h-0 flex-1 flex-col gap-1 md:pt-3 md:flex-row">
         {!folded && <ConversationThreads hide={() => setFolded(true)} threads={threads} busy={busy} open={switchTo} start={newConversation}
           rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />}
-        <section className={cn("mx-auto flex min-h-0 w-full min-w-0 flex-col px-3 pb-4", folded ? "max-w-3xl lg:max-w-[62rem]" : "max-w-3xl",
+        <section {...adding.drop} className={cn("relative mx-auto flex min-h-0 w-full min-w-0 flex-col px-3 pb-4", folded ? "max-w-3xl lg:max-w-[62rem]" : "max-w-3xl",
           phoneRecipe ? "shrink-0 pb-0" : "flex-1")}>
           {phone ? <PhoneConversationHeader nav={openNav}
             away={timeline.away && !phoneRecipe} recipe={phoneRecipe} select={setPhoneView}
@@ -641,6 +657,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
               onClick={() => setShowRecipe(v => !v)}><SlidersHorizontal size={17} /></Button>
           </div>}
           {!phoneRecipe && <>
+          {adding.over && <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand-400 bg-surface/85 font-medium">
+            <ImagePlus size={18} />Drop image
+          </div>}
           <div className="relative min-h-0 flex-1">
             <div ref={timeline.ref} role="region" aria-label="Conversation history" className="h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div className="space-y-4 break-words px-1 pb-4">
@@ -669,7 +688,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                 )}
                 {shown && (
                   <div className="space-y-2" aria-busy="true" aria-label="Waiting for the reply">
-                    {shown.message && <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{shown.message}</p>}
+                    {shown.message && <div className="flex justify-end"><SentMessage message={shown.message} attachment={shown.attachment} thread={thread.key!} mine={shown.private} /></div>}
                     <div className="flex gap-2">
                       <Sparkles size={15} className="mt-0.5 shrink-0 animate-pulse text-brand-300" />
                       <div className="flex-1 space-y-2 pt-1">
@@ -681,7 +700,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                 )}
                 {interrupted && (
                   <div className="space-y-2">
-                    <p className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{interrupted.message}</p>
+                    <div className="flex justify-end"><SentMessage message={interrupted.message} attachment={interrupted.attachment} thread={thread.key!} mine={interrupted.private} /></div>
                     <div className="flex items-center justify-end gap-1 text-muted" role="group" aria-label="Interrupted message">
                       <span className="mr-1">Interrupted</span>
                       <Button size="sm" variant="ghost" disabled={busy || !model}
@@ -690,7 +709,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                       </Button>
                       <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
                         setAttach(undefined);
-                        update({ text: interrupted.message, sending: undefined, draftMemory: {
+                        update({ text: interrupted.message, staged: interrupted.attachment, sending: undefined, draftMemory: {
                           private: interrupted.private || privateTurn,
                           ignoreMemories: [...new Set([...(interrupted.ignoreMemories ?? []), ...ignoreMemories])].slice(0, 100),
                         } });
@@ -735,9 +754,11 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             privateTurn={privateTurn} setPrivateTurn={setPrivateTurn}
             memoryPreview={model ? () => previewTurnMemory({
               text, characters: form.characters, checkpoint: form.checkpoint ?? "", workflow: form.workflow,
-              private: privateTurn, ignore_memories: ignoreMemories, attach: include && reference && model.vision ? [reference] : [],
-            }) : undefined}
-            memoryPreviewKey={JSON.stringify([thread.id, text, form.characters, form.checkpoint, form.workflow, privateTurn, ignoreMemories, include, reference, model?.model])}
+              private: privateTurn, ignore_memories: ignoreMemories, attach: staged ? "library" in staged ? [staged.library] : [] : include && reference && model.vision ? [reference] : [],
+              // One of the user's own goes with the message, whatever memory shares.
+            }).then(got => staged && ("picture" in staged || privateTurn) && !block ? { ...got, attach: ["own"] } : got) : undefined}
+            memoryPreviewKey={JSON.stringify([thread.id, text, form.characters, form.checkpoint, form.workflow, privateTurn, ignoreMemories, include, reference, staged, block, model?.model])}
+            image={{ thread: thread.key!, staged, block, pending: adding.pending, add: adding.add, remove: () => update({ staged: undefined }) }}
             attach={model?.vision && reference && !privateTurn ? {
               checked: include, number: active ? number(active) : undefined, set: checked => setAttach({ id: reference, checked }),
             } : undefined}

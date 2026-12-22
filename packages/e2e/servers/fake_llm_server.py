@@ -26,7 +26,8 @@ fields).
 ``POST /fake/mode`` switches behaviour for the specs that need it:
 ``vision`` (bool), ``fail`` (an HTTP status the next ``fail_count``
 requests get), ``delay`` (seconds each answer takes). ``POST /fake/reset`` puts it back. ``GET /fake/calls``
-lists the schema names asked for, newest last.
+lists the schema names asked for, newest last, and ``GET /fake/images`` the
+images each of those requests carried but the probe's (data URLs).
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ app = FastAPI()
 DEFAULT = {"vision": True, "fail": 0, "fail_count": 0, "delay": 0}
 MODE: dict[str, Any] = dict(DEFAULT)
 CALLS: list[str] = []
+IMAGES: list[list[str]] = []
 # "outdoors" edits answered so far: the first of each three differs.
 OUTDOORS = [0]
 
@@ -60,6 +62,7 @@ def reset():
     MODE.clear()
     MODE.update(DEFAULT)
     CALLS.clear()
+    IMAGES.clear()
     OUTDOORS[0] = 0
     return MODE
 
@@ -67,6 +70,11 @@ def reset():
 @app.get("/fake/calls")
 def calls():
     return CALLS
+
+
+@app.get("/fake/images")
+def images():
+    return IMAGES
 
 
 @app.get("/v1/models")
@@ -90,6 +98,16 @@ def _texts(messages: list[dict]) -> str:
                 if isinstance(p, dict) and p.get("type") == "text"
             ]
     return "\n".join(out)
+
+
+def _images(messages: list[dict]) -> list[str]:
+    return [
+        p["image_url"]["url"]
+        for m in messages
+        if isinstance(m.get("content"), list)
+        for p in m["content"]
+        if isinstance(p, dict) and p.get("type") == "image_url"
+    ]
 
 
 def _minimal(schema: dict) -> Any:
@@ -171,6 +189,8 @@ async def chat(request: Request):
         else name or ("feedback" if "MISSED (prompted" in text else "reply")
     )
     CALLS.append(name)
+    if not probe:
+        IMAGES.append(_images(messages))
     if MODE["fail_count"] > 0 and MODE["fail"]:
         MODE["fail_count"] -= 1
         return JSONResponse(

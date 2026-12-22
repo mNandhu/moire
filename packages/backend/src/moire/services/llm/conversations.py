@@ -9,7 +9,8 @@ merges those and writes again.
 
 Private turns stay in the browser that wrote them: all that is taken of one
 is its place, and a part marked private anywhere inside is refused. Refusals
-name the part's id, never what was in it.
+name the part's id, never what was in it. An image added to a turn is kept
+while a turn taken here names it (:mod:`pictures`), so a private one never is.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
-from . import trial_store
+from . import pictures, trial_store
 from .trial_store import NotFound, thread_key
 
 _C, _P = t.conversations, t.conversation_parts
@@ -55,7 +56,7 @@ _PART = re.compile(r"([a-z]+)((?::[A-Za-z0-9_-]{1,40}){0,2})")
 _PLACE = {"private", "order"}
 #: What the browser keeps of a conversation for itself, by the thread's
 #: field names: never taken, on any part.
-_OWN = {"text", "sending", "draftMemory", "undo", "kept"}
+_OWN = {"text", "staged", "sending", "draftMemory", "undo", "kept"}
 #: The longest one part can be (a turn with a batch's recipe is a few KB).
 MAX_PART = 2_000_000
 MAX_NAME = 300
@@ -75,6 +76,15 @@ def _marked_private(x: Any) -> bool:
     return isinstance(x, list) and any(_marked_private(v) for v in x)
 
 
+def _attachment(x: Any) -> bool:
+    """Whether a turn's attachment names an image: never the image itself."""
+    if not isinstance(x, dict) or len(x) != 1:
+        return False
+    return pictures.is_id(x.get("picture")) or (
+        isinstance(x.get("library"), str) and len(x["library"]) <= 4000
+    )
+
+
 def acceptable(part: str, data: Any) -> bool:
     """Whether ``data`` (None: a delete) can be kept as part ``part``. Pure."""
     m = _PART.fullmatch(part)
@@ -89,6 +99,8 @@ def acceptable(part: str, data: Any) -> bool:
             return False
         if data.get("private"):
             return data["private"] is True and set(data) <= _PLACE
+        if not all(_attachment(a) for a in pictures.attachments(data)):
+            return False
     if _marked_private(data):
         return False
     fields = _KINDS[m[1]]
@@ -145,7 +157,14 @@ async def read(key: str, since: int = 0) -> dict[str, Any]:
         row = await _header(conn, key)
         if row is None:
             raise NotFound("no such conversation")
-        return await _changed(conn, row, since)
+        got = await _changed(conn, row, since)
+    return _wanting(got, await pictures.missing(key))
+
+
+def _wanting(answer: dict[str, Any], missing: list[str]) -> dict[str, Any]:
+    """``answer`` with the images the conversation names that aren't here,
+    for a browser that has them to send."""
+    return {**answer, "missing": missing} if missing else answer
 
 
 async def write(
@@ -156,6 +175,17 @@ async def write(
     the answer is ``behind`` with the parts missed. ``refused`` names those
     not taken; the rest are kept."""
     key = thread_key(key)
+    answer = await _write(key, rev, last, parts, by)
+    if answer.get("behind"):
+        return _wanting(answer, await pictures.missing(key))
+    if not any(p.startswith("turn:") for p in parts):
+        return answer
+    return _wanting(answer, await pictures.settle(key))
+
+
+async def _write(
+    key: str, rev: int, last: float, parts: dict[str, Any], by: str
+) -> dict[str, Any]:
     refused = sorted(p for p, data in parts.items() if not acceptable(p, data))
     taken = {p: data for p, data in parts.items() if p not in refused}
     async with async_tx() as conn:
@@ -215,4 +245,6 @@ async def delete(key: str) -> dict[str, int]:
             )
         )
         await conn.execute(sa.delete(_P).where(_P.c.conversation_id == key))
-        return await trial_store.delete_thread_tx(conn, key)
+        gone = await trial_store.delete_thread_tx(conn, key)
+    await pictures.settle(key)
+    return gone
