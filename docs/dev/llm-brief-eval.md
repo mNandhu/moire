@@ -189,7 +189,7 @@ Source: **model** means Gemma's own output. **app** means server or browser code
 - **V2 umbrella 2/3 (model).** In the misses the model described the image as a flat graphic without naming the umbrella. Reconciliation did not remove it; the model's raw reply lacked it.
   - Before the last change, a failed `clipart` negative turned one V2 description into "None of the suggested edits could be applied". The description now stays (re-run 2/2 said so first and kept it).
 - **C1 rep 3 (grader).** "I'll switch her pose to walking ..." fails only because the grader's word list has "posed", not "pose". Read by hand, it is 3/3.
-- **Pre-existing, not M1.1.** Validation once read "misty" as `misty_(pokemon)`, a character tag (one rep in a development run). Tag resolution should not pick a character tag for a plain word.
+- **Pre-existing, not M1.1.** Validation once read "misty" as `misty_(pokemon)`, a character tag (one rep in a development run). Prompt-edit validation now requires a full tag, a request naming the character in a cast context, or a matching character already in the cast before it accepts a qualified character alias. The regression is covered with deterministic validation tests.
 
 ## Cost
 

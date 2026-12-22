@@ -601,3 +601,28 @@ def test_edit_diagnostics_distinguish_duplicate_unknown_and_alias():
     assert "already present" in trace[0]
     assert "unknown tag" in trace[1]
     assert "Normalized" in trace[2]
+
+
+@pytest.mark.parametrize(
+    "text,cast,name,allowed",
+    [
+        ("Make the valley misty", [], "misty", False),
+        ("Make it misty around the character", [], "misty", False),
+        ("Add Misty to the cast", [], "misty", True),
+        ("Add the character Misty", [], "misty", True),
+        ("Make her look happier", ["misty_(pokemon)"], "misty", True),
+        ("Add misty_(pokemon)", [], r"misty_\(pokemon\)", True),
+    ],
+)
+def test_prompt_edits_only_resolve_qualified_character_aliases_in_context(
+    text, cast, name, allowed
+):
+    tag = "misty_(pokemon)"
+    g = _grounding()
+    g.status.side_effect = lambda t: {"tag": tag, "status": "fixed"}
+    g.characters = {tag}
+    g.danbooru.tags = {tag: (4, 300)}
+    g.library = {}
+    edit = {"before": "", "after": name}
+    got = writer.validated_changes([edit], [], writer._EditGrounding(g, text, cast))
+    assert got == ([{"before": "", "after": tag}] if allowed else [])

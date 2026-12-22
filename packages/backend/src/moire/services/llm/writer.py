@@ -1368,6 +1368,44 @@ def _says_done(reply: str) -> bool:
     return any(_states(_DONE, x) for x in re.split(r"(?<=[.!?])\s+", reply.strip()))
 
 
+class _EditGrounding:
+    """The tag lists, a character found only by leaving out its ``_(series)``
+    not taken from a plain word: ``misty`` weather isn't ``misty_(pokemon)``.
+    It is when the message names it in full or as a character, or it is in the
+    cast."""
+
+    def __init__(self, g: Grounding, text: str, cast: list[str]):
+        self._g, self._text, self._cast = g, text, set(cast)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._g, name)
+
+    def status(self, name: str) -> dict[str, Any]:
+        status = self._g.status(name)
+        tag = status["tag"]
+        bare, qualifier, _ = tag.partition("_(")
+        if not qualifier or tag == canonical_name(name):
+            return status
+        info = self._g.danbooru.tags.get(tag)
+        if tag not in self._g.characters and (not info or info[0] != 4):
+            return status
+        named = re.escape(bare).replace("_", r"[ _]+")
+        role = r"(?:characters?|cast|protagonist|hero(?:ine)?)"
+        cast_request = re.search(
+            rf"\b(?:{role}\s+(?:(?:named|called)\s+)?{named}"
+            rf"|{named}\s+(?:as|to|in|from)\s+(?:the\s+)?{role})\b",
+            self._text,
+            re.I,
+        )
+        if tag in self._cast or _mentions(self._text, tag) or cast_request:
+            return status
+        tag = canonical_name(name)
+        return {
+            "tag": tag,
+            "status": "library" if tag in self._g.library else "unknown",
+        }
+
+
 class _Ran:
     """The tag lists with ``names`` read as they are: tags a prompt already
     ran with are brought back as written (a trigger word, a quality tag),
@@ -1401,8 +1439,12 @@ def baseline_restore(
     ):
         return None
 
-    def named(prompt: str) -> dict[str, float]:
-        return {n: w for n, kind, w in prompt_pieces(prompt) if kind == "tag"}
+    def named(prompt: str) -> dict[str, list[float]]:
+        weights: dict[str, list[float]] = {}
+        for name, kind, weight in prompt_pieces(prompt):
+            if kind == "tag":
+                weights.setdefault(name, []).append(round(weight, 3))
+        return weights
 
     def prose(prompt: str) -> set[str]:
         return {n for n, kind, _ in prompt_pieces(prompt) if kind == "prose"}
@@ -2156,7 +2198,7 @@ async def edit(
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
-    g = await grounding()
+    g = _EditGrounding(await grounding(), text, characters)
     negative_tags = negative_tags or []
     note, _ = await checkpoint_note(checkpoint)
     vision = (await client.probe(cfg))["vision"] if reference_id else False
@@ -2267,6 +2309,11 @@ async def _edit_answer(
     restore: brief_mod.Restore | None = None,
 ) -> dict[str, Any]:
     """:func:`edit`'s variants, once its request is built."""
+    base_rules = brief_mod.Rules(brief, None, text) if chat else None
+
+    async def existing_rules() -> brief_mod.Rules | None:
+        return base_rules
+
     facet = open_facet(text)
     # An open request gets random settings, as a fresh write does; a
     # specific one, or one about another facet, keeps its scene. So does
@@ -2292,11 +2339,11 @@ async def _edit_answer(
             messages[1]["content"],
             places,
             # The menu leaves out what the brief avoids.
-            brief_mod.Rules(brief, None, text) if chat else None,
+            base_rules,
         )
-        if options and cap:
+        if options and chat:
             # And each option is held to it with what the message adds.
-            rules = await cap.rules()
+            rules = await cap.rules() if cap else base_rules
             for option in options:
                 option["changes"], held = brief_mod.check(option["changes"], rules)
                 if held:
@@ -2327,7 +2374,7 @@ async def _edit_answer(
         chat=chat,
         messages=messages,
         temperature=0.2 if variants == 1 else 0.7,
-        rules=cap.rules if cap else None,
+        rules=cap.rules if cap else existing_rules if chat else None,
         restore=restore,
     )
     proposals, tried = await _proposals(run.proposal, variants)

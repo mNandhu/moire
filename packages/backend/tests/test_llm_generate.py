@@ -125,7 +125,7 @@ async def test_creative_pose_keeps_scene_and_fills_duplicate_picks(monkeypatch, 
         writer, "_reference", AsyncMock(return_value=([image], "standing"))
     )
     g = Mock()
-    g.status.return_value = {"status": "known"}
+    g.status.side_effect = lambda t: {"tag": t, "status": "known"}
     g.boilerplate.return_value = False
     monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
     monkeypatch.setattr(

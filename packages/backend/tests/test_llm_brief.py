@@ -857,3 +857,37 @@ async def test_the_apps_own_message_is_not_read_for_the_brief(monkeypatch):
     )
     assert "brief" not in out["variants"][0]
     assert all(c.kwargs["name"] != "brief_capture" for c in chat.call_args_list)
+
+
+@pytest.mark.parametrize("private,capture", [(True, True), (False, False)])
+@pytest.mark.parametrize("facet", [None, "lighting"])
+async def test_chat_edits_without_capture_still_keep_the_brief(
+    monkeypatch, private, capture, facet
+):
+    changes = [{"before": "rim_lighting", "after": ""}, {"before": "", "after": "fog"}]
+    chat = _edit_setup(monkeypatch, {"reply": "Try fog.", "changes": changes})
+    monkeypatch.setattr(
+        writer, "_turn_memory", AsyncMock(return_value=(None, None, [], "", None))
+    )
+    monkeypatch.setattr(writer, "clashes", AsyncMock(return_value=[]))
+    monkeypatch.setattr(writer, "open_facet", lambda _t: facet)
+    monkeypatch.setattr(
+        writer, "alternatives", AsyncMock(return_value=[{"changes": changes}])
+    )
+    answer = await writer.edit(
+        "Another version",
+        "rim_lighting",
+        ["rim_lighting"],
+        "",
+        1,
+        [],
+        chat=True,
+        private=private,
+        capture=capture,
+        brief=_brief(keep=[{"text": "rim lighting"}]),
+    )
+    assert answer["variants"][0]["changes"] == [{"before": "", "after": "fog"}]
+    assert "brief" not in answer["variants"][0]
+    assert [c.kwargs["name"] for c in chat.call_args_list] == (
+        [] if facet else ["edit_prompt"]
+    )

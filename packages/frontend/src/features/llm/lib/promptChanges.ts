@@ -32,7 +32,12 @@ export function applyChanges(current: string, changes: Change[]) {
       continue;
     }
     const old = weighted(before), now = weighted(after);
-    const term = promptTerms(result).find((t) => t.kind === "tag" && !t.inEdit && t.name === (old?.name ?? before));
+    const named = promptTerms(result).filter((t) => t.kind === "tag" && !t.inEdit && t.name === (old?.name ?? before));
+    // A tag there more than once: a weight change is of the one at `before`'s
+    // weight, and of none when that doesn't tell them apart.
+    const same = (old || now) && named.length > 1
+      ? named.filter((t) => Math.round((t.weight ?? 1) * 1000) / 1000 === (old?.weight ?? 1)) : named;
+    const term = named.length > 1 && (old || now) && same.length > 1 ? undefined : same[0];
     if (!term) continue;
     if (!old && !now) {
       result = replaceName(result, term, after);

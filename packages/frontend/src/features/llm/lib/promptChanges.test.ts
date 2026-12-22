@@ -44,3 +44,12 @@ it("reads a proposed cast as swaps, removals and additions", () => {
   expect(castChanges([], ["a"])).toEqual([{ before: "", after: "a" }]);
   expect(castChanges(["a", "b"], ["b", "a"])).toEqual([]);
 });
+
+it("sets only the occurrence named by its before weight", () => {
+  const change = [{ before: "(fog:1.7)", after: "(fog:1.5)" }];
+  expect(applyChanges("(fog:1.2), (fog:1.7)", change)).toBe("(fog:1.2), (fog:1.5)");
+  expect(applyChanges("(fog:1.7), (fog:1.7)", change)).toBe("(fog:1.7), (fog:1.7)");
+  expect(applyChanges("(fog:1.3), (fog:1.6)", change)).toBe("(fog:1.3), (fog:1.6)");
+  // The only one there is the one meant, whatever its weight is by now.
+  expect(applyChanges("(fog:1.2)", [{ before: "fog", after: "(fog:1.5)" }])).toBe("(fog:1.5)");
+});

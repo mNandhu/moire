@@ -58,6 +58,9 @@ class Item(BaseModel):
 class Verdict(BaseModel):
     #: The image as the conversation names it ("#4"), or "an earlier image".
     image: str = Field(max_length=40)
+    #: Its id, for the server to recheck visibility before sending
+    #: (trial_store.checked); never shown to the model.
+    image_id: str | None = Field(default=None, max_length=2000, exclude=True)
     verdict: Kind
     #: What the verdict is about (light, framing, ...), when the user said.
     facet: str | None = Field(default=None, max_length=40)
@@ -906,7 +909,7 @@ def _weighed(name: str, weight: float) -> str:
 class Restore:
     """The edits that turn the current prompt back into the baseline's,
     worked out here so a model only has to copy them. ``current`` and
-    ``base``: each prompt's tags (name -> weight), ``tags`` the editable
+    ``base``: each prompt's tags (name -> weights), ``tags`` the editable
     ones as the request spells them, ``prose`` the free text only one of
     the two prompts has. Weights are never the model's to copy:
     :meth:`weighed` puts them on its edits."""
@@ -914,29 +917,45 @@ class Restore:
     def __init__(
         self,
         label: str,
-        base: dict[str, float],
-        current: dict[str, float],
+        base: dict[str, list[float]],
+        current: dict[str, list[float]],
         tags: dict[str, str],
         prose: list[str] | None = None,
     ):
         self.label = _flat(label)
         self.remove = [raw for name, raw in tags.items() if name not in base]
-        self.add = [name for name in base if name not in current]
-        self._base = {n: round(w, 3) for n, w in base.items()}
-        self._current = {n: round(w, 3) for n, w in current.items()}
-        reweigh = [n for n, w in self._base.items() if w != self._current.get(n, w)]
-        #: The tags both have at another weight.
-        self.reweigh = [n for n in reweigh if n in tags]
-        #: What these edits can't bring to the baseline: locked tags it
-        #: doesn't have or has at another weight, and free text.
+        self.add = [
+            n for n, weights in base.items() if n not in current and len(weights) == 1
+        ]
+        self._base = {n: base[n][0] for n in self.add}
+        self._weights: dict[str, tuple[float, float]] = {}
+        #: What these edits can't bring to the baseline: locked tags, a tag
+        #: there more than once whose weights don't say which is which, and
+        #: free text.
         self.left = [
             *(n for n in current if n not in base and n not in tags),
-            *(n for n in reweigh if n not in tags),
+            *(n for n in base if n not in current and n not in self.add),
             *(_flat(x)[:60] for x in prose or []),
         ]
+        for name, old in current.items():
+            new = base.get(name, old)
+            if old == new:
+                continue
+            diff = [(a, b) for a, b in zip(old, new) if a != b]
+            if (
+                name in tags
+                and len(old) == len(new)
+                and len(diff) == 1
+                and old.count(diff[0][0]) == 1
+            ):
+                self._weights[name] = diff[0]
+            else:
+                self.left.append(name)
+        #: The tags both have at another weight.
+        self.reweigh = list(self._weights)
 
     def __bool__(self) -> bool:
-        return bool(self.remove or self.add or self.reweigh)
+        return bool(self.remove or self.add or self.reweigh or self.left)
 
     def excepting(self, message: str) -> Restore:
         """Without what ``message`` itself holds back ("but keep the rim
@@ -984,8 +1003,8 @@ class Restore:
             out.append({"before": "", "after": _weighed(after, self._base[after])})
         return out + [
             {
-                "before": _weighed(n, self._current[n]),
-                "after": _weighed(n, self._base[n]),
+                "before": _weighed(n, self._weights[n][0]),
+                "after": _weighed(n, self._weights[n][1]),
             }
             for n in (c["after"] for c in self.made(changes))
         ]
@@ -998,8 +1017,9 @@ class Restore:
                 "changes, every one of them, then what else they ask for: "
                 + json.dumps(self.changes())
                 if self.changes()
-                else f"The prompt has the baseline {self.label}'s tags, at other "
-                "weights: return only what else they ask for"
+                else f"The prompt has the baseline {self.label}'s tags"
+                + (", at other weights" if self.reweigh else "")
+                + ": return only what else they ask for"
             )
             + ". The app itself sets each tag to the weight it had there: leave "
             "weights out of the changes"
@@ -1010,7 +1030,7 @@ class Restore:
         )
         if self.left:
             out += (
-                ". Edits can't bring these back as they were (locked or free text): "
+                ". Edits can't bring these back as they were (locked, ambiguous, or free text): "
                 "" + ", ".join(self.left[:12]) + "; say so in reply"
             )
         return out + "."
