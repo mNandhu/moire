@@ -125,7 +125,11 @@ function SeedSwitch({ value, onChange }: { value: SeedChoice; onChange: (v: Seed
  * New seed applies to its own workflow; another one starts on a new seed.
  * The full read (prompt split, settings checked) happens on the pick.
  */
-export function RemixButton({ info }: { info: RemixInfo }) {
+export function RemixButton({ info, words }: {
+  info: RemixInfo;
+  /** On its word (a tight row drops it, keeping the icon). */
+  words?: string;
+}) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
@@ -154,13 +158,13 @@ export function RemixButton({ info }: { info: RemixInfo }) {
   const ordered = [...(own ? [own] : []), ...others, ...(own === builtin ? [] : [builtin])];
   const label = (
     <>
-      <Shuffle size={13} /> Remix
+      <Shuffle size={13} /> <span className={words}>Remix</span>
     </>
   );
   // Built-in alone: nothing to choose.
   if (ordered.length === 1 && !own) {
     return (
-      <Button size="sm" variant="primary" onClick={() => void go(builtin)}>
+      <Button size="sm" variant="primary" className="mx-0.5 px-2" aria-label="Remix" onClick={() => void go(builtin)}>
         {label}
       </Button>
     );
@@ -185,7 +189,7 @@ export function RemixButton({ info }: { info: RemixInfo }) {
       checks={false}
       align="right"
       trigger={() => (
-        <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-transparent bg-brand-600 px-3 text-xs font-medium text-white hover:bg-brand-500">
+        <span className="mx-0.5 inline-flex h-8 items-center gap-1.5 rounded-lg border border-transparent bg-brand-600 px-2 text-xs font-medium text-white hover:bg-brand-500">
           {label}
         </span>
       )}

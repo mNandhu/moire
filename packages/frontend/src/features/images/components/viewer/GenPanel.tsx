@@ -12,10 +12,9 @@ import { useRemix, type RemixInfo } from "@/features/generate/lib/generate";
 import { useToast } from "@/components/ui/Toasts";
 import { ResolvePromptDialog } from "@/features/metadata/components/ResolvePromptDialog";
 import { RemixButton, WorkflowLine } from "@/features/generate/components/Remix";
-import { ReferenceButton } from "@/features/llm/components/ReferenceButton";
 import { BatchStrip } from "./BatchStrip";
 import { stripOf } from "@/features/images/lib/batchStrip";
-import { TAB_ACTION, TabActions } from "./TabActions";
+import { TAB_ACTION, TAB_WORDS, TabActions } from "./TabActions";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { maskWord, promptRuns } from "@/features/images/lib/promptRuns";
 import { identityFill, useHoveredIdentity, type HoveredIdentity } from "./CharacterHover";
@@ -388,9 +387,7 @@ export function GenPanel({
     <section className="px-4 py-4 space-y-4">
       {resolving && <ResolvePromptDialog open onClose={() => setResolving(null)} gen={gen} field={resolving} onSaved={reread} />}
       <TabActions>
-        {!info.workflow && editRule}
-        <ReferenceButton imageId={imageId} className={TAB_ACTION} />
-        <RemixButton info={info} />
+        <RemixButton info={info} words={TAB_WORDS} />
         {/* Copy sits last in every tab's actions. */}
         <button
           type="button"
@@ -402,9 +399,9 @@ export function GenPanel({
         </button>
       </TabActions>
 
-      {info.workflow && (
+      {(info.workflow || editRule) && (
         <div className="space-y-1.5 border-y border-line py-2">
-          <WorkflowLine info={info} imageId={imageId} />
+          {info.workflow && <WorkflowLine info={info} imageId={imageId} />}
           {editRule}
         </div>
       )}

@@ -13,4 +13,8 @@ export function TabActions({ children }: { children: React.ReactNode }) {
 }
 
 /** An icon-only action in a tab's action row. */
-export const TAB_ACTION = "p-2 rounded-lg text-muted hover:text-white hover:bg-raised transition-colors";
+export const TAB_ACTION = "inline-flex h-8 w-[30px] shrink-0 items-center justify-center rounded-lg text-muted hover:text-white hover:bg-raised transition-colors";
+
+/** Words an action gives up when the tab bar is too narrow for them; the
+ * action keeps its icon and its aria-label. */
+export const TAB_WORDS = "[@container_(max-width:22.9rem)]:hidden";

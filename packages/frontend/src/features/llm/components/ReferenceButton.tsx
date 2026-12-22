@@ -19,7 +19,7 @@ export function ReferenceButton({ imageId, className }: { imageId: string; class
         aria-label="Use as reference"
         onClick={() => navigate("/generate", { state: { reference: imageId } satisfies ReferenceState })}
       >
-        <ImagePlus size={15} />
+        <ImagePlus size={16} />
       </button>
     </Tooltip>
   );

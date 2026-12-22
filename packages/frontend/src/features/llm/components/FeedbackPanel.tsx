@@ -1,6 +1,6 @@
 import { Locations, type SpotOf } from "./Locations";
 import React, { useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, Eye, History, RotateCcw, Shuffle } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, Eye, History, RotateCcw, ScanSearch, Shuffle, Unplug } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -13,7 +13,7 @@ import { feedbackCounts, modelName, PART_IDS, seenTags, shortModel, verdicts, ty
 import { FIX_OP } from "../lib/fixOps";
 import { formatTag } from "@/features/tags/lib/tags";
 import { TabActions, TAB_ACTION } from "@/features/images/components/viewer/TabActions";
-import { useCheck, useFeedback, useFeedbackReady, type Feedback } from "../lib/llmApi";
+import { useCheck, useConnectLlm, useFeedback, useFeedbackReady, useLlmStatus, type Feedback } from "../lib/llmApi";
 
 /** The adherence bar's parts, in reading order (`PART_IDS`). */
 const PARTS: { id: PartId; label: string; color: string }[] = [
@@ -263,7 +263,7 @@ function TryFixes({ fixes, onRemix }: { fixes: Fix[]; onRemix?: (fixes: Fix[]) =
   );
 }
 
-/** The Feedback tab: one line saying what needs a look, then each verdict
+/** The tab's results: one line saying what needs a look, then each verdict
  * and the fixes to try; the adherence count small at the foot, what the
  * tagger missed folded. */
 function VerdictsFirst({ fb, model, onRemix, spot }: { fb: Feedback; model: string; spot: SpotOf; onRemix?: (fixes: Fix[]) => void }) {
@@ -325,13 +325,13 @@ export function Results({
 
 /** A check of the image as it was: still shown, with a way to check it as
  * it is now. */
-function Outdated({ onCheck }: { onCheck: () => void }) {
+function Outdated({ onCheck }: { onCheck?: () => void }) {
   return (
     <div role="status" className="mb-3 flex items-center gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-1.5 text-xs text-amber-200">
       <Tooltip bubble content={<span className="text-xs">The image, its prompt or its AI tags changed since</span>}>
         <span className="inline-flex items-center gap-1.5"><History size={13} /> Outdated check</span>
       </Tooltip>
-      <Button size="sm" variant="ghost" className="ml-auto" onClick={onCheck}>Check now</Button>
+      {onCheck && <Button size="sm" variant="ghost" className="ml-auto" onClick={onCheck}>Check now</Button>}
     </div>
   );
 }
@@ -355,19 +355,47 @@ function Pending() {
   );
 }
 
+/** The tab before the image has a check: the button that starts one, over
+ * why the last one failed; or, the model unreachable, a way to try it. */
+function NoCheck({ error, start }: { error?: string; start: () => void }) {
+  const ready = useFeedbackReady();
+  const connect = useConnectLlm();
+  // Kept short: on a phone the lowered sheet shows this much of the tab.
+  return (
+    <div className="flex animate-fade-in flex-col items-center gap-3 px-2 py-5 text-center text-sm">
+      {ready ? error ? (
+        <>
+          <p className="max-w-full break-words text-red-300" role="alert">{error}</p>
+          <Button size="sm" variant="primary" onClick={start}><RotateCcw size={13} /> Try again</Button>
+        </>
+      ) : (
+        <>
+          <p className="text-muted">Not checked yet</p>
+          <Button variant="primary" onClick={start}><ScanSearch size={15} /> Check image</Button>
+        </>
+      ) : (
+        <>
+          <p className="flex items-center gap-2 text-muted"><Unplug size={15} /> The model isn't answering</p>
+          <Button size="sm" pending={connect.isPending} onClick={() => connect.mutate(null)}><RotateCcw size={13} /> Retry</Button>
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
- * The image view's Feedback tab: the LLM looks at the image next to its
- * prompt and the tagger's tags. The tab itself starts a check (it reads
- * Check until there's a result), or Generate's outputs are checked in the
- * background when that setting is on; the answer is kept for the image.
+ * The image view's AI Insights tab: the LLM looks at the image next to its
+ * prompt and the tagger's tags. Only its button starts a check; Generate's
+ * outputs are checked in the background when that setting is on. The answer
+ * is kept for the image, and readable while the model isn't.
  */
 export function FeedbackPanel({ imageId, preview }: { imageId: string; preview?: boolean }) {
   const ready = useFeedbackReady();
-  const { data: fb } = useFeedback(imageId, ready);
-  const { start, busy, error } = useCheck(imageId, ready);
+  const { data: status } = useLlmStatus();
+  const { data: fb, isError } = useFeedback(imageId, !!status?.configured);
+  const { start, busy, error, failed } = useCheck(imageId, ready);
   const startRemix = useStartRemix(imageId);
   const toast = useToast();
-  if (!ready) return null;
   // The user picks which fixes to try and queues the remix themselves.
   const remix =
     startRemix &&
@@ -381,24 +409,24 @@ export function FeedbackPanel({ imageId, preview }: { imageId: string; preview?:
         if (skipped.length) toast.push(`Not in this prompt to change: ${skipped.map((f) => formatTag(f.tag)).join(", ")}`);
       });
     });
+  if (busy) return <Pending />;
+  // Not known yet whether there is one: no button to flash by.
+  if (fb === undefined && !isError) return null;
+  if (!fb) return <NoCheck error={error ? errorText(error) : failed} start={start} />;
   return (
     <>
-      {(fb || error) && !busy && (
+      {ready && (
         <TabActions>
-          <Tooltip content={fb ? "Check again" : "Try again"} bubble>
-            <button type="button" onClick={start} className={TAB_ACTION} aria-label={fb ? "Check again" : "Try again"}>
+          <Tooltip content="Check again" bubble>
+            <button type="button" onClick={start} className={TAB_ACTION} aria-label="Check again">
               <RotateCcw size={15} />
             </button>
           </Tooltip>
         </TabActions>
       )}
-      {error && !busy && <div className="mb-3 text-xs text-red-300">{errorText(error)}</div>}
-      {fb?.outdated && !busy && <Outdated onCheck={start} />}
-      {busy ? (
-        <Pending />
-      ) : (
-        fb && <Locations key={fb.at} fb={fb} viewer={preview}>{(_, spot) => <Results fb={fb} onRemix={remix ?? undefined} spot={spot} />}</Locations>
-      )}
+      {error && <div className="mb-3 text-xs text-red-300">{errorText(error)}</div>}
+      {fb.outdated && <Outdated onCheck={ready ? start : undefined} />}
+      <Locations key={fb.at} fb={fb} viewer={preview}>{(_, spot) => <Results fb={fb} onRemix={remix ?? undefined} spot={spot} />}</Locations>
     </>
   );
 }

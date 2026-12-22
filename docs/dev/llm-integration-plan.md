@@ -233,7 +233,8 @@ The LLM keeps nothing between calls, so it can't learn an image model's strength
 
 Measured cost: about 5 s per image on a local model.
 
-- **By hand:** the tab is the button. On an image with no result it reads "Check" with a scan icon; clicking it opens the tab and starts the check, with placeholders while it runs, then it reads AI Insights, with Check again in the tab bar. A Feedback tab picked on an earlier image doesn't open on an unchecked one (it falls back to Generation). Rejected along the way: a faint tab-bar icon over a blank tab (missed), a "Does this image match its prompt?" card (reads as a sales pitch), a lone button, a tagger-only preview of the unseen tags (repeats the Tags tab), and running on tab open (unasked LLM work).
+- **By hand:** the AI Insights tab is always there and always reads so (changed 2026-12-22, by the user: before, the tab itself was the button and read "Check" until there was a result). Opening it asks nothing: on an image with no result it shows a **Check image** button, then placeholders while the check runs, then the result with Check again in the tab bar, or why it failed with Try again.
+- **When there is no tab:** no connection saved, a model that can't see images, or an image without generation data. A connection that can't be reached keeps the tab: a result made before stays readable, and without one it says the model isn't answering, with Retry.
 - **Generate outputs:** Settings > LLM > "Check images from Generate as they arrive", off by default. `services/llm/auto.py` takes the ids from `jobs._finalize`, waits until each image has a thumbnail and AI tags (15 min at most), then checks them one at a time. The tab refetches an empty result every 15 s, so a background result shows up.
 - A library-wide job (accepting "tagger missed" verdicts as tags) stays out: it writes Tag-state.
 
