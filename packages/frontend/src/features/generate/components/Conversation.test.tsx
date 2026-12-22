@@ -449,6 +449,50 @@ it("answers every verdict of a batch in one comment, once all its images are jud
   expect(asked()[0].reference_id).toBe("first");
 }, 20_000);
 
+it("comments on a batch larger than a request's verdicts once all are judged, each still marked", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `out${i + 1}`);
+  const many = { ...batch, requests: [{ ...batch.requests[0], outputs: ids.map(image_id => ({ ...batch.requests[0].outputs[0], image_id })) }] } as Batch;
+  const fetch = mount((url, body) => url.includes("/feedback/") ? {
+    image_id: decodeURIComponent(url.split("/feedback/")[1]), model: "m", secs: 1, at: 1, summary: "A plain test picture.", unchecked: [], matched: [], missed: [], unwanted: [], fixes: [],
+  } : url.endsWith("/llm/settings") ? { check_generated: true, attach_latest: false, check_all: false, use_taste: false }
+    : url.endsWith("/batches/27") ? many
+    : url.endsWith("/edit") && /just judged/.test(body.text ?? "") ? said("All twelve read.") : undefined, true);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  await screen.findByText("Active image #1");
+  for (let n = 1; n <= 12; n++) {
+    fireEvent.click(screen.getByLabelText(`Select image #${n}`));
+    judge(n, n % 2 ? "Works" : "Something's off");
+    if (n < 12) expect(screen.getByText(`${n} of 12 judged`)).toBeInTheDocument();
+  }
+  expect(await screen.findByText("All twelve read.", undefined, { timeout: VERDICT_SETTLE + 3000 })).toBeInTheDocument();
+  const asked = fetch.mock.calls.filter(([url]) => String(url).endsWith("/edit")).map(([, init]) => JSON.parse(String(init?.body)));
+  expect(asked).toHaveLength(1);
+  expect(asked[0].text).toContain("12 of the 12 new images: #1 works; #2 is off;");
+  // What goes beside it stays within what the server takes.
+  expect(asked[0].brief.verdicts).toHaveLength(8);
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].branches![0].brief.verdicts).toHaveLength(12));
+}, 30_000);
+
+it("keeps a trial private when what it continues from came of a private turn", async () => {
+  const fetch = mount();
+  fireEvent.click(screen.getByRole("button", { name: "Memory options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Use private turn" }));
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Continue from this" }));
+  // An ordinary turn since, so the private one is no longer the latest.
+  sendAs("Make it cloudy");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  const trials = () => fetch.mock.calls.filter(([url, init]) => String(url).endsWith("/llm/trials") && init?.method === "POST").map(([, init]) => JSON.parse(String(init?.body)));
+  await waitFor(() => expect(trials()).toHaveLength(1));
+  expect(trials()[0].private).toBe(true);
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.filter(t => t.batch).map(t => t.batch!.private)).toEqual([true, true]));
+});
+
 it("still says how an image came out when the user continues from it before its check is in", async () => {
   const one = { ...batch, total: 1, state: "done", requests: [
     { ...batch.requests[0], outputs: [batch.requests[0].outputs[0]] },

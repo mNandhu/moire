@@ -1,13 +1,13 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemory } from "@/features/llm/lib/memoryApi";
 import type { Thread } from "../components/conversationState";
 import type { ThreadPatch } from "./useThreads";
 import { judged, judgmentOf, sendable, type CompareCard, type Judgment } from "../lib/compare";
-import { validKey, withComparison, withoutComparison, type Comparison } from "../lib/trials";
-import { clearComparisonKept, comparisonOf, fetchThreadTrials, sendComparison } from "../lib/trialsApi";
+import { mayBeHeld, validKey, withComparison, withoutComparison, type Comparison } from "../lib/trials";
+import { clearComparisonKept, comparisonOf, dropClear, fetchThreadTrials, pendingClears, sendComparison, type PairClear } from "../lib/trialsApi";
 
-const pairKey = (c: { branch: number; first: string; second: string }) => [c.branch, ...[c.first, c.second].sort()].join("\n");
+const pairKey = (thread: string | undefined, c: { branch: number; first: string; second: string }) => [thread, c.branch, ...[c.first, c.second].sort()].join("\n");
 
 export type CardState = {
   judgment: Judgment;
@@ -21,7 +21,10 @@ export type CardState = {
  * sent whole under a new event id, one send at a time per pair (the
  * server keeps the latest to arrive), and one already replaced by a newer
  * edit skipped. A failed send stays on the thread for Retry, which sends
- * it again under the same id. Also the thread's kept trials and their
+ * it again under the same id. What the server kept of a judgment since
+ * cleared, or replaced by one it doesn't keep, is deleted there, and a
+ * delete that fails is tried again with the next one and on the next load.
+ * Also the thread's kept trials and their
  * observations, read while trial history is on. */
 export function useComparisons(thread: Thread, updateThread: (id: number, patch: ThreadPatch) => void, privateTurn: boolean) {
   const chains = useRef(new Map<string, Promise<unknown>>());
@@ -42,9 +45,28 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
   const mark = (set: typeof setSending, id: string, on: boolean) =>
     set(prev => { const next = new Set(prev); if (on) next.add(id); else next.delete(id); return next; });
 
+  /** `run` once what is already on its way for the pair has landed. */
+  function chain(pair: string, run: () => Promise<void>) {
+    chains.current.set(pair, (chains.current.get(pair) ?? Promise.resolve()).then(run));
+  }
+  const refresh = (of: string) => void qc.invalidateQueries({ queryKey: ["llm", "trials", of] });
+  /** Tries the clears that failed before again, each in its pair's turn
+   * and only while still to do: a judgment kept since then stands. */
+  const retryClears = () => pendingClears().forEach(c => chain(pairKey(c.thread, c), async () => {
+    const due = pendingClears().some(x => pairKey(x.thread, x) === pairKey(c.thread, c));
+    if (due && await clearComparisonKept(c)) refresh(c.thread);
+  }));
+  const retryRef = useRef(retryClears);
+  useEffect(() => retryRef.current(), []);
+
   function send(c: Comparison) {
     const owner = thread;
-    const pair = pairKey(c);
+    const at = validKey(owner.key);
+    const pair = pairKey(at, c);
+    const clear = at ? { thread: at, first: c.first, second: c.second, branch: c.branch } satisfies PairClear : undefined;
+    const held = (on: boolean) => updateThread(owner.id, t => ({
+      comparisons: t.comparisons?.map(x => x.id === c.id ? { ...x, held: on || undefined } : x),
+    }));
     wanted.current.set(pair, c.id);
     mark(setSending, c.id, true);
     mark(setFailed, c.id, false);
@@ -52,17 +74,24 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
       // Replaced by a newer edit while waiting its turn (that one goes
       // instead), or cleared.
       if (wanted.current.get(pair) !== c.id) { mark(setSending, c.id, false); return; }
+      let stored = false;
       try {
-        const done = await sendComparison(owner, c, updateThread);
-        if (done.stored) void qc.invalidateQueries({ queryKey: ["llm", "trials", validKey(owner.key)] });
+        stored = !!(await sendComparison(owner, c, updateThread)).stored;
       } catch {
         mark(setFailed, c.id, true);
+        // It may have arrived all the same, unless it is never kept.
+        if (!c.private) { held(true); return; }
       } finally {
         mark(setSending, c.id, false);
       }
+      if (!clear) return;
+      if (stored) dropClear(clear);
+      // Not kept, so an earlier one that was no longer stands either.
+      else if (!c.held) return;
+      else if (await clearComparisonKept(clear)) held(false);
+      refresh(clear.thread);
     };
-    const next = (chains.current.get(pair) ?? Promise.resolve()).then(run);
-    chains.current.set(pair, next);
+    chain(pair, run);
   }
 
   /** The card's judgment now set to `j`; empty, it is cleared: off the
@@ -70,19 +99,15 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
    * already on its way for the pair has landed. */
   function judge(card: CompareCard, j: Judgment) {
     if (!j.preference && !j.effect) {
-      const pair = pairKey(card);
+      const pair = pairKey(key, card);
+      const was = judged(thread.comparisons, card);
       wanted.current.delete(pair);
       updateThread(thread.id, t => ({ comparisons: withoutComparison(t.comparisons, card) }));
-      if (history && key) {
-        const clear = async () => {
-          // Judged again meanwhile: that judgment stands.
-          if (wanted.current.has(pair)) return;
-          try {
-            await clearComparisonKept(key, card.first, card.second);
-            void qc.invalidateQueries({ queryKey: ["llm", "trials", key] });
-          } catch { /* Kept on the server; the thread no longer sends it. */ }
-        };
-        chains.current.set(pair, (chains.current.get(pair) ?? Promise.resolve()).then(clear));
+      // Whatever history says now: it may have been on when it was sent.
+      if (key && mayBeHeld(was)) {
+        const clear = { thread: key, first: card.first, second: card.second, branch: card.branch };
+        chain(pair, async () => { if (await clearComparisonKept(clear)) refresh(key); });
+        retryClears();
       }
       return;
     }
@@ -95,9 +120,10 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
     // Until the server answers, the last assessment of the same trial
     // stands: its caveats don't flicker, and a send that fails keeps them.
     const same = was?.evidence && was.batch === c.batch && was.created === c.created;
+    const next: Comparison = mayBeHeld(was) ? { ...c, held: true } : c;
     const kept: Comparison = same
-      ? { ...c, evidence: was.evidence, ...(was.checkpoint ? { checkpoint: was.checkpoint } : {}), ...(was.workflow ? { workflow: was.workflow } : {}) }
-      : c;
+      ? { ...next, evidence: was.evidence, ...(was.checkpoint ? { checkpoint: was.checkpoint } : {}), ...(was.workflow ? { workflow: was.workflow } : {}) }
+      : next;
     updateThread(thread.id, t => ({ comparisons: withComparison(t.comparisons, kept) }));
     send(kept);
   }
@@ -105,7 +131,8 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
   /** Send the card's kept judgment again, under its own id. */
   function retry(card: CompareCard) {
     const c = judged(thread.comparisons, card);
-    if (c) send(c);
+    // Sent before with no answer back: it may have arrived.
+    if (c) send(mayBeHeld(c) ? { ...c, held: true } : c);
   }
 
   function state(card: CompareCard): CardState {

@@ -12,7 +12,9 @@
  * it is recorded; the brief payload carries it with the images as "#N"
  * labels. Pure. */
 
+import { escapeParens } from "@/features/tags/lib/tags";
 import type { GenerateForm } from "./generateForm";
+import { EMOTICONS } from "./prompt/promptOutline";
 
 const PREFERENCES = ["first", "second", "both", "neither", "split"] as const;
 export type Preference = typeof PREFERENCES[number];
@@ -73,6 +75,9 @@ export type Comparison = {
   at: number;
   /** Made on a private turn: never kept on the server. */
   private?: boolean;
+  /** The server may still hold a judgment of this pair, this one or one it
+   * replaced: clearing it, or replacing it with one not kept, deletes that. */
+  held?: boolean;
   evidence?: Evidence;
   checkpoint?: string; workflow?: string;
   /** Whether the server kept it (trial history on). */
@@ -95,22 +100,89 @@ const KEY = /^[A-Za-z0-9_-]{8,100}$/;
 /** `key` when it is one the server takes, else undefined. */
 export const validKey = (key: unknown) => typeof key === "string" && KEY.test(key) ? key : undefined;
 
+/** The batch an output came from, as the loaded batches know it: a turn
+ * lists its batch's outputs only once that has settled. */
+export type LiveRun = (image: string) => { id: number; created: number } | undefined;
+
+type RunTurn = { batch?: { id: number; created: number; outputs?: string[] } };
+
+/** Where in `turns` the batch that made `image` is; -1 when not known. */
+function madeAt(turns: RunTurn[], image: string, live?: LiveRun): number {
+  const at = turns.findIndex(t => t.batch?.outputs?.includes(image));
+  if (at >= 0) return at;
+  const run = live?.(image);
+  return run ? turns.findIndex(t => t.batch?.id === run.id && t.batch.created === run.created) : -1;
+}
+
+/** The batch (id) that made `image`. */
+export const runOf = (turns: RunTurn[], image: string, live?: LiveRun) => turns[madeAt(turns, image, live)]?.batch?.id;
+
 type AppliedTurn = {
-  batch?: { outputs?: string[] }; recipe?: boolean; dismissed?: boolean; private?: boolean;
+  batch?: { id: number; created: number; outputs?: string[]; source?: string; private?: boolean; trial?: { private?: boolean } };
+  recipe?: boolean; dismissed?: boolean; private?: boolean; took?: string; images?: string[];
   changes?: { field: string; before: string; after: string }[];
 };
+const applies = (t: AppliedTurn) => !!t.recipe && !t.dismissed && !!t.changes;
+
+/** Whether a draft or an output carries what a private turn wrote: applied
+ * since its baseline, or brought in with an output that does (the baseline
+ * itself, or one whose recipe was taken), however many steps back. An
+ * output whose batch isn't known counts as private when anything before
+ * it was. */
+function privacy(turns: AppliedTurn[], live?: LiveRun) {
+  const known = new Map<number, boolean>();
+  const anyBefore = (end: number) => turns.slice(0, end).some(t => (applies(t) && t.private) || t.batch?.private || t.batch?.trial?.private);
+  function batchAt(at: number): boolean {
+    const had = known.get(at);
+    if (had !== undefined) return had;
+    const b = turns[at].batch!;
+    const is = !!b.private || !!b.trial?.private || draft(at, b.source);
+    known.set(at, is);
+    return is;
+  }
+  /** The draft as it was before turn `end`, on a branch from `baseline`. */
+  function draft(end: number, baseline: string | undefined): boolean {
+    const at = baseline ? madeAt(turns, baseline, live) : -1;
+    if (at >= 0 && at < end && batchAt(at)) return true;
+    return turns.slice(0, end).some((t, i) => {
+      if (i <= at) return false;
+      if (applies(t) && t.private) return true;
+      if (t.took) {
+        const from = madeAt(turns, t.took, live);
+        if (from >= 0 && from < i ? batchAt(from) : anyBefore(i)) return true;
+      }
+      // A library image taken: private only when this thread made it so.
+      return !!t.recipe && !t.changes && !!t.images?.some(id => {
+        const from = madeAt(turns, id, live);
+        return from >= 0 && from < i && batchAt(from);
+      });
+    });
+  }
+  return {
+    draft: (baseline: string | undefined) => draft(turns.length, baseline),
+    output: (image: string) => {
+      const at = madeAt(turns, image, live);
+      return at >= 0 ? batchAt(at) : anyBefore(turns.length);
+    },
+  };
+}
+
+/** Whether output `image` was made with anything a private turn wrote:
+ * what is said of it stays off the server. */
+export const privateOutput = (turns: AppliedTurn[], image: string, live?: LiveRun) => privacy(turns, live).output(image);
 
 /** What the user applied from proposals since the baseline was made (the
  * turn of the batch holding it; the whole thread when it isn't one of
  * this thread's): what a trial's diff from the baseline tells the user's
- * own edits apart from. `private`, whether any of it came from a private
- * turn: then the trial is kept off the server too. */
-export function appliedChanges(turns: AppliedTurn[], baseline: string | undefined) {
-  const at = baseline ? turns.findIndex(t => t.batch?.outputs?.includes(baseline)) : -1;
-  const applied = turns.slice(at + 1).filter(t => t.recipe && !t.dismissed && t.changes);
+ * own edits apart from. `private`, whether the draft or the baseline
+ * carries anything from a private turn: then the trial is kept off the
+ * server too. */
+export function appliedChanges(turns: AppliedTurn[], baseline: string | undefined, live?: LiveRun) {
+  const at = baseline ? madeAt(turns, baseline, live) : -1;
   return {
-    changes: applied.flatMap(t => t.changes!.map(c => ({ field: c.field, before: c.before || null, after: c.after || null }))),
-    private: applied.some(t => t.private),
+    changes: turns.slice(at + 1).filter(applies)
+      .flatMap(t => t.changes!.map(c => ({ field: c.field, before: c.before || null, after: c.after || null }))),
+    private: privacy(turns, live).draft(baseline),
   };
 }
 
@@ -127,6 +199,10 @@ export function trialOf<B extends TrialBatch>(batches: (B | undefined)[], a: str
   return trials.find(x => pair(x, a, b) || pair(x, b, a))
     ?? [...trials].reverse().find(x => x.outputs?.includes(a) || x.outputs?.includes(b));
 }
+
+/** Whether the server may hold a judgment of `c`'s pair: this one kept, or
+ * sent with no answer back, or one it replaced. */
+export const mayBeHeld = (c: Comparison | undefined) => !!c && (!!c.held || (c.stored !== false && !c.private));
 
 const pairOf = (c: Pick<Comparison, "first" | "second">) => [c.first, c.second].sort().join("\n");
 
@@ -149,7 +225,7 @@ export function withEvidence(c: Comparison, res: { outcome: { first: { role?: st
   const role = (r?: string): Role => ROLES.includes(r as Role) ? r as Role : "other";
   const ev = readEvidence({ ...res.evidence, roles: [role(res.outcome.first.role), role(res.outcome.second.role)] });
   return {
-    ...c, stored: res.stored,
+    ...c, stored: res.stored, ...(res.stored ? { held: true } : {}),
     ...(ev ? { evidence: ev } : {}),
     ...(trial?.trial.checkpoint ? { checkpoint: trial.trial.checkpoint } : {}),
     ...(trial?.trial.workflow ? { workflow: trial.trial.workflow } : {}),
@@ -159,7 +235,7 @@ export function withEvidence(c: Comparison, res: { outcome: { first: { role?: st
 /** The outcome as `POST /llm/trials/outcomes` takes it. */
 export function outcomeBody(c: Comparison, thread: string, trial?: Trial, outputs?: string[]) {
   return {
-    thread, id: c.id, first: c.first, second: c.second,
+    thread, id: c.id, branch: c.branch, first: c.first, second: c.second,
     preference: c.preference ?? null, aspects: c.aspects ?? {}, effect: c.effect ?? null,
     aspect: c.aspect ?? "", note: c.note ?? "",
     ...(c.batch != null ? {
@@ -185,7 +261,7 @@ function readChange(x: unknown): TrialChange | null {
   if (before == null && after == null) return null;
   return { field, before, after, ...(r.by === "user" || r.by === "proposal" ? { by: r.by } : {}) };
 }
-const readChanges = (x: unknown) => Array.isArray(x) ? x.map(readChange).filter((c): c is TrialChange => !!c).slice(0, 40) : [];
+const readChanges = (x: unknown, max = 40) => Array.isArray(x) ? x.map(readChange).filter((c): c is TrialChange => !!c).slice(0, max) : [];
 
 function readEvidence(x: unknown): Evidence | undefined {
   if (!x || typeof x !== "object") return undefined;
@@ -219,7 +295,7 @@ function readComparison(x: unknown): Comparison | null {
     ...(str(r.note, 300) ? { note: str(r.note, 300) } : {}),
     ...(typeof r.batch === "number" ? { batch: r.batch } : {}),
     ...(typeof r.created === "number" ? { created: r.created } : {}),
-    ...(r.private === true ? { private: true } : {}),
+    ...(r.private === true ? { private: true } : {}), ...(r.held === true ? { held: true } : {}),
     ...(evidence ? { evidence } : {}),
     ...(str(r.checkpoint, 200) ? { checkpoint: str(r.checkpoint, 200) } : {}),
     ...(str(r.workflow, 200) ? { workflow: str(r.workflow, 200) } : {}),
@@ -263,7 +339,7 @@ export function readTrial(x: unknown): Trial | undefined {
     ...(num(r.batch_created) != null ? { batch_created: num(r.batch_created) } : {}),
     ...(state ? { baseline_state: state } : {}),
     ...(r.private === true ? { private: true } : {}),
-    ...(Array.isArray(r.proposed) ? { proposed: readChanges(r.proposed) } : r.proposed === null ? { proposed: null } : {}),
+    ...(Array.isArray(r.proposed) ? { proposed: readChanges(r.proposed, 60) } : r.proposed === null ? { proposed: null } : {}),
   };
 }
 
@@ -312,19 +388,33 @@ export function comparisonsPayload(list: Comparison[] | undefined, branch: numbe
   return { comparisons, images };
 }
 
-type TurnLike = { batch?: { id: number; recipe: GenerateForm; outputs?: string[]; trial?: Trial } };
+type TurnLike = { batch?: { id: number; created: number; recipe: GenerateForm; outputs?: string[]; trial?: Trial } };
 
 /** The most a baseline's prompt is sent at: a prompt's own limit. Longer,
  * it isn't sent, never cut (going back to it needs every tag). */
 const MAX_BASELINE_PROMPT = 4000;
 
-/** The prompt `baseline` actually ran with: its own batch's on this thread,
- * else a trial snapshot's of it. Undefined when not known or too long. */
-export function baselinePrompt(turns: TurnLike[], baseline: string | undefined): string | undefined {
+/** A snapshot's term as prompt text: "fog:1.1" is fog at 1.1, ":3" a tag. */
+function termText(term: string): string {
+  const [, name, weight] = /^(.+):(-?\d+(?:\.\d+)?)$/.exec(term) ?? [];
+  const word = (t: string) => EMOTICONS.has(t) ? t : escapeParens(t);
+  return name && !EMOTICONS.has(term) ? `(${word(name)}:${weight})` : word(term);
+}
+
+/** A snapshot's prompt as text; undefined when any of it was cut. */
+function snapshotPrompt(s: RecipeSnapshot | undefined): string | undefined {
+  if (!s?.prompt?.length || s.missing.some(m => m.startsWith("prompt")) || s.prompt.some(t => t.length >= 200)) return undefined;
+  return s.prompt.map(termText).join(", ");
+}
+
+/** The prompt `baseline` actually ran with: its own batch's on this thread
+ * (`live` finds it while that still runs), else a trial snapshot's of it.
+ * Undefined when not known whole or too long. */
+export function baselinePrompt(turns: TurnLike[], baseline: string | undefined, live?: LiveRun): string | undefined {
   if (!baseline) return undefined;
-  const own = turns.find(t => t.batch?.outputs?.includes(baseline))?.batch?.recipe.prompt?.trim();
-  const snap = [...turns].reverse().find(t => t.batch?.trial?.baseline_image === baseline)?.batch?.trial?.baseline.prompt;
-  const prompt = own || (snap?.length ? snap.join(", ") : undefined);
+  const own = turns[madeAt(turns, baseline, live)]?.batch?.recipe.prompt?.trim();
+  const snap = [...turns].reverse().find(t => t.batch?.trial?.baseline_image === baseline)?.batch?.trial?.baseline;
+  const prompt = own || snapshotPrompt(snap);
   return prompt && prompt.length <= MAX_BASELINE_PROMPT ? prompt : undefined;
 }
 

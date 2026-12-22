@@ -59,6 +59,9 @@ export type Turn = {
      * (id): where its outputs came from. */
     branch?: number;
     source?: string;
+    /** Queued with anything a private turn wrote: nothing about it, or what
+     * is continued from it, is kept on the server. */
+    private?: boolean;
     /** Queued on a branch with a baseline: the trial as the server
      * snapshotted it (both recipes and their diff), kept here so it holds
      * with trial history off. */

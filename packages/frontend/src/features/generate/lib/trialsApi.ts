@@ -1,7 +1,7 @@
 import { api, apiJson } from "@/lib/api";
 import type { Thread } from "../components/conversationState";
 import type { Observation } from "./compare";
-import { outcomeBody, randomKey, readTrial, trialOf, validKey, withComparison, withEvidence, type BaselineInfo, type Comparison, type Effect, type Evidence, type Preference, type Side, type Trial } from "./trials";
+import { outcomeBody, privateOutput, randomKey, readTrial, trialOf, validKey, withComparison, withEvidence, type BaselineInfo, type Comparison, type Effect, type Evidence, type Preference, type Side, type Trial } from "./trials";
 
 /** Trials and comparisons on the server (`/api/v1/llm/trials`,
  * services/llm/trial_store.py). Every write answers the same whether trial
@@ -15,8 +15,8 @@ type ThreadUpdate = (id: number, patch: Partial<Thread> | ((t: Thread) => Partia
 /** Snapshot the batch just queued as a trial of `baseline`, and keep the
  * answer on its turn. Never fails the queue: a trial the server can't read
  * is simply not one. `proposed`, the changes applied from proposals since
- * the baseline (`trials.appliedChanges`); `private`, when any came from a
- * private turn (the trial, and every judgment of it, stays off the server). */
+ * the baseline (`trials.appliedChanges`); `private`, when the draft or the
+ * baseline carries anything from a private turn (the trial, and every judgment of it, stays off the server). */
 export async function recordTrial(o: {
   thread: Thread; batch: { id: number; created: number }; baseline: string; branch: number;
   proposed: { field: string; before: string | null; after: string | null }[]; private?: boolean;
@@ -76,7 +76,7 @@ export function comparisonOf(o: JudgmentInput): Comparison {
     ...(o.effect ? { effect: o.effect } : {}),
     ...(o.aspect ? { aspect: o.aspect } : {}), ...(o.note?.trim() ? { note: o.note.trim().slice(0, 300) } : {}),
     ...(run ? { batch: run.id, created: run.created } : {}),
-    ...(o.private || run?.trial?.private ? { private: true } : {}),
+    ...(o.private || run?.trial?.private || [o.first, o.second].some(id => privateOutput(o.thread.turns, id)) ? { private: true } : {}),
   };
 }
 
@@ -98,10 +98,46 @@ export async function sendComparison(thread: Thread, c: Comparison, update: Thre
 export const fetchThreadTrials = (key: string) =>
   api<{ trials: { id: string; batch: number; batch_created: number | null }[]; observations: Observation[] }>(`${BASE}?thread=${encodeURIComponent(key)}`);
 
-/** Takes back what the server kept of a thread's judgment of two images
- * (either order), once the user cleared it: it stops counting anywhere. */
-export const clearComparisonKept = (key: string, first: string, second: string) =>
-  apiJson(`${BASE}/outcomes?${new URLSearchParams({ thread: key, first, second })}`, "DELETE");
+/** A pair's judgment on one branch of a thread (its key). */
+export type PairClear = { thread: string; first: string; second: string; branch: number };
+
+const PENDING_CLEARS = "moire.generate.outcomeDeletes.v1";
+const sameClear = (a: PairClear, b: PairClear) => a.thread === b.thread && a.branch === b.branch
+  && [a.first, a.second].sort().join("\n") === [b.first, b.second].sort().join("\n");
+
+/** The clears that failed, still to do. */
+export function pendingClears(): PairClear[] {
+  try {
+    const got = JSON.parse(window.localStorage.getItem(PENDING_CLEARS) ?? "[]");
+    return Array.isArray(got) ? got.filter((c): c is PairClear => !!validKey(c?.thread)
+      && typeof c.first === "string" && typeof c.second === "string" && typeof c.branch === "number") : [];
+  } catch { return []; }
+}
+function setPendingClears(list: PairClear[]) {
+  try {
+    if (list.length) window.localStorage.setItem(PENDING_CLEARS, JSON.stringify(list.slice(-200)));
+    else window.localStorage.removeItem(PENDING_CLEARS);
+  } catch { /* Storage unavailable: tried once, now. */ }
+}
+
+/** No longer to clear: a newer judgment of the pair was kept, which stands. */
+export function dropClear(c: PairClear) {
+  const list = pendingClears();
+  if (list.some(x => sameClear(x, c))) setPendingClears(list.filter(x => !sameClear(x, c)));
+}
+
+/** Takes back what the server kept of a thread's judgments of two images
+ * (either order) on a branch: they stop counting anywhere. Whether it did:
+ * one that fails waits in the browser (`pendingClears`). */
+export async function clearComparisonKept(c: PairClear): Promise<boolean> {
+  dropClear(c);
+  setPendingClears([...pendingClears(), c]);
+  try {
+    await apiJson(`${BASE}/outcomes?${new URLSearchParams({ thread: c.thread, first: c.first, second: c.second, branch: String(c.branch) })}`, "DELETE");
+  } catch { return false; }
+  dropClear(c);
+  return true;
+}
 
 /** What a baseline image ran with, for restoring it (`trials.restoreBaseline`). */
 export const fetchBaseline = (imageId: string) => api<BaselineInfo>(`${BASE}/baseline/${encodeURIComponent(imageId)}`);

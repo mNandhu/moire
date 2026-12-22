@@ -102,6 +102,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const [flash, setFlash] = useState<string>();
   // A jump to an output whose batch is loading for it.
   const [jumping, setJumping] = useState<{ thread: number; n: number; message: string }>();
+  const liveRun = (image: string) => shots.find(s => s.image._id === image)?.run;
   const active = shots.find(s => s.image._id === thread.active);
   const activeId = active?.image._id;
   const original = useOutputUrl(activeId);
@@ -234,7 +235,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const verdictFor = (shot: Shot) => ({
     current: verdictOn(branch.brief, shot.image._id),
     set: (v: Parameters<typeof setVerdict>[2], facet?: string, note?: string) => {
-      changeBrief(b => setVerdict(b, shot.image._id, v, facet, note));
+      changeBrief(b => setVerdict(b, shot.image._id, v, facet, note, shot.run.id));
       setJudged(j => ({ run: shot.run.id, n: (j?.n ?? 0) + 1 }));
     },
     clear: () => changeBrief(b => clearVerdict(b, shot.image._id)),
@@ -465,17 +466,18 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     try {
       const batch = await enqueue();
       // Where its outputs come from: the branch, and the image it builds from.
-      const from = { branch: branch.id, ...(branch.baseline ? { source: branch.baseline } : {}) };
+      const applied = appliedChanges(thread.turns, branch.baseline, liveRun);
+      const secret = privateTurn || applied.private;
+      const from = { branch: branch.id, ...(branch.baseline ? { source: branch.baseline } : {}), ...(secret ? { private: true } : {}) };
       update(t => ({ follow: batch._id, turns: [...t.turns, {
         message: "", reply: "", batch: { id: batch._id, created: batch.created_at, recipe: form, ...from },
       }] }));
       // On a branch building from an image, a trial: the server snapshots
       // what both ran with, in the background.
       if (branch.baseline) {
-        const applied = appliedChanges(thread.turns, branch.baseline);
         void recordTrial({
           thread, batch: { id: batch._id, created: batch.created_at }, baseline: branch.baseline, branch: branch.id,
-          proposed: applied.changes, private: applied.private, update: updateThread,
+          proposed: applied.changes, private: secret, update: updateThread,
         });
       }
     } catch (e) { setError(llmErrorText(e)); }

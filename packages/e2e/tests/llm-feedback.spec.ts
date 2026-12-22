@@ -211,6 +211,37 @@ test("Conversation reviews a draft, queues it manually and reopens the output fo
   }
 });
 
+test("Conversation comments by itself on a batch of nine, once all are judged", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const settings = (await (await request.get(`${API}/llm/settings`)).json());
+  try {
+    await request.put(`${API}/llm/settings`, { data: { ...settings, check_generated: true, check_all: false } });
+    await page.goto("/generate?mode=conversation");
+    await page.getByLabel("Message", { exact: true }).fill("A smiling person in a garden");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const apply = page.getByRole("button", { name: "Apply changes" });
+    await expect(apply).toBeEnabled({ timeout: 30_000 });
+    await apply.click();
+    await page.getByRole("complementary", { name: "Generation recipe" }).getByRole("spinbutton", { name: "Images", exact: true }).fill("9");
+    await page.getByRole("button", { name: "Generate", exact: true }).click();
+    await expect(page.getByLabel("Select image #9")).toBeVisible({ timeout: 90_000 });
+    const history = page.getByRole("region", { name: "Conversation history" });
+    const review = history.getByText("It came out close to the prompt. The smile could go.");
+    for (let n = 1; n <= 9; n++) {
+      await page.getByLabel(`Select image #${n}`).click();
+      await page.getByRole("group", { name: `Your verdict on #${n}` }).getByRole("button", { name: "Works" }).click();
+      if (n < 9) await expect(page.getByText(`${n} of 9 judged`)).toBeVisible();
+    }
+    // Nothing asked for it.
+    await expect(review).toBeVisible({ timeout: 60_000 });
+    // The first is still marked as judged.
+    await page.getByLabel("Select image #1", { exact: true }).click();
+    await expect(page.getByRole("button", { name: "Your verdict on #1" })).toBeVisible();
+  } finally {
+    await request.put(`${API}/llm/settings`, { data: settings });
+  }
+});
+
 /** `png` with its A1111 `parameters` text replaced by `edit(text)`. */
 function withParameters(png: Buffer, edit: (text: string) => string): Buffer {
   const out = [png.subarray(0, 8)];

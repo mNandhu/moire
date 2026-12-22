@@ -117,7 +117,7 @@ export function ConversationBrief({ branch, branches, label, busy, edit, undo, o
         {brief.verdicts.length > 0 && (
           <div className="flex min-w-0 gap-1.5">
             <span className="w-16 shrink-0 pt-1 text-muted">Verdicts</span>
-            <ul className="min-w-0 flex-1 space-y-0.5">
+            <ul className="max-h-64 min-w-0 flex-1 space-y-0.5 overflow-y-auto">
               {brief.verdicts.map(v => (
                 <li key={v.id} className="flex min-w-0 items-center gap-1.5">
                   <Said item={v} />

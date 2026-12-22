@@ -24,7 +24,8 @@ export const FACETS = ["light", "framing", "texture", "colour", "proportions", "
  * user's words it quotes). */
 type Source = { source: "user" } | { source: "chat"; turn: number; said?: string };
 export type BriefItem = { id: number; text: string; why?: string } & Source;
-export type Verdict = { id: number; image: string; verdict: VerdictKind; facet?: string; note?: string } & Source;
+/** `run`, the batch (id) that made the image. */
+export type Verdict = { id: number; image: string; verdict: VerdictKind; facet?: string; note?: string; run?: number } & Source;
 export type Brief = {
   feel?: BriefItem;
   keep: BriefItem[]; change: BriefItem[]; avoid: BriefItem[]; concerns: BriefItem[];
@@ -52,9 +53,11 @@ export type Branch = {
 /** The branch a thread starts on: id 0, no baseline. */
 const MAIN_BRANCH = 0;
 
-/** The most items a list holds, and verdicts kept (the server's limits). */
+/** The most items a list holds, and verdicts sent (the server's limits). */
 export const MAX_ITEMS = 12;
-const MAX_VERDICTS = 8;
+export const MAX_VERDICTS = 8;
+/** The most a request's message takes (the server's limit). */
+const MESSAGE_MAX = 1000;
 /** The most branches a thread keeps: past it the oldest unused go. */
 const MAX_BRANCHES = 12;
 
@@ -83,6 +86,16 @@ function capped<T extends { source: string }>(items: T[], max: number): T[] {
     out.splice(at >= 0 ? at : 0, 1);
   }
   return out;
+}
+
+/** The verdicts kept: every one on the newest batch judged and on the batch
+ * judged last (its images are counted and marked by them), and at most
+ * `MAX_VERDICTS` others. */
+function cappedVerdicts(all: Verdict[]): Verdict[] {
+  const newest = Math.max(-1, ...all.map(v => v.run ?? -1));
+  const whole = (v: Verdict) => v.run != null && (v.run === newest || v.run === all[all.length - 1]?.run);
+  const others = new Set(capped(all.filter(v => !whole(v)), MAX_VERDICTS));
+  return all.filter(v => whole(v) || others.has(v));
 }
 
 const known = (b: Brief, text: string) => {
@@ -118,13 +131,15 @@ export function setFeel(b: Brief, text: string): Brief {
   return { ...b, feel: { id: b.feel?.id ?? nextId(b), text: t, source: "user" } };
 }
 
-/** The user's verdict on `image`: it replaces any earlier one on it. */
-export function setVerdict(b: Brief, image: string, verdict: VerdictKind, facet?: string, note?: string): Brief {
+/** The user's verdict on `image`, made by batch `run`: it replaces any
+ * earlier one on it. */
+export function setVerdict(b: Brief, image: string, verdict: VerdictKind, facet?: string, note?: string, run?: number): Brief {
   const v: Verdict = {
     id: nextId(b), image, verdict, source: "user",
     ...(facet ? { facet: clip(facet, 40) } : {}), ...(note?.trim() ? { note: clip(note, 300) } : {}),
+    ...(run != null ? { run } : {}),
   };
-  return { ...b, verdicts: capped([...b.verdicts.filter(x => x.image !== image), v], MAX_VERDICTS) };
+  return { ...b, verdicts: cappedVerdicts([...b.verdicts.filter(x => x.image !== image), v]) };
 }
 
 export function clearVerdict(b: Brief, image: string): Brief {
@@ -132,15 +147,37 @@ export function clearVerdict(b: Brief, image: string): Brief {
 }
 
 /** What the model is asked once the user has judged a batch: their verdicts
- * on its images, then what to say. `looked`: the image it is shown. Pure. */
+ * on its images, then what to say. `looked`: the image it is shown. Every
+ * verdict is in it, within what a request takes: the whys are shortened,
+ * then left out, then the images named by verdict. Pure. */
 export function verdictMessage(rated: (Pick<Verdict, "verdict" | "facet" | "note"> & { number: number })[], of: number, looked: number) {
-  const each = rated.map(v => {
-    const why = [v.facet, v.note && JSON.stringify(v.note)].filter(Boolean).join(": ");
-    return `#${v.number} ${v.verdict === "works" ? "works" : v.verdict === "off" ? "is off" : "is mixed"}${why && ` (${why})`}`;
-  });
-  return `The user just judged ${of === 1 ? "the new image" : `${rated.length} of the ${of} new images`}: ${each.join("; ")}. `
+  const message = (verdicts: string) => `The user just judged ${of === 1 ? "the new image" : `${rated.length} of the ${of} new images`}: ${verdicts}. `
     + `Answer ${rated.length === 1 ? "that verdict" : "those verdicts together"} briefly: go by what they said over the check, `
     + `use what #${looked} shows, and suggest what to change next, if anything.`;
+  for (const most of [300, 150, 80, 40, 0]) {
+    const each = rated.map(v => {
+      const note = v.note && most ? JSON.stringify(v.note.length > most ? v.note.slice(0, most - 1) + "…" : v.note) : "";
+      const why = [v.facet, note].filter(Boolean).join(": ");
+      return `#${v.number} ${v.verdict === "works" ? "works" : v.verdict === "off" ? "is off" : "is mixed"}${why && ` (${why})`}`;
+    });
+    const got = message(each.join("; "));
+    if (got.length <= MESSAGE_MAX) return got;
+  }
+  const kinds = ([["works", "work"], ["off", "are off"], ["mixed", "are mixed"]] as const)
+    .map(([kind, says]) => ({ says, numbers: rated.filter(v => v.verdict === kind).map(v => v.number) })).filter(k => k.numbers.length);
+  const named = message(kinds.map(k => `${numberRanges(k.numbers)} ${k.says}`).join("; "));
+  return named.length <= MESSAGE_MAX ? named : message(kinds.map(k => `${k.numbers.length} ${k.says}`).join("; "));
+}
+
+/** Image numbers in short: "#1 to #4, #7". */
+function numberRanges(numbers: number[]): string {
+  const runs: [number, number][] = [];
+  for (const n of [...numbers].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1];
+    if (last && n === last[1] + 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs.map(([a, b]) => a === b ? `#${a}` : `#${a} to #${b}`).join(", ");
 }
 
 export const verdictOn = (b: Brief, image: string) => b.verdicts.find(v => v.image === image);
@@ -189,8 +226,10 @@ function superseded(b: Brief, update: BriefUpdate, turn: number): Brief {
 /** `b` with what turn `turn`'s answer added: only what isn't there or
  * taken out by the user, never over the user's own feel or verdict.
  * `image` resolves a verdict's image (its "#N", else the image the turn
- * was about); none, the verdict is left out. */
-export function foldUpdate(b: Brief, update: BriefUpdate | undefined, turn: number, image: (label?: string) => string | undefined): Brief {
+ * was about); none, the verdict is left out. `run`, the batch that made
+ * that image. */
+export function foldUpdate(b: Brief, update: BriefUpdate | undefined, turn: number, image: (label?: string) => string | undefined,
+  run?: (image: string) => number | undefined): Brief {
   if (!update) return b;
   let out = superseded(b, update, turn);
   const removed = new Set(b.removed ?? []);
@@ -213,8 +252,9 @@ export function foldUpdate(b: Brief, update: BriefUpdate | undefined, turn: numb
     const verdict: Verdict = {
       id: nextId(out), image: target, verdict: v.verdict, ...from(v),
       ...(v.facet ? { facet: clip(v.facet, 40) } : {}), ...(v.why ? { note: clip(v.why, 300) } : {}),
+      ...(run?.(target) != null ? { run: run(target) } : {}),
     };
-    out = { ...out, verdicts: capped([...out.verdicts.filter(x => x.image !== target), verdict], MAX_VERDICTS) };
+    out = { ...out, verdicts: cappedVerdicts([...out.verdicts.filter(x => x.image !== target), verdict]) };
   }
   return out;
 }
@@ -339,6 +379,7 @@ function readVerdict(x: unknown): Verdict | null {
   return {
     id: r.id, image, verdict: r.verdict as VerdictKind, ...s,
     ...(str(r.facet, 40) ? { facet: str(r.facet, 40) } : {}), ...(str(r.note, 300) ? { note: str(r.note, 300) } : {}),
+    ...(typeof r.run === "number" ? { run: r.run } : {}),
   };
 }
 function readBrief(x: unknown): Brief {
@@ -349,7 +390,7 @@ function readBrief(x: unknown): Brief {
   return {
     ...(feel ? { feel } : {}),
     keep: list(r.keep), change: list(r.change), avoid: list(r.avoid), concerns: list(r.concerns),
-    verdicts: Array.isArray(r.verdicts) ? r.verdicts.map(readVerdict).filter((v): v is Verdict => !!v).slice(-MAX_VERDICTS) : [],
+    verdicts: Array.isArray(r.verdicts) ? cappedVerdicts(r.verdicts.map(readVerdict).filter((v): v is Verdict => !!v)) : [],
     ...(Array.isArray(r.removed) ? { removed: r.removed.filter((s): s is string => typeof s === "string").slice(-40) } : {}),
     ...(Array.isArray(r.superseded) ? { superseded: r.superseded.map(readSuperseded).filter((s): s is Superseded => !!s).slice(-40) } : {}),
   };

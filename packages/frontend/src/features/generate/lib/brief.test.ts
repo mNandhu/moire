@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activeBranch, addItem, briefPayload, buildFrom, editBrief, emptyBrief, foldUpdate, MAX_ITEMS, prunedBriefs,
-  readBranches, removeItem, setFeel, setVerdict, switchBranch, undoBrief, type Brief,
+  MAX_VERDICTS, readBranches, removeItem, setFeel, setVerdict, switchBranch, undoBrief, verdictMessage, verdictOn, type Brief,
 } from "./brief";
 import { DEFAULT_FORM } from "./generateForm";
 
@@ -63,6 +63,46 @@ describe("folding the model's additions", () => {
     b = foldUpdate(b, { keep: Array.from({ length: MAX_ITEMS + 2 }, (_, i) => ({ text: "item " + i })) }, 1, none);
     expect(b.keep).toHaveLength(MAX_ITEMS);
     expect(texts(b, "keep")[0]).toBe("mine");
+  });
+});
+
+describe("verdicts on a batch larger than a request carries", () => {
+  const judge = (b: Brief, run: number, n: number) =>
+    Array.from({ length: n }, (_, i) => i).reduce((x, i) => setVerdict(x, `r${run}-${i}`, "works", undefined, undefined, run), b);
+  const label = (id: string) => "#" + id;
+
+  it("keeps every one on the batch, through a reload, and sends the latest", () => {
+    const b = judge(judge(emptyBrief(), 1, 12), 2, 12);
+    const on = (x: Brief, run: number) => x.verdicts.filter(v => v.run === run).length;
+    expect([on(b, 1), on(b, 2)]).toEqual([MAX_VERDICTS, 12]);
+    expect(verdictOn(b, "r2-0")?.verdict).toBe("works");
+    const [read] = readBranches(JSON.parse(JSON.stringify([{ id: 0, created: 0, brief: b }])), f => f)!;
+    expect(read.brief.verdicts).toEqual(b.verdicts);
+    const sent = briefPayload(b, undefined, label)!.verdicts;
+    expect(sent.map(v => v.image)).toEqual(Array.from({ length: MAX_VERDICTS }, (_, i) => `#r2-${i + 4}`));
+  });
+
+  it("counts one the model read from a message in its batch", () => {
+    const b = foldUpdate(judge(emptyBrief(), 2, 11), { verdict: { verdict: "off", image: "#12", said: "#12 is off" } }, 4, () => "r2-11", () => 2);
+    const more = Array.from({ length: 9 }, (_, i) => `old${i}`).reduce((x, id) => setVerdict(x, id, "off"), b);
+    expect(more.verdicts.filter(v => v.run === 2)).toHaveLength(12);
+    expect(more.verdicts).toHaveLength(12 + MAX_VERDICTS);
+  });
+
+  it("says them all in one message within what a request takes", () => {
+    const rated = (n: number, note?: string) => Array.from({ length: n }, (_, i) => ({ number: i + 1, verdict: i % 2 ? "off" as const : "works" as const, ...(note ? { note } : {}) }));
+    const long = verdictMessage(rated(12, "too bright ".repeat(27)), 12, 1);
+    expect(long.length).toBeLessThanOrEqual(1000);
+    expect(long).toContain("12 of the 12 new images: #1 works (\"too bright");
+    expect(long).toContain("#12 is off (\"too");
+    const many = verdictMessage(rated(100), 100, 1);
+    expect(many.length).toBeLessThanOrEqual(1000);
+    expect(many).toContain("#1, #3, #5");
+    expect(many).toContain("#100 are off");
+    expect(verdictMessage(rated(64).map(v => ({ ...v, verdict: "works" as const })), 64, 1)).toMatch(/images: #1 works; |images: #1 to #64 work\./);
+    expect(verdictMessage(rated(900), 900, 1).length).toBeLessThanOrEqual(1000);
+    // A few short ones whole, as before.
+    expect(verdictMessage([{ number: 3, verdict: "off", facet: "light", note: "too flat" }], 1, 3)).toContain('the new image: #3 is off (light: "too flat"). Answer that verdict briefly');
   });
 });
 

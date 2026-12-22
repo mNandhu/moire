@@ -15,20 +15,23 @@ const card: CompareCard = { id: "cardaaaa", first: "base", second: "out", branch
 const answer = { outcome: { first: { role: "baseline" }, second: { role: "trial" } }, evidence: { level: "change", changes: [], reasons: [] }, stored: false };
 
 /** The hook over a thread held in state, as Conversation holds it. */
-function setup() {
+function setup(initial: Partial<Thread> = {}) {
+  let quiet = false;
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
-  return renderHook(() => {
-    const [thread, setThread] = useState<Thread>({ ...newThread(1, DEFAULT_FORM), compares: [card] });
+  const hook = renderHook(() => {
+    const [thread, setThread] = useState<Thread>({ ...newThread(1, DEFAULT_FORM), compares: [card], ...initial });
     const update = (_id: number, patch: Partial<Thread> | ((t: Thread) => Partial<Thread>)) =>
       setThread(t => ({ ...t, ...(typeof patch === "function" ? patch(t) : patch) }));
-    return { thread, c: useComparisons(thread, update, false) };
+    return { thread, c: useComparisons(thread, update, quiet) };
   }, { wrapper });
+  return { ...hook, goPrivate: () => { quiet = true; hook.rerender(); } };
 }
 
 const sentBodies = () => apiJson.mock.calls.filter(c => String(c[0]).endsWith("/outcomes")).map(c => c[2] as Record<string, unknown>);
 
 beforeEach(() => {
+  window.localStorage.clear();
   apiJson.mockReset();
   api.mockReset();
   api.mockResolvedValue({ items: [], settings: { trial_history: false } });
@@ -100,7 +103,87 @@ describe("compare card judgments", () => {
     expect(deletes()).toHaveLength(0);
     await act(async () => { release(answer); });
     await waitFor(() => expect(deletes()).toHaveLength(1));
-    expect(deletes()[0]).toMatch(/\/outcomes\?thread=.+&first=base&second=out$/);
+    expect(deletes()[0]).toMatch(/\/outcomes\?thread=.+&first=base&second=out&branch=1$/);
+  });
+
+  const stored = { ...answer, stored: true };
+  const deletes = () => apiJson.mock.calls.filter(c => c[1] === "DELETE").map(c => String(c[0]));
+  const settled = async (r: ReturnType<typeof setup>["result"]) => waitFor(() => expect(r.current.c.state(card).comparison?.stored).toBeDefined());
+
+  it("takes back a kept judgment with trial history off by then", async () => {
+    apiJson.mockResolvedValue(stored);
+    const { result } = setup();
+    act(() => result.current.c.judge(card, { effect: "better" }));
+    await settled(result);
+    act(() => result.current.c.judge(card, {}));
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+  });
+
+  it("asks nothing for one the server never kept", async () => {
+    apiJson.mockResolvedValue(answer);
+    const { result } = setup();
+    act(() => result.current.c.judge(card, { effect: "better" }));
+    await settled(result);
+    act(() => result.current.c.judge(card, {}));
+    await act(async () => { await Promise.resolve(); });
+    expect(deletes()).toHaveLength(0);
+  });
+
+  it("removes the kept judgment when its replacement isn't kept, a failed send in between", async () => {
+    apiJson.mockResolvedValueOnce(stored).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(answer);
+    const { result } = setup();
+    act(() => result.current.c.judge(card, { effect: "better" }));
+    await settled(result);
+    act(() => result.current.c.judge(card, { effect: "worse" }));
+    await waitFor(() => expect(result.current.c.state(card).unsent).toBe(true));
+    expect(deletes()).toHaveLength(0);
+    act(() => result.current.c.judge(card, { effect: "mixed" }));
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    await waitFor(() => expect(result.current.c.state(card).comparison?.held).toBeUndefined());
+    expect(result.current.c.state(card).judgment).toEqual({ effect: "mixed" });
+  });
+
+  it("removes it for a private replacement, sent or not", async () => {
+    apiJson.mockResolvedValueOnce(stored).mockRejectedValueOnce(new Error("offline")).mockResolvedValue({});
+    const { result, goPrivate } = setup();
+    act(() => result.current.c.judge(card, { effect: "better" }));
+    await settled(result);
+    goPrivate();
+    act(() => result.current.c.judge(card, { effect: "worse" }));
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    expect(sentBodies()[1]).toMatchObject({ private: true });
+  });
+
+  it("tries a failed delete again on the next load, unless a newer judgment was kept", async () => {
+    let down = true;
+    apiJson.mockImplementation(async (_url: string, method: string) => {
+      if (method === "DELETE" && down) throw new Error("offline");
+      return stored;
+    });
+    const first = setup({ key: "thread-key-0001" });
+    act(() => first.result.current.c.judge(card, { effect: "better" }));
+    await settled(first.result);
+    act(() => first.result.current.c.judge(card, {}));
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    first.unmount();
+    down = false;
+    const second = setup({ key: "thread-key-0001" });
+    await waitFor(() => expect(deletes()).toHaveLength(2));
+    expect(deletes()[1]).toBe(deletes()[0]);
+    second.unmount();
+    setup({ key: "thread-key-0001" });
+    await act(async () => { await Promise.resolve(); });
+    expect(deletes()).toHaveLength(2);
+    // Failed again, then judged anew and kept: nothing left to take back.
+    down = true;
+    const third = setup({ key: "thread-key-0001" });
+    act(() => third.result.current.c.judge(card, { effect: "better" }));
+    await settled(third.result);
+    act(() => third.result.current.c.judge(card, {}));
+    await waitFor(() => expect(deletes()).toHaveLength(3));
+    act(() => third.result.current.c.judge(card, { effect: "worse" }));
+    await settled(third.result);
+    await waitFor(() => expect(window.localStorage.getItem("moire.generate.outcomeDeletes.v1")).toBeNull());
   });
 
   it("never sends a judgment with nothing in it", () => {

@@ -6,7 +6,7 @@ import type { Trial } from "./trials";
 const apiJson = vi.fn();
 const api = vi.fn();
 vi.mock("@/lib/api", () => ({ api: (...a: unknown[]) => api(...a), apiJson: (...a: unknown[]) => apiJson(...a) }));
-const { fetchBaseline, forgetTrials, recordComparison, recordTrial } = await import("./trialsApi");
+const { clearComparisonKept, dropClear, fetchBaseline, forgetTrials, pendingClears, recordComparison, recordTrial } = await import("./trialsApi");
 
 const trial: Trial = {
   batch: 7, baseline_image: "base", stored: false, diff: [{ field: "prompt", before: "soft", after: "rim" }],
@@ -91,6 +91,13 @@ describe("recording a comparison", () => {
     expect(apiJson.mock.calls[0][2]).toMatchObject({ private: true });
   });
 
+  it("keeps a judgment of a privately made image private, trial or not", async () => {
+    const { box, update } = holder({ ...newThread(1, DEFAULT_FORM), turns: [{ message: "", reply: "", batch: { id: 7, created: 2, recipe: DEFAULT_FORM, outputs: ["t1"], private: true } }] });
+    apiJson.mockResolvedValue({ outcome: { first: {}, second: {} }, evidence: { level: "preference", reasons: [], changes: [] }, stored: false });
+    await recordComparison({ thread: box.t, branch: 3, first: "x", second: "t1", preference: "first", update });
+    expect(apiJson.mock.calls[0][2]).toMatchObject({ private: true, branch: 3 });
+  });
+
   it("keeps a private trial's comparisons private, and names the trial by its batch's time", async () => {
     const own = { ...trial, private: true };
     const { box, update } = holder({ ...newThread(1, DEFAULT_FORM), turns: [{ message: "", reply: "", batch: { id: 7, created: 2, recipe: DEFAULT_FORM, outputs: ["t1"], trial: own } }] });
@@ -98,6 +105,24 @@ describe("recording a comparison", () => {
     const got = await recordComparison({ thread: box.t, branch: 1, first: "base", second: "t1", effect: "better", update });
     expect(apiJson.mock.calls[0][2]).toMatchObject({ private: true, batch: 7, created: 2 });
     expect(got).toMatchObject({ private: true, created: 2 });
+  });
+});
+
+describe("taking back a judgment", () => {
+  const c = { thread: "thread-key-aaaa", first: "x", second: "y", branch: 0 };
+
+  it("names the branch, and one that fails waits until done or outdone", async () => {
+    apiJson.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({});
+    expect(await clearComparisonKept(c)).toBe(false);
+    expect(apiJson.mock.calls[0]).toEqual(["/api/v1/llm/trials/outcomes?thread=thread-key-aaaa&first=x&second=y&branch=0", "DELETE"]);
+    expect(pendingClears()).toEqual([c]);
+    // Another branch's is another's.
+    dropClear({ ...c, branch: 1 });
+    expect(pendingClears()).toEqual([c]);
+    dropClear({ ...c, first: "y", second: "x" });
+    expect(pendingClears()).toEqual([]);
+    expect(await clearComparisonKept(c)).toBe(true);
+    expect(pendingClears()).toEqual([]);
   });
 });
 

@@ -10,7 +10,7 @@ import { writtenProposal, type Proposal } from "../components/conversationLocks"
 import { conversationContext, finishTurn, NEW_THREAD_NAME, reviseTurn, threadName, toProposals, turnAt, type Thread, type Turn } from "../components/conversationState";
 import { reopening, withoutReopens } from "../components/conversationTurns";
 import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
-import { baselinePrompt, comparisonsPayload } from "../lib/trials";
+import { baselinePrompt, comparisonsPayload, runOf } from "../lib/trials";
 import type { ThreadPatch } from "./useThreads";
 import type { Shot } from "./useConversationRuns";
 
@@ -113,6 +113,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
     // The branch asked on: its brief is sent, and what the answer adds to
     // it goes there, wherever the user is by then.
     const branch = activeBranch(thread);
+    const liveRun = (id: string) => shots.find(s => s.image._id === id)?.run;
     const control = new AbortController();
     abort.current = control;
     const deadline = window.setTimeout(() => control.abort("late"), TURN_DEADLINE);
@@ -141,7 +142,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           o.private ? undefined : (about?.shot ?? viewed.shot)?.run.recipe.prompt),
         brief: briefPayload(branch.brief, branch.baseline, image => imageLabel(thread, image), {
           ...comparisonsPayload(thread.comparisons, branch.id, image => imageLabel(thread, image)),
-          baselinePrompt: baselinePrompt(thread.turns, branch.baseline),
+          baselinePrompt: baselinePrompt(thread.turns, branch.baseline, liveRun),
         }),
         // The app's own message says nothing of what the user wants.
         capture: !auto && !o.private,
@@ -190,8 +191,9 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         const briefed = !auto && noted && t.branches?.some(b => b.id === branch.id) !== false
           ? withBranch(t, branch.id, b => {
             const image = (label?: string) => label ? labelled(t, label) : seen;
+            const run = (id: string) => runOf(t.turns, id, liveRun);
             // Undo, too, then takes back only the user's own edit.
-            return { ...b, brief: foldUpdate(b.brief, noted, turnId, image), undo: b.undo && foldUpdate(b.undo, noted, turnId, image) };
+            return { ...b, brief: foldUpdate(b.brief, noted, turnId, image, run), undo: b.undo && foldUpdate(b.undo, noted, turnId, image, run) };
           })
           : {};
         return {

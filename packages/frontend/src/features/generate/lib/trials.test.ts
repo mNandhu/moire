@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { briefPayload, emptyBrief } from "./brief";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import {
-  appliedChanges, baselinePrompt, comparisonsPayload, MAX_SENT, outcomeBody, randomKey, readComparisons, readTrial,
+  appliedChanges, baselinePrompt, comparisonsPayload, MAX_SENT, outcomeBody, privateOutput, randomKey, readComparisons, readTrial,
   restoreBaseline, trialOf, validKey, withComparison, withEvidence, type BaselineInfo, type Comparison, type Trial,
 } from "./trials";
 
@@ -34,9 +34,9 @@ describe("what the user applied before queueing", () => {
   const swap = { field: "Prompt", before: "soft lighting", after: "rim lighting" };
   const turns = [
     { recipe: true, changes: [{ field: "Prompt", before: "", after: "fog" }] },
-    { batch: { outputs: ["base"] } },
+    { batch: { id: 1, created: 1, outputs: ["base"] } },
     { recipe: true, changes: [swap] },
-    { batch: { outputs: ["t1"] } },
+    { batch: { id: 2, created: 2, outputs: ["t1"] } },
     { recipe: true, changes: [{ field: "Prompt", before: "", after: "grain" }], private: true },
     { dismissed: true, changes: [{ field: "Prompt", before: "", after: "neon" }] },
     { edits: ["Prompt +haze"] },
@@ -61,7 +61,49 @@ describe("what the user applied before queueing", () => {
   });
 
   it("is empty, not unknown, when only the user edited", () => {
-    expect(appliedChanges([{ batch: { outputs: ["base"] } }, {}], "base").changes).toEqual([]);
+    expect(appliedChanges([{ batch: { id: 1, created: 1, outputs: ["base"] } }, {}], "base").changes).toEqual([]);
+  });
+});
+
+describe("what a private turn wrote stays private", () => {
+  const applied = (over = {}) => ({ recipe: true, changes: [{ field: "Prompt", before: "", after: "fog" }], ...over });
+  const run = (id: number, output: string, over = {}) => ({ batch: { id, created: id, outputs: [output], ...over } });
+
+  it("down a chain of continuations, edited only by hand", () => {
+    const turns = [applied({ private: true }), run(1, "a"), { recipe: true, took: "a" }, {}, run(2, "b", { source: "a" }), { recipe: true, took: "b" }, {}, run(3, "c", { source: "b" })];
+    expect(appliedChanges(turns.slice(0, 3), "a")).toEqual({ changes: [], private: true });
+    expect(appliedChanges(turns, "c").private).toBe(true);
+    expect(privateOutput(turns, "c")).toBe(true);
+  });
+
+  it("from a batch queued on a private turn, or a private trial", () => {
+    expect(appliedChanges([run(1, "a", { private: true })], "a").private).toBe(true);
+    expect(appliedChanges([run(1, "a", { trial: { private: true } })], "a").private).toBe(true);
+  });
+
+  it("when a private output's recipe was taken since the baseline", () => {
+    const turns = [applied(), run(1, "clean"), run(2, "secret", { private: true }), { recipe: true, took: "clean" }];
+    expect(appliedChanges(turns, "clean").private).toBe(false);
+    expect(appliedChanges([...turns, { recipe: true, took: "secret" }], "clean").private).toBe(true);
+    // The same shown from the library.
+    expect(appliedChanges([...turns, { recipe: true, images: ["secret"] }], "clean").private).toBe(true);
+    expect(appliedChanges([...turns, { recipe: true, images: ["elsewhere"] }], "clean").private).toBe(false);
+  });
+
+  it("while the baseline's batch still runs, its outputs not listed yet", () => {
+    const turns = [applied(), { batch: { id: 1, created: 1, private: true } }, { recipe: true, took: "a" }];
+    const live = (id: string) => id === "a" ? { id: 1, created: 1 } : undefined;
+    expect(appliedChanges(turns, "a", live)).toEqual({ changes: [], private: true });
+    // Its batch not known at all: private, since something before was.
+    expect(appliedChanges(turns, "a").private).toBe(true);
+    expect(privateOutput(turns, "a")).toBe(true);
+  });
+
+  it("and nothing else is", () => {
+    const turns = [applied(), run(1, "a"), { recipe: true, took: "a" }, applied({ private: true, dismissed: true }), run(2, "b", { source: "a" })];
+    expect(appliedChanges(turns, "b").private).toBe(false);
+    // A private turn after the batch doesn't reach back to it.
+    expect(privateOutput([...turns, applied({ private: true })], "b")).toBe(false);
   });
 });
 
@@ -187,11 +229,33 @@ describe("what a request carries", () => {
 
   it("names the baseline's prompt from its own batch, else a trial's snapshot", () => {
     const form = (prompt: string) => ({ ...DEFAULT_FORM, prompt });
-    expect(baselinePrompt([{ batch: { id: 1, recipe: form("rain, soft"), outputs: ["base"] } }], "base")).toBe("rain, soft");
-    expect(baselinePrompt([{ batch: { id: 7, recipe: form("x"), outputs: ["t1"], trial } }], "base")).toBe("rain, soft_lighting");
+    expect(baselinePrompt([{ batch: { id: 1, created: 1, recipe: form("rain, soft"), outputs: ["base"] } }], "base")).toBe("rain, soft");
+    expect(baselinePrompt([{ batch: { id: 7, created: 7, recipe: form("x"), outputs: ["t1"], trial } }], "base")).toBe("rain, soft_lighting");
     expect(baselinePrompt([], "base")).toBeUndefined();
     // Never cut: too long, it isn't sent.
-    expect(baselinePrompt([{ batch: { id: 1, recipe: form("x, ".repeat(2001)), outputs: ["base"] } }], "base")).toBeUndefined();
+    expect(baselinePrompt([{ batch: { id: 1, created: 1, recipe: form("x, ".repeat(2001)), outputs: ["base"] } }], "base")).toBeUndefined();
+  });
+});
+
+describe("the baseline's prompt before its batch settles", () => {
+  const recipe = { ...DEFAULT_FORM, prompt: "rain, (fog:1.1)" };
+  const running = { batch: { id: 1, created: 1, recipe } };
+  const trialOn = (over: Partial<Trial["baseline"]>) => ({ batch: { id: 7, created: 7, recipe, trial: { ...trial, baseline: snap(over) } } });
+
+  it("is its own recipe's, weights and all", () => {
+    const live = (id: string) => id === "base" ? { id: 1, created: 1 } : undefined;
+    expect(baselinePrompt([running, trialOn({ prompt: ["masterpiece", "rain", "fog:1.1"] })], "base", live)).toBe("rain, (fog:1.1)");
+  });
+
+  it("else a snapshot's as prompt text: weights in parens, names escaped, emoticons as they are", () => {
+    expect(baselinePrompt([trialOn({ prompt: ["fog:1.1", ":3", ":3:1.2", "lamp_(object)", "lamp_(object):0.9", "2023", ">:("] })], "base"))
+      .toBe("(fog:1.1), :3, (:3:1.2), lamp_\\(object\\), (lamp_\\(object\\):0.9), 2023, >:(");
+  });
+
+  it("never a cut one", () => {
+    expect(baselinePrompt([trialOn({ missing: ["prompt cut to 200 terms"] })], "base")).toBeUndefined();
+    expect(baselinePrompt([trialOn({ prompt: ["rain", "x".repeat(200)] })], "base")).toBeUndefined();
+    expect(baselinePrompt([trialOn({ missing: ["seed"] })], "base")).toBe("rain, soft_lighting");
   });
 });
 
@@ -202,7 +266,7 @@ describe("going back to the baseline", () => {
   });
 
   it("loads what the baseline ran with, never the branch's draft, its request again", () => {
-    const got = restoreBaseline({ baseline: "base", turns: [{ batch: { id: 1, recipe, outputs: ["base"] } }], seed: 5, info: info() });
+    const got = restoreBaseline({ baseline: "base", turns: [{ batch: { id: 1, created: 1, recipe, outputs: ["base"] } }], seed: 5, info: info() });
     expect(got).toMatchObject({ from: "turn", state: "ok", exact: true });
     expect(got.form).toMatchObject({ prompt: "rain, soft", seed: { mode: "fixed", value: 5 }, count: 2, perRequest: 2 });
   });
@@ -215,15 +279,15 @@ describe("going back to the baseline", () => {
   });
 
   it("says when the baseline is deleted or hidden", () => {
-    const gone = restoreBaseline({ baseline: "base", turns: [{ batch: { id: 1, recipe, outputs: ["base"] } }], info: info({ state: "deleted" }) });
+    const gone = restoreBaseline({ baseline: "base", turns: [{ batch: { id: 1, created: 1, recipe, outputs: ["base"] } }], info: info({ state: "deleted" }) });
     expect(gone).toMatchObject({ state: "deleted", from: "turn" });
     expect(restoreBaseline({ baseline: "base", turns: [], info: info({ state: "hidden", batch: null }) })).toEqual({ from: "none", state: "hidden", exact: false });
   });
 
   it("is not exact without the seed, or without knowing the request's size", () => {
-    const got = restoreBaseline({ baseline: "base", turns: [{ batch: { id: 1, recipe, outputs: ["base"] } }] });
+    const got = restoreBaseline({ baseline: "base", turns: [{ batch: { id: 1, created: 1, recipe, outputs: ["base"] } }] });
     expect(got).toMatchObject({ exact: false, form: { seed: { mode: "random" } } });
     const unset = { ...recipe, perRequest: null };
-    expect(restoreBaseline({ baseline: "base", turns: [{ batch: { id: 1, recipe: unset, outputs: ["base"] } }], seed: 5 }).exact).toBe(false);
+    expect(restoreBaseline({ baseline: "base", turns: [{ batch: { id: 1, created: 1, recipe: unset, outputs: ["base"] } }], seed: 5 }).exact).toBe(false);
   });
 });
