@@ -514,6 +514,31 @@ async def test_deleting_a_thread_deletes_its_evidence_only(client, scene, histor
     assert len(left["trials"]) == 1 and left["trials"][0]["thread_key"] == OTHER
 
 
+async def test_clearing_a_judgment_removes_its_outcomes_only(client, scene, history):
+    await history(True)
+    await _record(client, scene)
+    await _judge(client, scene, "event-0001")
+    await _judge(client, scene, "event-0002", effect="worse")
+    await _record(client, scene, thread=OTHER)
+    await _judge(client, scene, "event-0003", thread=OTHER)
+    # Either order names the pair.
+    resp = await client.delete(
+        "/llm/trials/outcomes",
+        params={"thread": KEY, "first": "OUT:t1.png", "second": "OUT:base.png"},
+    )
+    assert resp.json() == {"outcomes": 2}
+    mine = (await client.get("/llm/trials", params={"thread": KEY})).json()
+    assert mine["trials"] and not mine["trials"][0]["outcomes"]
+    assert not mine["observations"]
+    other = (await client.get("/llm/trials", params={"thread": OTHER})).json()
+    assert len(other["trials"][0]["outcomes"]) == 1
+    same = await client.delete(
+        "/llm/trials/outcomes",
+        params={"thread": KEY, "first": "OUT:base.png", "second": "OUT:base.png"},
+    )
+    assert same.status_code == 422
+
+
 @pytest.mark.parametrize(
     "body",
     [

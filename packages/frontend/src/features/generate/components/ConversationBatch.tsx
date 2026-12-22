@@ -7,11 +7,12 @@ import { useLiveQueue } from "../hooks/useLiveQueue";
 import type { Shot } from "../hooks/useConversationRuns";
 import { legWhen } from "./QueueFrames";
 import { ConversationOutput, type OutputVerdict } from "./ConversationOutput";
+import type { CompareOption } from "./ComparePick";
 
 /** A batch the conversation queued: its state line, then the output shown
  * (the active one, else the one last selected, else the first) with the
  * batch's others under it. */
-export function ConversationBatch({ id, batch, loading, group, active, selected, number, vision, select, fix, take, pick, build, verdict }: {
+export function ConversationBatch({ id, batch, loading, group, active, selected, number, vision, select, fix, take, pick, build, compare, verdict }: {
   id: number;
   batch?: Batch;
   loading: boolean;
@@ -28,6 +29,8 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
   pick?: { picked?: string; onPick: (shot: Shot) => void };
   /** Build from an output (`baseline`, the one built from now). */
   build?: { baseline?: string; run?: (shot: Shot) => void };
+  /** Compare an output with another of the thread's. */
+  compare?: (shot: Shot) => { options: CompareOption[]; pick: (other: string) => void } | undefined;
   verdict?: (shot: Shot) => OutputVerdict;
 }) {
   const picked = (active && group.includes(active) ? active : undefined)
@@ -60,6 +63,7 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
           vision={vision} active={active === picked} select={() => select(picked)} fix={fix}
           take={take && (withPrompt => take(picked, withPrompt))}
           build={build && { baseline: build.baseline === picked.image._id, run: build.run && (() => build.run!(picked)) }}
+          compare={compare?.(picked)}
           verdict={verdict?.(picked)}
           pick={pick && group.length > 1 ? { picked: pick.picked === picked.image._id, onPick: () => pick.onPick(picked) } : undefined}
           strip={group.length > 1 && (

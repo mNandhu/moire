@@ -1,6 +1,6 @@
 import { SavedMemory, UsedMemories } from "./ConversationMemory";
 import { useChatMemorySave, previewTurnMemory } from "@/features/llm/lib/memoryApi";
-import { useContext, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { ArrowDown, ChevronUp, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
@@ -12,8 +12,8 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { AssistantContext, ProposalsContext } from "@/features/llm/components/AssistantProvider";
 import { useFeedback, useLlmSettings, useLlmStatus } from "@/features/llm/lib/llmApi";
-import { type Batch, fetchRemix, remixKey, useGenerators } from "../lib/generate";
-import { formFromRemix } from "../lib/remixForm";
+import { type Batch, type BatchInputs, fetchRemix, remixKey, useGenerators } from "../lib/generate";
+import { formFromBatch, formFromRemix } from "../lib/remixForm";
 import { DEFAULT_FORM, fullNegative, type GenerateForm } from "../lib/generateForm";
 import { takeRecipe } from "../lib/takeRecipe";
 import type { BoardLayer } from "../lib/promptBoard";
@@ -37,8 +37,12 @@ import { applyProposal } from "./conversationLocks";
 import { finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, type Thread, type Turn } from "./conversationState";
 import { takeBack } from "./conversationTurns";
 import { ConversationBrief } from "./ConversationBrief";
-import { appliedChanges } from "../lib/trials";
-import { recordTrial } from "../lib/trialsApi";
+import { appliedChanges, randomKey, restoreBaseline } from "../lib/trials";
+import { fetchBaseline, recordTrial } from "../lib/trialsApi";
+import { frameRatio, orderPair, standingObservations, trialPair, withCard, type CompareCard } from "../lib/compare";
+import { useComparisons } from "../hooks/useComparisons";
+import { CompareCardView } from "./ConversationCompare";
+import type { CompareOption } from "./ComparePick";
 import { activeBranch, branchesOf, buildFrom, clearVerdict, editBrief, setVerdict, switchBranch, undoBrief, verdictOn, type Brief } from "../lib/brief";
 import { imageLabel } from "../hooks/useConversationAsk";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -93,6 +97,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const from = shownFrom.thread === thread.id ? shownFrom.from : Math.max(0, thread.turns.length - TIMELINE_PAGE);
   if (shownFrom.thread !== thread.id) setShownFrom({ thread: thread.id, from });
   const { runs, queries, batches, groups, shots, seeds, number, numbered, load } = useConversationRuns(thread, visible, updateThread, from);
+  const comparing = useComparisons(thread, updateThread, privateTurn);
+  // The card just opened (or found again), outlined a moment and scrolled to.
+  const [flash, setFlash] = useState<string>();
   // A jump to an output whose batch is loading for it.
   const [jumping, setJumping] = useState<{ thread: number; n: number; message: string }>();
   const active = shots.find(s => s.image._id === thread.active);
@@ -225,6 +232,120 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     set: (v: Parameters<typeof setVerdict>[2], facet?: string, note?: string) => changeBrief(b => setVerdict(b, shot.image._id, v, facet, note)),
     clear: () => changeBrief(b => clearVerdict(b, shot.image._id)),
   });
+
+  const runBatches = thread.turns.map(t => t.batch);
+  /** The thread's other outputs `shot` can be compared with: the
+   * branch's baseline first, then the newest. */
+  function compareOptions(shot: Shot): CompareOption[] {
+    const thumbs = new Map(shots.map(s => [s.image._id, s.image.thumb_url]));
+    // An output of a loaded batch that isn't shown is hidden (quarantine or
+    // the sensitivity filter): never offered.
+    const loaded = new Set(batches.flatMap(b => b?.requests.flatMap(r => r.outputs.map(o => o.image_id)) ?? []));
+    return Object.entries(thread.numbers ?? {})
+      .filter(([id]) => id !== shot.image._id && (thumbs.has(id) || !loaded.has(id)))
+      .sort(([a, x], [b, y]) => Number(b === branch.baseline) - Number(a === branch.baseline) || y - x)
+      .slice(0, 24)
+      .map(([id, n]) => ({ id, n, thumb: thumbs.get(id) ?? undefined, baseline: id === branch.baseline }));
+  }
+  /** A compare card for `shot` and `other` on this branch, the baseline
+   * first; the one already open for the pair is scrolled to instead. */
+  function startCompare(shot: Shot, other: string) {
+    const [first, second] = orderPair(shot.image._id, other, branch.baseline, id => thread.numbers?.[id]);
+    const fresh: CompareCard = { id: randomKey(), first, second, branch: branch.id, after: turns[turns.length - 1]?.id };
+    const { cards, card } = withCard(thread.compares, fresh);
+    update({ compares: cards });
+    // One already open on an earlier page: that page shown first.
+    const at = turns.findIndex(t => t.id === card.after);
+    if (at >= 0 && at < from) setShownFrom({ thread: thread.id, from: at });
+    setFlash(card.id);
+  }
+  useEffect(() => {
+    if (!flash) return;
+    document.getElementById(`compare-${flash}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const t = window.setTimeout(() => setFlash(undefined), 1600);
+    return () => window.clearTimeout(t);
+  }, [flash]);
+  const closeCard = (id: string) => update(t => ({ compares: (t.compares ?? []).filter(c => c.id !== id) }));
+  /** The recipe of a card's images: its batch's size, for boxes sized before they load. */
+  function ratioOf(id: string) {
+    const r = thread.turns.find(t => t.batch?.outputs?.includes(id))?.batch?.recipe;
+    const s = shots.find(x => x.image._id === id)?.image;
+    const w = s?.width ?? r?.width, h = s?.height ?? r?.height;
+    return w && h ? w / h : undefined;
+  }
+  /** The server's id of the trial `batch` is, among those it keeps. */
+  const keptTrial = (b?: { id: number; created: number }) =>
+    b && comparing.kept?.trials.find(t => t.batch === b.id && (t.batch_created == null || Math.abs(t.batch_created - b.created) < 1e-3))?.id;
+  /** A kept trial as "#3 → #7". */
+  function trialLabel(id: string) {
+    const kept = comparing.kept?.trials.find(t => t.id === id);
+    const run = kept && runBatches.find(b => b?.id === kept.batch && (kept.batch_created == null || Math.abs(kept.batch_created - b.created) < 1e-3));
+    if (!run?.trial) return undefined;
+    const outs = (run.outputs ?? []).map(label).filter(Boolean).slice(0, 3);
+    return `${label(run.trial.baseline_image) ?? "Earlier image"} → ${outs.join(", ") || "its outputs"}`;
+  }
+  function compareCard(card: CompareCard) {
+    const run = trialPair(runBatches, card.first, card.second);
+    const trial = run?.trial;
+    const output = trial && (trial.baseline_image === card.first ? card.second : card.first);
+    const trialId = keptTrial(run);
+    const thumbOf = (id: string) => shots.find(s => s.image._id === id)?.image.thumb_url ?? undefined;
+    return (
+      <CompareCardView key={card.id} card={card} state={comparing.state(card)} label={label} flash={flash === card.id}
+        ratio={frameRatio(ratioOf(card.first), ratioOf(card.second))} thumb={thumbOf} trial={trial}
+        seeds={trial && { baseline: trial.baseline.seed, output: output ? seeds.get(output) : undefined }}
+        judge={j => comparing.judge(card, j)} retry={() => comparing.retry(card)} close={() => closeCard(card.id)}
+        restore={trial && card.branch === branch.id && trial.baseline_image === branch.baseline && !busy ? () => void backToBaseline() : undefined}
+        observations={standingObservations(comparing.kept?.observations, trialId, run, thread.comparisons)} trialLabel={trialLabel} trialId={trialId} />
+    );
+  }
+
+  /** Back to the recipe the branch's baseline actually ran with (never the
+   * branch's saved draft): its batch on this thread, else on the server,
+   * else its file's metadata. Logged as a turn; a deleted or hidden
+   * baseline says so. */
+  async function backToBaseline() {
+    const base = branch.baseline;
+    if (!base || busy || takingRef.current) return;
+    takingRef.current = true;
+    setTaking(true);
+    setError("");
+    const owner = latest.current.id;
+    const here = () => latest.current.id === owner && latest.current.visible;
+    const name = label(base) ?? "the baseline";
+    try {
+      const info = await fetchBaseline(base).catch(() => null);
+      if (!here()) return;
+      let metadata: GenerateForm | null = null;
+      if (!thread.turns.some(t => t.batch?.outputs?.includes(base)) && !info?.batch) {
+        try {
+          const doc = await qc.fetchQuery({ queryKey: remixKey(base, true), queryFn: () => fetchRemix(base) });
+          const remix = remixTarget(generators, doc);
+          if (remix) metadata = formFromRemix(doc, remix.target, "same", latest.current.form, remix.own);
+        } catch { /* Nothing in its file either. */ }
+        if (!here()) return;
+      }
+      const got = restoreBaseline({
+        baseline: base, turns: thread.turns, seed: seeds.get(base), info, metadata,
+        fromBatch: b => formFromBatch(b.inputs as BatchInputs, null, b.generator_id),
+      });
+      const Name = name[0].toUpperCase() + name.slice(1);
+      const gone = got.state === "deleted" ? ` ${Name} itself was deleted.` : got.state === "hidden" ? ` ${Name} is hidden.` : "";
+      if (!got.form) {
+        setError(`Nothing is known of ${name}'s recipe.${gone}`);
+        return;
+      }
+      const next = restore(got.form);
+      setForm(next);
+      const took: Turn = { message: "", recipe: true,
+        reply: `Back to ${name}'s recipe${got.from === "metadata" ? ", read from its file" : ""}.${gone}${got.exact ? "" : " It may not repeat exactly."}` };
+      const shot = shots.find(s => s.image._id === base);
+      updateThread(owner, t => ({ ...(shot ? selection(shot)(t) : {}), ...logged(took, next, latest.current.edits)(t) }));
+    } finally {
+      takingRef.current = false;
+      setTaking(false);
+    }
+  }
 
   /** The same from a library image the model showed: read as Remix reads
    * it, on its own workflow when set up (the same seed where that repeats
@@ -364,6 +485,57 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const interrupted = !shown && thread.sending;
   const fix = (message: string) => { update({ text: message.slice(0, 1000) }); input.current?.focus(); };
 
+  /** One turn of the log, as shown: none before the page shown, nor the
+   * one a resend is replacing. */
+  function timelineTurn(turn: Turn, i: number) {
+    if (i < from) return null;
+    if (shown?.replaces != null && shown.replaces === turn.id) return null;
+    const key = turn.id ?? `at${i}`;
+    if (turn.edits) return <EditsNote key={key} edits={turn.edits} />;
+    const run = turn.batch;
+    if (run) {
+      const j = runs.indexOf(run);
+      const isLast = i === turns.length - 1;
+      return (
+        <ConversationBatch key={key} id={run.id} batch={batches[j]} loading={!!queries[j]?.isPending}
+          group={groups[j] ?? []} active={active} selected={thread.selections?.[run.id]} number={number}
+          vision={!!model?.vision} select={select} fix={fix} take={busy ? undefined : takeImage}
+          pick={isLast && !turn.reviewed && !busy && model?.vision ? { picked: turn.picked, onPick: pick } : undefined}
+          build={{ baseline: branch.baseline, run: busy ? undefined : build }} verdict={verdictFor}
+            compare={shot => ({ options: compareOptions(shot), pick: other => startCompare(shot, other) })} />
+      );
+    }
+    // The newest settled turn offers to render what it left in the recipe.
+    const last = i === turns.length - 1 && !pending && (turn.recipe || (!!turn.changes?.length && !turn.dismissed));
+    return (
+      <div key={key} className="space-y-2">
+        {turn.message && !turn.auto && <div className="flex items-center justify-end gap-1">
+          {retakable != null && turn.id === retakable && <Button size="iconSm" variant="ghost" aria-label="Edit message" className="shrink-0 text-muted"
+            onClick={() => editLast(retakable)}><Pencil size={13} /></Button>}
+          <p className="w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{turn.message}</p>
+        </div>}
+        {!!turn.usedMemories?.length && <UsedMemories ids={turn.usedMemories}
+          ignoreNext={id => {
+            if (!ignoreMemories.includes(id) && ignoreMemories.length < 100) {
+              setIgnoreMemories([...ignoreMemories, id]);
+            }
+          }}
+          ignore={!busy && model && (!pending || i === turns.length - 1)
+            ? () => retry(turn, turn.usedMemories) : undefined} />}
+        <ConversationReply turn={turn}
+          retry={turn.message && !turn.recipe && !pending && !busy && model ? () => retry(turn) : undefined}
+          library={turn.images?.length ? <ConversationLibrary ids={turn.images} take={busy ? undefined : takeLibrary} /> : undefined}
+          action={last && (
+            <Tooltip content={blocked ?? noNegative}>
+              <Button size="sm" variant="primary" pending={queuePending} disabled={busy || !!blocked} onClick={queue}>
+                <Play size={13} />Generate
+              </Button>
+            </Tooltip>
+          )} />
+      </div>
+    );
+  }
+
   const recipeShown = phone ? phoneRecipe : showRecipe;
   const recipePanel = recipeShown && <ConversationRecipe
     number={active ? number(active) : 0} index={active ? shots.indexOf(active) : -1} {...recipe}
@@ -373,7 +545,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           imageSeed={active && seeds.get(active.image._id) != null ? { number: number(active), seed: seeds.get(active.image._id)! } : undefined}
           locks={locks} toggle={toggle}
           brief={<ConversationBrief branch={branch} branches={branches} label={label} busy={busy}
-            edit={changeBrief} undo={() => update(undoBrief)} openBranch={openBranch} />} />;
+            edit={changeBrief} undo={() => update(undoBrief)} openBranch={openBranch}
+            restore={branch.baseline && !busy ? () => void backToBaseline() : undefined} />} />;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col text-sm"
       onTouchStart={event => {
@@ -438,52 +611,11 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                   </div>
                 )}
                 {turns.map((turn, i) => {
-                  if (i < from) return null;
-                  if (shown?.replaces != null && shown.replaces === turn.id) return null;
-                  const key = turn.id ?? `at${i}`;
-                  if (turn.edits) return <EditsNote key={key} edits={turn.edits} />;
-                  const run = turn.batch;
-                  if (run) {
-                    const j = runs.indexOf(run);
-                    const isLast = i === turns.length - 1;
-                    return (
-                      <ConversationBatch key={key} id={run.id} batch={batches[j]} loading={!!queries[j]?.isPending}
-                        group={groups[j] ?? []} active={active} selected={thread.selections?.[run.id]} number={number}
-                        vision={!!model?.vision} select={select} fix={fix} take={busy ? undefined : takeImage}
-                        pick={isLast && !turn.reviewed && !busy && model?.vision ? { picked: turn.picked, onPick: pick } : undefined}
-                        build={{ baseline: branch.baseline, run: busy ? undefined : build }} verdict={verdictFor} />
-                    );
-                  }
-                  // The newest settled turn offers to render what it left in the recipe.
-                  const last = i === turns.length - 1 && !pending && (turn.recipe || (!!turn.changes?.length && !turn.dismissed));
-                  return (
-                    <div key={key} className="space-y-2">
-                      {turn.message && !turn.auto && <div className="flex items-center justify-end gap-1">
-                        {retakable != null && turn.id === retakable && <Button size="iconSm" variant="ghost" aria-label="Edit message" className="shrink-0 text-muted"
-                          onClick={() => editLast(retakable)}><Pencil size={13} /></Button>}
-                        <p className="w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-raised px-4 py-2">{turn.message}</p>
-                      </div>}
-                      {!!turn.usedMemories?.length && <UsedMemories ids={turn.usedMemories}
-                        ignoreNext={id => {
-                          if (!ignoreMemories.includes(id) && ignoreMemories.length < 100) {
-                            setIgnoreMemories([...ignoreMemories, id]);
-                          }
-                        }}
-                        ignore={!busy && model && (!pending || i === turns.length - 1)
-                          ? () => retry(turn, turn.usedMemories) : undefined} />}
-                      <ConversationReply turn={turn}
-                        retry={turn.message && !turn.recipe && !pending && !busy && model ? () => retry(turn) : undefined}
-                        library={turn.images?.length ? <ConversationLibrary ids={turn.images} take={busy ? undefined : takeLibrary} /> : undefined}
-                        action={last && (
-                          <Tooltip content={blocked ?? noNegative}>
-                            <Button size="sm" variant="primary" pending={queuePending} disabled={busy || !!blocked} onClick={queue}>
-                              <Play size={13} />Generate
-                            </Button>
-                          </Tooltip>
-                        )} />
-                    </div>
-                  );
+                  const cards = (thread.compares ?? []).filter(c => c.after === turn.id);
+                  const el = timelineTurn(turn, i);
+                  return <Fragment key={turn.id ?? `at${i}`}>{el}{i >= from && cards.map(compareCard)}</Fragment>;
                 })}
+                {(thread.compares ?? []).filter(c => !turns.some(t => t.id === c.after)).map(compareCard)}
                 {edits.length > 0 && <EditsNote edits={edits} live />}
                 {review.target && !shown && (
                   <ConversationReview number={number(review.target)} checked={review.checked} checkFailed={review.checkFailed}

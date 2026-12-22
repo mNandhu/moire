@@ -2,6 +2,7 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -42,6 +43,8 @@ export type ToastOptions = {
 
 type ToastCtx = {
   push: (message: string, typeOrOpts?: ToastType | ToastOptions) => void;
+  /** Hide routine notifications until the returned function is called. */
+  quiet: () => () => void;
 };
 
 const Ctx = createContext<ToastCtx | null>(null);
@@ -111,7 +114,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [hold, dismiss],
   );
 
-  const value = useMemo(() => ({ push }), [push]);
+  const [quieted, setQuieted] = useState(0);
+  const quiet = useCallback(() => {
+    setQuieted((n) => n + 1);
+    return () => setQuieted((n) => n - 1);
+  }, []);
+
+  const value = useMemo(() => ({ push, quiet }), [push, quiet]);
 
   return (
     <Ctx.Provider value={value}>
@@ -119,7 +128,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <NoticeStack>
         {toasts.map(
           (t) =>
-            t.title && (
+            t.title && (!quieted || t.type === "error") && (
               <NoticeCard
                 key={t.id}
                 toast={t}
@@ -170,6 +179,14 @@ export function useToast() {
   const ctx = useContext(Ctx);
   if (!ctx) throw new Error("useToast must be used within ToastProvider");
   return ctx;
+}
+
+/** While mounted, keeps routine notifications (work that finished) off the
+ * screen: for a view they would cover. Errors still show, and one hidden
+ * comes back if its time isn't up. */
+export function useQuietNotices() {
+  const quiet = useContext(Ctx)?.quiet;
+  useEffect(() => quiet?.(), [quiet]);
 }
 
 /** How far below the top notifications start: under the page's pinned band

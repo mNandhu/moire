@@ -208,3 +208,33 @@ it("undoes only the user's own edit, keeping what a later answer added", async (
   expect(within(brief()).queryByText("no people")).toBeNull();
   expect(within(brief()).getByText("film grain")).toBeInTheDocument();
 });
+
+it("goes back to the baseline's own recipe, saying when the baseline itself was deleted", async () => {
+  const fetch = mount(url => url.includes("/llm/trials/baseline/")
+    ? { image: "second", state: "deleted", batch: null, recipe: { source: "none", seed: null, index: null, missing: [] } } : undefined);
+  fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+  await screen.findByText("Active image #1");
+  fireEvent.click(screen.getByLabelText("Select image #2"));
+  fireEvent.click(screen.getByRole("button", { name: "Build from this" }));
+  fireEvent.click(within(brief()).getByRole("button", { name: "Back to #2's recipe" }));
+  // Its batch is on the thread: that recipe, its own seed fixed.
+  expect(await screen.findByText(/^Back to #2's recipe\. #2 itself was deleted\./)).toBeInTheDocument();
+  expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/llm/trials/baseline/second"))).toBe(true);
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].draft).toMatchObject({ prompt: "rain, street", seed: { mode: "fixed", value: 42 } }));
+});
+
+it("changes nothing, and says why, when nothing is known of the baseline's recipe", async () => {
+  const thread: Partial<Thread> = {
+    id: 1, key: "threadkey0001", name: "Old", draft: { ...DEFAULT_FORM, prompt: "kept" }, text: "", locks: [], turns: [],
+    branches: [{ id: 0, created: 0, brief: { keep: [], change: [], avoid: [], concerns: [], verdicts: [] } },
+      { id: 1, baseline: "gone", parent: 0, created: 1, brief: { keep: [], change: [], avoid: [], concerns: [], verdicts: [] } }],
+    branch: 1,
+  };
+  localStorage.setItem(storageKey, JSON.stringify([thread]));
+  mount(url => url.includes("/llm/trials/baseline/")
+    ? { image: "gone", state: "deleted", batch: null, recipe: { source: "none", seed: null, index: null, missing: [] } }
+    : url.includes("/remix") ? new Response("gone", { status: 404 }) : undefined, { ...DEFAULT_FORM, prompt: "kept" });
+  fireEvent.click(within(brief()).getByRole("button", { name: "Back to the baseline's recipe" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Nothing is known of the baseline's recipe. The baseline itself was deleted.");
+  expect(screen.getByRole("status")).toHaveTextContent("kept");
+});

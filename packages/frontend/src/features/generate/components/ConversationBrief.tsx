@@ -5,6 +5,7 @@ import { InlineRename } from "@/components/ui/InlineRename";
 import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
+import { BranchBack } from "./BranchBack";
 import {
   addItem, BRIEF_LABELS, BRIEF_LISTS, briefSize, clearVerdict, editItem, removeItem, setFeel,
   VERDICT_LABELS, type Brief, type BriefItem, type BriefList, type Branch,
@@ -19,6 +20,8 @@ type Props = {
   edit: (fn: (b: Brief) => Brief) => void;
   undo: () => void;
   openBranch: (id: number) => void;
+  /** Back to the recipe the branch's baseline ran with. */
+  restore?: () => void;
 };
 
 /** Where an entry came from, when the model took it from the user's words. */
@@ -43,7 +46,7 @@ const ADD_TO: { value: BriefList | "feel"; label: string }[] = [
 
 /** The working brief of the branch in use: what the user wants, to read
  * and correct, and the branches to go back to. */
-export function ConversationBrief({ branch, branches, label, busy, edit, undo, openBranch }: Props) {
+export function ConversationBrief({ branch, branches, label, busy, edit, undo, openBranch, restore }: Props) {
   const [open, setOpen] = useState(true);
   const [list, setList] = useState<BriefList | "feel">("keep");
   const [text, setText] = useState("");
@@ -83,7 +86,14 @@ export function ConversationBrief({ branch, branches, label, busy, edit, undo, o
             onChange={v => openBranch(Number(v))}
             options={branches.map(b => ({ value: String(b.id), label: name(b), icon: <GitBranch size={13} /> }))} />
         )}
-        {branch.undo && <Button size="iconSm" variant="ghost" aria-label="Undo brief change" onClick={undo}><Undo2 size={14} /></Button>}
+        {restore && branch.baseline && <Tooltip bubble content={`Back to ${label(branch.baseline) ?? "the baseline"}'s recipe`}>
+          <Button size="iconSm" variant="ghost" aria-label={`Back to ${label(branch.baseline) ?? "the baseline"}'s recipe`} onClick={restore}>
+            <BranchBack size={14} />
+          </Button>
+        </Tooltip>}
+        {branch.undo && <Tooltip bubble content="Undo brief change">
+          <Button size="iconSm" variant="ghost" aria-label="Undo brief change" onClick={undo}><Undo2 size={14} /></Button>
+        </Tooltip>}
         {size > 0 && <Button size="iconSm" variant="ghost" aria-label="Reset brief" onClick={() => edit(() => ({ keep: [], change: [], avoid: [], concerns: [], verdicts: [] }))}>
           <RotateCcw size={14} />
         </Button>}

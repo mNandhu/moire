@@ -44,6 +44,13 @@ function Sharing({ settings }: { settings: MemorySettings }) {
         <Switch size="md" aria-label="Pause memory" on={settings.paused} disabled={save.isPending}
           onChange={(on) => set({ paused: on })} />
       </div>
+      <div className={cn("flex min-h-9 items-center justify-between gap-4 py-1", settings.paused && "opacity-60")}>
+        <Tooltip content="Your comparisons and trials in Conversation, kept with each thread so later ones can be counted together. Deleting the thread deletes them.">
+          <span className="text-sm text-neutral-100">Keep trial history</span>
+        </Tooltip>
+        <Switch size="md" aria-label="Keep trial history" on={settings.trial_history}
+          disabled={save.isPending || settings.paused} onChange={(on) => set({ trial_history: on })} />
+      </div>
       <div role="group" aria-label="What memory may send" className={cn("grid grid-cols-[1fr_auto_auto] items-center gap-x-6 gap-y-1 py-2", settings.paused && "opacity-60")}>
         <span />
         {SIDES.map(([side, label]) => (

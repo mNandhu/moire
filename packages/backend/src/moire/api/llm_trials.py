@@ -106,6 +106,14 @@ async def record_outcome(body: OutcomeBody) -> dict:
         raise _fail(e) from e
 
 
+@router.delete("/outcomes")
+async def clear_outcome(thread: str, first: str, second: str) -> dict:
+    try:
+        return await trial_store.clear_pair(thread, first, second)
+    except trial_store.Invalid as e:
+        raise _fail(e) from e
+
+
 @router.get("")
 async def list_trials(thread: str | None = None) -> dict:
     try:

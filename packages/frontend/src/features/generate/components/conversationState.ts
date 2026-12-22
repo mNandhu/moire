@@ -6,6 +6,7 @@ import { loadDraft } from "../lib/generateDraft";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { lockable, protectedBy, type Proposal, type Section, type Suggestion } from "./conversationLocks";
 import { readBranches, type Branch } from "../lib/brief";
+import { readCards, type CompareCard } from "../lib/compare";
 import { randomKey, readComparisons, readTrial, validKey, type Comparison, type Trial } from "../lib/trials";
 
 export type Turn = {
@@ -106,6 +107,9 @@ export type Thread = {
   /** The user's comparisons of two outputs (`lib/trials`), each on the
    * branch it was made on. */
   comparisons?: Comparison[];
+  /** Compare cards in the log (`lib/compare`), each after the turn it
+   * was opened at. */
+  compares?: CompareCard[];
 };
 export const NEW_THREAD_NAME = "New conversation";
 /** An id no thread has had: a deleted one's id is never given again (the
@@ -170,9 +174,10 @@ export function readThreads(form: GenerateForm): Thread[] {
         const branch = branches?.some(b => b.id === t.branch) ? t.branch : undefined;
         // A comparison or trial that doesn't read is dropped, never the thread.
         const comparisons = readComparisons(t.comparisons);
+        const compares = readCards(t.compares);
         const turns = withTurnIds(t.turns).map(readTurnTrial);
         return { ...t, turns, locks: t.locks.filter(held), draft: restore(t.draft), branches, branch,
-          key: validKey(t.key) ?? randomKey(), comparisons };
+          key: validKey(t.key) ?? randomKey(), comparisons, compares };
       });
     }
   } catch { /* Storage unavailable. The editor still works in memory. */ }

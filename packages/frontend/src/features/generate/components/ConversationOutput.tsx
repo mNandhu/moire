@@ -1,4 +1,6 @@
 import { SaveExample } from "./ConversationMemory";
+import { Tilde } from "./Tilde";
+import { ComparePick, type CompareOption } from "./ComparePick";
 import { fixText } from "../lib/fixText";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Check, ChevronDown, GitBranch, Pencil, Sparkles, ThumbsDown, ThumbsUp, X } from "lucide-react";
@@ -24,16 +26,6 @@ export type OutputVerdict = {
 
 /** Liked, mixed in the middle, then disliked. */
 const SHOWN: readonly VerdictKind[] = ["works", "mixed", "off"];
-
-/** A tilde for Mixed, drawn like the Lucide icons beside it. */
-function Tilde({ size = 24, className }: { size?: number | string; className?: string }) {
-  return (
-    <svg aria-hidden width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M4 14c1.5-3 3.5-4 5.5-3s3 3 5 3 3.5-1 5.5-4" />
-    </svg>
-  );
-}
 
 const VERDICT_ICON: Record<VerdictKind, ComponentType<{ size?: number | string; className?: string }>> = { works: ThumbsUp, off: ThumbsDown, mixed: Tilde };
 const VERDICT_ICON_TONE: Record<VerdictKind, string> = { works: "text-emerald-300", off: "text-amber-300", mixed: "text-sky-300" };
@@ -131,7 +123,7 @@ export function useOutputUrl(id?: string) {
   }).data;
 }
 
-export function ConversationOutput({ image, number, active, select, vision, fix, take, strip, pick, build, verdict }: {
+export function ConversationOutput({ image, number, active, select, vision, fix, take, strip, pick, build, compare, verdict }: {
   image: StepItem; number: number; active: boolean; select: () => void;
   vision: boolean; fix: (message: string) => void;
   /** Takes the output's settings and seed into the draft, its prompt too when asked. */
@@ -143,6 +135,8 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
   pick?: { picked: boolean; onPick: () => void };
   /** Build the conversation from this output: `baseline`, it already is. */
   build?: { baseline: boolean; run?: () => void };
+  /** Compare this output with another of the thread's. */
+  compare?: { options: CompareOption[]; pick: (other: string) => void };
   verdict?: OutputVerdict;
 }) {
   const [saveExample, setSaveExample] = useState(false);
@@ -181,9 +175,12 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
             { label: "Save visual example", onClick: () => setSaveExample(true) },
           ]} /></div>}
         </div>
-        {build && (build.baseline
-          ? <p className="flex items-center gap-1 text-brand-300"><GitBranch size={12} />Building from this</p>
-          : build.run && <Button size="sm" variant="ghost" className="px-0" onClick={build.run}><GitBranch size={13} />Build from this</Button>)}
+        {(build || compare) && <div className="flex flex-wrap items-center gap-x-4">
+          {build && (build.baseline
+            ? <p className="flex h-8 items-center gap-1 text-brand-300"><GitBranch size={12} />Building from this</p>
+            : build.run && <Button size="sm" variant="ghost" className="px-0" onClick={build.run}><GitBranch size={13} />Build from this</Button>)}
+          {compare && <ComparePick number={number} options={compare.options} pick={compare.pick} />}
+        </div>}
         {saveExample && <SaveExample image={image._id} initialOpen={saveExample} onClose={() => setSaveExample(false)} />}
         {verdict && <VerdictControl key={image._id} number={number} verdict={verdict} />}
         {feedback?.outdated && <p>Outdated check</p>}

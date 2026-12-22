@@ -45,6 +45,13 @@ describe("recording a trial", () => {
     expect(box.t.comparisons).toBeUndefined();
   });
 
+  it("reads a numeric change as text, as a saved trial does", async () => {
+    const { box, update } = holder({ ...newThread(1, DEFAULT_FORM), turns: [{ message: "", reply: "", batch: { id: 7, created: 2, recipe: DEFAULT_FORM } }] });
+    apiJson.mockResolvedValue({ ...trial, diff: [{ field: "cfg", before: 6, after: 7.5 }] });
+    await recordTrial({ thread: box.t, batch: { id: 7, created: 2 }, baseline: "base", branch: 1, proposed: [], update });
+    expect(box.t.turns[0].batch?.trial?.diff).toEqual([{ field: "cfg", before: "6", after: "7.5" }]);
+  });
+
   it("never fails the queue", async () => {
     const { box, update } = holder(newThread(1, DEFAULT_FORM));
     apiJson.mockRejectedValue(new Error("down"));

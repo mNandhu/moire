@@ -138,6 +138,12 @@ export function withComparison(list: Comparison[] | undefined, c: Comparison): C
   return [...rest, c].slice(-MAX_KEPT);
 }
 
+/** `list` without any judgment of `c`'s pair on its branch. */
+export function withoutComparison(list: Comparison[] | undefined, c: Pick<Comparison, "first" | "second" | "branch">): Comparison[] | undefined {
+  const rest = (list ?? []).filter(x => !(x.branch === c.branch && pairOf(x) === pairOf(c)));
+  return rest.length ? rest : undefined;
+}
+
 /** What `POST /llm/trials/outcomes` answered, on the comparison. */
 export function withEvidence(c: Comparison, res: { outcome: { first: { role?: string }; second: { role?: string } }; evidence: Omit<Evidence, "roles">; stored: boolean }, trial?: Trial): Comparison {
   const role = (r?: string): Role => ROLES.includes(r as Role) ? r as Role : "other";

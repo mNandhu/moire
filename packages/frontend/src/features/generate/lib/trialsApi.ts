@@ -1,6 +1,7 @@
 import { api, apiJson } from "@/lib/api";
 import type { Thread } from "../components/conversationState";
-import { outcomeBody, randomKey, trialOf, validKey, withComparison, withEvidence, type BaselineInfo, type Comparison, type Effect, type Evidence, type Preference, type Side, type Trial } from "./trials";
+import type { Observation } from "./compare";
+import { outcomeBody, randomKey, readTrial, trialOf, validKey, withComparison, withEvidence, type BaselineInfo, type Comparison, type Effect, type Evidence, type Preference, type Side, type Trial } from "./trials";
 
 /** Trials and comparisons on the server (`/api/v1/llm/trials`,
  * services/llm/trial_store.py). Every write answers the same whether trial
@@ -23,13 +24,15 @@ export async function recordTrial(o: {
 }): Promise<Trial | undefined> {
   const key = validKey(o.thread.key);
   if (!key) return undefined;
-  let trial: Trial;
+  let trial: Trial | undefined;
   try {
-    trial = await apiJson<Trial>(BASE, "POST", {
+    // Read as a saved one is: a numeric change (CFG, steps) comes as a number.
+    trial = readTrial(await apiJson<unknown>(BASE, "POST", {
       thread: key, baseline: o.baseline, batch: o.batch.id, created: o.batch.created, branch: o.branch,
       proposed: o.proposed, private: !!o.private,
-    });
+    }));
   } catch { return undefined; }
+  if (!trial) return undefined;
   if (o.private) trial = { ...trial, private: true };
   o.update(o.thread.id, t => ({
     turns: t.turns.map(turn => turn.batch?.id === o.batch.id && turn.batch.created === o.batch.created
@@ -48,16 +51,25 @@ type OutcomeAnswer = {
  * then sent with its own event id (a resend keeps it once), and the
  * server's evidence put on it when it answers. Only an explicit judgment
  * comes here: never an apply, a queue, a delete or the model's reading. */
-export async function recordComparison(o: {
+export async function recordComparison(o: JudgmentInput & { update: ThreadUpdate }): Promise<Comparison> {
+  const c = comparisonOf(o);
+  o.update(o.thread.id, t => ({ comparisons: withComparison(t.comparisons, c) }));
+  return sendComparison(o.thread, c, o.update);
+}
+
+type JudgmentInput = {
   thread: Thread; branch: number; first: string; second: string;
   preference?: Preference; aspects?: Record<string, Side>; effect?: Effect; aspect?: string; note?: string;
   /** Pass the event id to send it again (a retry). */
   id?: string;
   private?: boolean;
-  update: ThreadUpdate;
-}): Promise<Comparison> {
+};
+
+/** The judgment as the thread keeps it, not sent yet: its own event id
+ * (`id` again for a retry), and the trial it is about. */
+export function comparisonOf(o: JudgmentInput): Comparison {
   const run = trialOf(o.thread.turns.map(t => t.batch), o.first, o.second);
-  const c: Comparison = {
+  return {
     id: o.id ?? randomKey(), branch: o.branch, first: o.first, second: o.second, at: Date.now(),
     ...(o.preference ? { preference: o.preference } : {}),
     ...(o.preference === "split" && o.aspects ? { aspects: o.aspects } : {}),
@@ -66,14 +78,30 @@ export async function recordComparison(o: {
     ...(run ? { batch: run.id, created: run.created } : {}),
     ...(o.private || run?.trial?.private ? { private: true } : {}),
   };
-  o.update(o.thread.id, t => ({ comparisons: withComparison(t.comparisons, c) }));
-  const key = validKey(o.thread.key);
+}
+
+/** Send comparison `c` (already on the thread) and put the server's
+ * evidence on it when it answers, if it is still the one kept. Throws when
+ * the send fails: the thread keeps it, unsent, to try again with its id. */
+export async function sendComparison(thread: Thread, c: Comparison, update: ThreadUpdate): Promise<Comparison> {
+  const run = c.batch != null ? thread.turns.map(t => t.batch).find(b => b?.id === c.batch && b?.created === c.created) : undefined;
+  const key = validKey(thread.key);
   if (!key) return c;
   const res = await apiJson<OutcomeAnswer>(`${BASE}/outcomes`, "POST", outcomeBody(c, key, run?.trial, run?.outputs));
   const done = withEvidence(c, res, run?.trial);
-  o.update(o.thread.id, t => ({ comparisons: (t.comparisons ?? []).map(x => x.id === c.id ? done : x) }));
+  update(thread.id, t => ({ comparisons: t.comparisons?.map(x => x.id === c.id ? done : x) }));
   return done;
 }
+
+/** A thread's kept trials, their outcomes, and the observations derived
+ * from them now (`GET /llm/trials?thread=`): empty with trial history off. */
+export const fetchThreadTrials = (key: string) =>
+  api<{ trials: { id: string; batch: number; batch_created: number | null }[]; observations: Observation[] }>(`${BASE}?thread=${encodeURIComponent(key)}`);
+
+/** Takes back what the server kept of a thread's judgment of two images
+ * (either order), once the user cleared it: it stops counting anywhere. */
+export const clearComparisonKept = (key: string, first: string, second: string) =>
+  apiJson(`${BASE}/outcomes?${new URLSearchParams({ thread: key, first, second })}`, "DELETE");
 
 /** What a baseline image ran with, for restoring it (`trials.restoreBaseline`). */
 export const fetchBaseline = (imageId: string) => api<BaselineInfo>(`${BASE}/baseline/${encodeURIComponent(imageId)}`);

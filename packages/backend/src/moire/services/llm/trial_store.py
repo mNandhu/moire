@@ -599,6 +599,25 @@ async def delete_thread(key: str) -> dict[str, int]:
     return {"trials": tr.rowcount or 0, "outcomes": o.rowcount or 0}
 
 
+async def clear_pair(key: str, a: str, b: str) -> dict[str, int]:
+    """The outcomes kept for a thread's comparison of images ``a`` and
+    ``b`` (either order): the user cleared their judgment, so it no longer
+    counts anywhere. Its trial stays."""
+    key = thread_key(key)
+    if not a or not b or a == b:
+        raise Invalid("a comparison is of two images")
+    one = sa.func.json_extract(_O.c.first, "$.image")
+    two = sa.func.json_extract(_O.c.second, "$.image")
+    async with async_tx() as conn:
+        o = await conn.execute(
+            sa.delete(_O).where(
+                _O.c.thread_key == key,
+                sa.or_(sa.and_(one == a, two == b), sa.and_(one == b, two == a)),
+            )
+        )
+    return {"outcomes": o.rowcount or 0}
+
+
 async def clear() -> dict[str, int]:
     """Every kept trial and outcome."""
     async with async_tx() as conn:
