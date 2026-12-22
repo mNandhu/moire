@@ -205,33 +205,33 @@ def _applied(start: list[str], changes: list[dict]) -> set[str]:
 
 
 def _refined(rec: dict, v: dict) -> dict:
-    """A refinement of an open suggestion: what was asked landed, the rest of
-    the suggestion is still there, what was turned off stays off. Notes on
+    """A message over an open suggestion (``refine_cases.py``). Notes on
     ``rec["refine"]`` the share ``kept``, and what was ``lost`` and ``extra``."""
     spec = rec["refine"]
     if rec["kind"] == "write":
         now = {x for t in v.get("terms") or [] for x in t["tag"].split(", ")}
     else:
         now = _applied(spec["start"], _changes(v))
-    gone, may_go = set(spec.get("gone") or []), set(spec.get("may_go") or [])
+    if spec["want"] == "answer":
+        still = now == (set() if rec["kind"] == "write" else set(spec["start"]))
+        return {"ok": still, "proposes nothing": still}
+    gone, may_go = set(spec["gone"]), set(spec["may_go"])
     asked = {x for group in spec["asked"] for x in group}
-    must = set(spec["open"]) - gone - may_go
+    landed = all(now & set(group) for group in spec["asked"]) and not now & gone
+    new = spec["want"] == "new"
+    must = set(spec["start"] if new else spec["open"]) - gone - may_go
     lost = sorted(must - now)
-    spec["kept"] = round(1 - len(lost) / len(must), 2)
+    spec["kept"] = round(1 - len(lost) / len(must), 2) if must else 1
     spec["lost"] = lost
     spec["extra"] = sorted(now - set(spec["open"]) - asked - set(spec["start"]))
-    c = {
-        "asked": all(now & set(group) for group in spec["asked"]) and not now & gone,
-        "changed": now != set(spec["open"]),
-        "all kept": not lost,
-        "nearly all kept": spec["kept"] >= 0.9,
-    }
-    if spec.get("out"):
+    c = {"asked": landed, "all kept": not lost}
+    if new:
+        # A whole new prompt may share a few plain tags with the old one.
+        left = now & set(spec["added"]) - asked
+        c["old suggestion gone"] = len(left) <= (0 if spec["start"] else 3)
+    elif spec["out"]:
         c["left out stays out"] = not now & set(spec["out"])
-    if rec["kind"] == "edit":
-        raw = _applied(spec["start"], _raw_edit(rec).get("changes") or [])
-        c["raw all kept"] = must <= raw
-    return c
+    return {"ok": all(c.values()), **c}
 
 
 def grade(name: str, rec: dict) -> dict:
