@@ -5,8 +5,9 @@ import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { FACET_OPTIONS } from "@/features/llm/lib/memory";
 import { useExampleSave, useForgetMemory, useMemory, type MemoryFacet } from "@/features/llm/lib/memoryApi";
 
-export function SavedMemory({ id, undone }: { id: string; undone: () => void }) {
+export function SavedMemory({ id, created, undone }: { id: string; created: boolean; undone: () => void }) {
   const forget = useForgetMemory();
+  if (!created) return <p role="status" className="text-xs text-muted">Already in Memory.</p>;
   return <p role="status" className="text-xs text-muted">
     Saved to Memory. This stays after deleting the thread.
     <Button type="button" variant="ghost" size="sm" pending={forget.isPending}
@@ -39,16 +40,16 @@ export function SaveExample({ image, initialOpen = false, onClose }: {
   const [open, setOpen] = useState(initialOpen);
   const [facet, setFacet] = useState<MemoryFacet>("");
   const [text, setText] = useState("");
-  const [saved, setSaved] = useState<string>();
+  const [saved, setSaved] = useState<{ id: string; created: boolean }>();
   const save = useExampleSave();
-  if (saved) return <SavedMemory id={saved} undone={() => setSaved(undefined)} />;
+  if (saved) return <SavedMemory id={saved.id} created={saved.created} undone={() => setSaved(undefined)} />;
   if (!open) return <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(true)}>Save visual example</Button>;
   return <div className="space-y-1">
     <Picker aria-label="Example facet" options={FACET_OPTIONS} value={facet} onChange={value => setFacet(value as MemoryFacet)} />
     <input aria-label="What worked?" placeholder="What worked? (optional)" maxLength={500}
       value={text} onChange={e => setText(e.target.value)} className="w-full rounded border border-line bg-raised p-1" />
     <Button type="button" size="sm" pending={save.isPending}
-      onClick={() => save.mutate({ image_id: image, text, facet }, { onSuccess: item => setSaved(item.id) })}>
+      onClick={() => save.mutate({ image_id: image, text, facet }, { onSuccess: setSaved })}>
       Save example
     </Button>
     <Button type="button" size="sm" variant="ghost" onClick={() => { setOpen(false); onClose?.(); }}>Cancel</Button>

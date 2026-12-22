@@ -10,7 +10,7 @@ import { writtenProposal, type Proposal } from "../components/conversationLocks"
 import { conversationContext, finishTurn, NEW_THREAD_NAME, reviseTurn, threadName, toProposals, turnAt, type Thread, type Turn } from "../components/conversationState";
 import { reopening, withoutReopens } from "../components/conversationTurns";
 import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
-import { baselinePrompt, comparisonsPayload, runOf } from "../lib/trials";
+import { baselinePrompt, comparisonsPayload, privateOutput, runOf } from "../lib/trials";
 import type { ThreadPatch } from "./useThreads";
 import type { Shot } from "./useConversationRuns";
 
@@ -19,6 +19,9 @@ type About = { shot: Shot; feedback?: Feedback };
 
 export type AskOptions = {
   message: string;
+  /** The app's own message says a private judgment: sent as usual, then
+   * kept as a private turn, so later requests leave it out. */
+  privateJudgment?: boolean;
   private?: boolean;
   ignoreMemories?: string[];
   /** Explicit attachment saved with an interrupted or retried turn. */
@@ -114,6 +117,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
     // it goes there, wherever the user is by then.
     const branch = activeBranch(thread);
     const liveRun = (id: string) => shots.find(s => s.image._id === id)?.run;
+    const isPrivate = (image: string) => privateOutput(thread.turns, image, liveRun);
     const control = new AbortController();
     abort.current = control;
     const deadline = window.setTimeout(() => control.abort("late"), TURN_DEADLINE);
@@ -134,14 +138,17 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       const image = !o.private && about ? about.shot.image._id : attached;
       const base = replaces != null ? upTo(thread.turns, replaces) : settled(thread);
       const previous = base[base.length - 1];
+      // The app's own comment on a private output's verdict says that verdict.
+      const history = base.filter(t => !(t.auto && t.about && isPrivate(t.about)));
       const common = {
         text: message, characters: form.characters, checkpoint: form.checkpoint, workflow: form.workflow,
         variants, reference_id: model?.vision ? image : undefined, chat: true,
         private: o.private, ignore_memories: o.ignoreMemories,
-        conversation: conversationContext({ ...thread, turns: [...base, ...edits] }, form, o.private ? undefined : fb,
+        conversation: conversationContext({ ...thread, turns: [...history, ...edits] }, form, o.private ? undefined : fb,
           o.private ? undefined : (about?.shot ?? viewed.shot)?.run.recipe.prompt),
         brief: briefPayload(branch.brief, branch.baseline, image => imageLabel(thread, image), {
-          ...comparisonsPayload(thread.comparisons, branch.id, image => imageLabel(thread, image)),
+          ...comparisonsPayload(thread.comparisons, branch.id, image => imageLabel(thread, image), isPrivate),
+          isPrivate,
           baselinePrompt: baselinePrompt(thread.turns, branch.baseline, liveRun),
         }),
         // The app's own message says nothing of what the user wants.
@@ -160,7 +167,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           ...common, ...editContext(form.prompt, board),
           negative_tags: promptTerms(fullNegative(form)).filter(t => t.kind === "tag").map(t => t.name),
           open_suggestion: replaces == null && !!thread.pending &&
-            !previous?.private && !previous?.reference && !previous?.usedMemories?.length,
+            previous === history[history.length - 1] && !previous?.private && !previous?.reference && !previous?.usedMemories?.length,
         });
         usedMemories = result.used_memories;
         noted = result.variants.find(v => v.brief)?.brief;
@@ -204,7 +211,8 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           turns: [...before, ...logged, {
             id: turnId, message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
             ...(reopens ? { reopens } : {}),
-            usedMemories, ignoredMemories: o.ignoreMemories, private: o.private, reference: attached,
+            usedMemories, ignoredMemories: o.ignoreMemories,
+            private: o.private || o.privateJudgment || undefined, reference: attached,
             diagnostics: proposes ? undefined : said.diagnostics,
             reply: proposes ? "" : said.reply || "I have nothing to change for that.",
             ...(!proposes && said.images.length ? { images: said.images } : {}),

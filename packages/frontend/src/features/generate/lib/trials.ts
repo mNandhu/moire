@@ -78,6 +78,8 @@ export type Comparison = {
   /** The server may still hold a judgment of this pair, this one or one it
    * replaced: clearing it, or replacing it with one not kept, deletes that. */
   held?: boolean;
+  /** Those earlier judgments' event ids: a clear names what it takes back. */
+  heldIds?: string[];
   evidence?: Evidence;
   checkpoint?: string; workflow?: string;
   /** Whether the server kept it (trial history on). */
@@ -296,6 +298,7 @@ function readComparison(x: unknown): Comparison | null {
     ...(typeof r.batch === "number" ? { batch: r.batch } : {}),
     ...(typeof r.created === "number" ? { created: r.created } : {}),
     ...(r.private === true ? { private: true } : {}), ...(r.held === true ? { held: true } : {}),
+    ...(Array.isArray(r.heldIds) ? { heldIds: r.heldIds.filter((id): id is string => !!validKey(id)) } : {}),
     ...(evidence ? { evidence } : {}),
     ...(str(r.checkpoint, 200) ? { checkpoint: str(r.checkpoint, 200) } : {}),
     ...(str(r.workflow, 200) ? { workflow: str(r.workflow, 200) } : {}),
@@ -360,10 +363,10 @@ export type ComparisonPayload = {
  * by their number ("#4"), never their id; those without a number left
  * out. `images` maps each label used to its id, for the server to recheck
  * visibility before anything leaves; it never reaches the model. */
-export function comparisonsPayload(list: Comparison[] | undefined, branch: number, label: (image: string) => string | undefined) {
+export function comparisonsPayload(list: Comparison[] | undefined, branch: number, label: (image: string) => string | undefined, isPrivate = (_image: string) => false) {
   const images: Record<string, string> = {};
   const comparisons: ComparisonPayload[] = [];
-  for (const c of (list ?? []).filter(x => x.branch === branch).slice(-MAX_SENT)) {
+  for (const c of (list ?? []).filter(x => x.branch === branch && !x.private && !isPrivate(x.first) && !isPrivate(x.second)).slice(-MAX_SENT)) {
     const a = label(c.first), b = label(c.second);
     if (!a || !b) continue;
     images[a] = c.first;

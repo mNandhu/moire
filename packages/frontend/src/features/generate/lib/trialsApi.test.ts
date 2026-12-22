@@ -6,7 +6,7 @@ import type { Trial } from "./trials";
 const apiJson = vi.fn();
 const api = vi.fn();
 vi.mock("@/lib/api", () => ({ api: (...a: unknown[]) => api(...a), apiJson: (...a: unknown[]) => apiJson(...a) }));
-const { clearComparisonKept, dropClear, fetchBaseline, forgetTrials, pendingClears, recordComparison, recordTrial } = await import("./trialsApi");
+const { clearComparisonKept, fetchBaseline, forgetTrials, pendingClears, recordComparison, recordTrial } = await import("./trialsApi");
 
 const trial: Trial = {
   batch: 7, baseline_image: "base", stored: false, diff: [{ field: "prompt", before: "soft", after: "rim" }],
@@ -109,18 +109,15 @@ describe("recording a comparison", () => {
 });
 
 describe("taking back a judgment", () => {
-  const c = { thread: "thread-key-aaaa", first: "x", second: "y", branch: 0 };
+  const c = { thread: "thread-key-aaaa", first: "x", second: "y", branch: 0, ids: ["event-0001"] };
 
-  it("names the branch, and one that fails waits until done or outdone", async () => {
+  it("keeps exact event IDs with each failed clear", async () => {
     apiJson.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({});
     expect(await clearComparisonKept(c)).toBe(false);
-    expect(apiJson.mock.calls[0]).toEqual(["/api/v1/llm/trials/outcomes?thread=thread-key-aaaa&first=x&second=y&branch=0", "DELETE"]);
+    expect(apiJson.mock.calls[0]).toEqual(["/api/v1/llm/trials/outcomes?thread=thread-key-aaaa&first=x&second=y&branch=0", "DELETE", ["event-0001"]]);
     expect(pendingClears()).toEqual([c]);
-    // Another branch's is another's.
-    dropClear({ ...c, branch: 1 });
+    expect(await clearComparisonKept({ ...c, ids: ["event-0002"] })).toBe(true);
     expect(pendingClears()).toEqual([c]);
-    dropClear({ ...c, first: "y", second: "x" });
-    expect(pendingClears()).toEqual([]);
     expect(await clearComparisonKept(c)).toBe(true);
     expect(pendingClears()).toEqual([]);
   });

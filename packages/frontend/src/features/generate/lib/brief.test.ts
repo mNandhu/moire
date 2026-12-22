@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeBranch, addItem, briefPayload, buildFrom, editBrief, emptyBrief, foldUpdate, MAX_ITEMS, prunedBriefs,
+  activeBranch, addItem, briefPayload, buildFrom, clearVerdict, editBrief, emptyBrief, foldUpdate, MAX_ITEMS, prunedBriefs,
   MAX_VERDICTS, readBranches, removeItem, setFeel, setVerdict, switchBranch, undoBrief, verdictMessage, verdictOn, type Brief,
 } from "./brief";
 import { DEFAULT_FORM } from "./generateForm";
@@ -119,6 +119,23 @@ describe("undo", () => {
     expect(prunedBriefs(kept)).toBe(kept);
   });
 
+  it("restores the last surviving chat feel and verdict after reload and a middle turn is removed", () => {
+    let brief = emptyBrief();
+    for (const [i, verdict] of (["works", "mixed", "off"] as const).entries()) {
+      brief = foldUpdate(brief, { feel: { text: verdict }, verdict: { verdict } }, i + 1, () => "image");
+    }
+    const saved = readBranches(JSON.parse(JSON.stringify(thread([1, 2, 3], brief).branches)), f => f)![0].brief;
+    const middle = activeBranch(prunedBriefs(thread([1, 3], saved))).brief;
+    expect(middle.feel?.text).toBe("off");
+    const restored = activeBranch(prunedBriefs(thread([1], middle))).brief;
+    expect(restored.feel?.text).toBe("works");
+    expect(verdictOn(restored, "image")?.verdict).toBe("works");
+    const user = clearVerdict(setFeel(middle, "my direction"), "image");
+    const left = activeBranch(prunedBriefs(thread([1], user))).brief;
+    expect(left.feel?.text).toBe("my direction");
+    expect(left.verdicts).toEqual([]);
+  });
+
   it("undoes the user's last edit, once", () => {
     const t = { turns: [], branches: [{ id: 0, created: 0, brief: addItem(emptyBrief(), "keep", "grain") }] };
     const reset = { ...t, ...editBrief(t, () => emptyBrief()) };
@@ -167,7 +184,7 @@ describe("branches", () => {
 });
 
 describe("as a request sends it", () => {
-  it("names images by their number, never their id, and sends nothing for an empty brief", () => {
+  it("includes image IDs for the visibility recheck and sends nothing for an empty brief", () => {
     expect(briefPayload(emptyBrief(), undefined, none)).toBeUndefined();
     let b = setVerdict(emptyBrief(), "lib:out/4.png", "off");
     b = setVerdict(b, "lib:gone.png", "works", "light");
@@ -175,7 +192,7 @@ describe("as a request sends it", () => {
     const label = (id: string) => id === "lib:out/4.png" ? "#4" : id === "lib:out/2.png" ? "#2" : undefined;
     expect(briefPayload(b, "lib:out/2.png", label)).toEqual({
       keep: [{ text: "grain", why: "old photo feel" }], change: [], avoid: [], concerns: [],
-      verdicts: [{ image: "#4", verdict: "off" }, { image: "an earlier image", verdict: "works", facet: "light" }],
+      verdicts: [{ image: "#4", image_id: "lib:out/4.png", verdict: "off" }, { image: "an earlier image", image_id: "lib:gone.png", verdict: "works", facet: "light" }],
       baseline: "#2",
     });
   });
@@ -193,4 +210,17 @@ describe("as a request sends it", () => {
     });
     expect(briefPayload(b, undefined, label)?.keep[1]).not.toHaveProperty("said");
   });
+});
+
+it("omits private verdicts and verdicts on privately made images, and nothing else they came with", () => {
+  let b = foldUpdate(emptyBrief(), { verdict: { verdict: "off", why: "private chat reason" } }, 1, () => "one");
+  b = foldUpdate(b, { verdict: { verdict: "works" }, keep: [{ text: "the umbrella" }] }, 2, () => "two");
+  b = setVerdict(b, "three", "off", "light", "private click", undefined, true);
+  b = setVerdict(b, "four", "mixed");
+  const saved = readBranches([{ id: 0, brief: b }], f => f)![0].brief;
+  const payload = briefPayload(saved, undefined, none, {
+    isPrivate: image => image === "one" || image === "two",
+  });
+  expect(payload?.verdicts).toEqual([{ image: "an earlier image", image_id: "four", verdict: "mixed" }]);
+  expect(payload?.keep).toEqual([{ text: "the umbrella" }]);
 });

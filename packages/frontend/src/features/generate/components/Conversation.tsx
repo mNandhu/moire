@@ -79,7 +79,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const privateTurn = !!thread.draftMemory?.private;
   const setPrivateTurn = (value: boolean) => update(t => ({ draftMemory: { ...t.draftMemory, private: value } }));
   const setIgnoreMemories = (ids: string[]) => update(t => ({ draftMemory: { ...t.draftMemory, ignoreMemories: ids } }));
-  const [savedMemory, setSavedMemory] = useState<{ id: string; thread: number }>();
+  const [savedMemory, setSavedMemory] = useState<{ id: string; thread: number; created: boolean }>();
   const saveMemory = useChatMemorySave();
   const [attach, setAttach] = useState<{ id: string; checked: boolean }>();
   const assistant = useContext(AssistantContext);
@@ -235,7 +235,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const verdictFor = (shot: Shot) => ({
     current: verdictOn(branch.brief, shot.image._id),
     set: (v: Parameters<typeof setVerdict>[2], facet?: string, note?: string) => {
-      changeBrief(b => setVerdict(b, shot.image._id, v, facet, note, shot.run.id));
+      changeBrief(b => setVerdict(b, shot.image._id, v, facet, note, shot.run.id, privateTurn));
       setJudged(j => ({ run: shot.run.id, n: (j?.n ?? 0) + 1 }));
     },
     clear: () => changeBrief(b => clearVerdict(b, shot.image._id)),
@@ -401,7 +401,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       const id = thread.id;
       saveMemory.mutate({ message, thread: String(id), private: privateTurn }, {
         onSuccess: item => {
-          setSavedMemory({ id: item.id, thread: id });
+          setSavedMemory({ id: item.id, thread: id, created: item.created });
           updateThread(id, { text: "" });
         },
         onError: error => setError(error.message),
@@ -675,7 +675,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             {storage === "full" ? "Browser storage is full." : "Browser storage unavailable."} Changes are only in memory.
           </p>}
           {error && <p className="max-h-20 overflow-auto text-red-300" role="alert">{error}</p>}
-          {savedMemory?.thread === thread.id && <SavedMemory id={savedMemory.id} undone={() => setSavedMemory(undefined)} />}
+          {savedMemory?.thread === thread.id && <SavedMemory id={savedMemory.id} created={savedMemory.created} undone={() => setSavedMemory(undefined)} />}
           {ignoreMemories.length > 0 && <p role="status" className="text-xs text-muted">
             Skipping {ignoreMemories.length} {ignoreMemories.length === 1 ? "memory" : "memories"} on the next turn.
             <Button type="button" size="sm" variant="ghost" onClick={() => setIgnoreMemories([])}>Clear exclusions</Button>

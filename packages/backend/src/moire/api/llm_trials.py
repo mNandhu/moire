@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel, Field
 
 from ..database.db import async_conn
@@ -121,10 +121,14 @@ async def record_outcome(body: OutcomeBody) -> dict:
 
 @router.delete("/outcomes")
 async def clear_outcome(
-    thread: str, first: str, second: str, branch: int | None = None
+    thread: str,
+    first: str,
+    second: str,
+    ids: list[str] = Body(),
+    branch: int | None = None,
 ) -> dict:
     try:
-        return await trial_store.clear_pair(thread, first, second, branch)
+        return await trial_store.clear_pair(thread, first, second, ids, branch)
     except trial_store.Invalid as e:
         raise _fail(e) from e
 

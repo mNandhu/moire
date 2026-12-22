@@ -24,8 +24,9 @@ export const FACETS = ["light", "framing", "texture", "colour", "proportions", "
  * user's words it quotes). */
 type Source = { source: "user" } | { source: "chat"; turn: number; said?: string };
 export type BriefItem = { id: number; text: string; why?: string } & Source;
-/** `run`, the batch (id) that made the image. */
-export type Verdict = { id: number; image: string; verdict: VerdictKind; facet?: string; note?: string; run?: number } & Source;
+/** `run`, the batch (id) that made the image. `private`, given on a private
+ * turn: never sent. */
+export type Verdict = { id: number; image: string; verdict: VerdictKind; facet?: string; note?: string; run?: number; private?: boolean } & Source;
 export type Brief = {
   feel?: BriefItem;
   keep: BriefItem[]; change: BriefItem[]; avoid: BriefItem[]; concerns: BriefItem[];
@@ -35,6 +36,10 @@ export type Brief = {
   /** Entries a turn's message took back or reversed, with the turn: they
    * come back when that turn goes (taken back, asked again). */
   superseded?: Superseded[];
+  /** The model's feels and verdicts a later turn replaced, oldest first:
+   * the last one still standing comes back when that turn goes. */
+  previousFeel?: BriefItem[];
+  previousVerdicts?: Verdict[];
 };
 type Superseded = { turn: number; list: BriefList; item: BriefItem };
 export type Branch = {
@@ -127,23 +132,24 @@ export function removeItem(b: Brief, list: BriefList, id: number): Brief {
 
 export function setFeel(b: Brief, text: string): Brief {
   const t = clip(text, 300);
-  if (!t) return { ...b, feel: undefined, removed: b.feel ? [...new Set([...(b.removed ?? []), norm(b.feel.text)])] : b.removed };
-  return { ...b, feel: { id: b.feel?.id ?? nextId(b), text: t, source: "user" } };
+  if (!t) return { ...b, feel: undefined, previousFeel: undefined, removed: b.feel ? [...new Set([...(b.removed ?? []), norm(b.feel.text)])] : b.removed };
+  return { ...b, previousFeel: undefined, feel: { id: b.feel?.id ?? nextId(b), text: t, source: "user" } };
 }
 
 /** The user's verdict on `image`, made by batch `run`: it replaces any
  * earlier one on it. */
-export function setVerdict(b: Brief, image: string, verdict: VerdictKind, facet?: string, note?: string, run?: number): Brief {
+export function setVerdict(b: Brief, image: string, verdict: VerdictKind, facet?: string, note?: string, run?: number, privateTurn?: boolean): Brief {
   const v: Verdict = {
     id: nextId(b), image, verdict, source: "user",
+    ...(privateTurn ? { private: true } : {}),
     ...(facet ? { facet: clip(facet, 40) } : {}), ...(note?.trim() ? { note: clip(note, 300) } : {}),
     ...(run != null ? { run } : {}),
   };
-  return { ...b, verdicts: cappedVerdicts([...b.verdicts.filter(x => x.image !== image), v]) };
+  return { ...b, previousVerdicts: b.previousVerdicts?.filter(v => v.image !== image), verdicts: cappedVerdicts([...b.verdicts.filter(x => x.image !== image), v]) };
 }
 
 export function clearVerdict(b: Brief, image: string): Brief {
-  return { ...b, verdicts: b.verdicts.filter(v => v.image !== image) };
+  return { ...b, previousVerdicts: b.previousVerdicts?.filter(v => v.image !== image), verdicts: b.verdicts.filter(v => v.image !== image) };
 }
 
 /** What the model is asked once the user has judged a batch: their verdicts
@@ -244,17 +250,26 @@ export function foldUpdate(b: Brief, update: BriefUpdate | undefined, turn: numb
   }
   const feel = update.feel;
   if (feel?.text && out.feel?.source !== "user" && !removed.has(norm(feel.text))) {
-    out = { ...out, feel: { id: out.feel?.id ?? nextId(out), text: clip(feel.text, 300), ...from(feel) } };
+    out = {
+      ...out,
+      previousFeel: out.feel ? [...(out.previousFeel ?? []), out.feel].slice(-40) : out.previousFeel,
+      feel: { id: out.feel?.id ?? nextId(out), text: clip(feel.text, 300), ...from(feel) },
+    };
   }
   const v = update.verdict;
   const target = v && VERDICTS.includes(v.verdict) ? image(v.image) : undefined;
-  if (v && target && verdictOn(out, target)?.source !== "user") {
+  const previous = target ? verdictOn(out, target) : undefined;
+  if (v && target && previous?.source !== "user") {
     const verdict: Verdict = {
       id: nextId(out), image: target, verdict: v.verdict, ...from(v),
       ...(v.facet ? { facet: clip(v.facet, 40) } : {}), ...(v.why ? { note: clip(v.why, 300) } : {}),
       ...(run?.(target) != null ? { run: run(target) } : {}),
     };
-    out = { ...out, verdicts: cappedVerdicts([...out.verdicts.filter(x => x.image !== target), verdict]) };
+    out = {
+      ...out,
+      previousVerdicts: previous ? [...(out.previousVerdicts ?? []), previous].slice(-40) : out.previousVerdicts,
+      verdicts: cappedVerdicts([...out.verdicts.filter(x => x.image !== target), verdict]),
+    };
   }
   return out;
 }
@@ -274,10 +289,21 @@ function withoutTurns(b: Brief, live: Set<number>): Brief {
     return withoutTurns(restored, live);
   }
   const lists = BRIEF_LISTS.map(k => b[k].filter(kept));
-  const verdicts = b.verdicts.filter(kept);
-  const feel = b.feel && !kept(b.feel) ? undefined : b.feel;
-  if (feel === b.feel && verdicts.length === b.verdicts.length && lists.every((l, i) => l.length === b[BRIEF_LISTS[i]].length)) return b;
-  return { ...b, feel, verdicts, ...Object.fromEntries(BRIEF_LISTS.map((k, i) => [k, lists[i]])) };
+  const previousFeel = b.previousFeel?.filter(kept);
+  const previousVerdicts = b.previousVerdicts?.filter(kept);
+  const restored = new Set<Verdict>();
+  const verdicts = b.verdicts.flatMap(v => {
+    if (kept(v)) return [v];
+    const prior = [...(previousVerdicts ?? [])].reverse().find(p => p.image === v.image);
+    if (!prior) return [];
+    restored.add(prior);
+    return [prior];
+  });
+  const feel = b.feel && !kept(b.feel) ? previousFeel?.pop() : b.feel;
+  if (feel === b.feel && !restored.size && verdicts.length === b.verdicts.length
+    && previousFeel?.length === b.previousFeel?.length && previousVerdicts?.length === b.previousVerdicts?.length
+    && lists.every((l, i) => l.length === b[BRIEF_LISTS[i]].length)) return b;
+  return { ...b, feel, verdicts, previousFeel, previousVerdicts: previousVerdicts?.filter(v => !restored.has(v)), ...Object.fromEntries(BRIEF_LISTS.map((k, i) => [k, lists[i]])) };
 }
 
 // Branches.
@@ -380,6 +406,7 @@ function readVerdict(x: unknown): Verdict | null {
     id: r.id, image, verdict: r.verdict as VerdictKind, ...s,
     ...(str(r.facet, 40) ? { facet: str(r.facet, 40) } : {}), ...(str(r.note, 300) ? { note: str(r.note, 300) } : {}),
     ...(typeof r.run === "number" ? { run: r.run } : {}),
+    ...(r.private === true ? { private: true } : {}),
   };
 }
 function readBrief(x: unknown): Brief {
@@ -392,6 +419,8 @@ function readBrief(x: unknown): Brief {
     keep: list(r.keep), change: list(r.change), avoid: list(r.avoid), concerns: list(r.concerns),
     verdicts: Array.isArray(r.verdicts) ? cappedVerdicts(r.verdicts.map(readVerdict).filter((v): v is Verdict => !!v)) : [],
     ...(Array.isArray(r.removed) ? { removed: r.removed.filter((s): s is string => typeof s === "string").slice(-40) } : {}),
+    ...(Array.isArray(r.previousFeel) ? { previousFeel: r.previousFeel.map(readItem).filter((i): i is BriefItem => !!i).slice(-40) } : {}),
+    ...(Array.isArray(r.previousVerdicts) ? { previousVerdicts: r.previousVerdicts.map(readVerdict).filter((v): v is Verdict => !!v).slice(-40) } : {}),
     ...(Array.isArray(r.superseded) ? { superseded: r.superseded.map(readSuperseded).filter((s): s is Superseded => !!s).slice(-40) } : {}),
   };
 }
@@ -431,7 +460,7 @@ const saidOf = (x: Source) => x.source === "chat" && x.said ? { said: x.said.sli
 export type BriefPayload = {
   feel?: string;
   keep: PayloadItem[]; change: PayloadItem[]; avoid: PayloadItem[]; concerns: PayloadItem[];
-  verdicts: { image: string; verdict: VerdictKind; facet?: string; note?: string; said?: string }[];
+  verdicts: { image: string; image_id: string; verdict: VerdictKind; facet?: string; note?: string; said?: string }[];
   baseline?: string;
   /** The prompt the baseline actually ran with, for going back to it. */
   baseline_prompt?: string;
@@ -444,16 +473,23 @@ export type BriefPayload = {
 
 /** What a request adds to the brief beside it: the branch's comparisons
  * (`trials.comparisonsPayload`) and the baseline's own prompt. */
-export type BriefExtras = { comparisons?: ComparisonPayload[]; images?: Record<string, string>; baselinePrompt?: string };
+export type BriefExtras = {
+  comparisons?: ComparisonPayload[]; images?: Record<string, string>; baselinePrompt?: string;
+  /** Whether an image was made with anything a private turn wrote: no
+   * verdict on it is sent. */
+  isPrivate?: (image: string) => boolean;
+};
 
 /** The brief as a request sends it, within the server's limits, images
- * by their number in the conversation (`label`, "#4"), never their id;
+ * by their number in the conversation (`label`, "#4"), with verdict ids
+ * for the server's visibility recheck;
  * `extras`, the branch's comparisons and the baseline's prompt, sent even
  * when the brief is empty (they outlast a history cut the same way).
  * Undefined when there is nothing to send. */
 export function briefPayload(b: Brief, baseline: string | undefined, label: (image: string) => string | undefined, extras: BriefExtras = {}): BriefPayload | undefined {
   const compared = extras.comparisons?.length ? extras.comparisons : undefined;
-  if (!briefSize(b) && !baseline && !compared) return undefined;
+  const verdicts = b.verdicts.filter(v => !v.private && !extras.isPrivate?.(v.image));
+  if (briefSize({ ...b, verdicts }) === 0 && !baseline && !compared) return undefined;
   const items = (l: BriefItem[]) => l.slice(-MAX_ITEMS).map(i => ({
     text: i.text.slice(0, 200), ...(i.why ? { why: i.why.slice(0, 200) } : saidOf(i)),
   }));
@@ -465,8 +501,8 @@ export function briefPayload(b: Brief, baseline: string | undefined, label: (ima
   return {
     ...(b.feel ? { feel: b.feel.text.slice(0, 300) } : {}),
     keep: items(b.keep), change: items(b.change), avoid: items(b.avoid), concerns: items(b.concerns),
-    verdicts: b.verdicts.slice(-MAX_VERDICTS).map(v => ({
-      image: label(v.image) ?? "an earlier image", verdict: v.verdict,
+    verdicts: verdicts.slice(-MAX_VERDICTS).map(v => ({
+      image: label(v.image) ?? "an earlier image", image_id: v.image, verdict: v.verdict,
       ...(v.facet ? { facet: v.facet } : {}), ...(v.note ? { note: v.note } : saidOf(v)),
     })),
     ...(base ? { baseline: base } : {}),

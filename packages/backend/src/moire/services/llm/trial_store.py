@@ -616,9 +616,9 @@ async def delete_thread(key: str) -> dict[str, int]:
 
 
 async def clear_pair(
-    key: str, a: str, b: str, branch: int | None = None
+    key: str, a: str, b: str, ids: list[str], branch: int | None = None
 ) -> dict[str, int]:
-    """The outcomes kept for a thread's comparison of images ``a`` and
+    """The named outcomes kept for a thread's comparison of images ``a`` and
     ``b`` (either order) on ``branch`` (None: on any): the user cleared
     their judgment, so it no longer counts anywhere. One kept without its
     branch goes too: it could never be cleared otherwise. Its trial stays."""
@@ -631,6 +631,7 @@ async def clear_pair(
         o = await conn.execute(
             sa.delete(_O).where(
                 _O.c.thread_key == key,
+                _O.c._id.in_(ids),
                 sa.or_(sa.and_(one == a, two == b), sa.and_(one == b, two == a)),
                 *(
                     []
@@ -660,16 +661,32 @@ async def checked(brief: Any) -> Any:
     label map goes no further than here. A deleted image keeps its
     evidence. The brief itself when there is nothing to check."""
     if brief is None or not (
-        brief.comparisons or brief.images or brief.baseline_prompt
+        brief.verdicts or brief.comparisons or brief.images or brief.baseline_prompt
     ):
         return brief
     labels = {k: v for k, v in brief.images.items() if isinstance(v, str)}
-    hidden: set[str] = set()
-    if labels:
+    ids = set(labels.values()) | {v.image_id for v in brief.verdicts if v.image_id}
+    hidden_ids: set[str] = set()
+    if ids:
         async with async_conn() as conn:
-            for label, image_id in labels.items():
+            for image_id in ids:
                 if await image_state(conn, image_id) == "hidden":
-                    hidden.add(label)
+                    hidden_ids.add(image_id)
+    hidden = {label for label, image_id in labels.items() if image_id in hidden_ids}
+    verdicts = [
+        v.model_copy(
+            update={
+                "image_id": None,
+                **{
+                    field: value if sensitivity_filter.text_allowed(value) else None
+                    for field in ("facet", "note", "said")
+                    if (value := getattr(v, field))
+                },
+            }
+        )
+        for v in brief.verdicts
+        if (v.image_id or labels.get(v.image)) not in hidden_ids
+    ]
     kept = []
     for c in brief.comparisons:
         if c.first in hidden or c.second in hidden:
@@ -695,5 +712,10 @@ async def checked(brief: Any) -> Any:
     ):
         prompt = None
     return brief.model_copy(
-        update={"comparisons": kept, "images": {}, "baseline_prompt": prompt}
+        update={
+            "verdicts": verdicts,
+            "comparisons": kept,
+            "images": {},
+            "baseline_prompt": prompt,
+        }
     )

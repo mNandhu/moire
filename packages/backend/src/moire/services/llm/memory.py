@@ -185,9 +185,14 @@ async def get_settings() -> dict[str, Any]:
 
 async def put_settings(patch: dict[str, Any]) -> dict[str, Any]:
     """Save the settings ``patch`` names; the rest keep their value."""
-    cur = await get_settings()
-    doc = {k: bool(patch[k]) if patch.get(k) is not None else cur[k] for k in DEFAULTS}
-    await app_settings.write(ROW, doc)
+    async with async_tx() as conn:
+        await conn.exec_driver_sql("BEGIN IMMEDIATE")
+        cur = (await conn.execute(app_settings.doc_stmt(ROW))).scalar() or {}
+        doc = {
+            k: bool(patch[k] if patch.get(k) is not None else cur.get(k, default))
+            for k, default in DEFAULTS.items()
+        }
+        await conn.execute(app_settings.upsert_stmt(ROW, doc))
     _bump()
     return doc
 
@@ -313,7 +318,7 @@ async def create(body: dict[str, Any]) -> dict[str, Any]:
                 )
             ).first()
             if existing is not None:
-                return _shape(existing)
+                return {**_shape(existing), "created": False}
         count = (
             await conn.execute(sa.select(sa.func.count()).select_from(_m))
         ).scalar()
@@ -321,7 +326,7 @@ async def create(body: dict[str, Any]) -> dict[str, Any]:
             raise Invalid(f"memory holds at most {MAX_STORED} items: forget some first")
         await conn.execute(sa.insert(_m).values(**row))
     _bump()
-    return await get(row["_id"])
+    return {**await get(row["_id"]), "created": True}
 
 
 async def update(

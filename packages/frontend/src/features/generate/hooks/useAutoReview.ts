@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { useAskCheck, useFeedback, usePendingCheck } from "@/features/llm/lib/llmApi";
+import { privateOutput } from "../lib/trials";
 import { verdictMessage, type Verdict } from "../lib/brief";
 import type { Batch } from "../lib/generate";
 import { reviewableTurn, type Turn } from "../components/conversationState";
@@ -111,7 +112,9 @@ export function useAutoReview({ turns, runs, groups, batches, vision, ready, aut
     const key = reviewKey;
     reviewing.current = key;
     const message = verdictMessage(rated.map(({ shot, v }) => ({ ...v, number: number(shot) })), lastGroup.length, number(review));
-    void ask({ message, auto: true, about: { shot: review, feedback: feedback.data ?? undefined }, reviews: id })
+    const liveRun = (image: string) => lastGroup.find(shot => shot.image._id === image)?.run;
+    const privateJudgment = rated.some(({ shot, v }) => v.private || privateOutput(turns, shot.image._id, liveRun));
+    void ask({ message, auto: true, privateJudgment, about: { shot: review, feedback: feedback.data ?? undefined }, reviews: id })
       .then(ok => {
         // Another turn was on its way: asked again once it is done.
         if (ok === null) reviewing.current = undefined;

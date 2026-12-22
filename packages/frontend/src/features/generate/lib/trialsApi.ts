@@ -99,18 +99,20 @@ export const fetchThreadTrials = (key: string) =>
   api<{ trials: { id: string; batch: number; batch_created: number | null }[]; observations: Observation[] }>(`${BASE}?thread=${encodeURIComponent(key)}`);
 
 /** A pair's judgment on one branch of a thread (its key). */
-export type PairClear = { thread: string; first: string; second: string; branch: number };
+export type PairClear = { thread: string; first: string; second: string; branch: number; ids: string[] };
 
-const PENDING_CLEARS = "moire.generate.outcomeDeletes.v1";
-const sameClear = (a: PairClear, b: PairClear) => a.thread === b.thread && a.branch === b.branch
-  && [a.first, a.second].sort().join("\n") === [b.first, b.second].sort().join("\n");
+const PENDING_CLEARS = "moire.generate.outcomeDeletes.v2";
+export const sameClear = (a: PairClear, b: PairClear) => a.thread === b.thread && a.branch === b.branch
+  && [a.first, a.second].sort().join("\n") === [b.first, b.second].sort().join("\n")
+  && a.ids.length === b.ids.length && a.ids.every(id => b.ids.includes(id));
 
 /** The clears that failed, still to do. */
 export function pendingClears(): PairClear[] {
   try {
     const got = JSON.parse(window.localStorage.getItem(PENDING_CLEARS) ?? "[]");
     return Array.isArray(got) ? got.filter((c): c is PairClear => !!validKey(c?.thread)
-      && typeof c.first === "string" && typeof c.second === "string" && typeof c.branch === "number") : [];
+      && typeof c.first === "string" && typeof c.second === "string" && typeof c.branch === "number"
+      && Array.isArray(c.ids) && c.ids.length > 0 && c.ids.every(validKey)) : [];
   } catch { return []; }
 }
 function setPendingClears(list: PairClear[]) {
@@ -120,8 +122,7 @@ function setPendingClears(list: PairClear[]) {
   } catch { /* Storage unavailable: tried once, now. */ }
 }
 
-/** No longer to clear: a newer judgment of the pair was kept, which stands. */
-export function dropClear(c: PairClear) {
+function dropClear(c: PairClear) {
   const list = pendingClears();
   if (list.some(x => sameClear(x, c))) setPendingClears(list.filter(x => !sameClear(x, c)));
 }
@@ -133,7 +134,7 @@ export async function clearComparisonKept(c: PairClear): Promise<boolean> {
   dropClear(c);
   setPendingClears([...pendingClears(), c]);
   try {
-    await apiJson(`${BASE}/outcomes?${new URLSearchParams({ thread: c.thread, first: c.first, second: c.second, branch: String(c.branch) })}`, "DELETE");
+    await apiJson(`${BASE}/outcomes?${new URLSearchParams({ thread: c.thread, first: c.first, second: c.second, branch: String(c.branch) })}`, "DELETE", c.ids);
   } catch { return false; }
   dropClear(c);
   return true;

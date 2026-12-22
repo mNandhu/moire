@@ -358,3 +358,20 @@ test("Editing an interrupted private turn preserves exclusions across reloads", 
   await send.click();
   expect((await next).postDataJSON().conversation).not.toContain("Edited private synthetic draft");
 });
+
+test("repeating Remember this leaves the existing memory in place", async ({ page, request }) => {
+  await connectFakeLlm(request);
+  await page.goto("/generate?mode=conversation");
+  const message = page.getByRole("textbox", { name: "Message", exact: true });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await message.fill("Remember this: use soft shadows");
+  await send.click();
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
+  const { items: [saved] } = await (await request.get(MEMORY)).json();
+  await message.fill("Remember this: use soft shadows");
+  await send.click();
+  await expect(page.getByText("Already in Memory.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
+  const { items } = await (await request.get(MEMORY)).json();
+  expect(items.map((item: { id: string }) => item.id)).toEqual([saved.id]);
+});

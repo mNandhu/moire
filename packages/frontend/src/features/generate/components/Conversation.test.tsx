@@ -383,7 +383,7 @@ it("starts a new conversation with the same image count and batch size", async (
   await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].draft).toMatchObject({ count: 2, perRequest: 3 }));
 });
 
-it("comments on a batch's only image once it is judged, never before", async () => {
+it.each([false, true])("comments once after judging an output (private origin: %s)", async privateOrigin => {
   const one = { ...batch, requests: [
     { ...batch.requests[0], outputs: [batch.requests[0].outputs[0]] },
     { seed: 43, state: "cancelled", images: 1, outputs: [] },
@@ -397,6 +397,10 @@ it("comments on a batch's only image once it is judged, never before", async () 
     : url.endsWith("/batches/27") ? one
     : url.endsWith("/edit") && /just judged/.test(body.text ?? "") ? { variants: [{ reply: "Looks right.", changes: [], characters: [] }] }
     : undefined, true);
+  if (privateOrigin) {
+    fireEvent.click(screen.getByRole("button", { name: "Memory options" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Use private turn" }));
+  }
   sendAs("A sunset");
   fireEvent.click(await screen.findByText("Apply changes"));
   fireEvent.click(screen.getByRole("button", { name: "Generate" }));
@@ -413,8 +417,6 @@ it("comments on a batch's only image once it is judged, never before", async () 
   fireEvent.submit(why);
   expect(await screen.findByText("Looks right.", undefined, { timeout: VERDICT_SETTLE + 2000 })).toBeInTheDocument();
   expect(screen.queryByLabelText("Waiting for the check")).toBeNull();
-  // The review carries the image and its prompt, and stays in later history:
-  // its image is not one the user attached.
   const review = fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))
     .map(([, init]) => JSON.parse(String(init?.body))).find(b => /just judged/.test(b.text));
   expect(review.reference_id).toBe("first");
@@ -422,6 +424,20 @@ it("comments on a batch's only image once it is judged, never before", async () 
   expect(review.conversation).toContain("Selected image prompt: sky");
   await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.slice(-1)[0]?.auto).toBe(true));
   expect(readThreads(DEFAULT_FORM)[0].turns.slice(-1)[0]?.reference).toBeUndefined();
+  sendAs("Try a longer lens");
+  await waitFor(() => expect(fetch.mock.calls.some(([, init]) => init?.body
+    && JSON.parse(String(init.body)).text === "Try a longer lens")).toBe(true));
+  const later = fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))
+    .map(([, init]) => JSON.parse(String(init?.body))).find(b => b.text === "Try a longer lens");
+  if (privateOrigin) {
+    expect(review.brief?.verdicts ?? []).toEqual([]);
+    expect(later.brief?.verdicts ?? []).toEqual([]);
+    expect(later.conversation).not.toContain("too flat");
+    expect(later.conversation).not.toContain("Looks right.");
+  } else {
+    expect(later.brief.verdicts).toMatchObject([{ image: "#1", note: "too flat" }]);
+    expect(later.conversation).toContain("Looks right.");
+  }
 }, 20_000);
 
 it("answers every verdict of a batch in one comment, once all its images are judged", async () => {

@@ -522,9 +522,11 @@ async def test_clearing_a_judgment_removes_its_outcomes_only(client, scene, hist
     await _record(client, scene, thread=OTHER)
     await _judge(client, scene, "event-0003", thread=OTHER)
     # Either order names the pair.
-    resp = await client.delete(
+    resp = await client.request(
+        "DELETE",
         "/llm/trials/outcomes",
         params={"thread": KEY, "first": "OUT:t1.png", "second": "OUT:base.png"},
+        json=["event-0001", "event-0002", "event-0003"],
     )
     assert resp.json() == {"outcomes": 2}
     mine = (await client.get("/llm/trials", params={"thread": KEY})).json()
@@ -532,9 +534,11 @@ async def test_clearing_a_judgment_removes_its_outcomes_only(client, scene, hist
     assert not mine["observations"]
     other = (await client.get("/llm/trials", params={"thread": OTHER})).json()
     assert len(other["trials"][0]["outcomes"]) == 1
-    same = await client.delete(
+    same = await client.request(
+        "DELETE",
         "/llm/trials/outcomes",
         params={"thread": KEY, "first": "OUT:base.png", "second": "OUT:base.png"},
+        json=["event-0001"],
     )
     assert same.status_code == 422
 
@@ -675,7 +679,12 @@ async def test_each_branch_keeps_its_own_judgment(client, scene, history):
     assert (o["total"], o["other"][0]["effect"]) == (1, "mixed")
     assert o["other"][0]["outputs"] == 1
     pair = {"thread": KEY, "first": "OUT:base.png", "second": "OUT:t1.png"}
-    resp = await client.delete("/llm/trials/outcomes", params={**pair, "branch": 1})
+    resp = await client.request(
+        "DELETE",
+        "/llm/trials/outcomes",
+        params={**pair, "branch": 1},
+        json=["event-0001", "event-0002"],
+    )
     assert resp.json() == {"outcomes": 1}
     [o] = (await client.get("/llm/trials", params={"thread": KEY})).json()[
         "observations"
@@ -686,7 +695,12 @@ async def test_each_branch_keeps_its_own_judgment(client, scene, history):
         conn.execute(sa.update(t.llm_outcomes).values(branch=None))
     listed = (await client.get("/llm/trials", params={"thread": KEY})).json()
     assert listed["observations"][0]["total"] == 1
-    resp = await client.delete("/llm/trials/outcomes", params={**pair, "branch": 1})
+    resp = await client.request(
+        "DELETE",
+        "/llm/trials/outcomes",
+        params={**pair, "branch": 1},
+        json=["event-0001"],
+    )
     assert resp.json() == {"outcomes": 1}
 
 
@@ -699,7 +713,8 @@ async def test_a_kept_judgment_is_cleared_with_history_off_and_memory_paused(
     await history(False)
     resp = await client.put("/llm/memory/settings", json={"paused": True})
     assert resp.status_code == 200, resp.text
-    resp = await client.delete(
+    resp = await client.request(
+        "DELETE",
         "/llm/trials/outcomes",
         params={
             "thread": KEY,
@@ -707,6 +722,7 @@ async def test_a_kept_judgment_is_cleared_with_history_off_and_memory_paused(
             "second": "OUT:t1.png",
             "branch": 0,
         },
+        json=["event-0001"],
     )
     assert resp.json() == {"outcomes": 1}
 
@@ -1270,3 +1286,69 @@ async def test_a_false_claim_is_still_caught(monkeypatch, reply):
     assert len(sent) == 2 and v["reply"].startswith("Nothing was changed.")
     # Its question is its own.
     assert ("Should I add fog?" in v["reply"]) == ("Should I add fog?" in reply)
+
+
+async def test_retrying_a_clear_leaves_a_newer_outcome_on_the_same_pair(
+    client, scene, history
+):
+    await history(True)
+    await _record(client, scene)
+    await _judge(client, scene, "event-0001", branch=0)
+    await _judge(client, scene, "event-0002", branch=0, effect="worse")
+    pair = {"thread": KEY, "first": "OUT:base.png", "second": "OUT:t1.png", "branch": 0}
+    for count in (1, 0):
+        response = await client.request(
+            "DELETE", "/llm/trials/outcomes", params=pair, json=["event-0001"]
+        )
+        assert response.json() == {"outcomes": count}
+    listed = (await client.get("/llm/trials", params={"thread": KEY})).json()
+    assert [e["outcome"]["id"] for e in listed["trials"][0]["outcomes"]] == [
+        "event-0002"
+    ]
+    assert listed["observations"][0]["hurt"] == 1
+
+
+async def test_verdicts_recheck_each_unnumbered_image_and_filter_their_words(
+    seed, monkeypatch
+):
+    from moire.services.llm import trial_store
+
+    seed("L1:hidden.png", quarantined=True)
+    seed("L1:shown.png")
+    monkeypatch.setattr(
+        trial_store.sensitivity_filter,
+        "text_allowed",
+        lambda text: text != "hidden words",
+    )
+    brief = brief_mod.Brief(
+        verdicts=[
+            {
+                "image": "an earlier image",
+                "image_id": "L1:hidden.png",
+                "verdict": "works",
+                "note": "private reason",
+            },
+            {
+                "image": "an earlier image",
+                "image_id": "L1:shown.png",
+                "verdict": "off",
+                "note": "hidden words",
+                "said": "hidden words",
+            },
+        ]
+    )
+    got = await trial_store.checked(brief)
+    assert len(got.verdicts) == 1
+    assert got.verdicts[0].image_id is None
+    assert "an earlier image is off (reason not given)" in brief_mod.render(got)
+    assert "hidden words" not in brief_mod.render(got)
+
+
+def test_baseline_weights_on_duplicate_tags():
+    restore = _back("(fog:1.2), (fog:1.7)", ["fog", "fog"], "(fog:1.2), (fog:1.5)")
+    assert restore.weighed([]) == [{"before": "(fog:1.7)", "after": "(fog:1.5)"}]
+    restore = _back("(fog:1.1), (fog:1.5)", ["fog", "fog"], "(fog:1.2), (fog:1.5)")
+    assert restore.weighed([]) == [{"before": "(fog:1.1)", "after": "(fog:1.2)"}]
+    restore = _back("(fog:1.2), (fog:1.2)", ["fog", "fog"], "(fog:1.2), (fog:1.5)")
+    assert restore.left == ["fog"]
+    assert restore.weighed([]) == []

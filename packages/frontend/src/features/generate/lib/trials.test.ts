@@ -291,3 +291,12 @@ describe("going back to the baseline", () => {
     expect(restoreBaseline({ baseline: "base", turns: [{ batch: { id: 1, created: 1, recipe: unset, outputs: ["base"] } }], seed: 5 }).exact).toBe(false);
   });
 });
+
+it("excludes private comparisons and saved comparisons of privately made images", () => {
+  const label = (image: string) => "#" + image;
+  const saved = [comparison({ first: "secret" }), comparison({ private: true }), comparison({ second: "visible" })];
+  const got = comparisonsPayload(saved, 1, label, image => image === "secret");
+  expect(got.comparisons).toHaveLength(1);
+  expect(got.comparisons[0].second).toBe("#visible");
+  expect(got.images).not.toHaveProperty("#secret");
+});

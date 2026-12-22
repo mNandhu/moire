@@ -137,8 +137,10 @@ describe("compare card judgments", () => {
     act(() => result.current.c.judge(card, { effect: "worse" }));
     await waitFor(() => expect(result.current.c.state(card).unsent).toBe(true));
     expect(deletes()).toHaveLength(0);
+    const knownIds = sentBodies().map(b => b.id);
     act(() => result.current.c.judge(card, { effect: "mixed" }));
     await waitFor(() => expect(deletes()).toHaveLength(1));
+    expect(apiJson.mock.calls.find(c => c[1] === "DELETE")?.[2]).toEqual(expect.arrayContaining(knownIds));
     await waitFor(() => expect(result.current.c.state(card).comparison?.held).toBeUndefined());
     expect(result.current.c.state(card).judgment).toEqual({ effect: "mixed" });
   });
@@ -154,7 +156,7 @@ describe("compare card judgments", () => {
     expect(sentBodies()[1]).toMatchObject({ private: true });
   });
 
-  it("tries a failed delete again on the next load, unless a newer judgment was kept", async () => {
+  it("retries a failed delete with just the cleared IDs after a newer judgment was kept", async () => {
     let down = true;
     apiJson.mockImplementation(async (_url: string, method: string) => {
       if (method === "DELETE" && down) throw new Error("offline");
@@ -174,7 +176,7 @@ describe("compare card judgments", () => {
     setup({ key: "thread-key-0001" });
     await act(async () => { await Promise.resolve(); });
     expect(deletes()).toHaveLength(2);
-    // Failed again, then judged anew and kept: nothing left to take back.
+    // Failed again, then judged anew and kept: retry removes only the earlier event.
     down = true;
     const third = setup({ key: "thread-key-0001" });
     act(() => third.result.current.c.judge(card, { effect: "better" }));
@@ -183,7 +185,13 @@ describe("compare card judgments", () => {
     await waitFor(() => expect(deletes()).toHaveLength(3));
     act(() => third.result.current.c.judge(card, { effect: "worse" }));
     await settled(third.result);
-    await waitFor(() => expect(window.localStorage.getItem("moire.generate.outcomeDeletes.v1")).toBeNull());
+    const previous = apiJson.mock.calls.filter(c => c[1] === "DELETE")[2][2];
+    expect(previous).toEqual([sentBodies()[1].id]);
+    third.unmount();
+    down = false;
+    setup({ key: "thread-key-0001" });
+    await waitFor(() => expect(deletes()).toHaveLength(4));
+    expect(apiJson.mock.calls.filter(c => c[1] === "DELETE")[3][2]).toEqual(previous);
   });
 
   it("never sends a judgment with nothing in it", () => {

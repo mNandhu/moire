@@ -5,9 +5,11 @@ import type { Thread } from "../components/conversationState";
 import type { ThreadPatch } from "./useThreads";
 import { judged, judgmentOf, sendable, type CompareCard, type Judgment } from "../lib/compare";
 import { mayBeHeld, validKey, withComparison, withoutComparison, type Comparison } from "../lib/trials";
-import { clearComparisonKept, comparisonOf, dropClear, fetchThreadTrials, pendingClears, sendComparison, type PairClear } from "../lib/trialsApi";
+import { clearComparisonKept, comparisonOf, fetchThreadTrials, pendingClears, sameClear, sendComparison, type PairClear } from "../lib/trialsApi";
 
 const pairKey = (thread: string | undefined, c: { branch: number; first: string; second: string }) => [thread, c.branch, ...[c.first, c.second].sort()].join("\n");
+
+const eventIds = (c: Comparison | undefined) => c && mayBeHeld(c) ? [...(c.heldIds ?? []), c.id] : [];
 
 export type CardState = {
   judgment: Judgment;
@@ -53,7 +55,7 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
   /** Tries the clears that failed before again, each in its pair's turn
    * and only while still to do: a judgment kept since then stands. */
   const retryClears = () => pendingClears().forEach(c => chain(pairKey(c.thread, c), async () => {
-    const due = pendingClears().some(x => pairKey(x.thread, x) === pairKey(c.thread, c));
+    const due = pendingClears().some(x => sameClear(x, c));
     if (due && await clearComparisonKept(c)) refresh(c.thread);
   }));
   const retryRef = useRef(retryClears);
@@ -63,9 +65,9 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
     const owner = thread;
     const at = validKey(owner.key);
     const pair = pairKey(at, c);
-    const clear = at ? { thread: at, first: c.first, second: c.second, branch: c.branch } satisfies PairClear : undefined;
+    const clear = at ? { thread: at, first: c.first, second: c.second, branch: c.branch, ids: eventIds(c) } satisfies PairClear : undefined;
     const held = (on: boolean) => updateThread(owner.id, t => ({
-      comparisons: t.comparisons?.map(x => x.id === c.id ? { ...x, held: on || undefined } : x),
+      comparisons: t.comparisons?.map(x => x.id === c.id ? { ...x, held: on || undefined, heldIds: on ? x.heldIds : undefined } : x),
     }));
     wanted.current.set(pair, c.id);
     mark(setSending, c.id, true);
@@ -85,10 +87,11 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
         mark(setSending, c.id, false);
       }
       if (!clear) return;
-      if (stored) dropClear(clear);
-      // Not kept, so an earlier one that was no longer stands either.
-      else if (!c.held) return;
-      else if (await clearComparisonKept(clear)) held(false);
+      if (!stored) {
+        // A retry may succeed with history now off after an earlier send was stored.
+        if (!c.held) return;
+        if (await clearComparisonKept(clear)) held(false);
+      }
       refresh(clear.thread);
     };
     chain(pair, run);
@@ -105,7 +108,7 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
       updateThread(thread.id, t => ({ comparisons: withoutComparison(t.comparisons, card) }));
       // Whatever history says now: it may have been on when it was sent.
       if (key && mayBeHeld(was)) {
-        const clear = { thread: key, first: card.first, second: card.second, branch: card.branch };
+        const clear = { thread: key, first: card.first, second: card.second, branch: card.branch, ids: eventIds(was) };
         chain(pair, async () => { if (await clearComparisonKept(clear)) refresh(key); });
         retryClears();
       }
@@ -120,7 +123,8 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
     // Until the server answers, the last assessment of the same trial
     // stands: its caveats don't flicker, and a send that fails keeps them.
     const same = was?.evidence && was.batch === c.batch && was.created === c.created;
-    const next: Comparison = mayBeHeld(was) ? { ...c, held: true } : c;
+    const ids = eventIds(was);
+    const next: Comparison = ids.length ? { ...c, held: true, heldIds: ids } : c;
     const kept: Comparison = same
       ? { ...next, evidence: was.evidence, ...(was.checkpoint ? { checkpoint: was.checkpoint } : {}), ...(was.workflow ? { workflow: was.workflow } : {}) }
       : next;

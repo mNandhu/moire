@@ -71,11 +71,11 @@ export const useSaveMemorySettings = () =>
 
 export const useChatMemorySave = () =>
   useMemoryWrite((body: { message: string; thread: string; private: boolean }) =>
-    apiJson<Memory>(`${BASE}/chat`, "POST", body));
+    apiJson<Memory & { created: boolean }>(`${BASE}/chat`, "POST", body));
 
 export const useExampleSave = () =>
   useMemoryWrite((body: { image_id: string; text: string; facet: MemoryFacet }) =>
-    apiJson<Memory>(`${BASE}/example`, "POST", body));
+    apiJson<Memory & { created: boolean }>(`${BASE}/example`, "POST", body));
 
 export function previewTurnMemory(body: {
   text: string; characters: string[]; checkpoint: string; workflow: string;

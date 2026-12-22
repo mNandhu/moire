@@ -3,6 +3,8 @@ examples, their history, forgetting, scoped retrieval and sharing."""
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 import sqlalchemy as sa
 
@@ -401,7 +403,9 @@ async def test_chat_saves_keep_server_provenance_and_are_idempotent(client):
     first = await client.post(route, json=body)
     assert first.status_code == 200, first.text
     assert first.json()["source"] == {"kind": "chat", "thread": "t1"}
-    assert (await client.post(route, json=body)).json()["id"] == first.json()["id"]
+    assert first.json()["created"] is True
+    repeat = (await client.post(route, json=body)).json()
+    assert repeat["id"] == first.json()["id"] and repeat["created"] is False
     assert (await client.post(route, json={**body, "private": True})).status_code == 422
     assert (
         await client.post(route, json={**body, "message": "less gloss"})
@@ -510,3 +514,40 @@ async def test_pending_provider_round_rechecks_memory_and_reference(
     await client.put("/llm/memory/settings", json={"pixels_local": False})
     with pytest.raises(llm_client.ContextChanged):
         await recheck()
+
+
+async def test_repeated_visual_example_reports_that_nothing_was_created(client, seed):
+    seed("L1:test.png")
+    body = {"image_id": "L1:test.png", "facet": "light", "text": "soft light"}
+    first = (await client.post("/llm/memory/example", json=body)).json()
+    repeat = (await client.post("/llm/memory/example", json=body)).json()
+    assert first["created"] is True and repeat["created"] is False
+    assert first["id"] == repeat["id"]
+
+
+async def test_concurrent_sharing_patches_keep_both_changes(client, monkeypatch):
+    await memory.put_settings({"text_hosted": True})
+    get_settings = memory.get_settings
+    both_read = asyncio.Event()
+    reads = 0
+
+    async def same_snapshot():
+        nonlocal reads
+        current = await get_settings()
+        reads += 1
+        if reads == 2:
+            both_read.set()
+        await both_read.wait()
+        return current
+
+    monkeypatch.setattr(memory, "get_settings", same_snapshot)
+    # An out-of-transaction read would give both saves the same snapshot.
+    await asyncio.wait_for(
+        asyncio.gather(
+            memory.put_settings({"text_hosted": False}),
+            memory.put_settings({"trial_history": True}),
+        ),
+        timeout=5,
+    )
+    saved = await get_settings()
+    assert not saved["text_hosted"] and saved["trial_history"]
