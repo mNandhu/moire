@@ -81,16 +81,16 @@ export function comparisonOf(o: JudgmentInput): Comparison {
 }
 
 /** Send comparison `c` (already on the thread) and put the server's
- * evidence on it when it answers, if it is still the one kept. Throws when
+ * evidence on it, as it is by then, when it answers, if it is still the one kept. Throws when
  * the send fails: the thread keeps it, unsent, to try again with its id. */
 export async function sendComparison(thread: Thread, c: Comparison, update: ThreadUpdate): Promise<Comparison> {
   const run = c.batch != null ? thread.turns.map(t => t.batch).find(b => b?.id === c.batch && b?.created === c.created) : undefined;
   const key = validKey(thread.key);
   if (!key) return c;
   const res = await apiJson<OutcomeAnswer>(`${BASE}/outcomes`, "POST", outcomeBody(c, key, run?.trial, run?.outputs));
-  const done = withEvidence(c, res, run?.trial);
-  update(thread.id, t => ({ comparisons: t.comparisons?.map(x => x.id === c.id ? done : x) }));
-  return done;
+  const answered = (x: Comparison) => withEvidence(c.held ? { ...x, held: true } : x, res, run?.trial);
+  update(thread.id, t => ({ comparisons: t.comparisons?.map(x => x.id === c.id ? answered(x) : x) }));
+  return answered(c);
 }
 
 /** A thread's kept trials, their outcomes, and the observations derived

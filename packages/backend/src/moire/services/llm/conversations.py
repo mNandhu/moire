@@ -44,8 +44,6 @@ _KINDS: dict[str, set[str] | None] = {
     "item": None,
     "verdict": None,
     "gone": None,
-    "wasfeel": None,
-    "wasverdict": None,
     "removed": {"text"},
     "compare": None,
     "card": None,
@@ -78,10 +76,13 @@ def _marked_private(x: Any) -> bool:
 def acceptable(part: str, data: Any) -> bool:
     """Whether ``data`` (None: a delete) can be kept as part ``part``. Pure."""
     m = _PART.fullmatch(part)
-    if not m or m[1] not in _KINDS:
+    if not m:
         return False
+    # Of a kind no longer written too: a browser with one takes it back.
     if data is None:
         return True
+    if m[1] not in _KINDS:
+        return False
     if not isinstance(data, dict):
         return False
     if m[1] == "turn":
@@ -93,7 +94,7 @@ def acceptable(part: str, data: Any) -> bool:
         return False
     fields = _KINDS[m[1]]
     # "text" is a brief entry's own words; the message box is no part at all.
-    own = _OWN - {"text"} if m[1] in ("feel", "item", "wasfeel", "removed") else _OWN
+    own = _OWN - {"text"} if m[1] in ("feel", "item", "removed") else _OWN
     if own & set(data) or (fields is not None and not set(data) <= fields):
         return False
     if m[1] == "name" and not isinstance(data.get("name"), str):

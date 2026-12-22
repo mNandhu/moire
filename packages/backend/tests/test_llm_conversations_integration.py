@@ -178,8 +178,10 @@ async def test_unknown_ones_and_bad_keys(client):
 def test_part_ids():
     ok = conversations.acceptable
     assert ok("item:123:456", {"text": "grain"}) and ok("top", {"n": 3})
-    assert ok("wasfeel:0:3", {"text": "dusk", "source": "chat", "turn": 3})
-    assert ok("wasverdict:0:3", {"image": "x", "verdict": "works"})
-    assert not ok("wasverdict:0:3", {"image": "x", "verdict": "works", "private": True})
+    assert ok("feel:0:3", {"text": "dusk", "source": "chat", "turn": 3})
+    assert ok("verdict:0:3", {"image": "x", "verdict": "works"})
+    assert not ok("verdict:0:3", {"image": "x", "verdict": "works", "private": True})
+    # A kind no longer written is only taken back.
+    assert ok("once:0", None) and not ok("once:0", {"text": "dusk"})
     for bad in ("turn:", "turn:a b", "turn:1:2:3", "nope:1", "TURN:1", ""):
         assert not ok(bad, turn()), bad

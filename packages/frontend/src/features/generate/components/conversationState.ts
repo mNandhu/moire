@@ -91,7 +91,7 @@ export type Turn = {
 export type Pending = { options: Proposal[]; base: GenerateForm; option: number; skipped: number[]; turn?: number };
 /** What a conversation is worked on with: it goes from device to device as
  * one, and never under the user's hands (`Thread.elsewhere`). */
-export type Desk = Pick<Thread, "draft" | "seen" | "locks" | "active" | "selections" | "branch">;
+export type Desk = Pick<Thread, "draft" | "seen" | "locks" | "active" | "selections" | "branch" | "privateRecipe">;
 export type Thread = {
   id: number;
   name: string;
@@ -436,6 +436,9 @@ function historyText(turns: Turn[], room: number) {
   return [summary, ...kept].filter(Boolean).join("\n");
 }
 
+/** Whether `turn` is in the history the model reads. */
+export const inHistory = (turn: Turn) => !turn.private && !turn.reference && !turn.usedMemories?.length;
+
 /** The conversation as the model reads it: the history first, which only
  * grows, then what changes from one request to the next (locks, settings,
  * the selected image and its check), so the start can be reused. */
@@ -446,7 +449,7 @@ export function conversationContext(t: Pick<Thread, "locks" | "turns">, form: Ge
     activePrompt && "Selected image prompt: " + clip(activePrompt, 3000),
     feedback && "Selected image check (AI Insights):\n" + insightsText(feedback),
   ].filter(Boolean).join("\n");
-  const history = historyText(t.turns.filter(turn => !turn.private && !turn.reference && !turn.usedMemories?.length), CONTEXT_MAX - now.length - 1);
+  const history = historyText(t.turns.filter(inHistory), CONTEXT_MAX - now.length - 1);
   return (history ? history + "\n" + now : now).slice(0, CONTEXT_MAX);
 }
 

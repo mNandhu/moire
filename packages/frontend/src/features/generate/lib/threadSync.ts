@@ -214,7 +214,7 @@ export function reconcile(t: Thread, sync: Sync, changes: Change[], rev: number,
 
   // Undo would put a whole brief back, and what came since would go.
   for (const id of changes.map(c => c.id)) {
-    if (["feel", "item", "verdict", "gone", "removed", "wasfeel", "wasverdict"].includes(kindOf(id))) drop(partId.undo(branchOf(id)));
+    if (["feel", "item", "verdict", "gone", "removed"].includes(kindOf(id))) drop(partId.undo(branchOf(id)));
   }
   let thread = fromParts(parts, { ...t, elsewhere });
   if (displaced.length) thread = renumbered(thread, t.numbers ?? {}, displaced);
@@ -228,6 +228,12 @@ export function reconcile(t: Thread, sync: Sync, changes: Change[], rev: number,
     base[id] = hashOf(now.parts[id]);
     if (id === "desk") desk = now.parts[id] as Desk;
   }
+  // No desk came with it: the one it stands on is nobody's, so it isn't
+  // sent until someone changes it.
+  if (blank && base.desk === undefined && now.parts.desk) {
+    base.desk = hashOf(now.parts.desk);
+    desk = now.parts.desk as Desk;
+  }
   return { thread, sync: { rev, base, foreign: only(foreign, all), desk } };
 }
 
@@ -236,7 +242,8 @@ export function reconcile(t: Thread, sync: Sync, changes: Change[], rev: number,
 export function takeDesk(t: Thread, sync: Sync): { thread: Thread; sync: Sync } {
   if (!t.elsewhere) return { thread: t, sync };
   const branch = t.branches?.some(b => b.id === t.elsewhere!.branch) ? t.elsewhere.branch : undefined;
-  const thread: Thread = { ...t, ...omit(t.elsewhere, "asked"), branch, elsewhere: undefined };
+  const thread: Thread = { ...t, ...omit(t.elsewhere, "asked"), branch, elsewhere: undefined,
+    privateRecipe: t.elsewhere.privateRecipe || t.privateRecipe };
   const desk = share(thread, sync.foreign).parts.desk;
   return { thread, sync: desk ? { ...sync, base: { ...sync.base, desk: hashOf(desk) }, desk: desk as Desk } : sync };
 }

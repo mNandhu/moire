@@ -1153,3 +1153,54 @@ it("offers the recipe another device left, and what to do with a conversation de
   fireEvent.click(screen.getByRole("button", { name: "Delete here" }));
   await waitFor(() => expect(screen.getByText("Said 1")).toBeInTheDocument());
 }, 20_000);
+
+it.each([true, false])("settles the proposal a message was sent over, not one another device opened since (answer proposing: %s)", async proposing => {
+  const server = conversationServer();
+  const key = `shared-key-${proposing}`;
+  const at = `/api/v1/llm/conversations/${key}`;
+  const post = (parts: object) => server.handle(at, { method: "POST", body: JSON.stringify({ rev: server.rows.get(key)!.rev, last: 1, by: "other", parts }) });
+  localStorage.setItem(storageKey, JSON.stringify([{ id: 1, key, name: "Shared", draft: { ...DEFAULT_FORM, prompt: "sky" }, text: "", locks: [], turns: [] }]));
+  let second: ReturnType<typeof held> | undefined;
+  mount((url, body, init) => server.handle(url, init) ?? (!url.endsWith("/edit") ? undefined
+    : /denser/.test(body.text ?? "") ? (second = held(init)).reply
+    : said("Rain could suit it.", [{ before: "", after: "rain" }])), false, { ...DEFAULT_FORM, prompt: "sky" });
+  sendAs("what about weather");
+  await screen.findByText("Apply changes");
+  await waitFor(() => expect([...server.rows.get(key)!.parts.keys()].some(k => k.startsWith("turn:"))).toBe(true), { timeout: 4000 });
+  const parts = server.rows.get(key)!.parts;
+  const [id, first] = [...parts].find(([k]) => k.startsWith("turn:"))!;
+  const { open, ...turn } = first.data as { open: { options: object[] }; order: number };
+  sendAs("make it denser");
+  await waitFor(() => expect(second).toBeDefined());
+  post({
+    [id]: { ...turn, reply: "Rain could suit it.", changes: [{ field: "Prompt", before: "", after: "rain" }], recipe: true },
+    "turn:777": { order: turn.order + 1, message: "snow then", reply: "", open: { ...open, options: [{ ...open.options[0], reply: "Snow it is.", changes: [{ field: "Prompt", before: "", after: "snow" }] }] } },
+  });
+  await screen.findByText("snow then", {}, { timeout: 7000 });
+  await act(async () => { second!.release(said("Fog, then.", proposing ? [{ before: "", after: "fog" }] : [])); });
+  await screen.findByText("Fog, then.");
+  act(() => { window.dispatchEvent(new Event("pagehide")); });
+  const [t] = readThreads(DEFAULT_FORM);
+  expect(t.turns[0]).toMatchObject({ message: "what about weather", recipe: true });
+  expect(t.turns[0].dismissed ?? t.turns[0].revised).toBeUndefined();
+  const snow = t.turns.find(x => x.message === "snow then")!;
+  expect(snow.changes).toBeUndefined();
+  const waiting = proposing ? snow.open : t.pending;
+  expect(waiting?.options[0].reply).toBe("Snow it is.");
+  if (proposing) expect(t.pending?.options[0].reply).toBe("Fog, then.");
+  else expect(t.pending?.turn).toBe(777);
+  // What it sends as it closes lands before the next page opens.
+  cleanup();
+  await new Promise(done => setTimeout(done, 100));
+}, 20_000);
+
+it("tells the model a suggestion is open only where it is in what is sent", async () => {
+  const change = (after: string) => ({ options: [{ reply: "", title: "", changes: [{ field: "Prompt", before: "", after }], dropped: [], images: [], calls: [] }], base: { ...DEFAULT_FORM, prompt: "sky" }, option: 0, skipped: [] });
+  // A private turn another device added after it is left out of the history.
+  localStorage.setItem(storageKey, JSON.stringify([{ id: 1, name: "Shared", draft: { ...DEFAULT_FORM, prompt: "sky" }, text: "", locks: [],
+    turns: [{ id: 5, order: 1, message: "weather", reply: "" }, { id: 6, order: 2, message: "", reply: "", private: true, elsewhere: true }], pending: { ...change("rain"), turn: 5 } }]));
+  const fetch = mount(undefined, false, { ...DEFAULT_FORM, prompt: "sky" });
+  sendAs("denser");
+  await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith("/edit"))).toBe(true));
+  expect(JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))![1]!.body)).open_suggestion).toBe(true);
+});

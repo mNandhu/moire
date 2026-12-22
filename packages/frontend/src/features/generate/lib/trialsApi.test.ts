@@ -87,6 +87,17 @@ describe("recording a comparison", () => {
     expect(box.t.comparisons).toHaveLength(1);
   });
 
+  it("puts its answer on the comparison as it is by then, not as it was sent", async () => {
+    const { box, update } = holder(newThread(1, DEFAULT_FORM));
+    apiJson.mockImplementation(async () => {
+      // Another device's judgment of the pair is merged in meanwhile.
+      update(1, t => ({ comparisons: t.comparisons!.map(x => ({ ...x, held: true, heldIds: ["event-other"] })) }));
+      return { outcome: { first: {}, second: {} }, evidence: { level: "preference", reasons: [], changes: [] }, stored: false };
+    });
+    await recordComparison({ thread: box.t, branch: 1, first: "x", second: "y", preference: "both", update });
+    expect(box.t.comparisons).toMatchObject([{ stored: false, held: true, heldIds: ["event-other"] }]);
+  });
+
   it("marks a private comparison so the server keeps nothing", async () => {
     const { box, update } = holder(newThread(1, DEFAULT_FORM));
     apiJson.mockResolvedValue({ outcome: { first: {}, second: {} }, evidence: { level: "preference", reasons: [], changes: [] }, stored: false });

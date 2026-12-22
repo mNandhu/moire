@@ -5,7 +5,7 @@
  * goes at all; where that can't be told, it stays. Pure. */
 
 import type { Proposal } from "../components/conversationLocks";
-import { quiet, type Pending, type Thread, type Turn } from "../components/conversationState";
+import { quiet, type Desk, type Pending, type Thread, type Turn } from "../components/conversationState";
 import type { BriefItem, Superseded, Verdict } from "./brief";
 import { hashOf, omit } from "./ids";
 import { branchOf, kindOf, partId, plain, toParts, type Parts } from "./threadParts";
@@ -58,7 +58,7 @@ export function share(t: Thread, foreign: Foreign): Shared {
     if (kind === "top") return x;
     if (kind === "name") return t.nameLocal ? undefined : { name: (x as { name: string }).name };
     if (kind === "desk") {
-      const { active, selections, ...desk } = x as Pick<Thread, "active" | "selections" | "branch" | "draft">;
+      const { active, selections, ...desk } = omit(x as Desk, "privateRecipe");
       if (heldRecipe || t.sending?.private || (desk.branch != null && branches.has(desk.branch))) return undefined;
       const batches = new Set(t.turns.filter(y => y.batch && !rule.turn(y)).map(y => y.batch!.id));
       return {
@@ -73,8 +73,8 @@ export function share(t: Thread, foreign: Foreign): Shared {
     switch (kind) {
       case "branch": return x;
       case "left": return heldRecipe ? undefined : x;
-      case "feel": case "item": case "wasfeel": return entry(x) ? x : undefined;
-      case "verdict": case "wasverdict": return entry(x) && !(x as Verdict).private && !rule.image((x as Verdict).image) ? x : undefined;
+      case "feel": case "item": return entry(x) ? x : undefined;
+      case "verdict": return entry(x) && !(x as Verdict).private && !rule.image((x as Verdict).image) ? x : undefined;
       case "removed": return rule.any ? undefined : x;
       case "gone": return from((x as Superseded).turn) || !entry((x as Superseded).item) ? undefined : x;
       case "compare": case "card": {
@@ -119,6 +119,9 @@ export function share(t: Thread, foreign: Foreign): Shared {
   return { parts, withheld };
 }
 
-/** Whether this device holds something of `t` no other can have. */
+/** Whether this device holds something of `t` no other can have: a private
+ * turn (its place is all that went), the message box, or any part held
+ * back. The brief's Undo is no loss. */
 export const holdsPrivate = (t: Thread, foreign: Foreign) =>
-  sharingOf(t, foreign).any || !!t.sending || !!t.text.trim() || !!t.nameLocal || !!t.privateRecipe;
+  !!t.sending || !!t.text.trim() || sharingOf(t, foreign).any
+  || [...share(t, foreign).withheld].some(id => kindOf(id) !== "undo");

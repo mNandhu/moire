@@ -23,7 +23,7 @@ function setup(initial: Partial<Thread> = {}) {
     const [thread, setThread] = useState<Thread>({ ...newThread(1, DEFAULT_FORM), compares: [card], ...initial });
     const update = (_id: number, patch: Partial<Thread> | ((t: Thread) => Partial<Thread>)) =>
       setThread(t => ({ ...t, ...(typeof patch === "function" ? patch(t) : patch) }));
-    return { thread, c: useComparisons(thread, update, quiet) };
+    return { thread, update, c: useComparisons(thread, update, quiet) };
   }, { wrapper });
   return { ...hook, goPrivate: () => { quiet = true; hook.rerender(); } };
 }
@@ -143,6 +143,20 @@ describe("compare card judgments", () => {
     expect(apiJson.mock.calls.find(c => c[1] === "DELETE")?.[2]).toEqual(expect.arrayContaining(knownIds));
     await waitFor(() => expect(result.current.c.state(card).comparison?.held).toBeUndefined());
     expect(result.current.c.state(card).judgment).toEqual({ effect: "mixed" });
+  });
+
+  it("leaves what another device's judgment added since to be taken back too", async () => {
+    let release!: (v: unknown) => void;
+    apiJson.mockResolvedValueOnce(stored).mockResolvedValueOnce(answer).mockImplementationOnce(() => new Promise(r => { release = r; })).mockResolvedValue({});
+    const { result } = setup();
+    act(() => result.current.c.judge(card, { effect: "better" }));
+    await settled(result);
+    act(() => result.current.c.judge(card, { effect: "worse" }));
+    // Its replacement isn't kept: the first is being taken back.
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    act(() => result.current.update(1, t => ({ comparisons: t.comparisons!.map(x => ({ ...x, heldIds: [...(x.heldIds ?? []), "event-other"] })) })));
+    await act(async () => { release({}); });
+    expect(result.current.c.state(card).comparison).toMatchObject({ held: true, heldIds: ["event-other"] });
   });
 
   it("removes it for a private replacement, sent or not", async () => {
