@@ -297,6 +297,36 @@ Generate's second mode (`?mode=conversation`): a chat that refines one recipe, i
 - **Connections.** Settings > LLM keeps several named connections (profiles), each with a default model and an optional CA certificate (pasted PEM, a file, or a path). The composer picks provider, then model, for now: the row's `model` overrides the active profile's default until Settings saves it again. A model that refuses `temperature` is asked again without one.
 - Not done: streaming the reply.
 
+### Conversations on every device (2026-12-22)
+
+Conversations are saved by the backend, so every browser on the same Moiré shows the same list. The browser keeps a copy to work from (offline, before a save lands) and everything private.
+
+**Parts.** A thread is split into small parts, each with an id that means the same thing on every device (`lib/threadParts.ts`): `turn:<id>`, `branch:<id>`, `left:<branch>` (the draft a branch was left with), `feel`/`item`/`verdict`/`gone`/`removed` of a branch's brief, `compare` and `card` by branch and pair, `number:<n>`, `top` (the highest number given, private outputs included), `name`, and `desk` (the draft recipe with what the model last knew of it, the locks, the selected images and the branch in use). An open proposal is on its turn. New ids are the time and a random part, so two devices adding at once don't collide; a branch's id comes from its baseline image, so both building from one image build one branch. Turns have an `order` (one past the highest seen, ties by id), never a clock.
+
+**Server** (`services/llm/conversations.py`, `/api/v1/llm/conversations`): `conversations` (key, name, last, rev, deleted_at) and `conversation_parts` (key, part, data, rev, by). It merges nothing. The list is key, name, last and rev. `GET /{key}?since=` answers the parts changed since a rev. `POST /{key}` takes changed parts with the rev they were made on: behind, nothing is written and the missed parts come back; the browser merges and sends again. A malformed or private part is refused by id, the rest kept, and a refusal never repeats what was sent.
+
+**Merge** (`lib/threadSync.ts`, pure). What is compared is always what a thread *shares*, against its hash when last in sync, so private content is never mistaken for a change. A part changed on one side is taken. Changed on both: an edit beats a delete; an applied proposal beats a dismissed one, which beats an open one; a batch's outputs, trial and review add up; else the later write stands. Two images given one number at once: the server's keeps it, the other gets the next, and the app's own notes naming it are corrected. A private placeholder always wins over an old public copy. The desk of the conversation in use is never replaced: a recipe changed elsewhere is offered with **Use it**. Two exceptions, both with nothing of this device's changed: opening a conversation takes the latest, and so does a page nobody has touched since it was brought up (a phone picked up again). What the page fills in by itself is not a change.
+
+**Never sent**: the message box and its options, an interrupted message, the brief's Undo, unticked changes, and an output picked for a comment that hasn't come (two devices would both ask).
+
+**Private** (`lib/threadShare.ts`, on the rule in `lib/trials.ts`). A private turn goes as a placeholder: its id and order. A private change *applied*, a private batch, or a recipe edited while Private turn was on is a **cause**: from the first one on, everything this device adds to the conversation is a placeholder too, since the recipe, the history and the brief all go on from it. With a cause, or while Private turn is on, the desk stays at its last shared state. Held back as well: a name taken from a private turn; brief entries a private turn added, their superseded copies and the user's rewordings of them; verdicts, comparisons, cards, numbers and branches of private outputs. Where an old conversation doesn't say where something came from and holds anything private, it is held back. Should a turn already saved turn private, it and what followed from it are taken off the server. Parts written by another device are never held back while they are as it wrote them (`Sync.foreign` keeps a hash of each): they can't carry this one's private turns. Rewritten here, they are judged like any other.
+
+Every change to a thread goes through `threadSession.marked`, which marks what these rules need: the first turn after a recipe edited under Private turn, sent or not (`Turn.kept`), edits logged beside a private turn, and a name taken from one.
+
+Other devices show **Private turn** for a placeholder (a run of them as one row). Batches queued privately are part of it: the chat doesn't name them there, though they and their images are in Generations and the library as always. Their numbers are left as a gap.
+
+**Browser copy** (`lib/threadStore.ts`): a localStorage entry per part, so a tab writes only what it changed and two tabs never overwrite each other's private turns. When storage is full, conversations that are saved whole on the server and hold nothing private leave the browser (never the server); the 50 conversation limit is gone.
+
+**Move-over.** The old single entry (`moire.generate.conversations.v1`) is read on first open. Each thread gets a key derived from its content where it had none, is uploaded, and leaves the old entry only once the server confirmed it and anything private is in the new store. Interrupted, it goes on at the next load; the entry goes when it is empty.
+
+**Deletes** leave a tombstone: the parts, trials and outcomes go at once, a late upload or trial under the key is refused, and the delete waits in the browser until the server has it. A conversation deleted elsewhere goes here too, unless this device holds something private, unsent or on its way: then it stays, on this device only, with **Delete here** and **Keep** (as a new conversation).
+
+**In step** (`lib/threadSession.ts`, `useThreads` its hook): a change is stored after 500 ms and sent after 800 ms, or at once when the page hides. The list is read every 5 s while Conversation shows and on focus; any conversation this browser has whose rev differs is brought in step, and a save that failed is tried again with each list. Two tabs count as two devices, but share one browser store, so each has the other's private turns whole. Storage trouble is only said when something is nowhere else, and when the server refuses a part.
+
+The list isn't filtered by the sensitivity filter, as it wasn't in the browser; what the model is sent still is.
+
+An untouched new conversation isn't uploaded, and goes when it is left. A new browser starts on one, with the list beside it.
+
 ### Conversation todo (2026-12-20)
 
 In order. Tick when done.

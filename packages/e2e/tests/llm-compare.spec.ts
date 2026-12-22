@@ -189,9 +189,9 @@ test("Compare: a trial beside its baseline, judged in the card and the larger vi
   await page.setViewportSize({ width: 900, height: 900 });
 
   // Deleting the thread deletes what the server kept of it.
-  const key = await page.evaluate(() => JSON.parse(localStorage.getItem("moire.generate.conversations.v1") ?? "[]")[0]?.key as string);
+  const key = await page.evaluate(() => localStorage.getItem("moire.generate.conversationShown"));
   expect((await (await request.get(`${API}/llm/trials?thread=${key}`)).json()).trials.length).toBeGreaterThan(0);
-  const gone = page.waitForResponse(r => r.request().method() === "DELETE" && new URL(r.url()).pathname === `${API}/llm/trials`);
+  const gone = page.waitForResponse(r => r.request().method() === "DELETE" && new URL(r.url()).pathname === `${API}/llm/conversations/${key}`);
   await page.getByRole("button", { name: "Delete conversation" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   expect((await gone).ok()).toBeTruthy();
