@@ -18,7 +18,7 @@ import type { BoardLayer } from "@/features/generate/lib/promptBoard";
 import { applyProposal, fitting } from "@/features/generate/components/conversationLocks";
 import { selectedChanges, toProposals } from "@/features/generate/components/conversationState";
 import { editContext, type Change } from "../lib/promptChanges";
-import { landed, modeOf, refinement, takeWritten, writtenOptions, type AskKind, type Open } from "../lib/describe";
+import { editable, landed, modeOf, refinement, takeWritten, writtenOptions, type AskKind, type Open } from "../lib/describe";
 import { modelState, sendBlock } from "../lib/llmState";
 import { useEditPrompt, useLlmStatus, useWritePrompt } from "../lib/llmApi";
 import { AssistantContext, FOLDED_KEY, ProposalsContext } from "./AssistantProvider";
@@ -94,7 +94,7 @@ export function DescribeBox({
   const { desk, patch } = store;
   const { text, asking, error, note } = desk;
   const remix = form.remix?.image;
-  const canEdit = !!form.prompt.trim() || form.characters.length > 0;
+  const canEdit = editable(form);
   const kind = modeOf(desk, form);
   const open = desk.open[kind];
   const other: AskKind = kind === "edit" ? "write" : "edit";
@@ -145,8 +145,10 @@ export function DescribeBox({
     if (!open) return;
     const proposal = open.options[open.option];
     if (kind === "write") {
-      const parts = selectedChanges(proposal, open.skipped, []);
-      setForm((f) => takeWritten(f, parts, append ? "append" : "replace"));
+      setForm((f) => {
+        const fits = fitting(proposal, open.skipped, open.base, f, [], true);
+        return takeWritten(f, selectedChanges(fits.proposal, fits.skipped, []), append ? "append" : "replace");
+      });
       patch({ open: { ...desk.open, write: undefined }, mode: "edit", modeFor: remix, note: undefined });
       return;
     }

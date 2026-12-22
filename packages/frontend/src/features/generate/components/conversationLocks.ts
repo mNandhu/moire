@@ -43,30 +43,48 @@ export function protectedBy(change: Suggestion, locks: string[]) {
 }
 
 /** Why a change can't go into the draft any more: what it replaces or
- * removes is `gone`, what it adds is `there` already, the user `changed` the
- * weight it sets, or the cast is `full`. */
-export type Misfit = "gone" | "there" | "changed" | "full";
+ * removes is `gone`, or there once `more` since; what it adds is `there`
+ * already; the user `changed` the weight it sets; or the cast is `full`. */
+export type Misfit = "gone" | "more" | "there" | "changed" | "full";
 
 const tagsOf = (text: string) => promptTerms(text).filter(t => t.kind === "tag");
 
-/** Whether `change`, proposed for the draft `base`, still fits it as it is
- * `now`; null when it does. Only what the change itself touches counts: a
- * prefix, a preset, a style, settings or other tags never stop it. Pure. */
-export function misfit(change: Suggestion, base: GenerateForm, now: GenerateForm): Misfit | null {
+/** Why each of `changes`, proposed for the draft `base`, doesn't fit it as
+ * it is `now`; null for one that does. The free character slots go to the
+ * additions taken (not `skipped`, nor held by a lock), in order; one left
+ * out can be taken instead while there is any. `whole`: a new prompt, whose
+ * words always fit. Pure. */
+export function misfits(changes: Suggestion[], skipped: number[], base: GenerateForm, now: GenerateForm, locks: string[] = [], whole = false): (Misfit | null)[] {
+  const alone = changes.map(c => whole ? null : misfit(c, base, now));
+  const taken = (i: number) => !alone[i] && !skipped.includes(i) && !protectedBy(changes[i], locks);
+  const inCast = changes.map(c => c.field === "Characters");
+  const room = MAX_CHARACTERS - now.characters.length + changes.filter((c, i) => inCast[i] && !c.after && taken(i)).length;
+  let left = room;
+  return changes.map((c, i) => {
+    if (alone[i] || !inCast[i] || c.before || now.characters.includes(c.after)) return alone[i];
+    return (taken(i) ? left-- : room) > 0 ? null : "full";
+  });
+}
+
+/** `misfits` for one change by itself. Only what the change itself touches
+ * counts: a prefix, a preset, a style, settings or other tags never stop it. */
+function misfit(change: Suggestion, base: GenerateForm, now: GenerateForm): Misfit | null {
   const { field, before, after } = change;
   if (field === "Characters") {
     if (before && !now.characters.includes(before)) return "gone";
     if (after && now.characters.includes(after)) return "there";
-    return !before && now.characters.length >= MAX_CHARACTERS ? "full" : null;
+    return null;
   }
   const own = (f: GenerateForm) => field === "Prompt" ? f.prompt : f.negative;
   const old = weighted(before), next = weighted(after);
   const name = old?.name ?? before;
-  const find = (f: GenerateForm) => tagsOf(own(f)).find(t => !t.inEdit && t.name === name);
+  const find = (f: GenerateForm) => tagsOf(own(f)).filter(t => !t.inEdit && t.name === name);
   if (before) {
-    const term = find(now);
-    if (!term) return "gone";
-    if ((old || next) && (term.weight ?? 1) !== (find(base)?.weight ?? 1)) return "changed";
+    const there = find(now), then = find(base);
+    if (!there.length) return "gone";
+    // The user's own, added beside it: it isn't this change's to take.
+    if (then.length && there.length > then.length) return "more";
+    if ((old || next) && (there[0].weight ?? 1) !== (then[0]?.weight ?? 1)) return "changed";
   }
   const added = after ? promptTerms(after).filter(t => t.kind !== "noise").map(t => t.name) : [];
   if (!added.length || (before && added.every(n => n === name))) return null;
@@ -76,8 +94,9 @@ export function misfit(change: Suggestion, base: GenerateForm, now: GenerateForm
 
 /** `proposal` with only the changes that still fit (or a lock holds), and
  * which of those are unticked: what Apply takes and the turn records. Pure. */
-export function fitting(proposal: Proposal, skipped: number[], base: GenerateForm, now: GenerateForm, locks: string[] = []) {
-  const kept = proposal.changes.flatMap((c, i) => !protectedBy(c, locks) && misfit(c, base, now) ? [] : [{ c, off: skipped.includes(i) }]);
+export function fitting(proposal: Proposal, skipped: number[], base: GenerateForm, now: GenerateForm, locks: string[] = [], whole = false) {
+  const why = misfits(proposal.changes, skipped, base, now, locks, whole);
+  const kept = proposal.changes.flatMap((c, i) => !protectedBy(c, locks) && why[i] ? [] : [{ c, off: skipped.includes(i) }]);
   return {
     proposal: { ...proposal, changes: kept.map(k => k.c) },
     skipped: kept.flatMap((k, i) => k.off ? [i] : []),
@@ -100,5 +119,6 @@ export function applyProposal(form: GenerateForm, selected: Suggestion[], locks:
       applyChanges(form.prompt, allowed.filter(c => c.field === "Prompt" && !c.literal))),
     negative: applyChanges(form.negative, allowed.filter(c => c.field === "Negative")),
   };
-  return setCharacters(next, [...new Set(characters.filter(Boolean))].slice(0, MAX_CHARACTERS));
+  // No cut to the limit here: what is taken was counted (`misfits`).
+  return setCharacters(next, [...new Set(characters.filter(Boolean))]);
 }

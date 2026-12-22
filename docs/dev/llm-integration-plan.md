@@ -279,10 +279,10 @@ About 1,900 images have no prompt. With vision and the same grounding, the model
 
 ### Where prompt writing shows
 
-The prompt assistant at the top of Generate's Prompt card (Manual): one composer with the mode (Write new or Edit prompt), the attached or remixed image, the draft count, the same connection and model switch as Conversation, and Send.
+The prompt assistant at the top of Generate's Prompt card (Manual): one composer with the mode (Write new or Edit prompt, once the prompt, the cast or the editable negative has something to edit), the attached or remixed image, the draft count, the same connection and model switch as Conversation, and Send.
 
 - **Enter** sends; **Shift+Enter** asks for three drafts, shown as options.
-- **The suggestion** opens over the message line, a chip per tag or change as in Conversation's proposals; each can be left out, and **Apply** (an edit), **Use prompt** (replace the prompt) or **Add** (what isn't there yet, after it) takes the rest, on the draft as it is then. Written tags are coloured by status. Only a change the draft no longer fits is held back: a prefix, preset, style or setting changed meanwhile never stops one.
+- **The suggestion** opens over the message line, a chip per tag or change as in Conversation's proposals; each can be left out, and **Apply** (an edit), **Use prompt** (replace the prompt) or **Add** (what isn't there yet, after it) takes the rest, on the draft as it is then. Written tags are coloured by status. Only a change the draft no longer fits is held back: a prefix, preset, style or setting changed meanwhile never stops one, and a tag the user added a second time meanwhile is theirs. The free character slots go to the characters left on, in order (`conversationLocks.misfits`): the chips, Apply and what a turn records all read that one answer.
 - **A message sent while one is open refines it.** It is not a chat (no memory, brief or replies): the request carries `open_suggestion` and, as `conversation`, the rounds so far with what was turned off. A written prompt is sent back as `current`, only what is still on. An answer with nothing to change leaves the open one.
 - **It folds to a line** (remembered on the device) that shows an answer on its way and a suggestion waiting. What is typed and what waits stay with their draft for the browser session.
 - Nothing is queued: the user presses Queue as before. The connected ComfyUI may be public, so a person reads every prompt before it leaves.

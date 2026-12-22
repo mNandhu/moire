@@ -133,6 +133,28 @@ it("applies only the parts left on, for an edit and a written prompt", async () 
   expect(page.form).toMatchObject({ prompt: "library, night", characters: [] });
 });
 
+it("edits a negative prompt with nothing else there", async () => {
+  const page = mount({ negative: "blurry, rain" }, () => edited([], { negative: [{ before: "rain", after: "" }] }));
+  fireEvent.click(button("Edit prompt"));
+  say("rain is fine");
+  await screen.findByRole("button", { name: /rain/ });
+  expect(page.asked[0].body).toMatchObject({ current: "", negative_tags: ["blurry", "rain"] });
+  fireEvent.click(button("Apply"));
+  expect(page.form.negative).toBe("blurry");
+});
+
+it("takes a written prompt's characters as far as there is room, and shows which", async () => {
+  const cast = Array.from({ length: 7 }, (_, i) => `c${i}`);
+  const page = mount({ characters: cast }, () => written(known("library"), ["jean", "lisa"]));
+  say("a library");
+  expect(await screen.findByRole("button", { name: /jean/i })).toBeEnabled();
+  expect(button(/lisa/i)).toBeDisabled();
+  fireEvent.click(button(/jean/i));
+  expect(button(/lisa/i)).toBeEnabled();
+  fireEvent.click(button("Use prompt"));
+  expect(page.form.characters).toEqual([...cast, "lisa"]);
+});
+
 it("refines an edit: the whole suggestion again, told what was turned off", async () => {
   const page = mount({ prompt: "smile" }, (_, n) => edited(n === 1
     ? [{ before: "", after: "lantern" }, { before: "", after: "crowd" }] : [{ before: "", after: "paper lantern" }]));

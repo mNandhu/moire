@@ -4,7 +4,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { EditDiagnostics, ModelSays } from "./ConversationReply";
 import { ConversationLibrary } from "./ConversationLibrary";
 import { ProposalChips } from "./ProposalChips";
-import { misfit, type Suggestion } from "./conversationLocks";
+import { misfits, type Suggestion } from "./conversationLocks";
 import type { GenerateForm } from "../lib/generateForm";
 import type { Pending } from "./conversationState";
 
@@ -40,7 +40,7 @@ export function ConversationProposal({ pending, locks, selected, form, busy, set
 }) {
   const proposal = pending.options[pending.option];
   // Nothing of it fits the recipe any more.
-  const stale = proposal.changes.length > 0 && proposal.changes.every(c => misfit(c, pending.base, form));
+  const stale = proposal.changes.length > 0 && misfits(proposal.changes, pending.skipped, pending.base, form, locks).every(Boolean);
   const toggle = (i: number) => setPending({
     ...pending, skipped: pending.skipped.includes(i) ? pending.skipped.filter(n => n !== i) : [...pending.skipped, i],
   });

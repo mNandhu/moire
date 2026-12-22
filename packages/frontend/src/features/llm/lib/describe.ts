@@ -5,7 +5,6 @@
  */
 import { setCharacters } from "@/features/generate/lib/composerEdits";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
-import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
 import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import { fitting, writtenProposal, type Proposal, type Suggestion } from "@/features/generate/components/conversationLocks";
 import { conversationContext, reviseTurn, type Pending, type Turn } from "@/features/generate/components/conversationState";
@@ -38,11 +37,14 @@ export type Desk = {
 };
 export const EMPTY_DESK: Desk = { text: "", open: {} };
 
+/** Whether the draft holds anything an edit can change. */
+export const editable = (form: GenerateForm) => !!form.prompt.trim() || form.characters.length > 0 || !!form.negative.trim();
+
 /** The mode the desk is in for the draft `form`. A remix opens on Edit
  * (refining the image is the usual ask) unless a mode was picked for it;
  * nothing to edit is always Write. */
 export function modeOf(desk: Desk, form: GenerateForm): AskKind {
-  if (!form.prompt.trim() && !form.characters.length) return "write";
+  if (!editable(form)) return "write";
   const remix = form.remix?.image;
   if (desk.mode && (!remix || desk.modeFor === remix)) return desk.mode;
   return remix || (desk.open.edit && !desk.open.write) ? "edit" : "write";
@@ -53,8 +55,7 @@ export function modeOf(desk: Desk, form: GenerateForm): AskKind {
  * `now`), after the rounds before it. */
 export function refinement(kind: AskKind, open: Open, now: GenerateForm) {
   const asked = open.options[open.option];
-  const { proposal, skipped } = kind === "edit"
-    ? fitting(asked, open.skipped, open.base, now) : { proposal: asked, skipped: open.skipped };
+  const { proposal, skipped } = fitting(asked, open.skipped, open.base, now, [], kind === "write");
   const turns = [...open.turns, reviseTurn({ message: open.asked, reply: "" }, proposal, skipped, [])];
   const kept = proposal.changes.filter((_, i) => !skipped.includes(i));
   return {
@@ -106,7 +107,7 @@ export function takeWritten(f: GenerateForm, selected: Suggestion[], mode: "repl
   const words = wordsOf(selected.filter((c) => !promptTerms(c.after).every((t) => has.has(t.name))));
   const prompt = !words ? f.prompt : fresh ? words : `${f.prompt.trim().replace(/,\s*$/, "")}, ${words}`;
   const added = selected.filter((c) => c.field === "Characters" && !f.characters.includes(c.after)).map((c) => c.after);
-  return setCharacters({ ...f, prompt }, [...f.characters, ...added].slice(0, MAX_CHARACTERS));
+  return setCharacters({ ...f, prompt }, [...f.characters, ...added]);
 }
 
 const STORE = "moire.generate.assistant.v1";

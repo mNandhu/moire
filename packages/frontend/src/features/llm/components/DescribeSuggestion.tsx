@@ -2,7 +2,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { formatTag } from "@/features/tags/lib/tags";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
-import { misfit, type Suggestion } from "@/features/generate/components/conversationLocks";
+import { misfits, type Suggestion } from "@/features/generate/components/conversationLocks";
 import { EditDiagnostics, ModelSays, ToolCalls } from "@/features/generate/components/ConversationReply";
 import { ProposalChips } from "@/features/generate/components/ProposalChips";
 import type { AskKind, Open } from "../lib/describe";
@@ -35,9 +35,9 @@ export function DescribeSuggestion({ kind, open, form, busy, change, dismiss, ap
 }) {
   const proposal = open.options[open.option];
   const whole = kind === "write";
-  const off = (c: Suggestion, i: number) => open.skipped.includes(i) || (!whole && !!misfit(c, open.base, form));
-  const none = proposal.changes.every(off);
-  const stale = !whole && proposal.changes.length > 0 && proposal.changes.every((c) => misfit(c, open.base, form));
+  const why = misfits(proposal.changes, open.skipped, open.base, form, [], whole);
+  const none = why.every((w, i) => w || open.skipped.includes(i));
+  const stale = !whole && why.length > 0 && why.every(Boolean);
   const tone = (c: Suggestion) => {
     const mark = c.field === "Prompt" ? open.marks?.[c.after] : undefined;
     if (!mark || mark.status === "known") return undefined;
@@ -77,7 +77,7 @@ export function FoldedState({ open, form, kind, asking, error, note }: {
 }) {
   if (asking) return <span role="status" className="flex shrink-0 items-center gap-1.5 text-xs text-brand-200"><Loader2 size={13} className="animate-spin" /> Working</span>;
   if (error) return <span role="status" className="shrink-0 text-xs text-red-300">No answer</span>;
-  const n = open?.options[open.option].changes.filter((c) => kind === "write" || !misfit(c, open.base, form)).length ?? 0;
+  const n = open ? misfits(open.options[open.option].changes, open.skipped, open.base, form, [], kind === "write").filter((w) => !w).length : 0;
   const text = open ? kind === "write" ? "Prompt ready" : `${n} change${n === 1 ? "" : "s"}` : note ? "Answered" : "";
   if (!text) return null;
   return (

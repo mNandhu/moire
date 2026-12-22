@@ -59,6 +59,9 @@ describe("modeOf", () => {
     expect(modeOf(EMPTY_DESK, form)).toBe("write");
     expect(modeOf({ ...EMPTY_DESK, mode: "edit" }, form)).toBe("edit");
     expect(modeOf({ ...EMPTY_DESK, mode: "edit" }, DEFAULT_FORM)).toBe("write");
+    // Tags in the negative are something to edit; a preset's are its own.
+    expect(modeOf({ ...EMPTY_DESK, mode: "edit" }, { ...DEFAULT_FORM, negative: "blurry" })).toBe("edit");
+    expect(modeOf({ ...EMPTY_DESK, mode: "edit" }, { ...DEFAULT_FORM, negativePreset: { id: 1, name: "n", kind: "negative", text: "blurry" } as unknown as typeof DEFAULT_FORM["negativePreset"] })).toBe("write");
     expect(modeOf({ ...EMPTY_DESK, mode: "write" }, remix("L1:a.png"))).toBe("edit");
     expect(modeOf({ ...EMPTY_DESK, mode: "write", modeFor: "L1:a.png" }, remix("L1:a.png"))).toBe("write");
     expect(modeOf({ ...EMPTY_DESK, mode: "write", modeFor: "L1:a.png" }, remix("L1:b.png"))).toBe("edit");

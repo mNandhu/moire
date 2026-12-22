@@ -1018,6 +1018,21 @@ it("holds back only the changes the draft no longer fits, and doesn't tell the m
   expect(conversation).not.toContain("turned down");
 });
 
+it("takes one of two characters for the last free slot, and records only that one", async () => {
+  const cast = Array.from({ length: 7 }, (_, i) => `c${i}`);
+  mount(url => url.endsWith("/edit") ? { variants: [{ reply: "Two more.", changes: [], characters: [...cast, "jean", "lisa"] }] } : undefined,
+    false, { ...DEFAULT_FORM, prompt: "sky", characters: cast });
+  sendAs("add two");
+  await screen.findByText("Two more.");
+  expect(screen.getByRole("button", { name: /jean/i })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /lisa/i })).toBeDisabled();
+  fireEvent.click(screen.getByText("Apply changes"));
+  act(() => { window.dispatchEvent(new Event("pagehide")); });
+  const [t] = readThreads(DEFAULT_FORM);
+  expect(t.draft.characters).toEqual([...cast, "jean"]);
+  expect(t.turns[0].changes?.map(c => c.after)).toEqual(["jean"]);
+});
+
 it("calls a proposal out of date once none of it fits", async () => {
   let setDraft!: SetDraft;
   mount(undefined, false, { ...DEFAULT_FORM, prompt: "sky" }, set => { setDraft = set; });
