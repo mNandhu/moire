@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .api import activity, libraries, images, tags, ai, rules, generate, onboarding
-from .api import llm, llm_memory, llm_trials, sensitivity, version
+from .api import llm, llm_conversations, llm_memory, llm_trials, sensitivity, version
 from .core.config import API_PREFIX
 from .core.logging_setup import setup_logging
 from .core.middleware import GZipExceptMedia, RescanRateLimit, SlowRequestLog
@@ -73,6 +73,7 @@ api.include_router(onboarding.router, prefix="/onboarding", tags=["onboarding"])
 api.include_router(sensitivity.router, prefix="/sensitivity", tags=["sensitivity"])
 api.include_router(llm_memory.router, prefix="/llm/memory", tags=["llm"])
 api.include_router(llm_trials.router, prefix="/llm/trials", tags=["llm"])
+api.include_router(llm_conversations.router, prefix="/llm/conversations", tags=["llm"])
 api.include_router(llm.router, prefix="/llm", tags=["llm"])
 api.include_router(version.router, prefix="/version", tags=["version"])
 app.include_router(api)

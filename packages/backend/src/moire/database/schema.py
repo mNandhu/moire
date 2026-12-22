@@ -754,8 +754,48 @@ llm_outcomes = sa.Table(
     sa.Column("created_at", sa.Float, nullable=False),
 )
 
+# Generate's conversations (services/llm/conversations.py): a header, and the
+# conversation split into parts the browsers merge by id. `rev` counts a
+# conversation's writes; a part carries the rev that last wrote it, so a
+# browser asks for what changed since the one it has. A deleted conversation
+# keeps its header (`deleted_at`), so a device that was away can't bring it
+# back. Private turns are never here, only their place.
+conversations = sa.Table(
+    "conversations",
+    metadata,
+    # The thread's random key, the same one llm_trials goes by.
+    sa.Column("_id", sa.Text, primary_key=True),
+    sa.Column("name", sa.Text, nullable=False, server_default=""),
+    # When its latest turn was added (ms, the browser's clock).
+    sa.Column("last", sa.Float, nullable=False, server_default="0"),
+    sa.Column("rev", sa.Integer, nullable=False, server_default="0"),
+    sa.Column("deleted_at", sa.Float, nullable=True),
+)
+
+conversation_parts = sa.Table(
+    "conversation_parts",
+    metadata,
+    sa.Column(
+        "conversation_id",
+        sa.Text,
+        sa.ForeignKey("conversations._id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("part", sa.Text, primary_key=True),
+    # None: the part was deleted.
+    sa.Column("data", sa.JSON(none_as_null=True), nullable=True),
+    sa.Column("rev", sa.Integer, nullable=False),
+    # The page that wrote it, so one whose answer got lost knows its own.
+    sa.Column("by", sa.Text, nullable=False, server_default=""),
+)
+
 
 # --- Indexes ------------------------------------------------------------------
+sa.Index(
+    "ix_conversation_parts_rev",
+    conversation_parts.c.conversation_id,
+    conversation_parts.c.rev,
+)
 # A batch id can come back after its batch is deleted: its creation time
 # tells the two apart.
 sa.Index(
