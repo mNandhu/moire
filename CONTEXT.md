@@ -212,12 +212,14 @@ belongs in this file.
   `feed_where` builds the WHERE clause; `list_feed` / `list_groups` run the
   cursor-paged feed and the batch-collapsed grouped view. The feed and grouped
   view share one builder so they can never drift. (`services/images/feed.py`)
-  The grouped view's "batches" are **groups** (`gen.group_id`: same workflow
-  signature and positive prompt, so every run of one prompt, whatever the
-  checkpoint or Queue press). A Generation batch is narrower, one press of
-  Queue (`gen_batch` filter, from `generation_outputs`); the viewer's "This
-  batch" strip is the Generation batch for a Moiré output and the group
-  otherwise, so it always matches the batch page.
+  The grouped view's "batches" are **groups** (`images.gen_group_id`): for a
+  Moiré output its Generation batch, one press of Queue (`batch:<id>`,
+  `generate/image_batch.py`); for any other image, and a test run, what its
+  metadata says (`gen.group_id`: same workflow signature, positive prompt and
+  checkpoint). The viewer's "This batch" strip follows the same rule, so a
+  tile, the strip and the batch page agree. A batch's tile opens in the whole
+  grouped list, which the arrows walk; one batch alone is its Generation page
+  or a `group_id` link.
 - **Attire tag**: a general tag naming something worn (`serafuku`,
   `thighhighs`), from a list built from Danbooru's attire tag groups and
   limited to the tagger's vocabulary. Each carries its group (headwear,
@@ -240,7 +242,12 @@ belongs in this file.
   `features/generate/lib/prompt/promptOutline.ts`, `features/generate/components/PromptBoard.tsx`)
 - **Outfit**: a named set of attire tags saved from an image (that image is
   its thumbnail), for the character it was saved under, or shared with all
-  characters. User-made; suggested groupings come later.
+  characters. User-made; suggested groupings come later. An image **wears**
+  it when it carries two thirds of its tagger-checkable tags and, for a
+  character's own outfit (saved or their Default), that character under any
+  of their names, merged ones included; a shared outfit or a starter is worn
+  by anybody. The outfit's thumbnail always counts
+  (`services/characters/outfit_wear.py`).
 - **Starter outfit**: one of the general outfits that ship with Moiré
   (`data/starter_outfits.json`, a cover each), listed under Starter in the
   Outfit picker and on the Outfits page so a new library has outfits to pick
@@ -338,7 +345,8 @@ belongs in this file.
   literal (a name, never a prefixed tag id).
   Untagged (`no_tags`) with an `ai:` or `manual:` term every match needs
   is refused: it could match nothing. A character term matches any of the
-  character's names (the backend resolves its aliases). `library:`, `model:`
+  character's names (the backend resolves its aliases), and an outfit term
+  the images that wear it (see Outfit). `library:`, `model:`
   and `workflow:` are no query terms: the box sets the filter's one library,
   checkpoint or workflow family from them. The grammar is parsed twice, kept
   in step by a shared fixture: `services/images/query.py` (the feed's SQL)
@@ -382,7 +390,8 @@ belongs in this file.
 - **Image feed**: the cursor-paged stream of Images matching an Image filter.
   One shared query (`features/images/hooks/useImageFeed.ts`, TanStack `useInfiniteQuery` keyed
   by the filter); the gallery (`AllImagesPage`) and `ImageView` read the same
-  cache, so paging done in one is visible to the other. Ordered newest first
+  cache, so paging done in one is visible to the other (with Group batches on, both
+  walk the grouped view's cache instead). Ordered newest first
   by file mtime (the generation-time proxy; a copy or move can reset it), or
   oldest first / top rated / shuffled by the filter's `sort`; `_id` breaks ties.
 - **Shuffle**: the `shuffle` order walks each Image's random `shuffle_key`

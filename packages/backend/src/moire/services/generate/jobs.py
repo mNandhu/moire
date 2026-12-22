@@ -48,6 +48,7 @@ from .comfy_history import (
 )
 from .. import activity
 from .compose import batch_name
+from .image_batch import group_outputs
 from .errors import (
     GraphInvalid,
     Invalid,
@@ -406,6 +407,9 @@ class GenerationManager:
                         for i, (sub, name) in enumerate(files)
                     ],
                 )
+                # Those a scan already indexed take their batch now; the rest
+                # when they are.
+                await conn.execute(group_outputs(ids))
             await conn.execute(
                 sa.update(t.generation_requests)
                 .where(t.generation_requests.c._id == request_id)

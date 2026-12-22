@@ -28,6 +28,7 @@ from ...database.db import checkpoint_wal, sync_conn, sync_tx
 from ...database import schema as t
 from .. import activity
 from . import derive_worker, extraction_settings, gen_metadata
+from ..generate.image_batch import group_key
 from ..tags import image_tags
 from ..tags import index as tag_index
 from ..tags.kinds import to_prompt
@@ -355,7 +356,7 @@ def _write_gens(
             gen=sa.bindparam("b_gen", type_=t.images.c.gen.type),
             gen_model=sa.bindparam("b_model"),
             gen_workflow_sig=sa.bindparam("b_sig"),
-            gen_group_id=sa.bindparam("b_group"),
+            gen_group_id=group_key(sa.bindparam("b_group", type_=sa.Text)),
             gen_prompt=sa.bindparam("b_prompt"),
         ),
         [

@@ -19,6 +19,7 @@ from .generator_discovery import fixed_values
 from .generator_graph import sampling_defaults, slot_value
 from .states import FAILED, HIDDEN, UNFINISHED
 from .generators_store import load_generator
+from .image_batch import NOT_TEST, image_batch
 
 if TYPE_CHECKING:
     from .jobs import GenerationManager
@@ -181,37 +182,11 @@ async def get_batch(batch_id: int, manager: GenerationManager) -> dict[str, Any]
     }
 
 
-# Test runs are the gate's business, not history: no list, no strip.
-NOT_TEST = sa.func.coalesce(sa.func.json_extract(_b.c.inputs, "$.test"), 0) == 0
-
-
-def _image_batch(image_id: Any, *cols: Any) -> sa.Select:
-    """``cols`` of the batch and request an image came from: the newest
-    request that returned it (a retried one returns it again)."""
-    return (
-        sa.select(*cols)
-        .select_from(
-            _o.join(_r, _r.c._id == _o.c.request_id).join(_b, _b.c._id == _r.c.batch_id)
-        )
-        .where(_o.c.image_id == image_id)
-        .order_by(_r.c._id.desc())
-        .limit(1)
-    )
-
-
-def batch_id_of_image(image_id: Any) -> sa.ScalarSelect:
-    """The id of the Generation batch a Moiré output came from (NULL for any
-    other image, and for a test run): the batch its viewer strip shows, one
-    press of Queue, not every run of the same prompt. A scalar subquery, so
-    the image's own read carries it."""
-    return _image_batch(image_id, _b.c._id).where(NOT_TEST).scalar_subquery()
-
-
 async def batch_of_image(conn, image_id: str) -> dict[str, Any] | None:
     """The batch and request a Moiré output came from, else None."""
     row = (
         await conn.execute(
-            _image_batch(
+            image_batch(
                 image_id,
                 _b.c._id,
                 _b.c.name,
@@ -292,6 +267,9 @@ async def list_batches(
                     1 for o in outs if o["in_library"] and not o["quarantined"]
                 ),
                 "arriving": sum(1 for o in outs if o["arriving"]),
+                # Kept, but past the sensitivity filter: no picture to show,
+                # which must not read as rejected.
+                "hidden": sum(1 for o in outs if o["hidden"] and not o["quarantined"]),
                 # Shown pictures only: an output the filter hides has none.
                 "thumbs": [o["thumb_url"] for o in outs if o["thumb_url"]][:12],
             }

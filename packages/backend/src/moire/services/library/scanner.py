@@ -10,6 +10,7 @@ from ...database.db import checkpoint_wal, sync_conn, sync_tx
 from ...database import schema as t
 from .. import activity
 from ..tags import image_tags, index as tag_index
+from ..generate.image_batch import group_outputs
 from ..metadata import workflow_identity
 from . import batch_pool
 from . import nesting as library_nesting
@@ -68,6 +69,18 @@ def image_upsert_stmt():
         index_elements=[t.images.c._id],
         set_={c: stmt.excluded[c] for c in _SCANNER_IMG_COLS},
     )
+
+
+def write_image_rows(conn, rows: list[dict]) -> None:
+    """Upsert scanned image rows (:func:`image_upsert_values` shape) on the
+    caller's sync transaction, a Moiré output under its Generation batch: one
+    without metadata is never derived, so nothing later would put it there."""
+    if not rows:
+        return
+    stmt = image_upsert_stmt()
+    for row in rows:
+        conn.execute(stmt, row)
+    conn.execute(group_outputs([row["_id"] for row in rows]))
 
 
 def _gen_raw_upsert_stmt():
@@ -439,10 +452,7 @@ def _commit_batch(imgs: list[dict], raws: list[dict]) -> None:
     def _do_flush():
         with sync_tx() as conn:
             write_gen_raws(conn, raws)
-            if imgs:
-                stmt = image_upsert_stmt()
-                for row in imgs:
-                    conn.execute(stmt, row)
+            write_image_rows(conn, imgs)
 
     retry(_do_flush, attempts=3, base_delay_s=0.2)
 

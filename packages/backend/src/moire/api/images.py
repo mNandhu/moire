@@ -12,7 +12,7 @@ from ..services.tags import categories as tag_categories, image_tags
 from ..services.tags.kinds import is_prompt
 from ..services.images import feed as image_feed
 from ..services.tags import index as tag_index, sensitivity_filter
-from ..services.generate import batches as generation_batches
+from ..services.generate import image_batch
 from ..services.images import delete as image_delete, search as image_search
 from ..services.images import shuffle as image_shuffle
 from ..services.library import thumb_version
@@ -286,7 +286,7 @@ async def tagger_blind(tags: list[str]) -> list[str]:
 async def get_image(image_id: str):
     img = await _find_image_doc(
         image_id,
-        extra={"gen_batch": generation_batches.batch_id_of_image(t.images.c._id)},
+        extra={"gen_batch": image_batch.batch_id_of_image(t.images.c._id)},
     )
     if not img:
         # There but hidden by the sensitivity filter: say so (the viewer

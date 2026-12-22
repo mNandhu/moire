@@ -53,6 +53,7 @@ const batch = (id: number, name: string): BatchSummary => ({
   images: 4,
   kept: 4,
   arriving: 0,
+  hidden: 0,
   thumbs: ["/t.webp"],
 });
 

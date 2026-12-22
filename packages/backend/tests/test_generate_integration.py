@@ -154,6 +154,32 @@ async def test_eight_images_at_two_per_request(client, comfy, seed):
     assert listed[0]["images"] == 8 and listed[0]["kept"] == 8
 
 
+async def test_an_output_past_the_sensitivity_filter_is_kept_not_rejected(
+    client, comfy, seed
+):
+    await make_ready(client, comfy, seed)
+    b = (await client.post("/generate/batches", json={"base": "x", "count": 2})).json()
+    scanned(seed, comfy.finish(comfy.order[-1], images=2))
+    await tick()
+    # Untagged, so of unknown level: past any maximum.
+    await client.post("/sensitivity", json={"max_level": "general"})
+
+    async def listed():
+        got = (await client.get("/generate/batches")).json()[0]
+        assert got["_id"] == b["_id"]
+        return {k: got[k] for k in ("images", "kept", "hidden", "arriving", "thumbs")}
+
+    assert await listed() == {
+        "images": 2, "kept": 2, "hidden": 2, "arriving": 0, "thumbs": []
+    }  # fmt: skip
+    # Rejecting one is still a rejection, hidden or not.
+    batch = (await client.get(f"/generate/batches/{b['_id']}")).json()
+    first = batch["requests"][0]["outputs"][0]["image_id"]
+    await client.post(f"/images/{first}/quarantine", json={"quarantined": True})
+    got = await listed()
+    assert (got["images"], got["kept"], got["hidden"]) == (2, 1, 1)
+
+
 async def test_extra_images_are_kept_and_zero_is_reported(client, comfy, seed):
     await make_ready(client, comfy, seed)
     b = (await client.post("/generate/batches", json={"base": "x", "count": 2})).json()

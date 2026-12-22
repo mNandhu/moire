@@ -57,9 +57,7 @@ def _write_rows(library_id: str, imgs: list[dict], raws: list[dict]) -> set[str]
             imgs = [{**r, "_id": rename.get(r["_id"], r["_id"])} for r in imgs]
             raws = [{**r, "_id": rename.get(r["_id"], r["_id"])} for r in raws]
         scanner.write_gen_raws(conn, raws)
-        stmt = scanner.image_upsert_stmt()
-        for row in imgs:
-            conn.execute(stmt, row)
+        scanner.write_image_rows(conn, imgs)
         new = sum(1 for s in stored.values() if s is None)
         _touch_library(conn, library_id, indexed_delta=new)
     return {r["_id"] for r in raws}

@@ -9,6 +9,7 @@ import {
   dayLabel,
   isFailedSlot,
   isWaiting,
+  noCover,
   rejectedIds,
   partRows,
   resultGrid,
@@ -27,6 +28,14 @@ describe("batch display", () => {
     expect(batchLine({ images: 1, kept: 1, failed: 0, arriving: 0 })).toBe("1 image");
     // Not in the library yet is arriving, not rejected.
     expect(batchLine({ images: 1, kept: 0, failed: 0, arriving: 1 })).toBe("1 image");
+  });
+  it("calls a batch rejected only when none of it was kept", () => {
+    expect(noCover({ images: 4, kept: 0, hidden: 0 })).toBe("rejected");
+    // Past the sensitivity filter: kept, with nothing to show.
+    expect(noCover({ images: 4, kept: 4, hidden: 4 })).toBe("hidden");
+    expect(noCover({ images: 4, kept: 1, hidden: 1 })).toBe("hidden");
+    expect(noCover({ images: 4, kept: 1, hidden: 0 })).toBeNull();
+    expect(noCover({ images: 0, kept: 0, hidden: 0 })).toBeNull();
   });
   it("labels days", () => {
     const now = new Date(2026, 9, 20, 15, 0);
