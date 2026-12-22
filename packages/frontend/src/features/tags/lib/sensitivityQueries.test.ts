@@ -1,7 +1,7 @@
 import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FilterLevel } from "./sensitivity";
-import { SENSITIVITY_KEY, setFilterLevel } from "./sensitivityQueries";
+import { SENSITIVITY_KEY, setFilterLevel, setTagLevel } from "./sensitivityQueries";
 
 const url = (id: string) => `/api/v1/images/${id}/thumb?v=1`;
 
@@ -89,6 +89,53 @@ describe("setFilterLevel", () => {
     qc.removeQueries({ queryKey: SENSITIVITY_KEY });
     await setFilterLevel(qc, "sensitive");
     expect(lib.shown().feed).toBe(false);
+    lib.land();
+  });
+});
+
+describe("setTagLevel", () => {
+  /** The server answers with the images that changed and the filter it has. */
+  const answers = (changed: number, max_level: FilterLevel | null) =>
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ changed, max_level }), { status: 200 })));
+
+  it.each([
+    ["explicit", "questionable"],
+    // Back to the shipped level, which may be higher.
+    [null, "questionable"],
+    // Images known by prompt words alone have no level then.
+    ["general", "sensitive"],
+  ] as const)("to %s with the filter at %s takes images off the screen until they are read again", async (level, max) => {
+    const lib = await library(max);
+    answers(2, max);
+    await setTagLevel(qc, "lake", level);
+    expect(lib.shown()).toEqual({ feed: false, people: false, open: false, generators: true });
+    lib.land();
+    await vi.waitFor(() => expect(lib.shown()).toEqual({ ...ALL, open: false }));
+  });
+
+  it.each([
+    ["within the filter", "sensitive", "questionable", 2],
+    ["with the filter off", "explicit", null, 2],
+    ["that changed no image", "explicit", "general", 0],
+  ] as const)("a level %s keeps what is shown until the rest arrives", async (_, level, max, changed) => {
+    const lib = await library(max);
+    answers(changed, max);
+    // Not waited for: the picker is free as soon as it is saved.
+    await setTagLevel(qc, "lake", level);
+    expect(lib.shown()).toEqual(ALL);
+    expect(qc.isFetching({ queryKey: ["images"] })).toBe(1);
+    lib.land();
+  });
+
+  it("drops a read begun under the old level", async () => {
+    const lib = await library("general");
+    let old!: (v: unknown) => void;
+    const slow = qc.fetchQuery({ queryKey: ["images", "slow"], queryFn: () => new Promise((r) => (old = r)) }).catch(() => "cancelled");
+    answers(1, "general");
+    await setTagLevel(qc, "lake", "explicit");
+    old([{ thumb_url: url("a") }]);
+    expect(await slow).toBe("cancelled");
+    expect(qc.getQueryData(["images", "slow"])).toBeUndefined();
     lib.land();
   });
 });

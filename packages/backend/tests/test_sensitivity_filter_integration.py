@@ -192,6 +192,12 @@ async def test_tag_levels_list_and_set(client, seed):
     got = (await client.get("/sensitivity/tags")).json()
     assert [r["tag"] for r in got["tags"]] == ["other_word"] and got["hidden"] == 1
 
+    # The answer says what the page needs to know whether images went.
+    saved = await client.post(
+        "/sensitivity/tags", json={"tag": "other_word", "level": "questionable"}
+    )
+    assert saved.json()["changed"] == 0  # L1:a is explicit by its other tag.
+    assert saved.json()["max_level"] == "sensitive"
     await client.post("/sensitivity/tags", json={"tag": "other_word", "level": None})
     assert (await client.get("/sensitivity/tags")).json()["tags"] == []
     bad = await client.post("/sensitivity/tags", json={"tag": "x", "level": "spicy"})

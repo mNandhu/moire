@@ -158,6 +158,50 @@ test("Settings sets this library's level for a tag, and drops it", async ({ page
   await expect(level).toHaveCount(0);
 });
 
+test("a tag's level raised above the filter takes its images off the screen at once, while the lists refetch", async ({ page, request }) => {
+  const { _id } = await imageByPath(request, "frieren/frieren_31.png");
+  const tag = "e2e_raised_word";
+  const level = (l: string | null) => request.post(`${API}/sensitivity/tags`, { data: { tag, level: l } });
+  const edit = (change: object) => request.post(`${API}/tags/bulk`, { data: { image_ids: [_id], add: [], remove: [], ...change } });
+  const go = (url: string) => page.evaluate((to) => {
+    history.pushState({}, "", to);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, url);
+  const tile = page.locator(`[data-tile-id="${_id}"]`);
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  try {
+    // A tag by hand vouches for the image, so it shows.
+    expect((await edit({ add: [tag] })).ok()).toBeTruthy();
+    expect((await level("sensitive")).ok()).toBeTruthy();
+    expect((await request.post(`${API}/sensitivity`, { data: { max_level: "sensitive" } })).ok()).toBeTruthy();
+    await page.goto(`/?q=${tag}`);
+    await expect(tile).toBeVisible();
+
+    // In one session, so the gallery's list stays cached.
+    await go("/settings?section=sensitivity");
+    await page.route("**/api/v1/images?**", async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    await page.getByRole("button", { name: "Level of e2e raised word" }).click();
+    const saved = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/sensitivity/tags"));
+    await page.getByRole("option", { name: "explicit" }).click();
+    expect((await saved).ok()).toBeTruthy();
+    const asked = page.waitForRequest("**/api/v1/images?**");
+    await go(`/?q=${tag}`);
+    await asked;
+    await expect(tile).toHaveCount(0);
+    release();
+    await expect(page.locator("[data-tile-id]")).toHaveCount(0);
+  } finally {
+    release();
+    await page.unroute("**/api/v1/images?**");
+    await level(null);
+    await edit({ remove: [tag] });
+  }
+});
+
 test("the negative prompt starts folded, and a word above the level shows blurred until clicked", async ({ page, request }) => {
   // The weighted fixture's negative prompt is "lowres": given a level here,
   // a neutral stand-in for a word the filter hides.
