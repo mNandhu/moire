@@ -8,7 +8,7 @@ import { MemorySection } from "./MemorySection";
 afterEach(() => vi.unstubAllGlobals());
 
 const SETTINGS: MemorySettings = {
-  paused: false, text_local: true, text_hosted: false, pixels_local: true, pixels_hosted: false, hosted: false, configured: true,
+  paused: false, text_local: true, text_hosted: false, pixels_local: true, pixels_hosted: false, trial_history: false, hosted: false, configured: true,
 };
 const NOTE: Memory = {
   id: "n1", kind: "note", scope: "style", scope_key: "film noir", facet: "light", text: "Hard shadows, no glow",

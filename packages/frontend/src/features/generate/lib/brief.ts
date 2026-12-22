@@ -8,6 +8,7 @@
  * goes with the turn that added it (taken back, asked again). Pure. */
 
 import type { GenerateForm } from "./generateForm";
+import type { ComparisonPayload } from "./trials";
 
 export const BRIEF_LISTS = ["keep", "change", "avoid", "concerns"] as const;
 export type BriefList = typeof BRIEF_LISTS[number];
@@ -379,17 +380,35 @@ export type BriefPayload = {
   keep: PayloadItem[]; change: PayloadItem[]; avoid: PayloadItem[]; concerns: PayloadItem[];
   verdicts: { image: string; verdict: VerdictKind; facet?: string; note?: string; said?: string }[];
   baseline?: string;
+  /** The prompt the baseline actually ran with, for going back to it. */
+  baseline_prompt?: string;
+  /** The branch's comparisons (`lib/trials`), images by label. */
+  comparisons?: ComparisonPayload[];
+  /** Each label's image id: for the server's own recheck, never shown to
+   * the model. */
+  images?: Record<string, string>;
 };
 
+/** What a request adds to the brief beside it: the branch's comparisons
+ * (`trials.comparisonsPayload`) and the baseline's own prompt. */
+export type BriefExtras = { comparisons?: ComparisonPayload[]; images?: Record<string, string>; baselinePrompt?: string };
+
 /** The brief as a request sends it, within the server's limits, images
- * by their number in the conversation (`label`, "#4"), never their id.
+ * by their number in the conversation (`label`, "#4"), never their id;
+ * `extras`, the branch's comparisons and the baseline's prompt, sent even
+ * when the brief is empty (they outlast a history cut the same way).
  * Undefined when there is nothing to send. */
-export function briefPayload(b: Brief, baseline: string | undefined, label: (image: string) => string | undefined): BriefPayload | undefined {
-  if (!briefSize(b) && !baseline) return undefined;
+export function briefPayload(b: Brief, baseline: string | undefined, label: (image: string) => string | undefined, extras: BriefExtras = {}): BriefPayload | undefined {
+  const compared = extras.comparisons?.length ? extras.comparisons : undefined;
+  if (!briefSize(b) && !baseline && !compared) return undefined;
   const items = (l: BriefItem[]) => l.slice(-MAX_ITEMS).map(i => ({
     text: i.text.slice(0, 200), ...(i.why ? { why: i.why.slice(0, 200) } : saidOf(i)),
   }));
   const base = baseline ? label(baseline) : undefined;
+  // The baseline's prompt goes whole, with its id for the server's recheck
+  // (a hidden baseline's prompt never leaves).
+  const prompt = base && baseline && extras.baselinePrompt?.trim() ? extras.baselinePrompt : undefined;
+  const images = { ...(compared ? extras.images : {}), ...(prompt ? { [base!]: baseline! } : {}) };
   return {
     ...(b.feel ? { feel: b.feel.text.slice(0, 300) } : {}),
     keep: items(b.keep), change: items(b.change), avoid: items(b.avoid), concerns: items(b.concerns),
@@ -398,5 +417,8 @@ export function briefPayload(b: Brief, baseline: string | undefined, label: (ima
       ...(v.facet ? { facet: v.facet } : {}), ...(v.note ? { note: v.note } : saidOf(v)),
     })),
     ...(base ? { baseline: base } : {}),
+    ...(prompt ? { baseline_prompt: prompt } : {}),
+    ...(compared ? { comparisons: compared } : {}),
+    ...(Object.keys(images).length ? { images } : {}),
   };
 }

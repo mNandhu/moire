@@ -107,6 +107,7 @@ class SettingsBody(BaseModel):
     text_hosted: bool | None = None
     pixels_local: bool | None = None
     pixels_hosted: bool | None = None
+    trial_history: bool | None = None
 
 
 @router.put("/settings")

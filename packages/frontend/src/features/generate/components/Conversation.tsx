@@ -37,6 +37,8 @@ import { applyProposal } from "./conversationLocks";
 import { finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, type Thread, type Turn } from "./conversationState";
 import { takeBack } from "./conversationTurns";
 import { ConversationBrief } from "./ConversationBrief";
+import { appliedChanges } from "../lib/trials";
+import { recordTrial } from "../lib/trialsApi";
 import { activeBranch, branchesOf, buildFrom, clearVerdict, editBrief, setVerdict, switchBranch, undoBrief, verdictOn, type Brief } from "../lib/brief";
 import { imageLabel } from "../hooks/useConversationAsk";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -344,6 +346,15 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       update(t => ({ follow: batch._id, turns: [...t.turns, {
         message: "", reply: "", batch: { id: batch._id, created: batch.created_at, recipe: form, ...from },
       }] }));
+      // On a branch building from an image, a trial: the server snapshots
+      // what both ran with, in the background.
+      if (branch.baseline) {
+        const applied = appliedChanges(thread.turns, branch.baseline);
+        void recordTrial({
+          thread, batch: { id: batch._id, created: batch.created_at }, baseline: branch.baseline, branch: branch.id,
+          proposed: applied.changes, private: applied.private, update: updateThread,
+        });
+      }
     } catch (e) { setError(llmErrorText(e)); }
   }
 

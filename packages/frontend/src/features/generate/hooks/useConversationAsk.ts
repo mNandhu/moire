@@ -10,6 +10,7 @@ import { writtenProposal, type Proposal } from "../components/conversationLocks"
 import { conversationContext, finishTurn, NEW_THREAD_NAME, reviseTurn, threadName, toProposals, turnAt, type Thread, type Turn } from "../components/conversationState";
 import { reopening, withoutReopens } from "../components/conversationTurns";
 import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
+import { baselinePrompt, comparisonsPayload } from "../lib/trials";
 import type { ThreadPatch } from "./useThreads";
 import type { Shot } from "./useConversationRuns";
 
@@ -138,7 +139,10 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         private: o.private, ignore_memories: o.ignoreMemories,
         conversation: conversationContext({ ...thread, turns: [...base, ...edits] }, form, o.private ? undefined : fb,
           o.private ? undefined : (about?.shot ?? viewed.shot)?.run.recipe.prompt),
-        brief: briefPayload(branch.brief, branch.baseline, image => imageLabel(thread, image)),
+        brief: briefPayload(branch.brief, branch.baseline, image => imageLabel(thread, image), {
+          ...comparisonsPayload(thread.comparisons, branch.id, image => imageLabel(thread, image)),
+          baselinePrompt: baselinePrompt(thread.turns, branch.baseline),
+        }),
         // The app's own message says nothing of what the user wants.
         capture: !auto && !o.private,
         signal: control.signal,

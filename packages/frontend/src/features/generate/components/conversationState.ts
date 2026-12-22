@@ -6,6 +6,7 @@ import { loadDraft } from "../lib/generateDraft";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { lockable, protectedBy, type Proposal, type Section, type Suggestion } from "./conversationLocks";
 import { readBranches, type Branch } from "../lib/brief";
+import { randomKey, readComparisons, readTrial, validKey, type Comparison, type Trial } from "../lib/trials";
 
 export type Turn = {
   /** Stable for the turn's life (keys, the turn a resend replaces, the
@@ -55,6 +56,10 @@ export type Turn = {
      * (id): where its outputs came from. */
     branch?: number;
     source?: string;
+    /** Queued on a branch with a baseline: the trial as the server
+     * snapshotted it (both recipes and their diff), kept here so it holds
+     * with trial history off. */
+    trial?: Trial;
   };
   /** The batch's image the user picked for the model to check; viewing one
    * picks nothing. */
@@ -94,6 +99,13 @@ export type Thread = {
   branches?: Branch[];
   /** The branch in use (id). */
   branch?: number;
+  /** A random key the server keeps this thread's trials under (when trial
+   * history is on): deleting the thread deletes them by it. Never the
+   * `id`, which restarts at 1 in a fresh browser. */
+  key?: string;
+  /** The user's comparisons of two outputs (`lib/trials`), each on the
+   * branch it was made on. */
+  comparisons?: Comparison[];
 };
 export const NEW_THREAD_NAME = "New conversation";
 /** An id no thread has had: a deleted one's id is never given again (the
@@ -104,7 +116,7 @@ export function nextThreadId(threads: Pick<Thread, "id">[]) {
   return lastThreadId;
 }
 export function newThread(id: number, draft: GenerateForm): Thread {
-  return { id, name: NEW_THREAD_NAME, draft, locks: [], turns: [], text: "", last: Date.now() };
+  return { id, key: randomKey(), name: NEW_THREAD_NAME, draft, locks: [], turns: [], text: "", last: Date.now() };
 }
 
 /** Numbers for the outputs not numbered yet, after the highest so far:
@@ -156,12 +168,25 @@ export function readThreads(form: GenerateForm): Thread[] {
         // A brief or branch that doesn't read is dropped, never the thread.
         const branches = readBranches(t.branches, restore);
         const branch = branches?.some(b => b.id === t.branch) ? t.branch : undefined;
-        return { ...t, turns: withTurnIds(t.turns), locks: t.locks.filter(held), draft: restore(t.draft), branches, branch };
+        // A comparison or trial that doesn't read is dropped, never the thread.
+        const comparisons = readComparisons(t.comparisons);
+        const turns = withTurnIds(t.turns).map(readTurnTrial);
+        return { ...t, turns, locks: t.locks.filter(held), draft: restore(t.draft), branches, branch,
+          key: validKey(t.key) ?? randomKey(), comparisons };
       });
     }
   } catch { /* Storage unavailable. The editor still works in memory. */ }
   return [newThread(1, form)];
 }
+/** `turn` with its batch's saved trial as far as it reads. */
+function readTurnTrial(turn: Turn): Turn {
+  if (!turn.batch || turn.batch.trial === undefined) return turn;
+  const trial = readTrial(turn.batch.trial);
+  const batch = { ...turn.batch };
+  delete batch.trial;
+  return { ...turn, batch: trial ? { ...batch, trial } : batch };
+}
+
 /** The most threads kept: past it the least recently used go. */
 export const MAX_THREADS = 50;
 

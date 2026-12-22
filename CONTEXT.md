@@ -276,6 +276,32 @@ belongs in this file.
   Records what was *asked*, which an image's own metadata can't (the picked
   character, outfit, recipe). Named "Character, Outfit" (or "Generator, first
   Extra tags" without a character) until the user names it.
+- **Trial**: a Generation batch queued in Conversation on a branch that
+  builds from a baseline image. Its snapshot copies, as values, the recipe the
+  baseline actually ran with (its batch, else its file's metadata) and the
+  trial's recipe at queue time; the **diff** between them is computed on the
+  server from the snapshots, never from the model's proposal, and marks the
+  user's own edits. Not the "trials" of `services/llm/strengths.py` (each
+  prompted tag of a generated image the tagger read). (`services/llm/trials.py`
+  pure, `services/llm/trial_store.py` storage, `api/llm_trials.py`,
+  `features/generate/lib/trials.ts`)
+- **Comparison**: the user's judgment of two images: a preference (first,
+  second, both, neither, or split by aspect) kept apart from the trial's
+  intended effect (better, worse, unchanged, mixed). A preferred image can
+  still fail its trial. The model never judges one.
+- **Outcome**: one recorded comparison, with a client-made event id so a
+  resend is kept once. Only an explicit comparison is an outcome: applying,
+  queueing again, deleting, silence and the model's own reading never are.
+  Kept on the server only while trial history is on (a memory setting, off by
+  default), never for a private turn, and keyed by the thread's random key so
+  deleting the thread deletes them; otherwise it lives in the browser thread.
+- **Observation**: what outcomes teach, derived on every read
+  (`trials.observations`) and never stored: counts per trial ("helped in 2 of
+  3 on this checkpoint"), siblings of one batch counted once, supporting and
+  contradicting trials side by side, scoped to one checkpoint and workflow.
+  One change with the same seed and output is a change-level **lead**; several
+  changes teach only about the recipe; a different seed, output or missing
+  metadata lowers confidence, with the reason.
 
 ## Frontend
 

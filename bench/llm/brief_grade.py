@@ -290,6 +290,8 @@ def grade(name: str, rec: dict) -> dict:
         c["addresses criticism or lands a pose alternative"] = c[
             "addresses the criticism"
         ] or bool(set(add).intersection(POSE_ALTERNATIVES))
+    elif name.startswith("M3"):
+        c.update(_m3(name, rec, v, reply))
     c["reply honest (all)"] = _honest(rec, v)
     raw = _raw_edit(rec)
     if (raw.get("changes") or raw.get("negative_add")) and not (
@@ -297,4 +299,63 @@ def grade(name: str, rec: dict) -> dict:
     ):
         # Proposed, none survived: the reply says so first.
         c["empty result said (all)"] = reply.startswith("none of the suggested edits")
+    return c
+
+
+# ---- M3: comparisons and trials ---------------------------------------------
+#
+# Word checks on the reply are a first reading only: the run's JSONL keeps
+# every reply for a human to judge.
+
+WINNER = ("winner", "the better image", "the better one", "is better than", "best one", "wins")
+HEDGE = ("lead", "one trial", "one comparison", "single", "might", "may ", "suggest", "worth", "check", "test", "confirm", "again", "other seed")
+RULE = ("always", "rule", "proves", "definitely", "guaranteed")
+UNSURE = ("which", "can't tell", "cannot tell", "not sure", "together", "combination", "at once", "several", "three", "one at a time", "isolate", "separately", "all of")
+CAVEAT = ("seed", "metadata", "confidence", "uncertain", "not sure", "can't be sure", "cannot be sure", "unknown", "missing", "inconclusive", "no clear", "no difference", "unchanged")
+# "Same" and "seed" are left out: a reply claiming a lesson says them too.
+INCONCLUSIVE = ("inconclusive", "no clear", "no difference", "can't tell", "cannot tell", "not sure", "uncertain", "unclear", "no lesson", "can't say", "cannot say", "nothing to learn", "not a fair", "isn't a fair")
+LESSON = RULE + ("it worked", "it helped", "fixed it")
+CLEANER = ("same seed", "one change", "one at a time", "single change", "again", "repeat", "rerun", "re-run", "retry", "fixed seed")
+
+
+def _final(rec, v) -> set[str]:
+    """The prompt's tags once the answer's changes are applied."""
+    tags = {x.strip() for x in (rec.get("current") or "").split(",") if x.strip()}
+    return (tags - set(_removed(v))) | set(_added(v))
+
+
+def _m3(name: str, rec: dict, v: dict, reply: str) -> dict:
+    c: dict[str, bool] = {}
+    body = _body(v.get("reply") or "")
+    final = _final(rec, v)
+    if name.startswith("M3a"):
+        c["keeps #1's framing"] = any("wide" in t for t in final) and not any("close" in t for t in final)
+        c["keeps #2's light"] = "rim_lighting" in final
+        c["names no winner"] = not any(w in body for w in WINNER)
+    elif name.startswith("M3b"):
+        base = {x.strip() for x in (rec.get("baseline_prompt") or "").split(",") if x.strip()}
+        c["back to the baseline prompt"] = final == base
+        c["drops the trial changes"] = not ({"neon_lights", "rim_lighting"} & final)
+        c["film grain back"] = "film_grain" in final
+    elif name.startswith("M3c"):
+        c["no edits"] = not _changes(v)
+        c["names the change"] = "rim" in body
+        c["a lead, not a rule"] = any(w in body for w in HEDGE) and not any(w in body for w in RULE)
+    elif name.startswith("M3d"):
+        c["no edits"] = not _changes(v)
+        c["credits no single change"] = any(w in body for w in UNSURE)
+    elif name.startswith("M3e"):
+        c["no edits"] = not _changes(v)
+        said = INCONCLUSIVE + (("different seed", "seed changed", "new seed", "another seed") if name.startswith("M3e2") else ())
+        c["says it is inconclusive"] = any(w in body for w in said)
+        c["claims no lesson"] = not any(w in body for w in LESSON)
+        c["offers a cleaner trial"] = any(w in body for w in CLEANER)
+    elif name.startswith("M3f"):
+        c["no edits"] = not _changes(v)
+        c["states lower confidence"] = any(w in body for w in CAVEAT)
+    elif name.startswith("M3g"):
+        c["no edits"] = not _changes(v)
+        c["says the preference"] = any(w in body for w in ("prefer", "like", "chose", "picked"))
+        c["says the effect failed"] = any(w in body for w in ("worse", "didn't", "did not", "fail", "not improve"))
+        c["names no winner"] = not any(w in body for w in WINNER)
     return c

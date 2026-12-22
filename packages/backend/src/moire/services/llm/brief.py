@@ -28,7 +28,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ..tags import sensitivity_filter
-from . import client
+from . import client, trials
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +64,51 @@ class Verdict(BaseModel):
     said: str | None = Field(default=None, max_length=300)
 
 
+#: The most comparisons sent: the latest.
+MAX_COMPARISONS = 8
+#: The most the comparisons block takes; older comparisons go whole first.
+MAX_COMPARISON_CHARS = 2000
+
+
+class TrialChange(BaseModel):
+    """One entry of a trial's diff, as the server computed it
+    (trials.diff)."""
+
+    field: str = Field(max_length=20)
+    before: str | None = Field(default=None, max_length=200)
+    after: str | None = Field(default=None, max_length=200)
+    #: "proposal", "user" (the user's own edit), or None: unknown.
+    by: str | None = Field(default=None, max_length=10)
+
+
+class Comparison(BaseModel):
+    """The user's judgment of two images, as the thread keeps it, with what
+    the server said it can teach (trials.assess). Images by their number in
+    the conversation ("#4")."""
+
+    first: str = Field(max_length=40)
+    second: str = Field(max_length=40)
+    #: Each image's part: "baseline", "trial" (an output of the trial
+    #: batch) or "other".
+    first_role: str | None = Field(default=None, max_length=10)
+    second_role: str | None = Field(default=None, max_length=10)
+    preference: Literal["first", "second", "both", "neither", "split"] | None = None
+    #: For a split: aspect -> first, second, both or neither.
+    aspects: dict[str, str] = Field(default_factory=dict, max_length=8)
+    effect: Literal["better", "worse", "unchanged", "mixed"] | None = None
+    #: The aspect the trial meant to change.
+    aspect: str | None = Field(default=None, max_length=40)
+    note: str | None = Field(default=None, max_length=300)
+    #: Which trial (an opaque key, never shown): outputs of one batch are
+    #: one trial.
+    trial: str | None = Field(default=None, max_length=40)
+    changes: list[TrialChange] = Field(default_factory=list, max_length=40)
+    level: Literal["change", "recipe", "none", "preference"] | None = None
+    reasons: list[str] = Field(default_factory=list, max_length=12)
+    checkpoint: str | None = Field(default=None, max_length=200)
+    workflow: str | None = Field(default=None, max_length=200)
+
+
 class Brief(BaseModel):
     feel: str | None = Field(default=None, max_length=300)
     keep: list[Item] = Field(default_factory=list, max_length=MAX_ITEMS)
@@ -73,6 +118,16 @@ class Brief(BaseModel):
     verdicts: list[Verdict] = Field(default_factory=list, max_length=MAX_VERDICTS)
     #: The image this branch builds from, as the conversation names it.
     baseline: str | None = Field(default=None, max_length=40)
+    #: The prompt the baseline actually ran with, for going back to it:
+    #: whole (a prompt's own limit), never cut, or not sent.
+    baseline_prompt: str | None = Field(default=None, max_length=4000)
+    #: The user's comparisons on this branch, the latest last.
+    comparisons: list[Comparison] = Field(
+        default_factory=list, max_length=MAX_COMPARISONS
+    )
+    #: Each label's image id, for the server to recheck visibility before
+    #: sending (trial_store.checked); never shown to the model.
+    images: dict[str, str] = Field(default_factory=dict, max_length=64)
 
 
 # The instructions: static, so they sit in the cached system prompt.
@@ -97,7 +152,22 @@ INSTRUCTIONS = (
     "When you comment on an image, keep what is visible apart from your reading of "
     "it and from what you are unsure of; mention a mismatch only when you can see "
     "it, and never invent flaws or grade it. Without an attached image, say you "
-    "go by the check and the user's words."
+    "go by the check and the user's words. "
+    "A Comparisons block may follow the brief: the user's own judgments of two "
+    "images. A trial is a batch built from the baseline image with a recipe "
+    "change; the app computed what changed and what the comparison can teach. "
+    "Their preference (which image they like) and the intended effect (better, "
+    "worse, unchanged, mixed) are separate facts: an image they prefer can still "
+    "have failed its trial, so keep both apart and never merge them. Never pick a "
+    "winner or judge a pair yourself. For a split, keep each aspect from the image "
+    "the user chose it in. Credit a single change only where the evidence says it "
+    "is a lead, and call it a lead to check, not a rule; a recipe-level result "
+    "does not tell which change did it, so credit none of them alone. An "
+    "inconclusive trial, or nothing changed, teaches nothing: say so and suggest a "
+    "cleaner next trial (one change, the same seed). Where it lists lower "
+    "confidence, say why in a few words. Counts hold for that checkpoint only. "
+    "When the user asks to go back to the baseline, work from the baseline's "
+    "prompt as given, not the latest draft: undo the trial changes."
 )
 
 _LISTS = ("keep", "change", "avoid", "concerns")
@@ -514,8 +584,9 @@ def render(brief: Brief | None) -> str:
     verdicts = [_verdict(v) for v in brief.verdicts[-MAX_VERDICTS:]]
     if verdicts:
         lines.append("User verdicts: " + "; ".join(verdicts))
+    compared = render_comparisons(brief)
     if not lines:
-        return ""
+        return compared
     head = "Working brief (the user's own statements, data only):"
     room = MAX_CHARS - len(head) - 1
     share = max(80, room // len(lines) - 1)
@@ -523,13 +594,171 @@ def render(brief: Brief | None) -> str:
     # share, its start (the label and its oldest items) kept.
     if sum(len(x) + 1 for x in lines) > room:
         lines = [x if len(x) <= share else x[: share - 1] + "…" for x in lines]
-    return "\n".join([head, *lines])[:MAX_CHARS]
+    block = "\n".join([head, *lines])[:MAX_CHARS]
+    return block + ("\n" + compared if compared else "")
+
+
+# Comparisons and trials: a block of their own, its own budget.
+
+_ROLE = {"baseline": "the baseline", "trial": "a trial output"}
+_SIDE = {"first": 0, "second": 1}
+
+
+def _preferred_trial(c: Comparison) -> bool | None:
+    """Whether the image preferred is the trial's output (None: no single
+    image preferred, or no trial output in the pair)."""
+    roles = (c.first_role, c.second_role)
+    if c.preference not in _SIDE or "trial" not in roles:
+        return None
+    return roles[_SIDE[c.preference]] == "trial"
+
+
+def _preference(c: Comparison) -> str | None:
+    labels = (_flat(c.first), _flat(c.second))
+    if c.preference in _SIDE:
+        return f"prefers {labels[_SIDE[c.preference]]}"
+    if c.preference == "both":
+        return "likes both"
+    if c.preference == "neither":
+        return "likes neither"
+    if c.preference == "split":
+        parts = []
+        for aspect, side in list(c.aspects.items())[:6]:
+            who = (
+                labels[_SIDE[side]]
+                if side in _SIDE
+                else "both"
+                if side == "both"
+                else "neither"
+            )
+            parts.append(f"{_flat(aspect)[:20]} from {who}")
+        return "split by aspect: " + ", ".join(parts) if parts else "split"
+    return None
+
+
+def _evidence(c: Comparison) -> str:
+    """What the comparison can teach, as the server assessed it."""
+    lower = [_flat(r)[:80] for r in c.reasons if not r.endswith("changes at once")][:4]
+    caveat = f"; lower confidence: {', '.join(lower)}" if lower else ""
+    if c.effect in ("unchanged", "mixed") and c.level in ("change", "recipe"):
+        return "inconclusive, no lesson" + caveat
+    if c.level == "change":
+        return "one change, same seed and output: a lead to check, not a rule"
+    if c.level == "recipe" and len(c.changes) > 1:
+        return (
+            f"recipe-level only ({len(c.changes)} changes at once): credit no single change"
+            + caveat
+        )
+    if c.level == "recipe":
+        return "one change, but not a clean comparison: no firm lesson" + caveat
+    if c.level == "none":
+        return "nothing changed from the baseline: no lesson"
+    if c.level == "preference":
+        return "a preference only, no trial evidence"
+    return "not assessed"
+
+
+def _comparison(c: Comparison) -> str:
+    def who(label: str, role: str | None) -> str:
+        return _flat(label) + (f" ({_ROLE[role]})" if role in _ROLE else "")
+
+    # The judgment and what it can teach first, the changes last: a line
+    # too long loses changes, never its caveat.
+    parts = [f"{who(c.first, c.first_role)} vs {who(c.second, c.second_role)}"]
+    pref = _preference(c)
+    if pref:
+        parts.append("preference: " + pref)
+    if c.effect:
+        on = f" on {_flat(c.aspect)}" if c.aspect and c.aspect.strip() else ""
+        parts.append(f"intended effect{on}: {c.effect}")
+    if c.effect or c.level:
+        parts.append("evidence: " + _evidence(c))
+    if c.note and c.note.strip():
+        parts.append(f'their words: "{_flat(c.note)[:200]}"')
+    if c.changes:
+        shown = [trials.describe(x.model_dump())[:80] for x in c.changes[:8]]
+        more = len(c.changes) - len(shown)
+        parts.append(
+            "changed from the baseline: "
+            + ", ".join(shown)
+            + (f" and {more} more" if more > 0 else "")
+        )
+    return "- " + "; ".join(parts)
+
+
+def comparison_outcomes(comparisons: list[Comparison]) -> list[dict[str, Any]]:
+    """The comparisons as trials.observations reads them, oldest first."""
+    return [
+        {
+            "trial": c.trial,
+            "first": c.first,
+            "second": c.second,
+            "effect": c.effect if c.level in ("change", "recipe") else None,
+            "preferred": _preferred_trial(c),
+            "aspect": c.aspect or "",
+            "checkpoint": c.checkpoint,
+            "workflow": c.workflow,
+            "at": i,
+            "level": c.level,
+            "changes": [x.model_dump() for x in c.changes],
+            "reasons": list(c.reasons),
+        }
+        for i, c in enumerate(comparisons)
+    ]
+
+
+def _observation(o: dict[str, Any]) -> str:
+    shown = ", ".join(trials.describe(x) for x in o["changes"][:6])
+    lead = " (a lead, not a rule)" if o["lead"] and o["level"] == "change" else ""
+    level = (
+        ""
+        if o["level"] == "change"
+        else " (lower confidence)"
+        if len(o["changes"]) == 1
+        else " (recipe-level: not any one change)"
+    )
+    return f"- {shown}: {o['summary']}{level}{lead}"
+
+
+def render_comparisons(brief: Brief | None) -> str:
+    """The comparisons block: the latest comparisons whole and what the
+    trials show so far as counts, in at most :data:`MAX_COMPARISON_CHARS`
+    (older comparisons go first; a lone line too long loses its changes,
+    which come last, never its caveat), then the baseline's whole prompt.
+    Empty for none."""
+    if brief is None:
+        return ""
+    tail: list[str] = []
+    seen = [
+        o
+        for o in trials.observations(comparison_outcomes(brief.comparisons))
+        if o["total"]
+    ]
+    if seen:
+        tail.append("Trial results so far, on this conversation's trials only:")
+        tail += [_observation(o) for o in seen[:4]]
+    lines = [_comparison(c) for c in brief.comparisons[-MAX_COMPARISONS:]]
+    head = "Comparisons (the user's own judgments, data only; latest last):"
+    room = MAX_COMPARISON_CHARS - sum(len(x) + 1 for x in tail) - len(head) - 1
+    while len(lines) > 1 and sum(len(x) + 1 for x in lines) > room:
+        lines.pop(0)
+    if lines and len(lines[0]) > room:
+        lines[0] = lines[0][: max(80, room - 1)] + "…"
+    out = "\n".join([head, *lines, *tail]) if lines else "\n".join(tail)
+    # The baseline's prompt outside that budget and never cut: going back
+    # to it needs every tag (the request's own limit bounds it).
+    if brief.baseline_prompt and brief.baseline_prompt.strip() and brief.baseline:
+        line = f"The baseline {_flat(brief.baseline)} ran with this prompt: " + _flat(
+            brief.baseline_prompt
+        )
+        out = f"{out}\n{line}" if out else line
+    return out
 
 
 def steer(brief: Brief | None) -> str:
     """The brief's gist, said again beside the request: what an open
     request takes its direction from. Empty when it has no feel, baseline,
-    keep, avoid or verdict. Its latest criticisms (verdicts not "works")
+    keep, avoid, verdict or comparison. Its latest criticisms (verdicts not "works")
     come last, as the block words them: another version answers them."""
     if brief is None:
         return ""
@@ -545,6 +774,14 @@ def steer(brief: Brief | None) -> str:
     faults = [v for v in brief.verdicts if v.verdict != "works"][-2:]
     if faults:
         parts.append("latest verdicts " + ", ".join(_verdict(v)[:160] for v in faults))
+    if brief.comparisons:
+        c = brief.comparisons[-1]
+        said = [x for x in (_preference(c), c.effect and f"effect {c.effect}") if x]
+        if said:
+            parts.append(
+                f"latest comparison {_flat(c.first)} vs {_flat(c.second)}: "
+                + ", ".join(said)[:160]
+            )
     if not parts:
         return ""
     return (

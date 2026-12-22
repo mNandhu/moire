@@ -21,6 +21,7 @@ from ..services.llm import (
     feedback,
     progress,
     strengths,
+    trial_store,
     writer,
 )
 
@@ -301,7 +302,7 @@ async def _write(body: WriteBody) -> dict:
         reference_id=body.reference_id,
         characters=body.characters,
         checkpoint=await _target(body.checkpoint, body.workflow),
-        brief=body.brief,
+        brief=await trial_store.checked(body.brief),
         capture=body.capture,
         private=body.private,
         ignore_memories=body.ignore_memories,
@@ -343,7 +344,7 @@ async def edit(body: EditBody) -> dict | StreamingResponse:
 
 async def _edit(body: EditBody) -> dict:
     args = body.model_dump(exclude={"workflow", "stream", "brief"})
-    args["brief"] = body.brief
+    args["brief"] = await trial_store.checked(body.brief)
     args["checkpoint"] = await _target(body.checkpoint, body.workflow)
     return await writer.edit(**args)
 

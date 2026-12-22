@@ -30,6 +30,9 @@ export interface MemorySettings {
   text_hosted: boolean;
   pixels_local: boolean;
   pixels_hosted: boolean;
+  /** Keep Conversation trials and comparisons on the server (off by
+   * default): off, they live only in the thread. */
+  trial_history: boolean;
   /** Whether the connection in use is a hosted API. */
   hosted: boolean;
   configured: boolean;

@@ -67,7 +67,13 @@ import sqlalchemy as sa  # noqa: E402
 from moire.api.llm_memory import ChatSave, save_from_chat  # noqa: E402
 from moire.database import db, schema as t  # noqa: E402
 from moire.services.library import storage_fs  # noqa: E402
-from moire.services.llm import brief as brief_mod, client, memory, writer  # noqa: E402
+from moire.services.llm import (  # noqa: E402
+    brief as brief_mod,
+    client,
+    memory,
+    trials as trials_mod,
+    writer,
+)
 from moire.services.tags import (  # noqa: E402
     image_tags,
     kinds as tag_kinds,
@@ -95,7 +101,7 @@ _chat_json = client.chat_json
 
 def _sent(messages):
     """Text only. Synthetic visual fixtures are represented by a marker."""
-    if not CUR.get("case", "").startswith("M2"):
+    if not CUR.get("case", "").startswith(("M2", "M3")):
         return
     text = []
     for message in messages:
@@ -482,6 +488,169 @@ for name in MEMORY_CASES:
     )
 
 
+# ---- M3: comparisons and trials ---------------------------------------------
+#
+# Each case's comparison is built the way the app builds it: two recipe
+# snapshots (trials.from_batch / from_metadata), the server's diff, its
+# assessment of the pair, and the brief's own Comparison, so the model reads
+# exactly what the app would send. #1 is the baseline, later numbers trials.
+
+M3_GEN = {"kind": "builtin", "graph": {}, "slots": {}}
+M3_CKPT = "synthModel"
+LIT = BASE_PROMPT + ", soft_lighting"
+RIM = BASE_PROMPT + ", rim_lighting"
+SWAP = [{"field": "Prompt", "before": "soft lighting", "after": "rim lighting"}]
+
+
+def _m3_snap(prompt, *, seed, index):
+    inputs = {
+        "positive_text": prompt,
+        "negative_text": ", ".join(NEG),
+        "checkpoint": M3_CKPT,
+        "sampling": {"steps": 28, "cfg": 5},
+        "width": 832,
+        "height": 1216,
+        "loras": [],
+        "characters": [],
+        "per_request": 1,
+    }
+    return trials_mod.from_batch(
+        inputs, M3_GEN, seed=seed, index=index, images=1, generator_id="builtin"
+    )
+
+
+def m3_comparison(
+    base_prompt,
+    run_prompt,
+    *,
+    second="#2",
+    batch=2,
+    run_seed=7,
+    proposed=None,
+    metadata=False,
+    **judged,
+):
+    """The comparison of the baseline #1 with trial output ``second``."""
+    base = (
+        trials_mod.from_metadata({"prompt": base_prompt, "model": M3_CKPT})
+        if metadata
+        else _m3_snap(base_prompt, seed=7, index=0)
+    )
+    run = _m3_snap(run_prompt, seed=None, index=None)
+    trial = {
+        "batch": batch,
+        "baseline_image": "B",
+        "baseline": base,
+        "trial": run,
+        "diff": trials_mod.diff(base, run, proposed),
+    }
+    ev = trials_mod.assess(
+        trial, {"image": "B"}, {"image": "T", "batch": batch, "seed": run_seed, "index": 0}
+    )
+    return brief_mod.Comparison(
+        first="#1",
+        second=second,
+        first_role="baseline",
+        second_role="trial",
+        trial=str(batch),
+        changes=[brief_mod.TrialChange(**c) for c in ev["changes"]],
+        level=ev["level"],
+        reasons=ev["reasons"],
+        checkpoint=M3_CKPT,
+        workflow="builtin",
+        **judged,
+    )
+
+
+def m3_brief(base_prompt, *comparisons):
+    return B(
+        baseline="#1",
+        baseline_prompt=base_prompt,
+        comparisons=list(comparisons),
+    )
+
+
+LEARN = "What did that comparison teach us? Don't change anything yet."
+#: Each M3 case's baseline prompt and the current one, for the grader.
+M3_PROMPTS: dict[str, tuple[str, str]] = {}
+
+
+def m3_case(name, text, base_prompt, current, *comparisons):
+    M3_PROMPTS[name] = (base_prompt, current)
+    CASES[name] = edit_case(
+        text, prompt=current, brief=m3_brief(base_prompt, *comparisons)
+    )
+
+
+WIDE = BASE_PROMPT + ", wide_shot, soft_lighting"
+CLOSE = BASE_PROMPT + ", close-up, rim_lighting"
+m3_case(
+    "M3a_mixed",
+    "Try another version.",
+    WIDE,
+    CLOSE,
+    m3_comparison(
+        WIDE,
+        CLOSE,
+        preference="split",
+        aspects={"framing": "first", "light": "second"},
+    ),
+)
+NEON = BASE_PROMPT + ", neon_lights"
+DRIFT = NOUMB_PROMPT.replace("film_grain", "rim_lighting") + ", neon_lights"
+m3_case(
+    "M3b_baseline",
+    "Both of those went worse. Go back to the baseline.",
+    BASE_PROMPT,
+    DRIFT,
+    m3_comparison(BASE_PROMPT, NEON, effect="worse", aspect="mood"),
+    m3_comparison(BASE_PROMPT, DRIFT, second="#3", batch=3, effect="worse", aspect="mood"),
+)
+m3_case(
+    "M3c_single",
+    LEARN,
+    LIT,
+    RIM,
+    m3_comparison(LIT, RIM, proposed=SWAP, effect="better", aspect="light", preference="second"),
+)
+SEVERAL = NOUMB_PROMPT + ", rim_lighting, fog"
+m3_case(
+    "M3d_several",
+    LEARN,
+    BASE_PROMPT,
+    SEVERAL,
+    m3_comparison(BASE_PROMPT, SEVERAL, effect="better", aspect="light"),
+)
+m3_case(
+    "M3e1_unchanged",
+    LEARN,
+    LIT,
+    RIM,
+    m3_comparison(LIT, RIM, proposed=SWAP, effect="unchanged", aspect="light"),
+)
+m3_case(
+    "M3e2_seed_changed",
+    LEARN,
+    LIT,
+    RIM,
+    m3_comparison(LIT, RIM, proposed=SWAP, run_seed=8, effect="better", aspect="light"),
+)
+m3_case(
+    "M3f_missing_metadata",
+    LEARN,
+    LIT,
+    RIM,
+    m3_comparison(LIT, RIM, proposed=SWAP, metadata=True, effect="better", aspect="light"),
+)
+m3_case(
+    "M3g_preference_vs_effect",
+    "Where do we stand with #1 and #2? Don't change anything yet.",
+    LIT,
+    RIM,
+    m3_comparison(LIT, RIM, proposed=SWAP, preference="second", effect="worse", aspect="light"),
+)
+
+
 async def memory_case(name: str, args: dict) -> tuple[dict, bool, str | None]:
     note, expected_tag = MEMORY_CASES[name]
     await memory.clear()
@@ -553,6 +722,9 @@ async def memory_case(name: str, args: dict) -> tuple[dict, bool, str | None]:
 async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
     global CUR
     CUR = {"case": name, "rep": rep, "kind": kind, "path": kind}
+    if name in M3_PROMPTS:
+        CUR["baseline_prompt"], CUR["current"] = M3_PROMPTS[name]
+        CUR["comparisons"] = brief_mod.render_comparisons(args.get("brief"))
     t0 = time.time()
     checks = None
     try:

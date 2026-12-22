@@ -680,8 +680,73 @@ llm_memory_revisions = sa.Table(
     sa.Column("at", sa.Float, nullable=False),
 )
 
+# Trials (services/llm/trials.py, M3): a batch queued on a Conversation branch
+# that builds from a baseline image, kept only while trial history is on
+# (a memory setting, off by default) and never for a private turn. The
+# snapshots copy values, so deleting a batch or image changes nothing here;
+# hence no foreign keys to them. `thread_key` is the browser thread's random
+# key: deleting the thread deletes its rows.
+llm_trials = sa.Table(
+    "llm_trials",
+    metadata,
+    sa.Column("_id", sa.Text, primary_key=True),
+    sa.Column("thread_key", sa.Text, nullable=False),
+    sa.Column("branch", sa.Integer, nullable=True),
+    sa.Column("batch_id", sa.Integer, nullable=False),
+    sa.Column("batch_created", sa.Float, nullable=True),
+    sa.Column("baseline_image", _BINARY, nullable=False),
+    # trials.from_batch / from_metadata: the recipes as values.
+    sa.Column("baseline", sa.JSON, nullable=False),
+    sa.Column("trial", sa.JSON, nullable=False),
+    # The applied proposal's changes at queue time (None: unknown), for
+    # telling the user's own edits apart in the diff.
+    sa.Column("proposed", sa.JSON, nullable=True),
+    sa.Column("diff", sa.JSON, nullable=False),
+    sa.Column("created_at", sa.Float, nullable=False),
+)
+
+# Outcome events: one explicit judgment of two images each, `_id` the
+# client's own unique id, so a resend stores once. What they teach
+# (observations) is derived on read and never stored.
+llm_outcomes = sa.Table(
+    "llm_outcomes",
+    metadata,
+    sa.Column("_id", sa.Text, primary_key=True),
+    sa.Column("thread_key", sa.Text, nullable=False),
+    sa.Column(
+        "trial_id",
+        sa.Text,
+        sa.ForeignKey("llm_trials._id", ondelete="CASCADE"),
+        nullable=True,
+    ),
+    # Each image: {image, role, batch, seed, index}, as resolved when judged.
+    sa.Column("first", sa.JSON, nullable=False),
+    sa.Column("second", sa.JSON, nullable=False),
+    # first / second / both / neither / split; None for an effect alone.
+    sa.Column("preference", sa.Text, nullable=True),
+    # For a split: {aspect: first | second | both | neither}.
+    sa.Column("aspects", sa.JSON, nullable=True),
+    # better / worse / unchanged / mixed; None for a preference alone.
+    sa.Column("effect", sa.Text, nullable=True),
+    # The aspect the trial meant to change (light, framing, ...), "" for none.
+    sa.Column("aspect", sa.Text, nullable=False, server_default=""),
+    sa.Column("note", sa.Text, nullable=False, server_default=""),
+    sa.Column("created_at", sa.Float, nullable=False),
+)
+
 
 # --- Indexes ------------------------------------------------------------------
+# A batch id can come back after its batch is deleted: its creation time
+# tells the two apart.
+sa.Index(
+    "ux_llm_trials_thread_batch",
+    llm_trials.c.thread_key,
+    llm_trials.c.batch_id,
+    llm_trials.c.batch_created,
+    unique=True,
+)
+sa.Index("ix_llm_outcomes_thread", llm_outcomes.c.thread_key)
+sa.Index("ix_llm_outcomes_trial", llm_outcomes.c.trial_id)
 sa.Index("ix_llm_memories_scope", llm_memories.c.scope, llm_memories.c.scope_key)
 # The search's `drawn:` term looks a tag up.
 sa.Index("ix_llm_seen_tag", llm_seen.c.tag)

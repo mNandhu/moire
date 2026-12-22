@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GenerateForm } from "../lib/generateForm";
 import { browserStorage, MAX_THREADS, readThreads, saveThreads, withTurnIds, type SaveResult, type Thread } from "../components/conversationState";
 import { prunedBriefs } from "../lib/brief";
+import { forgetTrials } from "../lib/trialsApi";
 
 const SAVE_DELAY = 500;
 
@@ -37,7 +38,10 @@ export function useThreads(form: GenerateForm, visible: boolean) {
       : typeof prev === "object" ? prev : undefined));
     // What didn't fit goes from memory too, as it would on a reload. Never
     // the one shown, and only once the rest were written.
-    if (dropped.length) setThreads(prev => prev.filter((t, i) => i === 0 || !dropped.includes(t.id)));
+    if (dropped.length) {
+      void forgetTrials(save.filter(t => dropped.includes(t.id)).map(t => t.key));
+      setThreads(prev => prev.filter((t, i) => i === 0 || !dropped.includes(t.id)));
+    }
   }, []);
   // Hidden, the form is Manual's: the shown thread keeps the draft it had
   // when Conversation was last shown, and only thread changes are saved.
@@ -50,6 +54,11 @@ export function useThreads(form: GenerateForm, visible: boolean) {
     timer.current = window.setTimeout(flush, SAVE_DELAY);
   }, [threads, shownForm, flush]);
   useEffect(() => { if (!visible) flush(); }, [visible, flush]);
+  // Deletes of gone threads' trials that failed before: tried again.
+  useEffect(() => { void forgetTrials(); }, []);
+  // The threads as last rendered, for a removal to find the one going.
+  const current = useRef(threads);
+  useEffect(() => { current.current = threads; }, [threads]);
   useEffect(() => {
     mounted.current = true;
     window.addEventListener("pagehide", flush);
@@ -71,11 +80,23 @@ export function useThreads(form: GenerateForm, visible: boolean) {
       return next.turns.length > t.turns.length ? { ...next, last: Date.now() } : next;
     })), []);
   /** Puts `target` first; the one shown keeps `form` as its draft unless
-   * `discard`ed. */
-  const switchThread = (target: Thread, discard = false) => setThreads(prev => [
-    target, ...(discard ? [] : [{ ...prev[0], draft: form }]), ...prev.slice(1).filter(t => t.id !== target.id),
-  ].slice(0, MAX_THREADS));
-  /** Drops a conversation that isn't the one shown. */
-  const removeThread = useCallback((id: number) => setThreads(prev => prev.filter((t, i) => i === 0 || t.id !== id)), []);
+   * `discard`ed (deleted, its server evidence too). */
+  const switchThread = (target: Thread, discard = false) => {
+    const all = [target, ...(discard ? [] : [{ ...threads[0], draft: form }]), ...threads.slice(1).filter(t => t.id !== target.id)];
+    // The one discarded (deleted), and past the most kept the oldest, go
+    // with their server evidence.
+    const gone = [...(discard && threads[0].id !== target.id ? [threads[0]] : []), ...all.slice(MAX_THREADS)];
+    if (gone.length) void forgetTrials(gone.map(t => t.key));
+    setThreads(prev => [
+      target, ...(discard ? [] : [{ ...prev[0], draft: form }]), ...prev.slice(1).filter(t => t.id !== target.id),
+    ].slice(0, MAX_THREADS));
+  };
+  /** Drops a conversation that isn't the one shown, and the trials the
+   * server keeps for it. */
+  const removeThread = useCallback((id: number) => {
+    const gone = current.current.find((t, i) => i > 0 && t.id === id);
+    if (gone) void forgetTrials([gone.key]);
+    setThreads(prev => prev.filter((t, i) => i === 0 || t.id !== id));
+  }, []);
   return { threads, thread, updateThread, switchThread, removeThread, storage };
 }

@@ -67,6 +67,9 @@ DEFAULTS = {
     "text_hosted": False,
     "pixels_local": True,
     "pixels_hosted": False,
+    # Keep Conversation trials and comparisons on the server (M3,
+    # services/llm/trial_store.py): off, they live only in the thread.
+    "trial_history": False,
 }
 
 

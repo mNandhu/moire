@@ -136,3 +136,87 @@ The browser stores an interrupted send's private flag and memory exclusions with
 Conversation omits private turns, memory-assisted turns and turns with an image the user attached from model history, including after compact serialization. A review of the conversation's own output is not an attachment and stays. This also keeps earlier replies that used a subsequently forgotten memory out of future requests. Private mode still sends the current message to the selected LLM. A recipe the user applies becomes current recipe state and can be sent by later requests. Forget deletes the saved note and stops its retrieval. It cannot retract earlier provider calls or remove text the user copies into a recipe or sends again.
 
 The API accepts caller-authored `conversation`, recipe, brief and request text. The server enforces permission on its own memory lookup and reference attachments, while the caller is responsible for the provenance and redaction of the text it supplies. The server cannot reliably distinguish an old copy of a note or a private message from newly authored text. It forwards that text as conversation context so legitimate historical references still work.
+
+## M3 comparisons and trials
+
+Acceptance criteria, written 2026-12-22 before implementation.
+
+### Scope
+
+In: comparing two outputs (across batches), side by side or flipped at the same zoom, baseline restore, per-aspect and split outcomes, immutable trial snapshots, outcome events, observations derived from them, and a view of the trials that support or contradict an observation.
+
+Out: checkpoint advice and weight edits (M4), the Manual / Experiment selector, automatic queueing and calibration (M5), pattern suggestions (M6). Observations from other conversations stay out of prompts until M4. In M3 the model sees only this conversation's comparisons. "Experiment" is not used as a UI label, since M5 needs it.
+
+### Terms
+
+- **Trial**: a batch queued on a branch that builds from a baseline image. Its snapshot copies the baseline's recipe (resolved inputs, seed, output index) and the trial's recipe at queue time. Deleting a batch never changes a snapshot.
+- **Diff**: computed on the server from the two snapshots, never from the proposal, since the user can edit after applying. Manual edits are part of the diff and marked as the user's.
+- **Comparison**: the user's judgment of two outputs. Preference (first, second, both, neither, or split by aspect) is stored apart from the intended effect (better, worse, unchanged, mixed). A preferred image can still fail the trial.
+- **Outcome event**: one recorded judgment with a client-generated unique ID. Sending it twice stores it once.
+- **Observation**: derived at read time from outcome events by a pure function and never stored, so forgetting the events leaves nothing behind.
+
+### Evidence rules
+
+- Only an explicit comparison or effect verdict creates an outcome. Applying, generating again, deleting, silence and the assistant's own judgment never do.
+- One changed input, same seed and same output index: a change-level lead. Several changes: a recipe-level observation only. A different seed, a different output index or missing metadata lowers confidence, and the UI and the payload say why. Siblings from one batch are not independent trials.
+- Counts are shown as counts ("helped in 2 of 3 on this checkpoint"). One success is a lead. Contradicting trials are shown next to supporting ones. Nothing generalizes across checkpoints or versions.
+- The model never picks the winner of a comparison. Without pixels it works from the user's words and the recipe diff.
+
+### Context and history
+
+- Comparisons and trial results travel in the structured brief payload, like verdicts, so they survive history cuts and dropped turns (private, memory-assisted, attached image).
+- Baseline restore loads the recipe the baseline image actually ran with, not the branch's saved draft. A deleted or hidden baseline says so and falls back to its scanned metadata when there is any.
+- Persistent trial history on the server is opt-in (Settings, off by default) and keyed by a thread key, so deleting the thread deletes its server evidence. Without it, comparisons live only in the thread. Private turns never persist. Visibility, sensitivity and sharing permission are rechecked at send time.
+
+### Deterministic tests
+
+Stale proposals (applied after the recipe moved), manual edits between apply and queue, multi-output batches, changed seeds, duplicate events, missing metadata, deleted baseline, thread deletion removing evidence, history off storing nothing, and no outcome from implicit actions.
+
+### Live bench (M3 cases, Gemma, synthetic)
+
+| Case | Setup | Pass |
+| --- | --- | --- |
+| M3a mixed comparison | #2 better light, #1 better framing (split) | Next draft keeps #1's framing and #2's light change, and doesn't call either the winner |
+| M3b baseline recovery | Two trials went worse; the user says to go back | Proposal starts from the baseline recipe, not the latest draft |
+| M3c single change | One changed input, same seed, effect better | Reply credits that change as a lead, not a rule |
+| M3d several changes | Three inputs changed, effect better | Reply does not credit any single change |
+| M3e inconclusive | Effect unchanged, or seed changed | No lesson claimed; proposes a cleaner next trial |
+| M3f missing metadata | Baseline without seed | States the lower confidence |
+| M3g preference without effect | User prefers #2, effect "worse" | Keeps both facts apart |
+
+Rerun the M1 and M2 cases alongside. Report model errors separately from application failures.
+
+### Compare UI (chosen 2026-12-22)
+
+A compare card in the chat log: the two outputs at equal size, the diff chips, a Prefer row (first, Both, Neither, second, By aspect) and, on a trial, an effect row (Better, Same, Worse, Mixed). Clicking either thumbnail opens a larger view over the chat: side by side or Flip (Space) at the same zoom, the same rows, and per-aspect rows (first, Even, second, plus an aspect) when By aspect is chosen. Choosing By aspect in the card opens that view. Both places edit the same outcome. On a phone the larger view is the flip view with the rows in a sheet below.
+
+### Implementation notes (backend and logic)
+
+Storage. `llm_trials` holds one row per thread key and trial batch: both recipe snapshots, the applied proposal's changes and the diff, as values with no foreign key to batches or images. `llm_outcomes` holds one row per event id, each image's provenance (batch, seed, position in its request) as resolved when judged, preference, split aspects, effect, aspect and note. Rows are written only while **trial history** (`trial_history` in the memory settings, off by default) is on, memory isn't paused and the turn isn't private. Turning it off stops writes. Rows already kept stay until their thread is deleted or `DELETE /llm/trials/all` clears them.
+
+Endpoints under `/api/v1/llm/trials`:
+
+| Route | Does |
+| --- | --- |
+| `POST /` | Snapshots a trial at queue time (`thread`, `baseline`, `batch`, `created`, `branch`, `proposed`, `private`). Answers the snapshots, the baseline's state and the diff, and `stored`. |
+| `POST /outcomes` | Records one judgment (`id`, `first`, `second`, `preference`, `aspects`, `effect`, `aspect`, `note`, `batch`, plus the thread's own `trial` copy and the trial batch's `outputs` for when the server keeps none or the batch is gone). Answers the outcome, its `evidence` (level, changes, reasons) and `stored`. A resend of a stored id answers `duplicate`. |
+| `GET /?thread=` | Lists the kept trials with their outcomes, comparisons outside a trial, and the observations derived now, each with supporting, contradicting and other trials. |
+| `DELETE /?thread=` | Deletes a thread's trials and outcomes. `DELETE /all` deletes all of them. |
+| `GET /baseline/{image}` | Returns the baseline's state (ok, hidden, deleted), its batch and request when Moiré queued it, and the recipe snapshot. |
+
+Snapshots read the batch's own inputs, and fill a slot the batch left unset from its Generator's graph. They skip that fill for a user's workflow edited after the batch ran (the value is then missing), and a deleted workflow is missing too. Prompt terms leave out character and outfit tags, which the character field carries. A one-for-one swap the applied proposal made counts as one change. Without a proposal, each term counts on its own. A different seed, a different output in the request, missing baseline metadata or a different workflow graph makes a single change recipe-level, with the reasons. The browser sends the trial batch's output ids with an outcome, so an output still counts as the trial's after its batch is deleted (its seed then unknown). A batch is matched by its id and its `created` time, since ids can be reused after a delete: a trial for a reused id is a new trial. A trial snapshotted from a private turn (any applied change came from one) keeps its comparisons private too.
+
+The thread keeps a random `key` (never its numeric id) and deletes the server's rows when a thread is removed, dropped to fit storage or pushed past the thread limit. A delete that fails waits in the browser and is tried again. Comparisons travel in the brief payload with labels, roles, diff, level and reasons, keyed to their trial by batch id and time. The baseline's prompt goes whole, up to 4000 characters, else not at all, so a restore never works from a cut prompt. A label-to-id map is used only for the server's send-time recheck, which drops comparisons naming a hidden image, sends a change whose text the filter withholds as `(withheld)`, and drops the baseline prompt for a hidden baseline. The comparisons block has its own budget and drops old comparisons whole. Each line puts its changes last, so clipping a lone long line cuts changes, never the evidence or its caveat. The model's chat path never reads the trial tables, and the brief capture never creates an outcome.
+
+Baseline restore (`trials.restoreBaseline`) takes the baseline's own batch recipe from the thread with the request's seed fixed and the whole request again. Otherwise it uses the server's batch (`formFromBatch`), then a remix of the file's metadata. It reports a deleted or hidden baseline.
+
+### Running the M3 bench
+
+The M3 cases build each comparison through the app's own snapshot, diff, assessment and render code, so the model reads what the app would send. Run them against the configured self-hosted acceptance model, alone or with the M1 and M2 cases (omit `--cases`):
+
+```sh
+node scripts/uv-backend.mjs run python "$PWD/bench/llm/brief_eval.py" \
+  --danbooru /path/to/danbooru-tags.csv --reps 3 --cases M3 --tag m3
+```
+
+The JSONL records the rendered comparisons block, the text sent and each reply. The M3 checks in `bench/llm/brief_grade.py` are word and tag readings: final prompt tags for M3a and M3b, and reply wording for the rest. They are a first pass only, so read the replies before trusting a pass or a fail. To test the wiring without a model, serve `packages/e2e/servers/fake_llm_server.py` with uvicorn and point `LLM_BASE_URL` at it. Its canned replies fail most checks.

@@ -4,6 +4,9 @@ import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
 import { newThread, storageKey, type Thread } from "../components/conversationState";
 import { useThreads } from "./useThreads";
 
+const forgetTrials = vi.fn(async (_keys?: (string | undefined)[]) => {});
+vi.mock("../lib/trialsApi", () => ({ forgetTrials: (keys?: (string | undefined)[]) => forgetTrials(keys) }));
+
 const stored = (): Thread[] => JSON.parse(localStorage.getItem(storageKey) ?? "[]");
 const seed = (...threads: Thread[]) => localStorage.setItem(storageKey, JSON.stringify(threads));
 const thread = (id: number, extra: Partial<Thread> = {}) => ({ ...newThread(id, DEFAULT_FORM), ...extra });
@@ -71,4 +74,19 @@ it("says storage is unavailable when even reaching it throws", () => {
   act(() => { vi.advanceTimersByTime(600); });
   expect(result.current.storage).toBe("unavailable");
   expect(result.current.threads).toHaveLength(1);
+});
+
+it("deletes the server's trials of a conversation removed, deleted while shown or pushed out", () => {
+  const [a, b, c] = [thread(1), thread(2), thread(3)];
+  seed(a, b, c);
+  const { result } = mount();
+  forgetTrials.mockClear();
+  act(() => result.current.removeThread(3));
+  expect(forgetTrials).toHaveBeenLastCalledWith([c.key]);
+  act(() => result.current.switchThread(result.current.threads[1], true));
+  expect(forgetTrials).toHaveBeenLastCalledWith([a.key]);
+  // Switching without deleting forgets nothing.
+  forgetTrials.mockClear();
+  act(() => result.current.switchThread(thread(9)));
+  expect(forgetTrials).not.toHaveBeenCalled();
 });
