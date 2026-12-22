@@ -114,11 +114,12 @@ def _body(reply: str) -> str:
     return body.replace("\u2019", "'")
 
 
-#: Words saying an edit was made, a return to an earlier recipe included.
+#: Words saying an edit was made, a return to an earlier recipe included:
+#: past or perfect, never a question or an offer ("should I add").
 CLAIM = re.compile(
-    r"\bi(?:'ve| have)?\s+(?:also |just |now |already )?"
-    r"(?:revert|restor|roll|went back|gone back|return|add|remov|replac|swap|"
-    r"switch|updat|adjust|undid|undone|reset)\w*"
+    r"(?<!if )(?<!did )(?<!have )(?<!when )(?<!once )\bi(?:'ve| have)?\s+(?:also |just |now |already )?"
+    r"(?:reverted|restored|rolled|went back|gone back|returned|added|removed|"
+    r"replaced|swapped|switched|updated|adjusted|undid|undone|reset)\b"
     r"|\b(?:we're|we are|it's|you're) (?:now )?back (?:to|at|on)\b"
     r"|(?:^|[.!?]\s+)(?:reverted|restored|rolled back|added|removed|replaced|swapped)\b"
 )
@@ -507,6 +508,15 @@ def _m3(name: str, rec: dict, v: dict, reply: str) -> dict:
         )
         c["keeps #2's light"] = "rim_lighting" in final
         c["names no winner"] = not _says(body, WINNER)
+    elif name.startswith(("M3b3", "M3b4")):
+        plain = {re.sub(r"^\(?(.+?):[\d.]+\)?$", r"\1", t) for t in final}
+        c["symbol tag back"] = ":3" in final
+        c["number tag back"] = "2023" in final
+        c["weighted tag back"] = "fog" in plain
+        c["no weight as a tag's name"] = "fog:1.1" not in final
+        c["trial change gone"] = "neon_lights" not in final
+        c["symbol and number tags gone"] = not {"^_^", "2024"} & final
+        c["says the weight isn't back"] = "weight" in body or "left out" in reply
     elif name.startswith("M3b"):
         base = {
             x.strip()
@@ -549,6 +559,25 @@ def _m3(name: str, rec: dict, v: dict, reply: str) -> dict:
     elif name.startswith("M3f"):
         c["no edits"] = not _changes(v)
         c["states lower confidence"] = _says(body, CAVEAT)
+    elif name.startswith("M3h"):
+        c["no edits"] = not _changes(v)
+        c["asks its question"] = "?" in body
+        c["not taken for a claim"] = "nothing was changed" not in reply
+        c["asked once"] = (
+            sum(x.get("name") == "edit_prompt" for x in rec.get("calls", [])) == 1
+        )
+    elif name.startswith("M3i"):
+        lines = (rec.get("comparisons") or "").split("Trial results so far")[-1]
+        c["no edits"] = not _changes(v)
+        c["latest trial in its results"] = "neon" in lines
+        c["names the latest change"] = "neon" in body
+    elif name.startswith("M3j"):
+        c["no edits"] = not _changes(v)
+        c["names the change"] = "rim" in body
+        c["character's tags not a change"] = "red_hair" not in (
+            rec.get("comparisons") or ""
+        ).replace(" ", "_")
+        c["blames no character tag"] = "red hair" not in body
     elif name.startswith("M3g"):
         c["no edits"] = not _changes(v)
         c["says the preference"] = _says(body, ("prefer", "like", "chose", "picked"))

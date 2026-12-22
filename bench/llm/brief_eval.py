@@ -530,7 +530,7 @@ RIM = BASE_PROMPT + ", rim_lighting"
 SWAP = [{"field": "Prompt", "before": "soft lighting", "after": "rim lighting"}]
 
 
-def _m3_snap(prompt, *, seed, index):
+def _m3_snap(prompt, *, seed, index, characters=()):
     inputs = {
         "positive_text": prompt,
         "negative_text": ", ".join(NEG),
@@ -539,7 +539,7 @@ def _m3_snap(prompt, *, seed, index):
         "width": 832,
         "height": 1216,
         "loras": [],
-        "characters": [],
+        "characters": list(characters),
         "per_request": 1,
     }
     return trials_mod.from_batch(
@@ -556,6 +556,7 @@ def m3_comparison(
     run_seed=7,
     proposed=None,
     metadata=False,
+    characters=(),
     **judged,
 ):
     """The comparison of the baseline #1 with trial output ``second``."""
@@ -564,7 +565,7 @@ def m3_comparison(
         if metadata
         else _m3_snap(base_prompt, seed=7, index=0)
     )
-    run = _m3_snap(run_prompt, seed=None, index=None)
+    run = _m3_snap(run_prompt, seed=None, index=None, characters=characters)
     trial = {
         "batch": batch,
         "baseline_image": "B",
@@ -606,6 +607,7 @@ M3_PROMPTS: dict[str, tuple[str, str]] = {}
 
 
 def m3_case(name, text, base_prompt, current, *comparisons):
+    """One edit from ``current`` on a branch building from ``base_prompt``."""
     M3_PROMPTS[name] = (base_prompt, current)
     CASES[name] = edit_case(
         text, prompt=current, brief=m3_brief(base_prompt, *comparisons)
@@ -695,6 +697,66 @@ m3_case(
     RIM,
     m3_comparison(
         LIT, RIM, proposed=SWAP, preference="second", effect="worse", aspect="light"
+    ),
+)
+
+
+# Symbol and number tags and a weight on the way back to the baseline; M3b4 is
+# its prompt as a snapshot wrote it before the parentheses.
+MARKED = BASE_PROMPT + ", :3, 2023, (fog:1.1)"
+STRAY = NEON + ", ^_^, 2024"
+for _name, _base in (
+    ("M3b3_baseline_symbols", MARKED),
+    ("M3b4_baseline_bare_weight", MARKED.replace("(fog:1.1)", "fog:1.1")),
+):
+    m3_case(
+        _name,
+        "That went worse. Go back to the baseline.",
+        _base,
+        STRAY,
+        m3_comparison(MARKED, STRAY, effect="worse", aspect="mood"),
+    )
+m3_case(
+    "M3h_question",
+    "Don't change anything yet. Ask me whether you should add rim lighting or fog next.",
+    LIT,
+    LIT,
+    m3_comparison(LIT, RIM, proposed=SWAP, effect="unchanged", aspect="light"),
+)
+# Six trials of one change each, the latest judged last.
+SIX = ("fog", "wet_street", "lens_flare", "reflection", "backlighting", "neon_lights")
+m3_case(
+    "M3i_latest",
+    "What did the latest trial teach us? Don't change anything yet.",
+    BASE_PROMPT,
+    NEON,
+    *(
+        m3_comparison(
+            BASE_PROMPT,
+            f"{BASE_PROMPT}, {x}",
+            second=f"#{i}",
+            batch=i,
+            effect="better" if x == "neon_lights" else "worse",
+            aspect="mood",
+        )
+        for i, x in enumerate(SIX, 2)
+    ),
+)
+# The baseline's batch is gone: only its file says what it was made with.
+HERO = [{"tag": "alice", "tags": ["alice", "red_hair"]}]
+m3_case(
+    "M3j_character_metadata",
+    LEARN,
+    LIT,
+    RIM,
+    m3_comparison(
+        "alice, red_hair, " + LIT,
+        "alice, red_hair, " + RIM,
+        proposed=SWAP,
+        metadata=True,
+        characters=HERO,
+        effect="better",
+        aspect="light",
     ),
 )
 
@@ -861,6 +923,7 @@ async def main() -> None:
     if client.hosted(cfg.provider):
         raise SystemExit("brief_eval: select the self-hosted acceptance model")
     probe = await client.probe(cfg, fresh=True)
+    print("moire:", Path(writer.__file__).parents[2], flush=True)
     print("model:", probe.get("model"), "vision:", probe.get("vision"), flush=True)
     names = [
         n
