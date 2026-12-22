@@ -54,14 +54,16 @@ export type LlmStatus =
 
 type Verdict = "tagger_missed" | "partial" | "absent";
 
+export type Region = [number, number, number, number];
+
 export interface Feedback {
   image_id: string;
   model: string;
   secs: number;
   at: number;
   summary: string;
-  missed: { tag: string; verdict: Verdict; note: string; taggable: boolean }[];
-  unwanted: { what: string; note: string }[];
+  missed: { tag: string; verdict: Verdict; note: string; taggable: boolean; regions?: Region[] }[];
+  unwanted: { what: string; note: string; regions?: Region[] }[];
   fixes: { op: "add" | "remove" | "weight_up" | "weight_down"; tag: string; where: "positive" | "negative"; why: string; status: TermStatus }[];
   unchecked: string[];
   /** Prompted tags the tagger saw itself. */

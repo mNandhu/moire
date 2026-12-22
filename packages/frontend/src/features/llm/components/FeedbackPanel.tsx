@@ -1,3 +1,4 @@
+import { Locations } from "./Locations";
 import React, { useState } from "react";
 import { AlertCircle, CheckCircle2, ChevronDown, History, RotateCcw, Shuffle } from "lucide-react";
 import { errorText } from "@/lib/api";
@@ -355,7 +356,7 @@ function Pending() {
  * Check until there's a result), or Generate's outputs are checked in the
  * background when that setting is on; the answer is kept for the image.
  */
-export function FeedbackPanel({ imageId }: { imageId: string }) {
+export function FeedbackPanel({ imageId, preview }: { imageId: string; preview?: boolean }) {
   const ready = useFeedbackReady();
   const { data: fb } = useFeedback(imageId, ready);
   const { start, busy, error } = useCheck(imageId, ready);
@@ -391,7 +392,7 @@ export function FeedbackPanel({ imageId }: { imageId: string }) {
       {busy ? (
         <Pending />
       ) : (
-        fb && <Results fb={fb} onRemix={remix ?? undefined} />
+        fb && <><Locations key={fb.at} fb={fb} viewer={preview} /><Results fb={fb} onRemix={remix ?? undefined} /></>
       )}
     </>
   );

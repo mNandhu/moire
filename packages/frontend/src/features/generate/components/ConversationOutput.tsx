@@ -1,9 +1,11 @@
+import { formatTag } from "@/features/tags/lib/tags";
+import { Locations } from "@/features/llm/components/Locations";
 import { SaveExample } from "./ConversationMemory";
 import { Tilde } from "./Tilde";
 import { ComparePick, type CompareOption } from "./ComparePick";
 import { fixText } from "../lib/fixText";
 import { useState, type ComponentType, type ReactNode } from "react";
-import { Check, ChevronDown, GitBranch, Pencil, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { Check, ChevronDown, GitBranch, Pencil, RotateCcw, Sparkles, WandSparkles, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui";
@@ -11,8 +13,8 @@ import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { errorText } from "@/lib/api";
 import { imageFileUrl, resolveMediaUrl } from "@/lib/media";
 import type { StepItem } from "@/lib/stepList";
-import { useCheck, useFeedback } from "@/features/llm/lib/llmApi";
-import { feedbackCounts, suggestedRemoval } from "@/features/llm/lib/feedback";
+import { useCheck, useFeedback, type Feedback } from "@/features/llm/lib/llmApi";
+import { feedbackCounts, seenTags, verdicts } from "@/features/llm/lib/feedback";
 import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { FACETS, VERDICT_LABELS, type Verdict, type VerdictKind } from "../lib/brief";
@@ -151,16 +153,13 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
   const { data: feedback } = useFeedback(image._id, vision, active);
   const run = useCheck(image._id, vision);
   const original = useOutputUrl(image.thumb_url ? undefined : image._id);
-  const counts = feedback && !feedback.outdated ? feedbackCounts(feedback) : null;
-  const matched = counts ? counts.tagger + counts.llm : 0;
-  const total = counts ? matched + counts.absent + counts.partial : 0;
-  const misses = feedback?.missed.filter(m => m.verdict !== "tagger_missed" && !suggestedRemoval(feedback, m.tag)) ?? [];
+  const checked = feedback && !feedback.outdated;
   return (
-    <div className="flex items-start gap-3 py-1">
+    <div data-insight-scope className="flex items-start gap-3 py-1">
       <div className="min-w-0 max-w-[54%] space-y-2">
         <button aria-label={`Select output #${number}`} aria-pressed={active} onClick={select}
-          className="block max-w-full overflow-hidden rounded-xl aria-pressed:ring-2 aria-pressed:ring-brand-400">
-          <img loading="lazy" className="max-h-[54dvh] max-w-full object-contain"
+          className="relative block max-w-full overflow-hidden rounded-xl aria-pressed:ring-2 aria-pressed:ring-brand-400">
+          <img data-insight-image={image._id} loading="lazy" className="max-h-[54dvh] max-w-full object-contain"
             src={image.thumb_url ?? original} alt={`Output #${number}`} />
         </button>
         {strip}
@@ -191,42 +190,95 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
         {saveExample && <SaveExample image={image._id} initialOpen={saveExample} onClose={() => setSaveExample(false)} />}
         {verdict && <VerdictControl key={image._id} number={number} verdict={verdict} />}
         {feedback?.outdated && <p>Outdated check</p>}
-        {feedback && counts && <>
-          {total > 0 && <p className="font-medium tabular-nums text-neutral-100">{matched}/{total} tags matched</p>}
-          {feedback.summary && <p className="leading-relaxed">{feedback.summary}</p>}
-          {misses.map(m => (
-            <p key={m.tag}>
-              <span className={m.verdict === "absent" ? "text-amber-300" : "text-sky-300"}>
-                {m.verdict === "absent" ? "Missing" : "Partial"} · {m.tag.replace(/_/g, " ")}
-              </span>
-              {m.note && <span className="mt-0.5 block">{m.note}</span>}
-            </p>
-          ))}
-          {feedback.unwanted.map((m, i) => <p key={i}>Unexpected · {m.what}{m.note && ": " + m.note}</p>)}
-          {feedback.fixes.map((f, i) => (
-            <p key={i}><span className="text-brand-300">{fixText(f)}</span> {f.why}</p>
-          ))}
-          {counts.llm > 0 && <div>
-            <p className="mb-1 text-emerald-300">Tagger missed · {counts.llm}</p>
-            {feedback.missed.filter(m => m.verdict === "tagger_missed").map(m =>
-              <p key={m.tag} className="leading-5"><span className="text-neutral-200">{m.tag.replace(/_/g, " ")}</span>{m.note && " · " + m.note}</p>)}
-          </div>}
-          {feedback.matched.length > 0 && <div>
-            <p className="mb-1 text-brand-300">Tagger found · {feedback.matched.length}</p>
-            <p className="leading-5">{feedback.matched.join(", ").replace(/_/g, " ")}</p>
-          </div>}
-          {feedback.fixes.length > 0 && <button className="block text-brand-300 hover:underline" onClick={() => {
-            select();
-            fix(feedback.fixes.map(fixText).join("; "));
-          }}>Refine with fixes</button>}
-          <Button size="sm" variant="ghost" className="px-0" pending={run.busy} onClick={run.start}>{run.busy ? "Checking…" : "Check again"}</Button>
-        </>}
-        {vision && !counts && <button disabled={run.busy} aria-busy={run.busy || undefined} onClick={run.start}
+        {checked && (
+          <OutputCheck key={image._id + feedback.at} fb={feedback} busy={run.busy} check={run.start}
+            refine={() => {
+              select();
+              fix(feedback.fixes.map(fixText).join("; "));
+            }} />
+        )}
+        {vision && !checked && <button disabled={run.busy} aria-busy={run.busy || undefined} onClick={run.start}
           className="block text-brand-300 hover:underline disabled:cursor-default disabled:text-muted disabled:no-underline">
           {run.busy ? "Checking…" : feedback ? "Check again" : "Check image"}
         </button>}
         {run.error && <p role="alert">{errorText(run.error)}</p>}
       </div>
     </div>
+  );
+}
+
+/** The verdict, its evidence and the edit stay together. Only the tagger's
+ * raw list folds away. */
+function OutputCheck({ fb, busy, check, refine }: {
+  fb: Feedback; busy: boolean; check: () => void; refine: () => void;
+}) {
+  const counts = feedbackCounts(fb);
+  const matched = counts.tagger + counts.llm;
+  const total = matched + counts.absent + counts.partial;
+  const { absent, partial, found, removals } = verdicts(fb);
+  const seen = seenTags(fb);
+  const groups = [
+    { label: "Missing", tone: "text-amber-300", items: absent },
+    { label: "Partial", tone: "text-sky-300", items: partial },
+    { label: "Unexpected", tone: "text-rose-300", items: fb.unwanted },
+    { label: "Suggested removal", tone: "text-rose-300", items: removals },
+    { label: "Tagger missed", tone: "text-emerald-300", items: found },
+  ];
+  return (
+    <section aria-label="AI Insights" className="rounded-xl border border-line/60 bg-raised/30 px-2.5 py-1">
+      <div className="flex items-center gap-2">
+        {total > 0 ? <>
+          <svg viewBox="0 0 20 20" className="h-5 w-5 shrink-0 -rotate-90" aria-hidden>
+            <circle cx="10" cy="10" r="8" fill="none" strokeWidth="3" stroke="currentColor" className="text-line" />
+            <circle cx="10" cy="10" r="8" fill="none" strokeWidth="3" stroke="currentColor" strokeLinecap={matched ? "round" : "butt"}
+              pathLength="100" strokeDasharray={`${100 * matched / total} 100`} className="text-emerald-400" />
+          </svg>
+          <span className="tabular-nums"><strong className="font-medium text-neutral-100">{matched}/{total}</strong> matched</span>
+        </> : <Sparkles size={14} className="text-brand-300" />}
+        <Tooltip bubble content="Check again" className="ml-auto">
+          <Button size="sm" variant="ghost" aria-label="Check again" className="w-8 px-0 [@media(pointer:coarse)]:size-10"
+            pending={busy} onClick={check}><RotateCcw size={13} /></Button>
+        </Tooltip>
+      </div>
+      {fb.summary && <p className="pb-2 leading-relaxed text-neutral-300">{fb.summary}</p>}
+      <Locations fb={fb}>
+        {chip => groups.map(({ label, tone, items }) => items.length > 0 && (
+          <div key={label} className="space-y-1.5 border-t border-line/60 py-2">
+            <h4 className={cn("flex items-center gap-1.5 font-medium", tone)}>
+              <span className="size-1.5 rounded-full bg-current" />{label}
+              <span className="tabular-nums text-faint">{items.length}</span>
+            </h4>
+            {items.map((item, i) => (
+              <div key={i} className="leading-relaxed">
+                {chip(item.regions) ?? <span className="rounded-md bg-white/5 px-1.5 py-0.5 text-neutral-100">
+                  {"tag" in item ? formatTag(item.tag) : item.what}
+                </span>}
+                {item.note && <span className="ml-1.5">{item.note}</span>}
+              </div>
+            ))}
+          </div>
+        ))}
+      </Locations>
+      {fb.fixes.length > 0 && (
+        <div className="space-y-1 border-t border-line/60 pt-2">
+          {fb.fixes.map((f, i) => (
+            <p key={i} className="leading-relaxed"><span className="font-medium text-brand-200">{fixText(f)}</span> {f.why}</p>
+          ))}
+          <Button size="sm" variant="ghost" className="px-0 text-brand-300 [@media(pointer:coarse)]:min-h-10" onClick={refine}>
+            <WandSparkles size={13} /> Refine with fixes
+          </Button>
+        </div>
+      )}
+      {seen.length > 0 && <details className="group border-t border-line/60">
+        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 text-brand-300 [@media(pointer:coarse)]:min-h-10">
+          <span className="size-1.5 rounded-full bg-current" />Tagger found
+          <span className="tabular-nums text-faint">{seen.length}</span>
+          <ChevronDown size={12} className="ml-auto group-open:rotate-180" />
+        </summary>
+        <div className="flex flex-wrap gap-1 pb-2">{seen.map(tag => (
+          <span key={tag} className="rounded-md bg-brand-400/10 px-1.5 py-0.5">{formatTag(tag)}</span>
+        ))}</div>
+      </details>}
+    </section>
   );
 }

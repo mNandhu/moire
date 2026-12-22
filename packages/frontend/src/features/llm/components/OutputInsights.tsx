@@ -1,3 +1,4 @@
+import { Locations } from "./Locations";
 import { useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchImage, imageDocKey } from "@/features/images/lib/imageApi";
@@ -59,6 +60,7 @@ function Insights({ id, auto }: { id: string; auto: boolean }) {
           <Button size="sm" variant="ghost" onClick={run.start}>Check now</Button></span>}
       </div>
       <p className="leading-relaxed text-neutral-100">{fb.summary}</p>
+      <Locations key={fb.at} fb={fb} />
       <div className="flex flex-wrap gap-x-3">
         <span className="text-emerald-300">{counts.tagger + counts.llm} matched</span>
         {fb.fixes.filter((f) => f.where === "positive" && f.op === "remove").map((f) => (

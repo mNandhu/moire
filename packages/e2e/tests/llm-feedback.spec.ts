@@ -29,6 +29,21 @@ test("Check asks the model about the image and keeps its answer", async ({ page,
   await expect(page.getByText(/of \d+ prompted tags made it in/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /Missing/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Try in the prompt/ })).toBeVisible();
+  const locate = page.getByRole("button", { name: /^Locate / }).first();
+  await expect(page.locator("[data-region=idle]:visible").first()).toBeVisible();
+  const dot = await page.locator("[data-region=idle]:visible").first().boundingBox();
+  if (!dot) throw new Error("Missing region marker");
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await expect(page.locator("[data-region=active]:visible")).toHaveCount(1);
+  await page.mouse.move(0, 0);
+  await expect(page.locator("[data-region=active]:visible")).toHaveCount(0);
+  await locate.focus();
+  await expect(page.locator("[data-region=active]:visible").first()).toBeVisible();
+  await locate.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Raise details" }).click();
+  await expect(page.getByRole("group", { name: "In the image" }).locator("[data-region=active]")).toBeInViewport();
+  await page.setViewportSize({ width: 1280, height: 720 });
   // What the tagger missed sits folded under the verdicts.
   await page.getByText("Tagger missed").click();
   await expect(tabs.getByRole("tab", { name: "AI Insights" })).toBeVisible();
@@ -105,6 +120,10 @@ test("Remix with fixes takes the picked fixes to Generate and each output says w
   // The output, untagged in this sandbox, can't say yet.
   const output = page.getByRole("complementary", { name: "Output" });
   await expect(output.getByRole("list", { name: "Fixes tried" })).toContainText(/Not known yet · stronger /, { timeout: 60_000 });
+  const analyze = output.getByRole("button", { name: "Analyze image" }).first();
+  if (await analyze.isVisible()) await analyze.click();
+  await output.getByRole("button", { name: /^Locate / }).first().click({ timeout: 10_000 });
+  await expect(output.locator("[data-region=active]")).toBeVisible();
 });
 
 test("Use as reference opens Generate with the image attached for Write new", async ({ page, request }) => {
@@ -143,6 +162,12 @@ test("Conversation reviews a draft, queues it manually and reopens the output fo
       const calls: string[] = await (await request.get(`${FAKE}/fake/calls`)).json();
       return calls.filter(c => c === "feedback").length;
     }, { timeout: 60_000 }).toBe(4);
+    await page.getByRole("button", { name: /^Locate / }).first().click();
+    await expect(page.locator("[data-region=active]").first()).toBeVisible();
+    const card = page.getByRole("region", { name: "AI Insights" }).first();
+    await expect(card.getByText("A plain test picture.")).toBeVisible();
+    await expect(card.getByText("Not drawn", { exact: true })).toBeVisible();
+    await expect(card.getByText("Seen in the picture")).toBeVisible();
     // Viewing asks nothing, nor does judging one of the four; asked for the
     // comment then, the model takes a turn of its own.
     await page.getByRole("group", { name: /^Your verdict on/ }).getByRole("button", { name: "Works" }).click();

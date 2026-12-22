@@ -1,3 +1,5 @@
+import { Locations } from "@/features/llm/components/Locations";
+import { useFeedback } from "@/features/llm/lib/llmApi";
 import { Fragment, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { ChevronDown, Columns2, Equal, FlipHorizontal2, GitBranch, Minus, Plus, RotateCcw, TrendingDown, TrendingUp, X } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -376,10 +378,16 @@ function Full({ id, known, hidden }: { id: string; known?: string; hidden?: bool
   const url = [original, src].find(u => u && !failed.includes(u));
   return (
     <span className={cn("absolute inset-0", hidden && "invisible")}>
-      {!url && (gone || failed.length) ? <Gone /> : url && <img src={url} alt="" className="h-full w-full object-contain" draggable={false}
+      {!url && (gone || failed.length) ? <Gone /> : url && <img data-insight-image={hidden ? undefined : id} src={url} alt="" className="h-full w-full object-contain" draggable={false}
         onError={() => setFailed(f => [...f, url])} />}
     </span>
   );
+}
+
+/** Reuse checks already read by the conversation. Comparing starts no new work. */
+function CompareLocations({ id }: { id: string }) {
+  const { data } = useFeedback(id, false);
+  return data && <Locations key={id + data.at} fb={data} />;
 }
 
 const ZOOM_MAX = 3;
@@ -454,15 +462,18 @@ function CompareView(props: CompareProps & { shown: "first" | "second"; aspects:
     requestAnimationFrame(() => { syncing.current = false; });
   };
   const box = (i: number, children: ReactNode, tap?: () => void) => (
-    <div ref={el => { boxes.current[i] = el; }} onScroll={() => sync(i)}
-      className="relative h-full min-h-0 overflow-auto rounded-lg bg-black/30 [scrollbar-width:thin]">
-      <div className="relative" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}
-        onPointerDown={e => { press.current = { x: e.clientX, y: e.clientY }; }}
-        onClick={tap && (e => {
-          const from = press.current;
-          press.current = null;
-          if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP) tap();
-        })}>{children}</div>
+    <div data-insight-scope className="flex h-full min-h-0 flex-col">
+      <div ref={el => { boxes.current[i] = el; }} onScroll={() => sync(i)}
+        className="relative flex-1 min-h-0 overflow-auto rounded-lg bg-black/30 [scrollbar-width:thin]">
+        <div className="relative" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}
+          onPointerDown={e => { press.current = { x: e.clientX, y: e.clientY }; }}
+          onClick={tap && (e => {
+            const from = press.current;
+            press.current = null;
+            if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP) tap();
+          })}>{children}</div>
+      </div>
+      <CompareLocations id={flip ? card[shown] : i ? card.second : card.first} />
     </div>
   );
   // Space flips, unless a control has focus: that one is pressed.

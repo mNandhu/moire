@@ -149,6 +149,7 @@ function PanelResults({
   const step = (d: number) => setPicked(keys[stepIndex(at, d, slots.length)]);
   return (
     <div
+      data-insight-scope
       className="[container-type:inline-size]"
       onKeyDown={(e) => {
         if (!many || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
