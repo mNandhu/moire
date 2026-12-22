@@ -44,8 +44,9 @@ test("Check asks the model about the image and keeps its answer", async ({ page,
   await page.getByRole("button", { name: "Raise details" }).click();
   await expect(page.getByRole("group", { name: "In the image" }).locator("[data-region=active]")).toBeInViewport();
   await page.setViewportSize({ width: 1280, height: 720 });
-  // What the tagger missed sits folded under the verdicts.
+  // What the tagger missed is open when it can be pointed at, and folds away.
   await page.getByText("Tagger missed").click();
+  await expect(locate).toBeHidden();
   await expect(tabs.getByRole("tab", { name: "AI Insights" })).toBeVisible();
 
   // Kept: a reload shows the same answer without asking again.

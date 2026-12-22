@@ -387,7 +387,11 @@ function Full({ id, known, hidden }: { id: string; known?: string; hidden?: bool
 /** Reuse checks already read by the conversation. Comparing starts no new work. */
 function CompareLocations({ id }: { id: string }) {
   const { data } = useFeedback(id, false);
-  return data && <Locations key={id + data.at} fb={data} />;
+  return data && <Locations key={id + data.at} fb={data}>{chip => (
+    <div className="flex max-h-[20dvh] flex-wrap gap-1.5 overflow-auto p-0.5">
+      {[...data.missed, ...data.unwanted].map((f, i) => <Fragment key={i}>{chip(f.regions)}</Fragment>)}
+    </div>
+  )}</Locations>;
 }
 
 const ZOOM_MAX = 3;
