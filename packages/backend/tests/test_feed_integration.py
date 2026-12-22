@@ -505,8 +505,8 @@ def _gen_batch(conn, outputs: list[str], *, test: bool = False) -> int:
 
 
 async def test_gen_batch_is_one_queue_press_not_the_prompt_group(client, seed):
-    # Two presses of Queue, same prompt and workflow (so one prompt group),
-    # different checkpoints: each batch is only its own images.
+    # Two presses of Queue the grouped view holds as one group (as stored
+    # here): each batch is only its own images.
     gen = {"prompt": "1girl", "workflow_sig": "s", "group_id": "g"}
     seed("OUT:a.png", gen={**gen, "model": "one"}, mtime=1)
     seed("OUT:b.png", gen={**gen, "model": "one"}, mtime=2)

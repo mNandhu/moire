@@ -129,7 +129,7 @@ const leadOf = (text: string) => /^[-(\s]*/.exec(text)?.[0] ?? "";
  * `or`, `-` and brackets group. Typing suggests for the term under the
  * caret; Enter, Tab or a picked row commits it. A chip opens as text when
  * clicked (or by Backspace beside it), with completion, and Escape puts it
- * back. A query that doesn't parse stays in the box, marked, while the last
+ * back; its text deleted, Enter or leaving the box drops the term. A query that doesn't parse stays in the box, marked, while the last
  * one that did stays applied.
  */
 export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInput(
@@ -262,6 +262,14 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
     return phrase != null ? lead + phrase : text;
   };
 
+  /** With nothing typed, the box is the search: a chip opened and its text
+   * deleted took a piece out without applying it. The query the server just
+   * refused isn't asked again. */
+  const settle = (next = pieces) => {
+    setEditing(null);
+    if (joinPieces(next) !== rejected?.q) apply(next);
+  };
+
   const pick = (s: TagSuggestion) => {
     const { pieces: raw } = commitTyped(lead + termText(rowTerm(s._id)), true);
     setText("");
@@ -314,7 +322,7 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
     }
     if (nav.onKeyDown(e)) return;
     if (e.key === "Enter" || (e.key === "Tab" && text.trim())) {
-      if (!text.trim()) return;
+      if (!text.trim()) return settle();
       e.preventDefault();
       commit(wholeText(), true);
     } else if (e.key === "Escape" && editing != null) {
@@ -323,7 +331,7 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
       const next = [...pieces.slice(0, caret), editing, ...pieces.slice(caret)];
       setPieces(next);
       setCaret(caret + 1);
-      setEditing(null);
+      settle(next);
     } else if (!text && e.key === "Backspace" && caret > 0) {
       e.preventDefault();
       openPiece(caret - 1);
@@ -465,7 +473,8 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
         onFocus?.();
       }}
       onBlur={() => {
-        if (text.trim() && !editing) commit(wholeText(), true);
+        if (!text.trim()) settle();
+        else if (!editing) commit(wholeText(), true);
       }}
       onKeyDown={onKeyDown}
       placeholder={pieces.length ? "" : (placeholder ?? "Search…")}

@@ -166,10 +166,13 @@ def test_tokenize_keeps_numeric_tags():
     assert "1990" in gm.tokenize_prompt("1990, sunset")
 
 
-def test_group_id_is_one_per_signature_and_prompt():
+def test_group_id_is_one_per_signature_prompt_and_checkpoint():
     a = gm.group_id("sigX", "same prompt")
     assert a is not None and a == gm.group_id("sigX", "same prompt")
     assert gm.group_id("sigX", "p1") != gm.group_id("sigX", "p2")
+    assert gm.group_id("sigX", "p1", "one") != gm.group_id("sigX", "p1", "two")
+    assert gm.group_id("sigX", "p1", "one") == gm.group_id("sigX", "p1", "one")
+    assert gm.group_id("sigX", "", "one") is None
     assert gm.group_id("sigX", "") is None
     assert gm.group_id("sigX", None) is None
 

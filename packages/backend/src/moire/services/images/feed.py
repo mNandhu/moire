@@ -493,11 +493,9 @@ def _workflow_conds(f: FeedFilter) -> list:
 
 
 def _gen_batch_ids(batch_id: int) -> sa.Select:
-    """The image ids a Generation batch's requests returned. What the batch
-    page shows; the prompt group (``gen_group_id``) is wider: every run of the
-    same prompt and workflow, whatever its checkpoint or Queue press. A test
-    run is no batch here, as on the Generations page."""
-    from ..generate.batches import NOT_TEST
+    """The image ids a Generation batch's requests returned: what the batch
+    page shows. A test run is no batch here, as on the Generations page."""
+    from ..generate.image_batch import NOT_TEST
 
     o, r, b = t.generation_outputs, t.generation_requests, t.generation_batches
     return (
@@ -618,10 +616,7 @@ async def _resolve_terms(node: query_lang.Node) -> dict:
         if term in out:
             continue
         if term.kind == "character":
-            # Character tags are lower case (the tagger's, and those made by
-            # hand), so `Hu Tao` from a link finds `hu_tao`.
-            _, names, _ = await characters.names_of(canonical_name(term.value).lower())
-            out[term] = tuple(dict.fromkeys(canonical_name(n) for n in names))
+            out[term] = await characters.search_names(term.value)
         elif term.kind == "pattern":
             out[term] = await _tag_match_bases(term.value.strip())
         elif term.kind == "outfit":
@@ -644,6 +639,9 @@ def _query_binds(f: FeedFilter) -> int:
             n += len(_tag_ids(term))
         elif term.kind in ("character", "pattern"):
             n += len(_resolved_term(f, term))
+        elif term.kind == "outfit":
+            rule = _resolved_term(f, term)
+            n += len(rule.tags) + len(rule.wearer) + 2
         else:
             n += 8
     return n

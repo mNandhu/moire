@@ -1,10 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { History, ImageOff, Layers, Loader2, Search } from "lucide-react";
+import { EyeOff, History, ImageOff, Layers, Loader2, Search } from "lucide-react";
 import { QueueFrames } from "@/features/generate/components/QueueFrames";
 import { Badge, EmptyState, Input } from "@/components/ui";
 import { PageBody, PageHeader } from "@/app/components/PageHeader";
-import { batchLine, coverAspect, dayLabel, phaseOf, type Phase, scrubIndex, stateTone, STATE_LABEL, whenLabel } from "@/features/generate/lib/batches";
+import { batchLine, coverAspect, dayLabel, noCover, phaseOf, type Phase, scrubIndex, stateTone, STATE_LABEL, whenLabel } from "@/features/generate/lib/batches";
 import { queueRoles } from "@/features/generate/lib/queueClock";
 import { useBatches, useComfyStatus, type BatchSummary } from "@/features/generate/lib/generate";
 import { cn } from "@/lib/cn";
@@ -61,6 +61,7 @@ function Masonry({ items, runningId, queued }: { items: BatchSummary[]; runningI
  */
 function Cover({ b, at, onAt, warm, phase }: { b: BatchSummary; at: number; onAt: (i: number) => void; warm: boolean; phase: Phase }) {
   const urls = b.thumbs;
+  const none = noCover(b);
   if (!urls.length) {
     return (
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-2 text-center text-xs text-faint">
@@ -71,8 +72,8 @@ function Cover({ b, at, onAt, warm, phase }: { b: BatchSummary; at: number; onAt
           </>
         ) : (
           <>
-            <ImageOff size={18} />
-            {b.images > 0 && "All rejected"}
+            {none === "hidden" ? <EyeOff size={18} /> : <ImageOff size={18} />}
+            {none === "hidden" ? "Hidden" : none === "rejected" ? "All rejected" : null}
           </>
         )}
       </div>

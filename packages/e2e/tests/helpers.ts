@@ -83,6 +83,12 @@ export async function viewOpened(page: Page) {
   await expect(page.getByRole("button", { name: "Back", exact: true })).toBeVisible();
 }
 
+/** The arrows are in the batch's row: it is lit, where on the feed it is dim.
+ * Like `viewOpened`, the URL says so a moment before the view does. */
+export async function inBatchRow(page: Page) {
+  await expect(page.getByRole("navigation", { name: "Batch filmstrip" })).toHaveCSS("opacity", "1");
+}
+
 /** No LLM connection saved: every profile removed, the environment's in use. */
 export async function resetLlm(request: APIRequestContext) {
   const info = await (await request.get(`${API}/llm/connection`)).json();

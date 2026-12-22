@@ -98,7 +98,7 @@ export function GalleryToolbar({
       key: "group",
       label: "Group batches",
       short: "Group",
-      tip: "Group batches (same prompt + workflow)",
+      tip: "Group batches (one Generate run, or the same prompt, workflow and checkpoint)",
       Icon: Layers,
       on: groupOn,
       // Its name stays put, so it says on/off as a press; Select's name changes.

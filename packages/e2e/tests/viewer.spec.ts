@@ -79,6 +79,12 @@ test("a score set in the viewer sticks", async ({ page, request }) => {
   await page.reload();
   await expect(page.getByRole("radiogroup", { name: "Score" }).getByRole("radio", { name: "Set score 4" })).toBeChecked();
   await expect.poll(async () => (await imageById(request, _id)).score).toBe(4);
+
+  // From the keyboard: another number changes it, the same one clears it.
+  await page.keyboard.press("2");
+  await expect.poll(async () => (await imageById(request, _id)).score).toBe(2);
+  await page.keyboard.press("2");
+  await expect.poll(async () => (await imageById(request, _id)).score).toBe(0);
 });
 
 test("a score set lands on the image and fades, the details panel open or shut", async ({ page, request }) => {

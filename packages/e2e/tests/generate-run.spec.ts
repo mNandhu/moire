@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { API, COMFY_OUT, viewerUrl } from "./helpers";
+import { API, COMFY_OUT, inBatchRow, viewerUrl } from "./helpers";
 
 // A real run, end to end, on the fake ComfyUI: it saves small PNGs into the
 // sandbox folder set as Generate's output folder, and Moiré indexes them.
@@ -149,6 +149,7 @@ test("a second Queue press of the same prompt is its own batch", async ({ page, 
   await expect(feedRow.getByRole("button", { name: fileName(b), exact: true })).toHaveCount(0);
   await page.keyboard.press("ArrowDown");
   await expect.poll(() => new URL(page.url()).searchParams.get("gen_batch")).toBe(String(first));
+  await inBatchRow(page);
   await expect(batchRow.getByRole("button", { name: fileName(a), exact: true })).toHaveAttribute("aria-current", "true");
   await page.keyboard.press("ArrowUp");
   await expect.poll(() => new URL(page.url()).searchParams.get("gen_batch")).toBeNull();
@@ -176,12 +177,20 @@ test("a second Queue press of the same prompt is its own batch", async ({ page, 
   await expect(strip).toHaveCount(0);
   await expect(batchRow).toHaveCount(0);
 
-  // The gallery still stacks every run of the prompt. Its back control says
-  // where it goes, and goes there.
+  // The gallery stacks each Queue press apart too, and its stack opens in the
+  // image view, not on a page of the batch alone.
   await page.goto("/?group=1");
-  await page.locator("[data-tile-index]").filter({ has: page.getByRole("img", { name: "3 variations in this batch" }) }).click();
+  const tile = (id: string) => page.locator(`[data-tile-id="${id}"]`);
+  const stack = tile(a).or(tile(b));
+  await expect(stack.getByRole("img", { name: "2 variations in this batch" })).toBeVisible();
+  await expect(tile(c)).toBeVisible();
+  await expect(tile(c).getByRole("img", { name: /variations in this batch/ })).toHaveCount(0);
+
+  // A batch on its own by its link: its back control says where it goes, and
+  // goes there.
+  await page.goto(`/?group=1&group_id=batch:${first}`);
   await expect(page.getByRole("heading", { name: "Batch Images" })).toBeVisible();
-  await expect(page.locator("[data-tile-index]")).toHaveCount(3);
+  await expect(page.locator("[data-tile-index]")).toHaveCount(2);
   // Grouping is still on inside the stack, and the toggle says so.
   await expect(page.getByRole("button", { name: "Group batches" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Back to All Images" }).click();

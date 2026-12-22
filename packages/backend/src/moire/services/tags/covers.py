@@ -58,7 +58,7 @@ def _shuffle_key(seed):
 
 
 # How many matching rows a mosaic reads per image it shows, to find images
-# from different batches.
+# of different prompts.
 SAMPLE_SPREAD = 8
 
 
@@ -194,8 +194,8 @@ async def samples_for_tag(tag: str, per: int) -> list[dict]:
     """Up to ``per`` distinct images for one tag's mosaic card (``tag`` a stored
     id, or ``any:<base>`` for every source). A pinned
     ``tag_meta`` thumbnail leads when present; the rest follow ``_shuffled``,
-    one per generation batch while there are enough batches (a batch's images
-    look alike), then the batches again. Rows
+    one per prompt while there are enough prompts (images of one prompt look
+    alike, however many batches made them), then the prompts again. Rows
     carry ``_id``/``width``/``height``/``blurhash``; the route decorates them
     with the thumb URL."""
     return await tag_index.cached("samples", (tag, per), lambda: _samples(tag, per))
@@ -239,7 +239,7 @@ def _shuffled_rows(tag: str, match, cols, limit: int, *, window: bool):
 async def _samples(tag: str, per: int) -> list[dict]:
     cols = (
         t.images.c._id,
-        t.images.c.gen_group_id,
+        t.images.c.gen_prompt,
         t.images.c.thumb_key,
         t.images.c.width,
         t.images.c.height,
@@ -280,7 +280,7 @@ async def _samples(tag: str, per: int) -> list[dict]:
             if row is not None:
                 seen.add(row._id)
                 out.append(dict(row._mapping))
-        batches = {out[0]["gen_group_id"]} - {None} if out else set()
+        prompts = {out[0]["gen_prompt"]} - {None, ""} if out else set()
 
         # A fixed per-tag shuffle (`_shuffled`) varies images across tags and
         # keeps each mosaic put across refreshes. Over-fetch to backfill any
@@ -288,7 +288,7 @@ async def _samples(tag: str, per: int) -> list[dict]:
         # pinned or not.
         remaining = per - len(out)
         if remaining > 0:
-            # Room to skip a batch's other images.
+            # Room to skip a prompt's other images.
             want = (remaining + 1) * SAMPLE_SPREAD
             # A tag no bigger than the window reads every match at once. Its
             # `image_tags` rows, capped, bound its images from above (an
@@ -318,12 +318,12 @@ async def _samples(tag: str, per: int) -> list[dict]:
             fresh = [r for r in rows if r._id not in seen]
             again = []
             for row in fresh:
-                group = row.gen_group_id
-                if group is not None and group in batches:
+                prompt = row.gen_prompt
+                if prompt and prompt in prompts:
                     again.append(row)
                     continue
-                if group is not None:
-                    batches.add(group)
+                if prompt:
+                    prompts.add(prompt)
                 out.append(dict(row._mapping))
                 if len(out) >= per:
                     break

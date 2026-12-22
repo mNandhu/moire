@@ -293,14 +293,18 @@ def prompt_weights(text: str | None, source: str | None) -> dict[str, float]:
     return out
 
 
-def group_id(sig: str | None, positive: str | None) -> str | None:
-    """Stable id for a batch of variations: images sharing a workflow signature
-    AND identical positive prompt. ``None`` when there is no positive prompt, so
-    prompt-less images never collapse into one giant pile."""
+def group_id(
+    sig: str | None, positive: str | None, model: str | None = None
+) -> str | None:
+    """Stable id for a batch of variations: images sharing a workflow signature,
+    an identical positive prompt AND a checkpoint. ``None`` when there is no
+    positive prompt, so prompt-less images never collapse into one giant pile.
+    The metadata's best guess: an image Moiré queued is grouped by its
+    Generation batch instead (``generate/image_batch.py`` ``group_key``)."""
     pos = (positive or "").strip()
     if not pos:
         return None
-    basis = f"{sig or ''}\x00{pos}"
+    basis = f"{sig or ''}\x00{pos}\x00{model or ''}"
     return hashlib.sha1(basis.encode("utf-8")).hexdigest()[:16]
 
 
@@ -806,7 +810,7 @@ def extract(
             g.get("prompt"), g.get("negative"), source=source
         )
     g["prompt_weights"] = prompt_weights(g.get("prompt"), source)
-    g["group_id"] = group_id(g.get("workflow_sig"), g.get("prompt"))
+    g["group_id"] = group_id(g.get("workflow_sig"), g.get("prompt"), g.get("model"))
     return g
 
 

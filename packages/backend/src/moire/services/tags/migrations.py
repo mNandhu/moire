@@ -41,11 +41,22 @@ def _fill_llm_seen() -> None:
     feedback.fill_seen()
 
 
+def _group_outputs() -> None:
+    from ...database.db import sync_tx
+    from ..generate import image_batch
+
+    with sync_tx() as conn:
+        conn.execute(image_batch.group_all_outputs())
+
+
 _MIGRATIONS: tuple[tuple[str, Callable[[], None] | None, bool], ...] = (
     # Images indexed before the shuffle order existed get their random key.
     ("shuffle_keys", _fill_shuffle_keys, False),
     # LLM checks kept before `drawn:` search existed get their found tags.
     ("llm_seen", _fill_llm_seen, False),
+    # Groups made before they told checkpoints and Queue presses apart. The
+    # step is for outputs without metadata, which reprojection doesn't reach.
+    ("batch_groups", _group_outputs, True),
 )
 
 

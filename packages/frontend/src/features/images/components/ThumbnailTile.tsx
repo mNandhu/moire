@@ -86,13 +86,15 @@ export const ThumbnailTile = React.memo(function ThumbnailTile({
   );
 
   // Cross-fades the peeked members over the representative.
-  const { layers: scrubLayers, front: scrubFront } = useCrossfade(scrub.src);
+  const { layers: scrubLayers, front: scrubFront } = useCrossfade(scrub.member?.thumb_url ?? null);
 
-  const score = item.score ?? 0;
+  // The state shown is the image's on screen, the one the triage keys act on.
+  const shown = scrub.member ?? item;
+  const score = shown.score ?? 0;
   const hasScore = score > 0;
-  const quarantined = !!item.quarantined;
+  const quarantined = !!shown.quarantined;
   // Null (a row with no flag yet) must not paint the tile as untagged.
-  const untagged = item.has_ai_tags === false;
+  const untagged = shown.has_ai_tags === false;
 
   const chipVisibility = (always: boolean) =>
     always
@@ -108,6 +110,7 @@ export const ThumbnailTile = React.memo(function ThumbnailTile({
       )}
       data-tile-index={index}
       data-tile-id={item._id}
+      data-shown-id={shown._id}
       tabIndex={-1}
       onMouseEnter={isBatch && !selectionMode ? () => setScrubbing(true) : undefined}
       onMouseLeave={isBatch && !selectionMode ? () => setScrubbing(false) : undefined}
@@ -184,7 +187,7 @@ export const ThumbnailTile = React.memo(function ThumbnailTile({
         >
           <Layers size={11} />{" "}
           {/* Denominator is the batch size, not scrub.total; the peek only
-              fetches the first MAX_MEMBERS, so showing its length turned a
+              shows the first MAX_FRAMES, so showing its length turned a
               40-image batch into "3/12" the moment you hovered it. */}
           {scrub.total > 1 && scrubbing
             ? `${scrub.position + 1}/${groupCount}`

@@ -31,13 +31,22 @@ export function stateTone(s: BatchState): "brand" | "neutral" | "success" | "dan
   return "neutral";
 }
 
-/** "8 images, 1 failed · 4 rejected" style summary line. */
+/** "8 images, 1 failed, 4 rejected" style summary line. Rejected: in
+ * quarantine, or gone from the library. An image the sensitivity filter hides
+ * is still one of the kept. */
 export function batchLine(b: Pick<BatchSummary, "images" | "kept" | "failed" | "arriving">): string {
   const parts = [`${b.images} ${b.images === 1 ? "image" : "images"}`];
   const rejected = b.images - b.kept - b.arriving;
   if (b.failed) parts.push(`${b.failed} failed`);
   if (rejected > 0) parts.push(`${rejected} rejected`);
   return parts.join(", ");
+}
+
+/** What a batch card says in place of a cover when no image of it can be
+ * shown: some are hidden by the sensitivity filter, or none was kept. */
+export function noCover(b: Pick<BatchSummary, "images" | "kept" | "hidden">): "hidden" | "rejected" | null {
+  if (b.hidden > 0) return "hidden";
+  return b.images > 0 && b.kept === 0 ? "rejected" : null;
 }
 
 /** Short time: "14:02" today, "Yesterday", else the date. */

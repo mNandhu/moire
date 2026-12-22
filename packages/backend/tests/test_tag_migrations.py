@@ -15,10 +15,19 @@ def _fake(monkeypatch, entries):
     return calls
 
 
-def test_a_new_install_has_nothing_to_run(temp_db, monkeypatch):
-    calls = _fake(monkeypatch, lambda calls: tag_migrations._MIGRATIONS)
+def test_a_new_install_has_nothing_to_derive(temp_db, monkeypatch):
+    derived = []
+    run = tag_migrations.reproject.reproject_all
+    monkeypatch.setattr(
+        tag_migrations.reproject,
+        "reproject_all",
+        lambda force=False: derived.append(run(force=force)) or derived[-1],
+    )
     tag_migrations.run_pending()
-    assert calls == []
+    assert derived == [0]
+    assert set(tag_migrations._done()) == {
+        n for n, _s, _r in tag_migrations._MIGRATIONS
+    }
 
 
 def test_steps_run_once_with_one_forced_reprojection(temp_db, monkeypatch):

@@ -444,6 +444,8 @@ export type BatchSummary = {
   kept: number;
   /** Made, not in the library yet (downloading or waiting for the scan). */
   arriving: number;
+  /** Of the kept ones, those the sensitivity filter hides. */
+  hidden: number;
   /** Versioned thumbnail URLs of its first images in the library. */
   thumbs: string[];
 };

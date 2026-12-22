@@ -795,12 +795,12 @@ async def test_pinned_thumbnail_leads_and_is_not_duplicated(temp_db, client, see
 
 
 @pytest.mark.asyncio
-async def test_samples_take_one_image_per_batch_while_they_can(temp_db, seed):
-    # Batch A has six look-alike images; B, C and D one each.
+async def test_samples_take_one_image_per_prompt_while_they_can(temp_db, seed):
+    # Prompt A has six look-alike images; B, C and D one each.
     for i in range(6):
-        seed(f"L1:a{i}.jpg", tags=("cat",), gen={"group_id": "A"})
+        seed(f"L1:a{i}.jpg", tags=("cat",), gen={"prompt": "A"})
     for g in "BCD":
-        seed(f"L1:{g}.jpg", tags=("cat",), gen={"group_id": g})
+        seed(f"L1:{g}.jpg", tags=("cat",), gen={"prompt": g})
 
     ids = [row["_id"] for row in await tag_covers.samples_for_tag("cat", 4)]
     assert sum(i.startswith("L1:a") for i in ids) == 1
@@ -808,9 +808,9 @@ async def test_samples_take_one_image_per_batch_while_they_can(temp_db, seed):
 
 
 @pytest.mark.asyncio
-async def test_samples_fill_from_a_batch_again_when_short(temp_db, seed):
+async def test_samples_fill_from_a_prompt_again_when_short(temp_db, seed):
     for i in range(3):
-        seed(f"L1:a{i}.jpg", tags=("cat",), gen={"group_id": "A"})
+        seed(f"L1:a{i}.jpg", tags=("cat",), gen={"prompt": "A"})
     seed("L1:b.jpg", tags=("cat",))
 
     ids = [row["_id"] for row in await tag_covers.samples_for_tag("cat", 4)]

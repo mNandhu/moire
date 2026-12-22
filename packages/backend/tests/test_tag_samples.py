@@ -14,7 +14,7 @@ from moire.services.tags import (
     sensitivity_filter,
 )
 
-COLS = (t.images.c._id, t.images.c.gen_group_id, t.images.c.width)
+COLS = (t.images.c._id, t.images.c.gen_prompt, t.images.c.width)
 
 
 def _match(tag):
@@ -61,7 +61,7 @@ def _seed_mix(seed):
             f"L1:{i:03}",
             tags=tuple(tags),
             width=i,
-            gen={"group_id": f"g{i % 9}"},
+            gen={"prompt": f"g{i % 9}"},
             # a block of hidden images, so a window can come up short
             quarantined=10 <= i < 100,
             # the sensitivity filter hides some more while it is on
