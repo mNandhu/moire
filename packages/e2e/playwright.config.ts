@@ -1,6 +1,15 @@
 import { defineConfig, devices } from "@playwright/test";
 import { BACKEND_PORT, COMFY_OUT, COMFY_PORT, FAKE_COMFY_RUN, LLM_PORT, MODEL_CACHE_DIR } from "./tests/helpers";
 
+// One half of the suite (run-halves.mjs). Split here, not by file names on the
+// command line: those don't reach a project another depends on.
+const LLM = /[\\/](llm-|phone-chat)[^\\/]*\.spec\.ts$/;
+const half: { testMatch?: RegExp[]; testIgnore: RegExp[] } =
+  // The batches the LLM specs look at come from generate-run.
+  process.env.E2E_HALF === "llm" ? { testMatch: [LLM, /generate-run\.spec\.ts$/], testIgnore: [] }
+    : process.env.E2E_HALF === "rest" ? { testIgnore: [/tagging-ai/, LLM] }
+      : { testIgnore: [/tagging-ai/] };
+
 export default defineConfig({
   testDir: "tests",
   // One app, one DB: specs share state and run in order. No retries: a second
@@ -20,7 +29,7 @@ export default defineConfig({
   },
   projects: [
     { name: "setup", testMatch: /.*\.setup\.ts/, use: { ...devices["Desktop Chrome"] } },
-    { name: "chromium", dependencies: ["setup"], testIgnore: /tagging-ai/, use: { ...devices["Desktop Chrome"] } },
+    { name: "chromium", dependencies: ["setup"], ...half, use: { ...devices["Desktop Chrome"] } },
     // Last: AI tags land on fixture images other specs read exactly.
     { name: "ai", dependencies: ["chromium"], testMatch: /tagging-ai/, use: { ...devices["Desktop Chrome"] } },
   ],

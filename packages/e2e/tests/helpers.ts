@@ -15,7 +15,7 @@ export const LLM_PORT = Number(process.env.E2E_LLM_PORT) || 8192;
 export const FAKE_COMFY_RUN = 0.3;
 
 /** Wiped and laid out on every run by `servers/start_backend.py`. */
-export const SANDBOX_DIR = path.resolve(here, "../.sandbox");
+export const SANDBOX_DIR = path.resolve(here, `../.sandbox${process.env.E2E_HALF ? `-${process.env.E2E_HALF}` : ""}`);
 /** Where the fake ComfyUI saves; Generate's output folder in the specs. */
 export const COMFY_OUT = path.join(SANDBOX_DIR, "comfy-out");
 /** The tagger model cache: kept between runs, outside the wiped sandbox. */

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "test:halves": "node run-halves.mjs",
     "report": "playwright show-report",
     "typecheck": "tsc -p ."
   },

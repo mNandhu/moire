@@ -1,6 +1,6 @@
 """Start a throwaway Moiré for the e2e suite.
 
-Wipes `packages/e2e/.sandbox`, lays out a fixture library in it, then execs
+Wipes `packages/e2e/.sandbox` (`.sandbox-<E2E_HALF>` when set), lays out a fixture library in it, then execs
 uvicorn with every data path pointed inside the sandbox, so a run never reads
 or writes the developer's own DB, thumbnails or models.
 
@@ -20,7 +20,11 @@ from PIL.PngImagePlugin import PngInfo
 
 E2E = Path(__file__).resolve().parent.parent
 REPO = E2E.parent.parent
-SANDBOX = E2E / ".sandbox"
+# A half of the suite run beside the other has a sandbox of its own.
+_half = os.environ.get("E2E_HALF", "")
+if _half and not _half.isalnum():
+    sys.exit("E2E_HALF must be a plain word")
+SANDBOX = E2E / (f".sandbox-{_half}" if _half else ".sandbox")
 HOME = SANDBOX / "home"
 IMAGES = SANDBOX / "images"
 PORT = os.environ.get("E2E_BACKEND_PORT", "8020")
