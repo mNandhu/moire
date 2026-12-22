@@ -30,6 +30,7 @@ import hashlib
 import json
 import logging
 import math
+import sys
 import time
 from typing import Any
 
@@ -165,7 +166,18 @@ def _split(
 _FIELDS = ["tags", "ai", "gen", "thumb_key"]
 
 
-def fingerprint(doc: dict[str, Any]) -> str:
+async def thumbnail_snapshot(key: str | None) -> tuple[str, bytes] | None:
+    """The thumbnail's version and its bytes, read together; None without one."""
+    if not key:
+        return None
+    thumbnail = await asyncio.to_thread(storage_fs.read_thumb, key, sys.maxsize)
+    if thumbnail and thumbnail[1] is not None:
+        stamp, data = thumbnail
+        return thumb_version.from_stat(stamp), data
+    return None
+
+
+def fingerprint(doc: dict[str, Any], version: str | None = None) -> str:
     """What a check read: the thumbnail's version, the prompt and the AI
     tags. A re-tag, a new prompt or a redrawn file makes the check stale."""
     ai = doc.get("ai") or {}
@@ -174,9 +186,21 @@ def fingerprint(doc: dict[str, Any]) -> str:
     seen = sorted(
         t for t, _ in _pairs(ai.get("character_tags")) + _pairs(ai.get("general_tags"))
     )
+    if version is None:
+        # Off the disk, not thumb_version's cached stamp: a file replaced
+        # behind the app's back counts too.
+        try:
+            key = doc.get("thumb_key")
+            version = (
+                thumb_version.from_stat(storage_fs.thumb_path(key).stat())
+                if key
+                else "0"
+            )
+        except (OSError, ValueError):
+            version = "0"
     raw = json.dumps(
         [
-            thumb_version.version(doc.get("thumb_key")),
+            version,
             (doc.get("gen") or {}).get("prompt") or "",
             seen,
         ]
@@ -490,9 +514,6 @@ async def _run(image_id: str) -> dict[str, Any] | None:
     seen, matched, missed = _split(doc, g)
     gen = doc.get("gen") or {}
     key = doc.get("thumb_key")
-    path = storage_fs.thumb_path(key) if key else None
-    if path is None or not path.exists():
-        raise client.LlmError("This image has no thumbnail yet")
     text = prompt_text(
         gen.get("prompt") or "",
         gen.get("negative") or "",
@@ -500,7 +521,11 @@ async def _run(image_id: str) -> dict[str, Any] | None:
         missed,
     )
     started = time.time()
-    data = await asyncio.to_thread(path.read_bytes)
+    thumbnail = await thumbnail_snapshot(key)
+    if thumbnail is None:
+        raise client.LlmError("This image has no thumbnail yet")
+    version, data = thumbnail
+    checked_input = fingerprint(doc, version)
     out = text_marks(
         shaped(await judge(cfg, data, "image/webp", text), missed),
         [t for t, _c in seen],
@@ -517,7 +542,7 @@ async def _run(image_id: str) -> dict[str, Any] | None:
         fixes.append({**f, "tag": st["tag"], "status": st["status"]})
     result = {
         "image_id": doc["_id"],
-        "input": fingerprint(doc),
+        "input": checked_input,
         "model": cap["model"],
         "secs": round(time.time() - started, 1),
         "at": time.time(),
@@ -530,5 +555,8 @@ async def _run(image_id: str) -> dict[str, Any] | None:
         "matched": matched,
     }
     await _save(result)
+    latest = await find_image(image_id, _FIELDS)
+    if latest is None or fingerprint(latest) != checked_input:
+        return {**shown(result), "outdated": True}
     outlines.make_soon(result)
     return shown(result)

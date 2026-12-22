@@ -19,7 +19,6 @@ from sqlalchemy.exc import IntegrityError
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
 from ..ai import outline_model
-from ..library import storage_fs
 from ..tags.image_tags import find_image
 
 log = logging.getLogger(__name__)
@@ -54,7 +53,7 @@ async def of_check(result: dict[str, Any]) -> dict[str, Any]:
                 return NOT_READY
             known = await _kept(result)
             todo = [b for b in boxes if tuple(b) not in known]
-            traced = await _trace(result["image_id"], todo) if todo else []
+            traced = await _trace(result, todo) if todo else []
             if traced:
                 known.update((tuple(e["box"]), e) for e in traced)
                 await _save(result, list(known.values()))
@@ -72,18 +71,26 @@ def _none(box: list[float]) -> dict[str, Any]:
     return {"box": box, "bounds": None, "mask": None}
 
 
-async def _trace(image_id: str, boxes: list[list[float]]) -> list[dict[str, Any]]:
+async def _trace(
+    result: dict[str, Any], boxes: list[list[float]]
+) -> list[dict[str, Any]]:
     """What the model says of each box; nothing when it couldn't be asked (no
     thumbnail, a broken model file), which is logged and never kept: only its
     own "no clean outline" is an answer."""
-    doc = await find_image(image_id, ["thumb_key"])
-    key = (doc or {}).get("thumb_key")
-    # The picture the check looked at, so its boxes fit.
-    path = storage_fs.thumb_path(key) if key else None
-    if path is None or not path.exists():
+    from . import feedback
+
+    image_id = result["image_id"]
+    doc = await find_image(image_id, feedback._FIELDS)
+    if doc is None:
+        return []
+    thumbnail = await feedback.thumbnail_snapshot(doc.get("thumb_key"))
+    if thumbnail is None:
+        return []
+    version, data = thumbnail
+    if result.get("input") != feedback.fingerprint(doc, version):
         return []
     try:
-        found = await outline_model.trace_image(str(path), boxes)
+        found = await outline_model.trace_image(data, boxes)
     except Exception:
         log.exception("Couldn't trace the findings of %s", image_id)
         return []

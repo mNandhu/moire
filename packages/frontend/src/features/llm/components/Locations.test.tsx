@@ -92,7 +92,14 @@ it("pins on click, moves with the focus, and Escape puts the picture back", () =
   // One lit; the one it took over from fades behind it.
   expect(lit()).toHaveLength(1);
   expect(lifts()).toHaveLength(2);
-  fireEvent.keyDown(hat, { key: "Escape" });
+  const escape = vi.fn();
+  window.addEventListener("keydown", escape, { once: true });
+  try {
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(escape).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("keydown", escape);
+  }
   expect(lit()).toHaveLength(0);
   expect(active()).toBe(0);
   expect(hat.getAttribute("aria-pressed")).toBe("false");

@@ -281,7 +281,7 @@ export default function ImageView() {
         ...IMAGE.back,
         run: (e) => {
           e.preventDefault();
-          goBack();
+          if (!e.repeat) goBack();
         },
       },
       {

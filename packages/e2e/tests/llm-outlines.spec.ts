@@ -135,3 +135,19 @@ test("Settings offers, downloads and switches the insight outlines", async ({ pa
   }
   expect(await saved()).toBe(true);
 });
+
+test("Escape unpins an insight before closing the image view", async ({ page }) => {
+  await page.route("**/api/v1/llm/outlines/**", route => route.fulfill({ json: { ready: false, outlines: [] } }));
+  await openInsights(page);
+  const url = page.url();
+  const chip = page.getByRole("button", { name: /^Locate / }).first();
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("tab", { name: "AI Insights" }).focus();
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Escape");
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await expect(page).toHaveURL(url);
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(url);
+});

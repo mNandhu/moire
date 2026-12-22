@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Iterable
 from functools import lru_cache
+from os import stat_result
 from urllib.parse import quote
 
 import anyio
@@ -32,6 +33,10 @@ def version(key: str | None, root: str | None = None) -> str:
     except (OSError, ValueError):
         st = None
     return "0" if st is None else _hash(st)
+
+
+def from_stat(st: stat_result) -> str:
+    return _hash((st.st_mtime_ns, st.st_size))
 
 
 @lru_cache(maxsize=1 << 16)

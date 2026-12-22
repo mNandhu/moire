@@ -208,7 +208,14 @@ async def get_outlines(image_id: str) -> dict:
     if got is None:
         raise HTTPException(404, "No feedback yet")
     found = await outlines.of_check(got)
-    return outlines.only(found, await feedback.cached(image_id))
+    current = await feedback.cached(image_id)
+    if current is not None and current["at"] != got["at"]:
+        found = await outlines.of_check(current)
+        latest = await feedback.cached(image_id)
+        current = (
+            latest if latest is not None and latest["at"] == current["at"] else None
+        )
+    return outlines.only(found, current)
 
 
 @router.get("/pending/{image_id:path}")

@@ -233,7 +233,7 @@ def unload() -> None:
 
 
 def trace(
-    image_path: str, boxes: list[Box], cache_dir: str
+    image_path: str | bytes, boxes: list[Box], cache_dir: str
 ) -> list[dict[str, Any] | None]:
     """The outline in each box (``[left, top, right, bottom]`` fractions) of an
     image file, as :func:`silhouette` gives it, or None without a clean one.
@@ -241,7 +241,9 @@ def trace(
     from PIL import Image
 
     enc, dec = _load(cache_dir)
-    with Image.open(image_path) as img:
+    with Image.open(
+        io.BytesIO(image_path) if isinstance(image_path, bytes) else image_path
+    ) as img:
         img = img.convert("RGB")
         r = INPUT / max(img.size)
         w, h = (max(1, round(x * r)) for x in img.size)
@@ -285,7 +287,9 @@ def busy() -> asyncio.Lock:
     return _busy
 
 
-async def trace_image(image_path: str, boxes: list[Box]) -> list[dict[str, Any] | None]:
+async def trace_image(
+    image_path: str | bytes, boxes: list[Box]
+) -> list[dict[str, Any] | None]:
     """:func:`trace` off the event loop, under :func:`busy`; the model is
     dropped once idle."""
     global _idle

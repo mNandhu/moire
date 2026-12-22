@@ -64,7 +64,9 @@ def traced(seed, monkeypatch):
 async def _keep(check):
     """A finished check, as if made of the image as it is now."""
     doc = await feedback.find_image(ID, feedback._FIELDS)
-    await feedback._save({**check, "input": feedback.fingerprint(doc)})
+    check = {**check, "input": feedback.fingerprint(doc)}
+    await feedback._save(check)
+    return check
 
 
 async def _get(client):
@@ -182,12 +184,12 @@ async def test_a_missing_thumbnail_is_a_failure_too(client, traced):
 
 async def test_an_older_checks_outlines_never_replace_a_newer_ones(client, traced):
     new, old = _check(at=2.0), _check(at=1.0, unwanted=[])
-    await outlines.of_check(new)
-    await outlines.of_check(old)
+    await outlines.of_check(await _keep(new))
+    await outlines.of_check(await _keep(old))
     (row,) = _rows()
     assert row["at"] == 2.0 and len(row["outlines"]) == 3
     newest = _check(at=3.0, missed=[])
-    await outlines.of_check(newest)
+    await outlines.of_check(await _keep(newest))
     (row,) = _rows()
     assert row["at"] == 3.0 and [o["box"] for o in row["outlines"]] == [LOGO]
 
@@ -215,7 +217,7 @@ async def test_a_check_makes_its_outlines_without_waiting(client, traced, monkey
 
 
 async def test_deleting_the_image_deletes_its_outlines(client, traced):
-    await outlines.of_check(_check())
+    await outlines.of_check(await _keep(_check()))
     with db.sync_tx() as conn:
         conn.execute(sa.delete(t.images))
     assert not _rows()
@@ -348,3 +350,59 @@ def test_trace_asks_for_each_box_and_drops_the_unsure(monkeypatch, tmp_path):
     assert boxes[0] == [[[192, 256], [384, 512]]]
     assert np.allclose(first["bounds"], [0.25, 0.25, 0.5, 0.5], atol=0.01)
     assert second is None
+
+
+def _replace_thumbnail():
+    thumb = io.BytesIO()
+    Image.new("RGB", (31, 41), "white").save(thumb, "WEBP")
+    storage_fs.put_thumb("L1", ID, thumb.getvalue())
+
+
+async def test_a_thumbnail_replaced_during_a_check_leaves_it_outdated(
+    traced, monkeypatch
+):
+    async def judge(*args):
+        _replace_thumbnail()
+        return {"unwanted": [{"what": "logo", "boxes": [[0, 0, 100, 200]]}]}
+
+    monkeypatch.setattr(feedback, "judge", judge)
+    monkeypatch.setattr(feedback.client, "config", lambda: object())
+
+    async def probe(cfg):
+        return {"vision": True, "model": "local"}
+
+    monkeypatch.setattr(feedback.client, "probe", probe)
+    assert (await feedback.run(ID))["outdated"]
+    assert (await feedback.cached(ID, outdated=True))["outdated"]
+    await outlines.idle()
+    assert not traced and not _rows()
+
+
+async def test_an_outline_waiting_to_trace_rechecks_the_thumbnail(traced):
+    check = await _keep(_check())
+    _replace_thumbnail()
+    result = await outlines.of_check(check)
+    assert not any(o["mask"] for o in result["outlines"])
+    assert not traced and not _rows()
+
+
+async def test_an_identical_box_in_a_new_check_uses_its_own_mask(
+    client, traced, monkeypatch
+):
+    await _keep(_check(at=1))
+    real = outlines.of_check
+
+    async def changed(check):
+        result = await real(check)
+        if check["at"] == 1:
+            await _keep(_check(at=2))
+        else:
+            for entry in result["outlines"]:
+                entry["mask"] = "new mask"
+        return result
+
+    monkeypatch.setattr(outlines, "of_check", changed)
+    result = await _get(client)
+    assert result["outlines"] and all(
+        o["mask"] == "new mask" for o in result["outlines"]
+    )

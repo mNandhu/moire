@@ -1,5 +1,7 @@
 import { type ButtonHTMLAttributes, type CSSProperties, type DOMAttributes, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useHotkeys } from "@/hooks/useHotkeys";
+import { IMAGE } from "@/lib/shortcuts";
 import { formatTag } from "@/features/tags/lib/tags";
 import { cn } from "@/lib/cn";
 import type { Feedback, Region } from "../lib/llmApi";
@@ -22,7 +24,7 @@ type Spot = { active: boolean; color: string; tint: Tint; row: DOMAttributes<HTM
 export type SpotOf = (regions?: Region[]) => Spot | null;
 type Layout = (chip: Chip, spot: SpotOf) => ReactNode;
 
-export function Locations({ fb, viewer = false, children }: { fb: Feedback; viewer?: boolean; children: Layout }) {
+export function Locations({ fb, viewer = false, preview = viewer, children }: { fb: Feedback; viewer?: boolean; preview?: boolean; children: Layout }) {
   // An outdated check may be of another picture: nothing to point at.
   if (fb.outdated) return children(() => null, () => null);
   const points: Point[] = [];
@@ -35,14 +37,20 @@ export function Locations({ fb, viewer = false, children }: { fb: Feedback; view
   for (const u of fb.unwanted) {
     if (u.regions?.length) points.push({ name: u.what, boxes: u.regions, ...ROSE });
   }
-  return points.length ? <Locator id={fb.image_id} at={fb.at} points={points} viewer={viewer} layout={children} /> : children(() => null, () => null);
+  return points.length ? <Locator id={fb.image_id} at={fb.at} points={points} viewer={viewer} preview={preview} layout={children} /> : children(() => null, () => null);
 }
 
-function Locator({ id, at, points, viewer, layout }: { id: string; at: number; points: Point[]; viewer: boolean; layout: Layout }) {
+function Locator({ id, at, points, viewer, preview, layout }: { id: string; at: number; points: Point[]; viewer: boolean; preview: boolean; layout: Layout }) {
   const controls = useRef<HTMLDivElement>(null);
   const [image, setImage] = useState<HTMLImageElement>();
   const [hover, setHover] = useState<number>();
   const [pin, setPin] = useState<number>();
+  useHotkeys([{ ...IMAGE.back, run: e => {
+    e.preventDefault();
+    e.stopPropagation();
+    setPin(undefined);
+    setHover(undefined);
+  } }], { enabled: pin != null, overlay: viewer ? "ignore" : "bail", capture: true, fields: true, skipHandled: true });
   const active = hover ?? pin;
   // Asked for as the pointer nears this picture or its chips; in the image
   // view once it has stayed open a moment (not while stepping past).
@@ -50,10 +58,10 @@ function Locator({ id, at, points, viewer, layout }: { id: string; at: number; p
   const outlines = useOutlines(id, at, near || active != null);
   useEffect(() => {
     const look = () => setNear(true);
-    const timer = viewer ? setTimeout(look, 400) : undefined;
+    const timer = preview ? setTimeout(look, 400) : undefined;
     image?.addEventListener("pointerenter", look);
     return () => { clearTimeout(timer); image?.removeEventListener("pointerenter", look); };
-  }, [image, viewer]);
+  }, [image, preview]);
   const layers = { points, active, shapes: points.map(p => shapesOf(p.boxes, outlines)) };
   useLayoutEffect(() => {
     const scope = controls.current?.closest("[data-insight-scope]");
@@ -78,7 +86,6 @@ function Locator({ id, at, points, viewer, layout }: { id: string; at: number; p
       type: "button", "aria-pressed": pin === i, "aria-label": `Locate ${p.name}`,
       onFocus: () => setHover(i),
       onBlur: () => setHover(undefined),
-      onKeyDown: e => { if (e.key === "Escape") { setPin(undefined); setHover(undefined); } },
     },
   });
   const chip = (p: Point, i: number) => {
@@ -101,7 +108,7 @@ function Locator({ id, at, points, viewer, layout }: { id: string; at: number; p
         <Marks image={image} {...layers} onHover={setHover} />,
         image.parentElement,
       )}
-      {viewer && image && <div className="relative mx-auto mb-3 w-fit overflow-hidden rounded-lg lg:hidden">
+      {preview && image && <div className="relative mx-auto mb-3 w-fit overflow-hidden rounded-lg lg:hidden">
         <img src={image.src} alt="" className="max-h-[26dvh] max-w-full" />
         <Highlights {...layers} aspect={image.naturalWidth / image.naturalHeight || 1} />
       </div>}

@@ -397,7 +397,7 @@ export function FeedbackPanel({ imageId, preview }: { imageId: string; preview?:
       {busy ? (
         <Pending />
       ) : (
-        fb && <Locations key={fb.at} fb={fb} viewer={preview}>{(_, spot) => <Results fb={fb} onRemix={remix ?? undefined} spot={spot} />}</Locations>
+        fb && <Locations key={fb.at} fb={fb} viewer preview={preview ?? false}>{(_, spot) => <Results fb={fb} onRemix={remix ?? undefined} spot={spot} />}</Locations>
       )}
     </>
   );
