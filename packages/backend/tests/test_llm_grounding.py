@@ -100,7 +100,14 @@ async def test_one_failed_variant_keeps_the_others():
 def test_a_served_check_leaves_out_what_the_filter_hides(filter_on):
     result = {
         "summary": f"A {HIDDEN.replace('_', ' ')} by a lake.",
-        "missed": [{"tag": "lake", "verdict": "absent", "note": f"no {HIDDEN}"}],
+        "missed": [
+            {
+                "tag": "lake",
+                "verdict": "partial",
+                "regions": [[0, 0, 0.2, 0.3]],
+                "note": f"no {HIDDEN}",
+            }
+        ],
         "unwanted": [{"what": HIDDEN, "note": "x"}, {"what": "clutter", "note": "y"}],
         "fixes": [
             {"op": "add", "tag": HIDDEN, "where": "positive", "why": ""},
@@ -110,6 +117,7 @@ def test_a_served_check_leaves_out_what_the_filter_hides(filter_on):
     got = feedback.shown(result)
     assert got["summary"] == ""
     assert got["missed"][0]["note"] == ""
+    assert "regions" not in got["missed"][0]
     assert got["unwanted"] == [{"what": "clutter", "note": "y"}]
     assert got["fixes"] == [
         {"op": "add", "tag": "lake", "where": "positive", "why": ""}

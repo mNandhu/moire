@@ -6,6 +6,8 @@ belongs in this file.
 
 ## Concepts
 
+- **AI Insights** compare the prompt and tagger results with the image. A finding may contain up to four **regions** in the displayed image orientation, each a `[left, top, right, bottom]` rectangle in fractions of width and height from the top left. Absent and whole-image findings have no location. Older checks remain valid and Check again can add locations. (`services/llm/feedback.py`, `features/llm/components/Locations.tsx`)
+
 - **Library**: a root directory of images registered for indexing. Owns scan
   progress state. (`api/libraries.py`, lifecycle in `services/library/ops.py`,
   `models/library.py`)

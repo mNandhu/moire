@@ -93,3 +93,31 @@ async def test_a_check_of_an_image_deleted_meanwhile_is_not_kept(temp_db):
     with db.sync_conn() as conn:
         assert conn.execute(sa.select(t.llm_feedback)).fetchall() == []
         assert conn.execute(sa.select(t.llm_seen)).fetchall() == []
+
+
+def test_locations_are_optional_and_independently_validated():
+    old = {"tag": "lake", "verdict": "partial", "note": ""}
+    assert feedback.shaped({"missed": [old]}, ["lake"])["missed"] == [old]
+    boxes = [
+        None,
+        [1],
+        [0, 0, True, 900],
+        ["0", 10, 120, 500],
+        [800, 0, 400, 40],
+        [10, 10, 11, 800],
+        [0, 0, 990, 990],
+        [0, float("nan"), 300, 700],
+        [-5, 400, 500, 1200],
+        [300, 100, 450, 250],
+    ]
+    absent = {"tag": "boat", "verdict": "absent", "note": ""}
+    out = feedback.shaped(
+        {
+            "missed": [{**old, "boxes": boxes}, {**absent, "boxes": boxes}],
+            "unwanted": [{"what": "logo", "note": "", "boxes": boxes}],
+        },
+        ["lake", "boat"],
+    )
+    expected = [[0.4, 0, 1, 0.5], [0.1, 0.3, 0.25, 0.45]]
+    assert out["missed"] == [{**old, "regions": expected}, absent]
+    assert out["unwanted"][0]["regions"] == expected
