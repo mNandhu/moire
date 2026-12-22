@@ -1,11 +1,12 @@
-import { expect, test } from "@playwright/test";
-import { FAKE_LLM, connectFakeLlm, fakeLlmCalls, resetLlm } from "./helpers";
+import { expect, test, type Page } from "@playwright/test";
+import { API, FAKE_LLM, connectFakeLlm, fakeLlmCalls, imageByPath, resetLlm, viewerUrl } from "./helpers";
 
-// Generate Manual's Describe box against the fake LLM server
-// (servers/fake_llm_server.py): Write gives "garden, smile"; an edit with
-// "outdoors" adds snow and lake (the first draft) or scenery (the others),
-// one with "frozen" adds snow and lake but the clash check drops lake and
-// garden, and "Remove the smile" takes the smile out. Nothing is queued.
+// Generate Manual's prompt assistant against the fake LLM server
+// (servers/fake_llm_server.py): Write gives "garden, smile" and a
+// refinement of it adds rain; an edit with "outdoors" adds snow and lake
+// (the first draft) or scenery (the others), refined with "instead" it is
+// frost alone; one with "frozen" adds snow and lake but the clash check
+// drops lake and garden. Nothing is queued.
 
 test.beforeEach(async ({ request }) => {
   await connectFakeLlm(request);
@@ -16,71 +17,163 @@ test.afterEach(async ({ request }) => {
   await resetLlm(request);
 });
 
-test("Describe box writes a prompt, previews edits and applies one; a clashing tag is left out", async ({ page, request }) => {
+const parts = (page: Page) => ({
+  prompt: page.getByLabel("Prompt", { exact: true }),
+  message: page.getByRole("textbox", { name: /^(Describe|Refine the suggestion)/ }),
+  send: page.getByRole("button", { name: "Send", exact: true }),
+  open: page.getByRole("group", { name: "Suggestion" }),
+  writeNew: page.getByRole("button", { name: "Write new" }),
+  editMode: page.getByRole("button", { name: "Edit prompt" }),
+});
+
+test("The prompt assistant writes, takes parts of what it wrote and refines it", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/generate");
-  const prompt = page.getByLabel("Prompt", { exact: true });
-  const modes = page.getByRole("group", { name: "Prompt assistant" });
-  const writeNew = modes.getByRole("button", { name: "Write new" });
-  const editMode = modes.getByRole("button", { name: "Edit prompt" });
-  const useButtons = page.getByRole("button", { name: "Use prompt" });
+  const { prompt, message, send, open, writeNew, editMode } = parts(page);
 
   // An empty prompt has nothing to edit.
   await expect(prompt).toHaveValue("");
   await expect(writeNew).toHaveAttribute("aria-pressed", "true");
   await expect(editMode).toBeDisabled();
-  const describe = page.getByRole("textbox", { name: "Describe the image" });
-  await describe.fill("A smiling person in a garden");
-  await page.getByRole("button", { name: "Write 3 drafts" }).click();
-  await expect(useButtons).toHaveCount(3, { timeout: 30_000 });
-  await expect(page.getByText("Garden scene")).toHaveCount(3);
-  // Add puts a draft after the prompt, and the box turns to editing it.
-  await page.getByRole("button", { name: "Add", exact: true }).first().click();
-  await expect(prompt).toHaveValue(/garden.*smile/);
-  await expect(useButtons).toHaveCount(0);
+  await message.fill("A smiling person in a garden");
+  await send.click();
+  await expect(open.getByText("Garden scene")).toBeVisible({ timeout: 30_000 });
+  await expect(message).toHaveValue("");
+  // One tag off: the refinement starts from the other.
+  await open.getByRole("button", { name: "smile" }).click();
+  await message.fill("make it rain");
+  await send.click();
+  await expect(open.getByText("Rainy scene")).toBeVisible({ timeout: 30_000 });
+  await expect(open.getByRole("button", { name: "smile" })).toHaveCount(0);
+  await open.getByRole("button", { name: "Use prompt" }).click();
+  await expect(prompt).toHaveValue("garden, rain");
+  await expect(open).toHaveCount(0);
   await expect(editMode).toHaveAttribute("aria-pressed", "true");
 
-  // Use prompt takes the place of what is there.
+  // Three drafts as options; Add puts one after the prompt, without the
+  // tag already there.
   await writeNew.click();
-  await prompt.fill("scenery");
-  await describe.fill("A smiling person in a garden");
-  await page.getByRole("button", { name: "Write", exact: true }).click();
-  await expect(useButtons).toHaveCount(1, { timeout: 30_000 });
-  await useButtons.click();
-  await expect(prompt).toHaveValue(/garden.*smile/);
-  await expect(prompt).not.toHaveValue(/scenery/);
+  await message.fill("A smiling person in a garden");
+  await message.press("Shift+Enter");
+  await expect(open.getByRole("button", { name: "Option 3" })).toBeVisible({ timeout: 30_000 });
+  await open.getByRole("button", { name: "Option 2" }).click();
+  await open.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(prompt).toHaveValue("garden, rain, smile");
+});
 
-  // Three previewed edits, each an option of its own; dismissed, gone.
-  const change = page.getByRole("textbox", { name: "Describe changes to the current prompt" });
-  await change.fill("Make it outdoors");
-  await page.getByRole("button", { name: "Preview 3 edits" }).click();
-  await expect(page.getByText("Option 3")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("+ snow")).toBeVisible();
-  await expect(page.getByText("+ scenery")).toHaveCount(2);
-  await expect(page.getByRole("button", { name: "Apply", exact: true })).toHaveCount(3);
-  await page.getByRole("button", { name: "Dismiss" }).click();
-  await expect(page.getByText("Option 3")).toHaveCount(0);
-  await expect(prompt).not.toHaveValue(/snow/);
+test("The prompt assistant's edits: parts, refining, a prefix set meanwhile, a clash and Stop", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const preset = await (await request.post(`${API}/generate/presets`, { data: { name: "Assistant prefix", kind: "positive", text: "soft focus" } })).json();
+  await page.goto("/generate");
+  const { prompt, message, send, open, editMode } = parts(page);
+  await prompt.fill("garden, smile");
+  await editMode.click();
+
+  // A prefix set while the model writes doesn't touch the edit.
+  await request.post(`${FAKE_LLM}/fake/mode`, { data: { delay: 2 } });
+  await message.fill("Make it outdoors");
+  await send.click();
+  await expect(page.getByText("Thinking…")).toBeVisible();
+  await page.getByRole("button", { name: "Prefix preset" }).click();
+  await page.getByRole("option", { name: /Assistant prefix/ }).click();
+  await expect(open.getByRole("button", { name: "+ snow" })).toBeEnabled({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Prefix preset" })).toContainText("Assistant prefix");
+  await request.delete(`${API}/generate/presets/${encodeURIComponent(preset._id)}`);
+  await request.post(`${FAKE_LLM}/fake/reset`);
+  await message.fill("frost instead");
+  await send.click();
+  await expect(open.getByRole("button", { name: "+ frost" })).toBeVisible({ timeout: 30_000 });
+  await expect(open.getByRole("button", { name: "+ snow" })).toHaveCount(0);
+  await open.getByRole("button", { name: "Dismiss" }).click();
+  await expect(prompt).toHaveValue("garden, smile");
+
+  await message.fill("Make it outdoors");
+  await send.click();
+  await open.getByRole("button", { name: "+ lake" }).click({ timeout: 30_000 });
+  await expect(open.getByRole("button", { name: "+ lake" })).toHaveAttribute("aria-pressed", "false");
+  await open.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(prompt).toHaveValue("garden, smile, snow");
 
   // The clash check reads the edited prompt back: the lake it adds and the
   // garden already there contradict the snow, so both go.
-  await change.fill("A frozen lake");
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await expect(page.getByText("+ snow")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("− garden")).toBeVisible();
-  await expect(page.getByText("+ lake")).toHaveCount(0);
+  await prompt.fill("garden, smile");
+  await message.fill("A frozen lake");
+  await send.click();
+  await expect(open.getByRole("button", { name: "+ snow" })).toBeVisible({ timeout: 30_000 });
+  await expect(open.getByRole("button", { name: "garden" })).toBeVisible();
+  await expect(open.getByRole("button", { name: "+ lake" })).toHaveCount(0);
   expect(await fakeLlmCalls(request)).toContain("read_back");
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await expect(prompt).toHaveValue(/snow/);
-  await expect(prompt).not.toHaveValue(/garden|lake/);
+  await open.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(prompt).toHaveValue("smile, snow");
   await expect(page.getByRole("status").filter({ hasText: "Removed" })).toContainText("garden");
-  await expect(change).toHaveValue("");
 
-  // A plain edit: previewed, then applied.
-  await change.fill("Remove the smile");
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await expect(page.getByText("− smile")).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await expect(prompt).not.toHaveValue(/smile/);
-  await expect(prompt).toHaveValue(/snow/);
+  await request.post(`${FAKE_LLM}/fake/mode`, { data: { delay: 20 } });
+  await message.fill("Remove the smile");
+  await send.click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(send).toBeEnabled();
+  await expect(message).toHaveValue("Remove the smile");
+  await expect(open).toHaveCount(0);
+});
+
+test("The prompt assistant folds to a line that shows what waits, and keeps everything", async ({ page, request }) => {
+  await page.goto("/generate");
+  const { prompt, message, send, open, editMode } = parts(page);
+  await prompt.fill("garden, smile");
+  await editMode.click();
+  await request.post(`${FAKE_LLM}/fake/mode`, { data: { delay: 2 } });
+  await message.fill("Make it outdoors");
+  await send.click();
+  await page.getByRole("button", { name: "Hide the prompt assistant" }).click();
+  const line = page.getByRole("button", { name: "Show the prompt assistant" });
+  await expect(line).toContainText("Working");
+  await expect(line).toContainText("2 changes", { timeout: 30_000 });
+  await line.click();
+  await message.fill("half a thought");
+  await page.getByRole("button", { name: "Hide the prompt assistant" }).click();
+
+  await page.getByRole("link", { name: "Tags", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/tags/);
+  await page.goBack();
+  await expect(line).toContainText("half a thought");
+  await line.click();
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue("half a thought");
+  await expect(open.getByRole("button", { name: "+ snow" })).toBeVisible();
+});
+
+test("The prompt assistant fits its card, with the model switch in it", async ({ page, request }) => {
+  const image = (await imageByPath(request, "weighted/weighted.png"))._id;
+  // An image attached: the fullest the row gets.
+  await page.goto(viewerUrl(image));
+  await page.getByRole("button", { name: "Use as reference" }).click();
+  for (const [width, height] of [[1280, 800], [1024, 800], [390, 844], [360, 780]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByRole("img", { name: "Attached image" })).toBeVisible();
+    const { message } = parts(page);
+    await expect(message).toBeVisible();
+    const model = page.getByRole("button", { name: "Model", exact: true });
+    await expect(model).toBeVisible();
+    // Send on the mode's row, all inside the card and none over another. Read
+    // in one frame, once the page has settled at the new width.
+    const card = message.locator("xpath=ancestor::div[2]");
+    await expect(async () => {
+      const wrong = await card.evaluate((el) => {
+        const at = (name: string) => el.querySelector(`[aria-label="${name}"]`)!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        const all = ["Prompt assistant", "Remove attached image", "Drafts", "Model", "Send"].map((name) => ({ name, r: at(name) }));
+        const middle = (r: DOMRect) => r.top + r.height / 2;
+        return [
+          ...(Math.abs(middle(all[0].r) - middle(all[4].r)) > 4 ? ["Send on another row"] : []),
+          ...all.filter(({ r }) => r.left < box.left || r.right > box.right).map(({ name }) => `${name} outside`),
+          ...all.flatMap((a, i) => all.slice(i + 1)
+            .filter((b) => a.r.right > b.r.left + 1 && b.r.right > a.r.left + 1 && a.r.bottom > b.r.top + 1 && b.r.bottom > a.r.top + 1)
+            .map((b) => `${a.name} over ${b.name}`)),
+        ];
+      });
+      expect(wrong).toEqual([]);
+    }).toPass({ timeout: 5_000 });
+  }
+  await page.getByRole("button", { name: "Model", exact: true }).click();
+  await expect(page.getByRole("option").first()).toBeVisible();
 });

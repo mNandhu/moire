@@ -338,7 +338,11 @@ type Target = {
   checkpoint?: string | null; workflow?: string;
 };
 
-export type WriteRequest = Target & { text: string; reference_id?: string; current?: string; variants?: number; characters?: string[] };
+export type WriteRequest = Target & {
+  text: string; reference_id?: string; current?: string; variants?: number; characters?: string[];
+  /** `current` is the last prompt written, not taken yet: this refines it. */
+  open_suggestion?: boolean;
+};
 
 /** How an answer is waited for. `onCall`: it streams, each lookup heard as
  * it happens. `signal`: aborts the wait. */

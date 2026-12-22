@@ -730,9 +730,12 @@ async def write(
     capture: bool = True,
     private: bool = False,
     ignore_memories: tuple[str, ...] = (),
+    open_suggestion: bool = False,
 ) -> dict[str, Any]:
     """A prompt written from ``text``. In a chat, the ``brief`` is sent and
-    (``capture``) what the message adds to it read beside the drafts."""
+    (``capture``) what the message adds to it read beside the drafts.
+    ``open_suggestion``: ``current`` is the last prompt written, not taken
+    yet, and ``text`` refines it."""
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
@@ -778,7 +781,7 @@ async def write(
             + ", ".join(picked)
             + ". Leave their names and identity tags out."
         )
-    if current and not reference_id:
+    if current and (open_suggestion or not reference_id):
         lines.append(
             f"Current prompt:\n{current}\nChange it as asked and return the whole revised prompt."
         )
@@ -795,7 +798,7 @@ async def write(
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
         asked.append(gist)
-    if not current and not reference_id:
+    if not current and not reference_id and not open_suggestion:
         places = sparks(g)
         if places:
             asked.append(SPARKS + ", ".join(places))
@@ -1128,6 +1131,14 @@ BUILD = (
 COMPARE = (
     "Compare the attached image with the request. A literal symbol that shows but "
     "wasn't meant goes in negative_add."
+)
+#: A refinement outside a chat (Generate's prompt assistant): what CHAT says of
+#: an open suggestion, for a request without it.
+REFINE = (
+    "Your last suggestion in the conversation above is still open (not applied), and "
+    "this request refines it. Return the whole suggestion as it now stands, since it "
+    "replaces the open one: its changes that still fit plus the new ones, changed or "
+    "dropped as asked. Changes the user turned down stay out unless they ask for them."
 )
 #: The edit path has no tools: a library search is asked for in the answer,
 #: run, and its results given back for the next one.
@@ -2185,6 +2196,8 @@ async def edit(
         f"Existing negative tags: {negative_tags}"
     )
     asked = [f"Request: {text}"]
+    if open_suggestion and not chat:
+        asked.append(REFINE)
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
         asked.append(gist)

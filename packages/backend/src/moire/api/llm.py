@@ -270,6 +270,8 @@ class WriteBody(BaseModel):
     reference_id: str | None = None
     text: str = Field(min_length=1, max_length=1000)
     current: str | None = Field(default=None, max_length=4000)
+    #: ``current`` is the last prompt written, still open: this refines it.
+    open_suggestion: bool = False
     variants: int = Field(default=1, ge=1, le=4)
     #: None: as Settings says for the connection in use.
     use_taste: bool | None = None
@@ -318,6 +320,7 @@ async def _write(body: WriteBody) -> dict:
         capture=body.capture,
         private=body.private,
         ignore_memories=body.ignore_memories,
+        open_suggestion=body.open_suggestion,
     )
 
 

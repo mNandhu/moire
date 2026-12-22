@@ -1,130 +1,64 @@
-import { useContext, useState } from "react";
-import { Check, ImagePlus, Columns3, FilePenLine, GitCompareArrows, Loader2, Sparkles, UserRound, X } from "lucide-react";
-import { errorText } from "@/lib/api";
+import { useContext, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { ArrowUp, ChevronDown, ChevronUp, Columns3, FilePenLine, ImagePlus, Sparkles, Square, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { GENERATE } from "@/lib/shortcuts";
+import { useLocalPref } from "@/hooks/useLocalPref";
 import { Button } from "@/components/ui/Button";
 import { AutoTextarea } from "@/components/ui/AutoTextarea";
+import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { formatTag, formatWeight } from "@/features/tags/lib/tags";
+import { formatTag } from "@/features/tags/lib/tags";
 import { useThumbUrl } from "@/features/images/lib/queries";
 import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
+import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
 import type { BoardLayer } from "@/features/generate/lib/promptBoard";
+import { applyProposal, fitting } from "@/features/generate/components/conversationLocks";
+import { selectedChanges, toProposals } from "@/features/generate/components/conversationState";
 import { editContext, type Change } from "../lib/promptChanges";
-import { editStale, mergeProposal } from "../lib/describe";
-import { modelName } from "../lib/feedback";
-import { STATUS_CLS, STATUS_TIP } from "../lib/termStatus";
-import { useEditPrompt, termsText, useLlmStatus, useWritePrompt, type EditRequest, type Term, type Written } from "../lib/llmApi";
-import { AssistantContext, ProposalsContext, type Proposals } from "./AssistantProvider";
-import { DescribeEdits } from "./DescribeEdits";
+import { landed, modeOf, refinement, takeWritten, writtenOptions, type AskKind, type Open } from "../lib/describe";
+import { modelState, sendBlock } from "../lib/llmState";
+import { useEditPrompt, useLlmStatus, useWritePrompt } from "../lib/llmApi";
+import { AssistantContext, FOLDED_KEY, ProposalsContext } from "./AssistantProvider";
+import { DescribeSuggestion, FoldedState, Working } from "./DescribeSuggestion";
+import { ModelSwitch } from "./ModelSwitch";
 
-function TermChip({ t }: { t: Term }) {
-  const body = (
-    <span className={STATUS_CLS[t.status]}>
-      {formatTag(t.tag)}
-      {t.weight !== undefined && t.weight !== 1 && <span className="text-faint">:{formatWeight(t.weight)}</span>}
-    </span>
-  );
-  if (t.status === "known") return body;
-  return (
-    <Tooltip
-      bubble
-      side="up"
-      className="inline"
-      content={
-        <div className="text-xs">
-          {t.from && <div className="font-medium">{formatTag(t.from)}</div>}
-          {STATUS_TIP[t.status]}
-        </div>
-      }
-    >
-      {body}
-    </Tooltip>
-  );
-}
-
-/** A character name without its series: `nahida_(genshin_impact)` reads Nahida. */
-const shortName = (tag: string) => formatTag(tag.replace(/_\([^()]*\)$/, ""));
-
-function Proposal({ w, onUse }: { w: Written; onUse: (mode: "replace" | "append", characters: string[]) => void }) {
-  // The model's character picks are suggestions: each one can be left out.
-  const [skip, setSkip] = useState<string[]>([]);
-  const chosen = w.characters.filter((c) => !skip.includes(c));
-  return (
-    <div className="space-y-2 rounded-lg border border-line bg-raised/30 px-3 py-2">
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-neutral-100">{w.title}</span>
-        <Button size="sm" variant="ghost" onClick={() => onUse("append", chosen)}>
-          Add
-        </Button>
-        <Button size="sm" onClick={() => onUse("replace", chosen)}>
-          Use prompt
-        </Button>
-      </div>
-      {w.characters.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {w.characters.map((c) => {
-            const on = !skip.includes(c);
-            return (
-              <button
-                key={c}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setSkip((s) => (on ? [...s, c] : s.filter((x) => x !== c)))}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors",
-                  on ? "border-brand-500/70 bg-brand-600/15 text-brand-100" : "border-line text-faint line-through",
-                )}
-              >
-                {on ? <Check size={11} /> : <UserRound size={11} />}
-                {shortName(c)}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <div className="text-sm leading-relaxed">
-        {w.terms.map((t, i) => (
-          <span key={t.tag + i}>
-            <TermChip t={t} />
-            {i < w.terms.length - 1 && <span className="text-line-strong">, </span>}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function RemixThumb({ image }: { image: string }) {
+/** The image the assistant works from: the remixed one, or the one attached
+ * (taken off with a click). */
+function Attached({ image, remove }: { image: string; remove?: () => void }) {
   const thumb = useThumbUrl(image);
+  const label = remove ? "Attached image" : "Remixed image";
+  const face = thumb ? <img src={thumb} alt={label} className="size-8 rounded-md object-cover ring-1 ring-brand-500/60 max-md:size-9" />
+    : <span className="block size-8 rounded-md bg-raised max-md:size-9" />;
+  if (!remove) return <Tooltip bubble className="shrink-0" content="Remixing this image">{face}</Tooltip>;
   return (
-    <Tooltip bubble content={<div className="text-xs">Remixing this image</div>}>
-      {thumb ? (
-        <img src={thumb} alt="Remixed image" className="h-8 w-6 shrink-0 rounded object-cover ring-1 ring-brand-500/60" />
-      ) : (
-        <span className="h-8 w-6 shrink-0 rounded bg-raised" />
-      )}
+    <Tooltip bubble className="shrink-0" content="Remove attached image">
+      <button type="button" className="group relative rounded-md" aria-label="Remove attached image" onClick={remove}>
+        {face}
+        <X size={14} className="absolute -right-1.5 -top-1.5 rounded-full border border-line-strong bg-surface p-0.5 text-muted group-hover:text-neutral-100" />
+      </button>
     </Tooltip>
   );
 }
 
-/** The last proposals for the draft in the form, kept by the assistant
- * (here only, without one: a lone box). */
-function useProposals() {
-  const store = useContext(ProposalsContext);
-  const [own, setOwn] = useState<Proposals>({});
-  return store ?? { proposals: own, keep: (patch: Proposals) => setOwn((k) => ({ ...k, ...patch })) };
-}
+/** The model on a line of its own where the card is too narrow for one row. */
+const OWN_LINE = "[@container_(max-width:29.9rem)]:order-last [@container_(max-width:29.9rem)]:basis-full [@container_(max-width:29.9rem)]:justify-start [@container_(max-width:29.9rem)]:px-1.5";
+
+const MODES = [
+  ["write", Sparkles, "Write", "Write new"],
+  ["edit", FilePenLine, "Edit", "Edit prompt"],
+] as const;
 
 /**
- * Generate's Prompt from a plain description: the LLM writes tags in the
- * user's style, each checked against tags the model knows, and may look up
- * and pick characters for the Character layer. While remixing, Write new
- * takes the remixed image as a reference for a new idea and Edit prompt
- * refines it (both see it, with a vision model). The last proposals stay
- * with their draft until used, dismissed or replaced.
+ * Generate's prompt assistant, over the Prompt: a line that writes a prompt
+ * from a plain description or edits the one there, and the suggestion that
+ * comes back, whose parts can each be left out. A message sent while one
+ * waits refines it. While remixing, Write new takes the remixed image as a
+ * reference for a new idea and Edit prompt refines it (both see it, with a
+ * vision model). What is typed and what waits stay with their draft
+ * (AssistantProvider), folded or not.
  */
 export function DescribeBox({
   form,
@@ -137,193 +71,209 @@ export function DescribeBox({
   onApply: (next: string, changes: Change[]) => void;
   setForm: React.Dispatch<React.SetStateAction<GenerateForm>>;
 }) {
-  const { data: status } = useLlmStatus();
+  const statusQuery = useLlmStatus();
+  const status = statusQuery.data;
   const applied = useContext(AppliedEditContext);
   const assistant = useContext(AssistantContext);
-  const { proposals, keep } = useProposals();
-  const reference = assistant?.reference;
-  const thumb = useThumbUrl(reference);
-  const patch = useEditPrompt();
-  const write = useWritePrompt();
-  const [text, setText] = useState("");
-  // Unpicked, a remix opens on Edit: refining the image is the usual ask.
-  const [edit, setEdit] = useState<boolean | null>(null);
-  if (!status || !status.configured || !status.ok) return null;
+  const store = useContext(ProposalsContext);
+  const editPrompt = useEditPrompt();
+  const writePrompt = useWritePrompt();
+  const [folded, setFolded] = useLocalPref(FOLDED_KEY, false);
+  const [variants, setVariants] = useState(1);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const bar = useRef<HTMLButtonElement>(null);
+  // Folding and unfolding by hand moves the focus to what took its place.
+  const moved = useRef(false);
+  useEffect(() => {
+    if (moved.current) (folded ? bar.current : input.current)?.focus();
+    moved.current = false;
+  }, [folded]);
+  const state = modelState(statusQuery);
+  if (!store || state.kind === "unset" || state.kind === "checking") return null;
+
+  const { desk, patch } = store;
+  const { text, asking, error, note } = desk;
   const remix = form.remix?.image;
-  const prompt = form.prompt;
-  const canEdit = !!prompt.trim() || form.characters.length > 0;
-  const editing = (edit ?? !!remix) && canEdit;
+  const canEdit = !!form.prompt.trim() || form.characters.length > 0;
+  const kind = modeOf(desk, form);
+  const open = desk.open[kind];
+  const other: AskKind = kind === "edit" ? "write" : "edit";
+  const pick = (mode: AskKind) => patch({ mode, modeFor: remix, error: undefined, note: undefined });
+  const sees = !!status?.configured && status.ok && status.vision;
   // A remix is its own reference (a model that can't see it reads its prompt).
-  const ref = remix ? (status.vision ? remix : undefined) : reference;
-  const request = editing ? patch : write;
-  const target = { checkpoint: form.checkpoint, workflow: form.workflow };
-  const editInputs = (): Omit<EditRequest, "text" | "variants"> => ({
-    ...editContext(prompt, layers),
-    ...target,
-    negative_tags: promptTerms([form.negativePreset?.text, form.negative].filter(Boolean).join(", "))
-      .filter((term) => term.kind === "tag")
-      .map((term) => term.name),
-    reference_id: ref,
-    characters: form.characters,
-  });
-  const kept = editing ? proposals.edit : proposals.write;
-  const submit = (variants: number) => {
-    if (!text.trim() || request.isPending) return;
-    // Bound to the draft in the form now: the answer lands with it.
-    const into = keep;
-    if (editing) {
-      const sent = { ...editInputs(), text: text.trim(), variants };
-      patch.mutateAsync(sent).then((result) => into({ edit: { sent, result } }), () => {});
+  const ref = remix ? (sees ? remix : undefined) : assistant?.reference;
+  const blocked = sendBlock(state);
+
+  const fold = (next: boolean) => {
+    moved.current = true;
+    setFolded(next);
+  };
+  const setOpen = (next?: Open) => patch({ open: { ...desk.open, [kind]: next } });
+
+  const send = (n: number) => {
+    const asked = text.trim();
+    if (!asked || asking || blocked) return;
+    const round = open && refinement(kind, open, form);
+    const common = {
+      text: asked, variants: n, reference_id: ref, checkpoint: form.checkpoint, workflow: form.workflow,
+      ...(round ? { open_suggestion: true, conversation: round.conversation } : {}),
+    };
+    const next = { base: form, asked, turns: round?.turns ?? [] };
+    if (kind === "edit") {
+      store.ask(kind, async (wait) => {
+        const got = await editPrompt.mutateAsync({
+          ...common, ...wait, ...editContext(form.prompt, layers), characters: form.characters,
+          negative_tags: promptTerms([form.negativePreset?.text, form.negative].filter(Boolean).join(", "))
+            .filter((term) => term.kind === "tag").map((term) => term.name),
+        });
+        return (now) => landed(now, kind, { ...next, options: toProposals(got.variants, form.characters) });
+      });
       return;
     }
-    const sent = {
-      ...target,
-      text: text.trim(),
-      // A new idea: the remix's own prompt stays out, unless it's all the model can read.
-      current: prompt.trim() && (remix ? !ref : reference) ? prompt : undefined,
-      reference_id: ref,
-      variants,
-      characters: form.characters,
-    };
-    write.mutateAsync(sent).then((result) => into({ write: { sent, result } }), () => {});
+    // A new idea: the remix's own prompt stays out, unless it's all the model can read.
+    const from = form.prompt.trim() && (remix ? !ref : assistant?.reference) ? form.prompt : undefined;
+    store.ask(kind, async (wait) => {
+      const got = await writePrompt.mutateAsync({
+        ...common, ...wait, current: round ? round.words || undefined : from,
+        characters: [...new Set([...form.characters, ...(round?.characters ?? [])])].slice(0, MAX_CHARACTERS),
+      });
+      return (now) => landed(now, kind, { ...next, ...writtenOptions(got.variants, round?.characters) });
+    });
   };
-  const use = (w: Written, mode: "replace" | "append", characters: string[]) => {
-    const words = termsText(w.terms);
-    setForm((f) => mergeProposal(f, words, mode, characters));
-    if (canEdit || words.trim() || characters.length) setEdit(true);
-    keep({ write: undefined });
+
+  const apply = (append?: boolean) => {
+    if (!open) return;
+    const proposal = open.options[open.option];
+    if (kind === "write") {
+      const parts = selectedChanges(proposal, open.skipped, []);
+      setForm((f) => takeWritten(f, parts, append ? "append" : "replace"));
+      patch({ open: { ...desk.open, write: undefined }, mode: "edit", modeFor: remix, note: undefined });
+      return;
+    }
+    // On the draft as it is at that moment (flushSync: the updater has run).
+    let next = form.prompt;
+    let took: ReturnType<typeof selectedChanges> = [];
+    flushSync(() => setForm((f) => {
+      const fits = fitting(proposal, open.skipped, open.base, f);
+      took = selectedChanges(fits.proposal, fits.skipped, []);
+      const done = applyProposal(f, took, []);
+      next = done.prompt;
+      return done;
+    }));
+    setOpen(undefined);
+    onApply(next, took.filter((c) => c.field !== "Negative"));
   };
+
+  const removed = applied && applied.removed.length > 0 && !open && (
+    <div key={applied.key} role="status" className="edit-removed flex flex-wrap items-center gap-1.5 text-xs text-red-300">
+      Removed
+      {applied.removed.map((tag) => (
+        <del key={tag} className="rounded border border-red-400/50 bg-red-400/10 px-1.5 py-0.5">{formatTag(tag)}</del>
+      ))}
+    </div>
+  );
+
+  if (folded) {
+    // A suggestion waiting in the other mode shows too, and opens on it.
+    const away = !open && !asking && desk.open[other] && (other === "write" || canEdit) ? desk.open[other] : undefined;
+    return (
+      <button ref={bar} type="button" aria-label="Show the prompt assistant" aria-expanded={false} onClick={() => { if (away) pick(other); fold(false); }}
+        className="mb-2 flex h-9 w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 text-left text-sm text-muted transition-colors hover:border-line-strong hover:text-neutral-100 max-md:h-10">
+        <Sparkles size={14} className="shrink-0 text-brand-300" />
+        <span className="min-w-0 flex-1 truncate">{text.trim() || "Assistant"}</span>
+        <FoldedState open={open ?? away} form={form} kind={away ? other : kind} asking={!!asking} error={!!error} note={!!note} />
+        <ChevronDown size={15} className="shrink-0" />
+      </button>
+    );
+  }
   return (
     <div className="mb-2 space-y-2">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {remix && <RemixThumb image={remix} />}
-        <div role="group" aria-label="Prompt assistant" className="inline-flex shrink-0 items-center">
-          {([
-            [false, Sparkles, "Write new"],
-            [true, FilePenLine, "Edit prompt"],
-          ] as const).map(([isEdit, Icon, label]) => (
-            <Button
-              key={label}
-              className="px-2"
-              size="sm"
-              variant="ghost"
-              active={editing === isEdit}
-              aria-pressed={editing === isEdit}
-              disabled={isEdit && !canEdit}
-              onClick={() => {
-                if (editing === isEdit) return;
-                write.reset();
-                patch.reset();
-                setEdit(isEdit);
-              }}
-            >
-              <Icon size={14} /> {label}
-            </Button>
-          ))}
-        </div>
-        {!remix && assistant && (reference ? (
-          <Tooltip bubble content="Remove attached image">
-            <button type="button" className="relative shrink-0" aria-label="Remove attached image"
-              onClick={() => assistant.attach(null)}>
-              {thumb ? <img src={thumb} alt="Attached image" className="h-8 w-8 rounded object-cover ring-1 ring-brand-400" />
-                : <ImagePlus size={18} />}
-              <X size={13} className="absolute -right-1 -top-1 rounded-full bg-surface" />
-            </button>
-          </Tooltip>
-        ) : assistant.latest && (
-          <Tooltip bubble content="Attach latest output and its prompt">
-            <Button size="iconSm" variant="ghost" aria-label="Attach latest output" onClick={() => assistant.attach(assistant.latest)}>
-              <ImagePlus size={15} />
-            </Button>
-          </Tooltip>
-        ))}
-        <AutoTextarea
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            if (request.error) request.reset();
-          }}
-          onKeyDown={(e) => {
-            // Ctrl/Cmd+Enter is Generate's Queue: left to the page.
-            if (e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
-            const three = e.shiftKey && GENERATE.describeThree.keys.includes(e.key);
-            if (!three && (e.shiftKey || !GENERATE.describe.keys.includes(e.key))) return;
-            e.preventDefault();
-            submit(three ? 3 : 1);
-          }}
-          placeholder={
-            editing
-              ? "Change the dress to blue and keep the pose"
-              : remix
-                ? "Same style, a quiet library at night"
-                : "Rainy rooftop at night, looking back"
-          }
-          aria-label={editing ? "Describe changes to the current prompt" : "Describe the image"}
-          className="min-h-8 w-auto min-w-0 flex-[1_1_13rem] rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-neutral-100 transition-colors placeholder:text-faint hover:border-line-strong focus:border-brand-500/70"
-          maxRows={4}
-        />
-        <div className="ml-auto flex items-center gap-1">
-          <Tooltip
-            bubble
-            side="up"
-            content={
-              <span className="text-xs">
-                {editing ? "Compare three proposed edits" : "Compare three prompt drafts"} for the same request. {GENERATE.describeThree.label}
-              </span>
-            }
-          >
-            <Button size="sm" className="px-2" variant="ghost" onClick={() => submit(3)} disabled={request.isPending || !text.trim()}>
-              <Columns3 size={14} /> {editing ? "Preview 3 edits" : "Write 3 drafts"}
-            </Button>
-          </Tooltip>
-          <Button size="sm" variant="primary" onClick={() => submit(1)} disabled={request.isPending || !text.trim()}>
-            {request.isPending ? <Loader2 size={14} className="animate-spin" /> :
-              editing ? <GitCompareArrows size={14} /> : <Sparkles size={14} />}
-            {editing ? "Preview" : "Write"}
-          </Button>
-        </div>
-      </div>
-      {applied && applied.removed.length > 0 && !kept && (
-        <div key={applied.key} role="status" className="edit-removed flex flex-wrap items-center gap-1.5 text-xs text-red-300">
-          Removed
-          {applied.removed.map((tag) => (
-            <del key={tag} className="rounded border border-red-400/50 bg-red-400/10 px-1.5 py-0.5">{formatTag(tag)}</del>
-          ))}
-        </div>
-      )}
-      {request.error && <div className="text-xs text-red-300">{errorText(request.error)}</div>}
-      {editing && proposals.edit && (
-        <DescribeEdits
-          result={proposals.edit.result}
-          form={form}
-          stale={editStale(proposals.edit.sent, editInputs())}
-          setForm={setForm}
-          onApplied={(next, changes) => {
-            onApply(next, changes);
-            keep({ edit: undefined });
-            setText("");
-          }}
-          onDismiss={() => keep({ edit: undefined })}
-        />
-      )}
-      {!editing && proposals.write && (proposals.write.sent.reference_id !== ref ? (
-        <div className="text-xs text-muted">Attachment changed. Request a new draft.</div>
-      ) : (
-        <div className="space-y-2">
-          {proposals.write.result.variants.map((w, i) => (
-            <Proposal key={i} w={w} onUse={(mode, chars) => use(w, mode, chars)} />
-          ))}
-          <div className="flex items-center gap-2 text-2xs text-faint">
-            <span>
-              {modelName(proposals.write.result.model)} · {proposals.write.result.secs}s
-            </span>
-            <span className="flex-1" />
-            <button type="button" aria-label="Dismiss" onClick={() => keep({ write: undefined })} className="hover:text-neutral-200">
-              <X size={12} />
-            </button>
+      <div className="rounded-xl border border-line-strong bg-raised/40 shadow-panel transition-colors [container-type:inline-size] focus-within:border-brand-500/70">
+        {(open || asking) && (
+          <div className="space-y-2.5 border-b border-line px-3 py-2.5">
+            {open && <DescribeSuggestion kind={kind} open={open} form={form} busy={!!asking}
+              change={(p) => setOpen({ ...open, ...p })} dismiss={() => setOpen(undefined)} apply={apply} />}
+            {asking && <Working calls={asking.calls} refining={!!open} />}
           </div>
+        )}
+        <div className="flex items-start gap-1 pl-3 pr-2 pt-2">
+          <AutoTextarea
+            ref={input}
+            value={text}
+            maxLength={1000}
+            maxRows={4}
+            onChange={(e) => patch({ text: e.target.value, error: undefined, note: undefined })}
+            onKeyDown={(e) => {
+              // Ctrl/Cmd+Enter is Generate's Queue: left to the page.
+              if (e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+              const three = e.shiftKey && GENERATE.describeThree.keys.includes(e.key);
+              if (!three && (e.shiftKey || !GENERATE.describe.keys.includes(e.key))) return;
+              e.preventDefault();
+              send(three ? 3 : variants);
+            }}
+            placeholder={open ? "Refine the suggestion…" : kind === "edit" ? "What should change?" : remix ? "Same style, a quiet library at night" : "Rainy rooftop at night, looking back"}
+            aria-label={open ? "Refine the suggestion" : kind === "edit" ? "Describe changes to the current prompt" : "Describe the image"}
+            className="block min-h-8 min-w-0 flex-1 bg-transparent py-1.5 text-sm text-neutral-100 placeholder:text-faint focus-visible:shadow-none"
+          />
+          <Tooltip bubble content="Hide the assistant">
+            <Button size="iconSm" variant="ghost" className="max-md:size-9" aria-label="Hide the prompt assistant" aria-expanded onClick={() => fold(true)}>
+              <ChevronUp size={15} />
+            </Button>
+          </Tooltip>
         </div>
-      ))}
+        {error && <p role="alert" className="px-3 pt-1 text-xs text-red-300">{error}</p>}
+        {note && <p role="status" className="px-3 pt-1 text-xs text-muted">{note}</p>}
+        <div className="flex flex-wrap items-center gap-1 p-2 pt-1.5">
+          <div role="group" aria-label="Prompt assistant" className="flex shrink-0 rounded-lg bg-canvas/70 p-0.5">
+            {MODES.map(([mode, Icon, word, label]) => (
+              <Tooltip key={mode} bubble content={mode === "edit" && !canEdit ? "The prompt is empty" : undefined}>
+                <Button size="sm" variant="ghost" className="relative h-7 gap-1.5 px-2.5 max-md:h-8 [@container_(max-width:15rem)]:px-2" aria-label={label} active={kind === mode} aria-pressed={kind === mode}
+                  disabled={(mode === "edit" && !canEdit) || !!asking} onClick={() => pick(mode)}>
+                  <Icon size={14} />
+                  <span className="[@container_(max-width:17.9rem)]:hidden">{word}</span>
+                  {kind !== mode && desk.open[mode] && <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-brand-400" />}
+                </Button>
+              </Tooltip>
+            ))}
+          </div>
+          {remix ? <Attached image={remix} />
+            : assistant?.reference ? <Attached image={assistant.reference} remove={() => assistant.attach(null)} />
+            : assistant?.latest && (
+              <Tooltip bubble content="Attach the latest output">
+                <Button size="iconSm" variant="ghost" className="max-md:size-9" aria-label="Attach latest output" onClick={() => assistant.attach(assistant.latest)}>
+                  <ImagePlus size={15} />
+                </Button>
+              </Tooltip>
+            )}
+          <Picker aria-label="Drafts" value={String(variants)} onChange={(v) => setVariants(Number(v))}
+            options={[1, 2, 3].map((n) => ({ value: String(n), label: `${n} draft${n > 1 ? "s" : ""}` }))}
+            trigger={() => (
+              <span className={cn("flex h-8 items-center gap-1 rounded-lg px-1.5 text-xs hover:bg-raised hover:text-neutral-100 max-md:h-9", variants > 1 ? "text-brand-200" : "text-muted")}>
+                <Columns3 size={14} />{variants}
+                <span className="[@container_(max-width:23.9rem)]:hidden">draft{variants > 1 && "s"}</span>
+              </span>
+            )} />
+          <ModelSwitch className={cn("flex-1 basis-0 justify-end max-md:[&_button]:min-h-8", OWN_LINE)} disabled={!!asking} />
+          {asking ? (
+            <Button aria-label="Stop" size="iconSm" variant="primary" className="ml-auto shrink-0 max-md:size-9" onClick={store.stop}>
+              <Square size={12} fill="currentColor" />
+            </Button>
+          ) : (
+            <Tooltip bubble content={blocked} className="ml-auto shrink-0">
+              <Button aria-label="Send" size="iconSm" variant="primary" className="max-md:size-9" disabled={!!blocked || !text.trim()} onClick={() => send(variants)}>
+                <ArrowUp size={16} />
+              </Button>
+            </Tooltip>
+          )}
+        </div>
+        {(state.kind === "unreachable" || state.kind === "unknown") && (
+          <p role="alert" className="flex items-center gap-2 px-3 pb-2 text-xs text-red-300">
+            <span className="min-w-0 flex-1 break-words">{state.kind === "unreachable" ? state.error : "Couldn't check the model."}</span>
+            <Button variant="ghost" size="sm" pending={statusQuery.isFetching} onClick={() => void statusQuery.refetch()}>Retry</Button>
+          </p>
+        )}
+      </div>
+      {removed}
     </div>
   );
 }

@@ -434,7 +434,7 @@ function historyText(turns: Turn[], room: number) {
 /** The conversation as the model reads it: the history first, which only
  * grows, then what changes from one request to the next (locks, settings,
  * the selected image and its check), so the start can be reused. */
-export function conversationContext(t: Thread, form: GenerateForm, feedback?: Feedback, activePrompt?: string) {
+export function conversationContext(t: Pick<Thread, "locks" | "turns">, form: GenerateForm, feedback?: Feedback, activePrompt?: string) {
   const now = ["Now:",
     t.locks.length > 0 && "Locked: " + t.locks.join(", "),
     "Generation: " + [form.checkpoint, form.width + "x" + form.height, JSON.stringify(form.sampling)].join(" "),

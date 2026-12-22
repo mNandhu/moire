@@ -92,9 +92,9 @@ export const GENERATE = {
   queue: { label: QUEUE_KEYS, desc: "Queue the batch" },
   // Matched by undoKey in GeneratePage; a text field keeps its own.
   undo: { label: UNDO_KEYS, desc: "Undo / redo a change to the form" },
-  // In the prompt assistant's Describe box (DescribeBox); with Ctrl/Cmd it's the Queue.
-  describe: { keys: ["Enter"], label: "Enter", desc: "Write a prompt, or preview an edit, from the description" },
-  describeThree: { keys: ["Enter"], label: "Shift+Enter", desc: "Three drafts or edits to compare" },
+  // In the prompt assistant (DescribeBox); with Ctrl/Cmd it's the Queue.
+  describe: { keys: ["Enter"], label: "Enter", desc: "Ask the prompt assistant" },
+  describeThree: { keys: ["Enter"], label: "Shift+Enter", desc: "Ask it for three drafts to compare" },
 } satisfies Record<string, ShortcutSpec>;
 
 export const BATCH = {

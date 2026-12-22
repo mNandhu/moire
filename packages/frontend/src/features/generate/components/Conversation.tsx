@@ -10,7 +10,7 @@ import { InlineRename } from "@/components/ui/InlineRename";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
-import { AssistantContext, ProposalsContext } from "@/features/llm/components/AssistantProvider";
+import { AssistantContext, SetDraftContext } from "@/features/llm/components/AssistantProvider";
 import { useFeedback, useLlmSettings, useLlmStatus } from "@/features/llm/lib/llmApi";
 import { type Batch, type BatchInputs, fetchRemix, remixKey, useGenerators } from "../lib/generate";
 import { formFromBatch, formFromRemix } from "../lib/remixForm";
@@ -84,7 +84,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const [attach, setAttach] = useState<{ id: string; checked: boolean }>();
   const assistant = useContext(AssistantContext);
   // Each thread is a draft: the Describe box keeps its proposals apart.
-  const setDraft = useContext(ProposalsContext)?.setDraft;
+  const setDraft = useContext(SetDraftContext);
   useEffect(() => setDraft?.(thread.id), [setDraft, thread.id]);
   const confirm = useConfirm();
   const { data: status } = useLlmStatus();
