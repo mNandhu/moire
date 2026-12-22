@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { ThumbnailTile } from "./ThumbnailTile";
@@ -8,6 +10,14 @@ beforeEach(() => {
   vi.unstubAllGlobals();
 });
 
+
+function wrapper({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+let client: QueryClient;
+beforeEach(() => {
+  client = new QueryClient();
+});
 
 function renderTile(item: FeedItem, props: Partial<Parameters<typeof ThumbnailTile>[0]> = {}) {
   const onToggle = vi.fn();
@@ -23,6 +33,7 @@ function renderTile(item: FeedItem, props: Partial<Parameters<typeof ThumbnailTi
       eager
       {...props}
     />,
+    { wrapper },
   );
   return { onToggle, onOpen, ...utils };
 }

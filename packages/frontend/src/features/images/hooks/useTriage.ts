@@ -2,20 +2,29 @@ import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } fr
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
-import { patchFeeds, writeImageFields } from "@/features/images/lib/feedCache";
+import { cachedTile, invalidateFeeds, takeImageOut } from "@/features/images/lib/feedCache";
+import { batchStripQuery } from "@/features/images/lib/batchStrip";
+import { batchMembersQuery } from "./useBatchMembers";
+import { pressScore } from "@/features/images/lib/scoreImage";
 import { nextFocusIndex, type GridNavKey } from "@/features/images/lib/gridNav";
 import { GALLERY, TRIAGE } from "@/lib/shortcuts";
 import type { FeedItem } from "@/features/images/lib/imageFilter";
-import { setScore as apiSetScore, setQuarantine as apiSetQuarantine } from "@/features/images/lib/imageMutations";
+import { setQuarantine as apiSetQuarantine } from "@/features/images/lib/imageMutations";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { useOverlayOpen } from "@/lib/backgroundLocation";
 
+/** What a key acts on: a tile, and the image it is showing. */
+type Target = { tile: FeedItem; image: FeedItem };
+
 /**
- * Keyboard triage on the gallery's tiles: arrows move the focus, 0-5 score,
- * X/Delete quarantines (or restores, in the quarantined view) and Enter opens
- * the focused tile. Score and quarantine act on the focused tile or, when the
- * mouse moved since the last arrow key, on the tile under the pointer, so
- * triage needs no image view and no arrowing to a tile first. Only one of the
+ * Keyboard triage on the gallery's tiles: arrows move the focus, 0-5 score
+ * (the score an image has clears it), X/Delete quarantines (or restores, in
+ * the quarantined view) and Enter opens the focused tile. On a batch's tile
+ * they act on the one image it is showing, read at the keypress: hovering
+ * cycles through the batch (useBatchScrub), and the write must not follow it.
+ * Score and quarantine act on the focused tile or, when the mouse moved since
+ * the last arrow key, on the tile under the pointer, so triage needs no image
+ * view and no arrowing to a tile first. Only one of the
  * two is ever live: moving the mouse clears the focus ring (so it never marks
  * a tile the keys no longer act on), and an arrow key takes over again from
  * the hovered tile. The page owns `focusedIndex` (-1 = none); this keeps it in
@@ -30,7 +39,7 @@ export function useTriage({
   gridColsRef,
   getScrollContainer,
   openTile,
-  refetchFeed,
+  peekQuery,
 }: {
   items: FeedItem[];
   focusedIndex: number;
@@ -42,21 +51,15 @@ export function useTriage({
   gridColsRef: { readonly current: number };
   getScrollContainer: () => HTMLElement | null;
   openTile: (id: string) => void;
-  refetchFeed: () => void;
+  /** The gallery's filters, as a batch's members are read under
+   * (`serializeFiltersForPeek`). */
+  peekQuery: string;
 }) {
   const { push } = useToast();
   const queryClient = useQueryClient();
 
-  // Optimistically patch the feed cache so a score/quarantine shows instantly.
-  // Patches every cached feed, not just the current filter; the same image can
-  // be cached under several.
-  const patchFeed = useCallback(
-    (mut: (pages: FeedItem[][]) => FeedItem[][]) => patchFeeds(queryClient, mut),
-    [queryClient],
-  );
-
   // Where the mouse pointer last was, and whether it moved after the last
-  // arrow key. The tile under it is looked up at keypress (hoveredItem), not
+  // arrow key. The tile under it is looked up at keypress (hovered), not
   // stored on pointerover: a wheel scroll or a quarantined tile dropping out
   // moves tiles under a resting pointer without a new pointer event.
   const pointer = useRef({ x: NaN, y: NaN, live: false });
@@ -98,32 +101,48 @@ export function useTriage({
     };
   }, [tracking, setFocusedIndex]);
 
-  /** The tile under the pointer, if the pointer is the latest input. Anything
-   * drawn over the grid (a menu, a dialog) hides the tile beneath it. */
-  const hoveredItem = useCallback((): FeedItem | undefined => {
-    const p = pointer.current;
-    if (!p.live) return undefined;
-    const tile = document.elementFromPoint(p.x, p.y)?.closest("[data-tile-id]");
-    const id = tile?.getAttribute("data-tile-id");
-    return id ? items.find((x) => x._id === id) : undefined;
-  }, [items]);
-
-  /** The tile a score or quarantine key acts on: hovered, else focused. */
-  const triageTarget = useCallback(
-    (): FeedItem | undefined => hoveredItem() ?? (focusedIndex >= 0 ? items[focusedIndex] : undefined),
-    [hoveredItem, items, focusedIndex],
+  const targetOf = useCallback(
+    (el: Element | null | undefined): Target | undefined => {
+      const id = el?.getAttribute("data-tile-id");
+      const tile = id ? items.find((x) => x._id === id) : undefined;
+      if (!tile) return undefined;
+      const shown = el?.getAttribute("data-shown-id") ?? id;
+      const image = shown === id ? tile : cachedTile(queryClient, shown!);
+      return image && { tile, image };
+    },
+    [items, queryClient],
   );
 
-  // Images whose quarantine write is in flight: a repeated X (key repeat, or
-  // pressed again before the feed re-renders) must not send it twice.
+  /** The tile under the pointer, if the pointer is the latest input. Anything
+   * drawn over the grid (a menu, a dialog) hides the tile beneath it. */
+  const hovered = useCallback((): Target | undefined => {
+    const p = pointer.current;
+    if (!p.live) return undefined;
+    return targetOf(document.elementFromPoint(p.x, p.y)?.closest("[data-tile-id]"));
+  }, [targetOf]);
+
+  /** What a score or quarantine key acts on: the hovered tile, else the
+   * focused one (still cycling if the pointer was left on it). */
+  const triageTarget = useCallback((): Target | undefined => {
+    const over = hovered();
+    if (over || focusedIndex < 0) return over;
+    const tile = items[focusedIndex];
+    return (
+      targetOf(getScrollContainer()?.querySelector(`[data-tile-index="${focusedIndex}"]`)) ??
+      (tile && { tile, image: tile })
+    );
+  }, [hovered, targetOf, getScrollContainer, items, focusedIndex]);
+
+  // Images whose quarantine write is in flight: a second X before the feed
+  // re-renders must not send it twice.
   const pending = useRef(new Set<string>());
 
   const triageScore = useCallback(
-    async (it: FeedItem, n: number) => {
+    async ({ image }: Target, digit: number) => {
       // Every cached copy, the open-image document included, so ImageView
       // shows the new score too; undone if the write fails.
       try {
-        await writeImageFields(queryClient, it._id, { score: n }, () => apiSetScore(it._id, n));
+        await pressScore(queryClient, image._id, image.score, digit).done;
       } catch (e) {
         push(`Failed to set score: ${errorText(e)}`, "error");
       }
@@ -132,29 +151,48 @@ export function useTriage({
   );
 
   const triageQuarantine = useCallback(
-    async (it: FeedItem) => {
+    async ({ tile, image }: Target) => {
       // Default feed quarantines; the quarantined view restores. Either way the
-      // tile leaves the current list, so drop it and keep the focus on the
-      // same image (or, if it was the one dropped, in range).
+      // image leaves the current list: a batch's tile stays with its next
+      // image, any other goes, the focus kept on the same tile (or, if it was
+      // the one dropped, in range).
       const next = !quarantined;
-      const removed = items.findIndex((x) => x._id === it._id);
-      if (removed < 0 || pending.current.has(it._id)) return;
-      pending.current.add(it._id);
-      patchFeed((pages) => pages.map((pg) => pg.filter((x) => x._id !== it._id)));
-      setFocusedIndex((i) => (i < 0 ? i : i > removed ? i - 1 : Math.min(i, items.length - 2)));
+      const removed = items.indexOf(tile);
+      if (removed < 0 || pending.current.has(image._id)) return;
+      pending.current.add(image._id);
+      const batch = tile.group_id && (tile.group_count ?? 1) > 1 ? tile.group_id : null;
+      let follows: FeedItem | undefined;
+      if (batch) {
+        const members = batchMembersQuery(batchStripQuery({ groupId: batch }, peekQuery));
+        if (image._id === tile._id) {
+          const mates = await queryClient.fetchQuery(members).catch(() => undefined);
+          follows = mates?.find((m) => m._id !== image._id);
+        }
+        // One read before the write would bring the image back.
+        await queryClient.cancelQueries({ queryKey: members.queryKey, exact: true });
+      }
+      // Only the grouped view's tiles carry a count: from the flat feed, a
+      // grouped view cached beside it can't be brought up to date here.
+      const view = tile.group_count == null ? undefined : { peek: peekQuery, groupId: batch, next: follows };
+      const exact = takeImageOut(queryClient, image._id, view);
+      if (!batch) {
+        setFocusedIndex((i) => (i < 0 ? i : i > removed ? i - 1 : Math.min(i, items.length - 2)));
+      }
       try {
-        await apiSetQuarantine(it._id, next);
+        await apiSetQuarantine(image._id, next);
         // Named, since a hovered tile has no focus ring to say which it was.
-        const name = it.path.split(/[\\/]/).pop();
+        const name = image.path.split(/[\\/]/).pop();
         push(`${next ? "Quarantined" : "Restored"}${name ? ` ${name}` : ""}`, "info");
+        if (!exact) invalidateFeeds(queryClient);
       } catch (e) {
         push(`Failed: ${errorText(e)}`, "error");
-        refetchFeed();
+        // Back where the server still has it, in every list it was taken from.
+        invalidateFeeds(queryClient);
       } finally {
-        pending.current.delete(it._id);
+        pending.current.delete(image._id);
       }
     },
-    [items, quarantined, patchFeed, push, refetchFeed, setFocusedIndex],
+    [items, quarantined, peekQuery, queryClient, push, setFocusedIndex],
   );
 
   useEffect(() => {
@@ -169,10 +207,10 @@ export function useTriage({
           e.preventDefault();
           // The keys take over from the pointer until it moves again, starting
           // on the tile it points at rather than back at the first one.
-          const hovered = hoveredItem();
+          const over = hovered();
           pointer.current.live = false;
-          if (hovered) {
-            setFocusedIndex(items.indexOf(hovered));
+          if (over) {
+            setFocusedIndex(items.indexOf(over.tile));
             return;
           }
           const key = e.key as GridNavKey;
@@ -186,7 +224,8 @@ export function useTriage({
           const it = triageTarget();
           if (!it) return;
           e.preventDefault();
-          void triageScore(it, Number(e.key));
+          // Held down, it would set and clear the score by turns.
+          if (!e.repeat) void triageScore(it, Number(e.key));
         },
       },
       {
@@ -195,7 +234,8 @@ export function useTriage({
           const it = triageTarget();
           if (!it) return;
           e.preventDefault();
-          void triageQuarantine(it);
+          // Held down, it would take out image after image.
+          if (!e.repeat) void triageQuarantine(it);
         },
       },
       {

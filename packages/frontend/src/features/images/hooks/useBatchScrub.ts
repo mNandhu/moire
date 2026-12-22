@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api";
-import type { FeedItem } from "@/features/images/lib/imageFilter";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { batchStripQuery } from "@/features/images/lib/batchStrip";
+import { batchMembersQuery } from "./useBatchMembers";
 
 /** Wait this long before fetching; hovering past a tile shouldn't hit the API. */
 const HOVER_INTENT_MS = 350;
@@ -9,100 +10,83 @@ const HOVER_INTENT_MS = 350;
  * important for a 2-member batch, where a short interval just reads as an A/B
  * strobe rather than a cycle. */
 const FRAME_MS = 1500;
-/** Members fetched per batch; enough to convey the batch, bounded per hover. */
-const MAX_MEMBERS = 12;
+/** Members cycled through; enough to convey the batch, bounded per hover. */
+const MAX_FRAMES = 12;
 
 /**
  * Cycles a batch tile through its members while the pointer rests on it.
  *
  * In the grouped view a batch of twenty variations collapses to one tile, and
- * the only way to see what else is in it is to drill in and come back. Since
+ * the only way to see what else is in it is to open it and come back. Since
  * batches are usually near-identical seeds of one prompt, a peek is enough to
  * decide whether the batch is worth opening, which is what this gives, without
  * a navigation.
  *
- * Deliberately hover-intent gated and fetched at most once per tile: the
+ * Deliberately hover-intent gated and cached per batch: the
  * grouped feed can show hundreds of batches, and a request per pointer-cross
  * would be worse than the problem it solves.
  *
  * `peekQuery` carries the gallery's active filters (tags, quarantined, etc.)
  * so the peek is scoped the same way the grouped feed picked this tile's
- * representative; see serializeFiltersForPeek. Fetched once per tile
- * (`fetchedRef`), so a filter change after a peek has already been cached
- * won't be reflected until the tile remounts; that's an acceptable gap for a
- * hover nicety.
+ * representative; see serializeFiltersForPeek. `member` is the image on
+ * screen while it cycles (null: the tile's own).
  */
 export function useBatchScrub(
   groupId: string | null | undefined,
   active: boolean,
   peekQuery: string,
 ) {
-  const [frames, setFrames] = useState<string[] | null>(null);
-  const [frame, setFrame] = useState(0);
-  // Marks that this tile's members have been *successfully* resolved, so a
-  // second hover reuses them instead of refetching.
-  //
-  // It is deliberately not set before the request: doing that meant a hover
-  // that ended while the fetch was in flight, i.e. any hover just past the
-  // 350ms intent delay, left the flag set with no frames stored, and the guard
-  // below then blocked every later hover. Batch peek stayed dead for that tile
-  // for the rest of its mounted life.
-  const fetchedRef = useRef(false);
-
+  // The pointer has rested long enough. The members are then read once (and
+  // kept a minute), through the cache the image view's strip reads, so a
+  // score or a quarantine shows on the member it was given to. A failed read
+  // just leaves the still tile; the next hover may try again.
+  const [rested, setRested] = useState(false);
   useEffect(() => {
-    if (!active || !groupId || fetchedRef.current) return;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        const params = new URLSearchParams(peekQuery);
-        params.set("group_id", groupId);
-        params.set("limit", String(MAX_MEMBERS));
-        const docs = await api<FeedItem[]>(`/api/v1/images?${params.toString()}`);
-        if (cancelled) return;
-        const urls = docs
-          .map((d) => d.thumb_url)
-          .filter((u): u is string => !!u);
-        // Decode every frame up front so the crossfade in ThumbnailTile never
-        // reveals an empty layer: a keyed/layered <img> paints nothing until
-        // its src has loaded, unlike the old single-element swap which kept
-        // showing the previous frame while the next one fetched.
-        urls.forEach((u) => {
-          const img = new Image();
-          img.src = u;
-        });
-        fetchedRef.current = true;
-        setFrames(urls.length > 1 ? urls : null);
-      } catch {
-        // Peeking is a nicety; a failed fetch just leaves the still tile, and
-        // leaves the flag clear so the next hover may try again.
-        if (!cancelled) setFrames(null);
-      }
-    }, HOVER_INTENT_MS);
-
+    if (!active || !groupId) return;
+    const timer = setTimeout(() => setRested(true), HOVER_INTENT_MS);
     return () => {
-      cancelled = true;
       clearTimeout(timer);
+      setRested(false);
     };
-  }, [active, groupId, peekQuery]);
+  }, [active, groupId]);
+  const query = groupId ? batchStripQuery({ groupId }, peekQuery) : "";
+  const { data } = useQuery({ ...batchMembersQuery(query), enabled: active && rested && !!groupId });
+  const frames = useMemo(() => {
+    const shown = data?.filter((d) => d.thumb_url).slice(0, MAX_FRAMES) ?? [];
+    return shown.length > 1 ? shown : null;
+  }, [data]);
+
+  // Decode every frame up front so the crossfade in ThumbnailTile never
+  // reveals an empty layer: a layered <img> paints nothing until its src has
+  // loaded.
+  const urls = active && frames ? frames.map((d) => d.thumb_url).join("\n") : "";
+  useEffect(() => {
+    if (!urls) return;
+    for (const u of urls.split("\n")) {
+      const img = new Image();
+      img.src = u;
+    }
+  }, [urls]);
 
   // Advance frames only while hovered; reset to the representative on leave so
-  // the grid at rest always shows the same image it showed before.
+  // the grid at rest always shows the same image it showed before. A member
+  // quarantined away gives its place to the next one.
+  const [frame, setFrame] = useState(0);
+  const total = frames?.length ?? 0;
   useEffect(() => {
-    if (!active || !frames || frames.length < 2) {
+    if (!active || total < 2) {
       setFrame(0);
       return;
     }
-    const id = setInterval(
-      () => setFrame((f) => (f + 1) % frames.length),
-      FRAME_MS,
-    );
+    const id = setInterval(() => setFrame((f) => (f + 1) % total), FRAME_MS);
     return () => clearInterval(id);
-  }, [active, frames]);
+  }, [active, total]);
 
   // Frame 0 is included (not skipped) so the wrap from the last member back to
   // it is an ordinary crossfade rather than a snap: the plain list endpoint and
-  // the grouped feed both order by `_id desc`, so frames[0] is the same image,
-  // same URL, as the tile's own representative thumbnail.
-  const src = active && frames ? frames[frame] : null;
-  return { src, total: frames?.length ?? 0, position: frame };
+  // the grouped feed sort alike, so frames[0] is the same image, same URL, as
+  // the tile's own representative thumbnail.
+  const position = total ? frame % total : 0;
+  const member = active && rested && frames ? frames[position] : null;
+  return { member, total, position };
 }

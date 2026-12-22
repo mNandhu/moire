@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchFromOf, batchStripQuery, enterBatchState, inBatch, leaveBatch, foldBatches, batchCount, nestBatch, batchBlock, stripOf } from "./batchStrip";
+import { batchFromOf, batchStripQuery, enterBatchState, inBatch, leaveBatch, foldBatches, batchCount, nestBatch, batchBlock, stripOf, standIn, groupKey } from "./batchStrip";
 
 describe("stripOf", () => {
   it("is the Generation batch for a Moiré output, not the wider group", () => {
@@ -122,6 +122,42 @@ describe("a page's own list across a batch", () => {
     expect(state.steps).toBeUndefined();
     expect(batchFromOf(state)?.steps).toBe(steps);
     expect(leaveBatch(state, "a")?.state).toEqual({ steps, backgroundLocation: "bg" });
+  });
+});
+
+describe("the grouped view's list", () => {
+  // One tile per batch: `x2` stands for x, x2, x3.
+  const tile = (_id: string, group_id: string | null = null) => ({ _id, group_id, width: 1, height: 1, thumb_url: `/${_id}` });
+  const list = [tile("a"), tile("x2", "batch:7"), tile("b")];
+  const members = [tile("x"), tile("x2"), tile("x3")];
+  const batch = { ids: ["x", "x2", "x3"], group: "batch:7", rep: "", members };
+  const ids = (xs: readonly { _id: string }[]) => xs.map((x) => x._id).join();
+
+  it("the open image takes its batch's place", () => {
+    const got = standIn(list, batch, "x3");
+    expect(ids(got)).toBe("a,x3,b");
+    expect(got[1]).toMatchObject({ thumb_url: "/x3", group_id: "batch:7" });
+    // Listed already, or its batch isn't: as it is.
+    expect(standIn(list, batch, "x2")).toBe(list);
+    expect(standIn([tile("a"), tile("b")], batch, "x3")).toHaveLength(2);
+    // So the walk goes past the batch, not nowhere.
+    expect(ids(foldBatches(got, [batch], "x3"))).toBe("a,x3,b");
+  });
+
+  it("knows the batch's tile by its group when it shows an image made since", () => {
+    const newer = [tile("a"), tile("x0", "batch:7"), tile("b")];
+    expect(ids(standIn(newer, batch, "x"))).toBe("a,x,b");
+    expect(ids(nestBatch(newer, batch))).toBe("a,x,x2,x3,x0,b");
+  });
+
+  it("the batch opens out in the feed row around its one tile", () => {
+    expect(ids(nestBatch(list, batch))).toBe("a,x,x2,x3,b");
+  });
+
+  it("keys a batch as its tile does", () => {
+    expect([groupKey({ genBatch: 7 }), groupKey({ groupId: "g" })]).toEqual(["batch:7", "g"]);
+    expect(inBatch({ groupId: "batch:7" }, { genBatch: 7 })).toBe(true);
+    expect(inBatch({ groupId: "batch:8" }, { genBatch: 7 })).toBe(false);
   });
 });
 

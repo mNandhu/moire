@@ -3,16 +3,20 @@
 
 /** Which images make up the strip: a Moiré output's Generation batch (one
  * press of Queue, what its batch page shows), else the image's group (same
- * workflow, same prompt: its seeds and reruns, whatever made them). */
+ * workflow, prompt and checkpoint: its seeds and reruns). */
 export type BatchOf = { genBatch: number } | { groupId: string };
 
 /** The strip for an image: its Generation batch when Moiré queued it, so a
- * second Queue press of the same prompt (another checkpoint, a requeue) is
- * not shown as the same batch; else its group; null when it has neither. */
+ * second Queue press of the same prompt is not shown as the same batch; else
+ * its group; null when it has neither. */
 export function stripOf(genBatch: number | null | undefined, groupId: string | null | undefined): BatchOf | null {
   if (genBatch != null) return { genBatch };
   return groupId ? { groupId } : null;
 }
+
+/** The key the grouped view folds the batch under, a tile's `group_id` (the
+ * backend's `group_key`). */
+export const groupKey = (of: BatchOf): string => ("genBatch" in of ? `batch:${of.genBatch}` : of.groupId);
 
 /** The strip's feed query: the viewer's `scope` narrowed to the batch. Any
  * batch the scope names already is dropped first, so the strip (and the
@@ -28,7 +32,7 @@ export function batchStripQuery(of: BatchOf, scope: string): string {
 
 /** Whether the viewer's filters already walk this batch. */
 export function inBatch(f: { genBatch?: number; groupId?: string }, of: BatchOf): boolean {
-  return "genBatch" in of ? f.genBatch === of.genBatch : f.groupId === of.groupId;
+  return f.groupId === groupKey(of) || ("genBatch" in of && f.genBatch === of.genBatch);
 }
 
 /** Where the viewer was before it stepped into a batch: the image, its query
@@ -94,9 +98,36 @@ export function batchCount(members: readonly { _id: string }[] | undefined, curr
  * image's own batch, its members to show. */
 export type KnownBatch<T extends { _id: string } = { _id: string }> = {
   ids: readonly string[];
+  /** Its `groupKey`: its tile in the grouped view, whichever image that shows. */
+  group?: string;
   rep: string;
   members?: readonly T[];
 };
+
+type Row = { _id: string; group_id?: string | null };
+
+/** Whether a list's item is of the batch: one of its images, or its tile in
+ * the grouped view (which may show an image the batch gained since it was
+ * read). */
+function memberTest(b: Pick<KnownBatch, "ids" | "group">): (x: Row) => boolean {
+  const ids = new Set(b.ids);
+  return (x) => ids.has(x._id) || (!!b.group && x.group_id === b.group);
+}
+
+/**
+ * The grouped view's `items` with `id` standing for its batch: its tile shows
+ * one image, the open one may be another. As they are when `id` is listed, or
+ * its batch isn't.
+ */
+export function standIn<T extends Row>(items: readonly T[], batch: KnownBatch, id: string): readonly T[] {
+  if (items.some((x) => x._id === id)) return items;
+  const at = items.findIndex(memberTest(batch));
+  if (at < 0) return items;
+  const own = batch.members?.find((m) => m._id === id) as Partial<T> | undefined;
+  const blank = { width: null, height: null, thumb_url: null };
+  const tile = { ...blank, ...own, _id: id, group_id: items[at].group_id } as unknown as T;
+  return [...items.slice(0, at), tile, ...items.slice(at + 1)];
+}
 
 /**
  * `items` with each known batch folded to one tile: `keep` (the open image)
@@ -104,7 +135,7 @@ export type KnownBatch<T extends { _id: string } = { _id: string }> = {
  * `items`. A batch the list holds nothing beside is left alone: the walk is
  * that batch (a batch's own page, a drilled-in group).
  */
-export function foldBatches<T extends { _id: string }>(
+export function foldBatches<T extends Row>(
   items: readonly T[],
   batches: Iterable<KnownBatch>,
   keep?: string,
@@ -112,15 +143,11 @@ export function foldBatches<T extends { _id: string }>(
   const present = new Set(items.map((x) => x._id));
   const hidden = new Set<string>();
   for (const b of batches) {
-    const inBatch = new Set(b.ids);
-    if (!items.some((x) => !inBatch.has(x._id))) continue;
-    const stays =
-      keep && inBatch.has(keep)
-        ? keep
-        : present.has(b.rep)
-          ? b.rep
-          : items.find((x) => inBatch.has(x._id))?._id;
-    for (const x of b.ids) if (x !== stays) hidden.add(x);
+    const inBatch = memberTest(b);
+    const held = items.filter(inBatch).map((x) => x._id);
+    if (held.length === items.length) continue;
+    const stays = keep && b.ids.includes(keep) ? keep : present.has(b.rep) ? b.rep : held[0];
+    for (const x of held) if (x !== stays) hidden.add(x);
   }
   return hidden.size ? items.filter((x) => !hidden.has(x._id)) : items;
 }
@@ -131,15 +158,16 @@ export function foldBatches<T extends { _id: string }>(
  * page's own list) only the images the list already holds are gathered.
  * The feed's own item stands for an image it holds. The feed as it is when
  * the batch is a lone image there or none of it is in the feed. */
-export function nestBatch<T extends { _id: string }>(
+export function nestBatch<T extends Row>(
   list: readonly T[],
-  batch: { ids: readonly string[]; members?: readonly T[] },
+  batch: { ids: readonly string[]; group?: string; members?: readonly T[] },
   add = true,
 ): readonly T[] {
   const ids = new Set(batch.ids);
-  const at = list.findIndex((x) => ids.has(x._id));
+  const inBatch = memberTest(batch);
+  const at = list.findIndex(inBatch);
   if (at < 0) return list;
-  const held = new Map(list.filter((x) => ids.has(x._id)).map((x) => [x._id, x] as const));
+  const held = new Map(list.filter(inBatch).map((x) => [x._id, x] as const));
   const block: T[] = [];
   const placed = new Set<string>();
   for (const m of batch.members ?? []) {
@@ -149,7 +177,7 @@ export function nestBatch<T extends { _id: string }>(
   }
   for (const x of held.values()) if (!placed.has(x._id)) block.push(x);
   if (block.length < 2) return list;
-  const rest = list.filter((x) => !ids.has(x._id));
+  const rest = list.filter((x) => !inBatch(x));
   return [...rest.slice(0, at), ...block, ...rest.slice(at)];
 }
 

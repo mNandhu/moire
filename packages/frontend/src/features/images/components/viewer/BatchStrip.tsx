@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { imageHref, parseFilters, type FeedItem } from "@/features/images/lib/imageFilter";
+import { enterGroup, imageHref, parseFilters, serializeFilters, type FeedItem } from "@/features/images/lib/imageFilter";
 import { smallThumb } from "@/lib/media";
 import { getViewContext } from "@/lib/viewContext";
 import { batchCount, enterBatchState, inBatch, type BatchOf } from "@/features/images/lib/batchStrip";
@@ -11,8 +11,8 @@ type Member = Pick<FeedItem, "_id"> & Partial<Pick<FeedItem, "path" | "thumb_url
 
 /**
  * The rest of the image's batch (see `BatchOf`), as a strip of thumbnails.
- * Picking one steps the viewer into the batch: arrows then walk its members,
- * like drilling into it in the gallery. Nothing when the image is alone in
+ * Picking one steps the viewer into the batch: arrows then walk its members.
+ * Nothing when the image is alone in
  * its batch.
  */
 export function BatchStrip({
@@ -67,13 +67,18 @@ export function BatchStrip({
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-muted">
-        {"genBatch" in of ? (
-          <Link to={`/generations/${of.genBatch}`} className="hover:text-neutral-100">
-            This batch
-          </Link>
-        ) : (
-          "This batch"
-        )}{" "}
+        {/* The batch on its own: its Generation page, or the gallery on it,
+            whose Back leads to the batches it is one of. */}
+        <Link
+          to={
+            "genBatch" in of
+              ? `/generations/${of.genBatch}`
+              : `/?${serializeFilters(enterGroup({ ...parseFilters(new URLSearchParams(scope)), group: true }, of.groupId))}`
+          }
+          className="hover:text-neutral-100"
+        >
+          This batch
+        </Link>{" "}
         <span className="text-faint tabular-nums">
           {batchCount(fetched, currentId).label}
         </span>

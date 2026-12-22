@@ -339,7 +339,9 @@ export function VirtualizedGrid({
           const entering = tile.index >= entranceFrom;
           return (
             <div
-              key={tile.item._id}
+              // A batch's tile stays itself when its image is quarantined
+              // and the next one takes its place under the pointer.
+              key={tile.item.group_id ?? tile.item._id}
               className="absolute"
               style={{
                 // No `will-change: transform` here. It used to sit on every

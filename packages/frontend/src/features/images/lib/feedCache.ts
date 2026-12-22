@@ -23,7 +23,7 @@ import {
   imageWorkflowsQuery,
 } from "./queries";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
-import type { FeedItem, ImageDetail, ImageFields } from "./imageFilter";
+import { serializeFiltersForPeek, type FeedItem, type Filters, type ImageDetail, type ImageFields } from "./imageFilter";
 import { IMAGE_FEED_PREFIX, IMAGE_GROUPS_PREFIX, IMAGE_PICKS_PREFIX, imageDocKey, type FeedPage } from "./imageApi";
 import { LIBRARY_SHOWN_KEY } from "@/features/library/lib/libraries";
 
@@ -50,9 +50,16 @@ const feedQueries = (qc: QueryClient) =>
 const groupQueries = (qc: QueryClient) =>
   qc.getQueryCache().findAll({ queryKey: IMAGE_GROUPS_PREFIX });
 const feedAndGroupQueries = (qc: QueryClient) => [...feedQueries(qc), ...groupQueries(qc)];
+/** The image view's batch strip, and the gallery's peek at a batch: a batch's
+ * members under the viewer's filters. Its own key, not under the feeds':
+ * their cache patches assume a paged feed. */
+export const BATCH_STRIP_KEY = ["batch-strip"] as const;
+const stripQueries = (qc: QueryClient) => qc.getQueryCache().findAll({ queryKey: BATCH_STRIP_KEY });
 // Flat lists of feed rows, one fetch each (no pages, no cursor).
-const pickQueries = (qc: QueryClient) =>
-  qc.getQueryCache().findAll({ queryKey: IMAGE_PICKS_PREFIX });
+const flatQueries = (qc: QueryClient) => [
+  ...qc.getQueryCache().findAll({ queryKey: IMAGE_PICKS_PREFIX }),
+  ...stripQueries(qc),
+];
 
 /** Apply `keep` to each page's items of `q`, writing only what changed. */
 function patchPages(q: Query, keep: (items: FeedItem[]) => FeedItem[]): void {
@@ -71,7 +78,7 @@ function patchPages(q: Query, keep: (items: FeedItem[]) => FeedItem[]): void {
  * changes a sort key) never moves where the next page starts. `mut` must
  * keep the page count.
  */
-export function patchFeeds(
+function patchFeeds(
   qc: QueryClient,
   mut: (pages: FeedItem[][]) => FeedItem[][],
 ): void {
@@ -116,7 +123,7 @@ export function patchImageInFeeds(
     if (!old || !old.pages.some((p) => hasImage(p.items, id)) || !when(q)) continue;
     patchPages(q, inPage);
   }
-  for (const q of pickQueries(qc)) {
+  for (const q of flatQueries(qc)) {
     const old = q.state.data as FeedItem[] | undefined;
     if (!old || !hasImage(old, id) || !when(q)) continue;
     patchData(q, inPage(old));
@@ -170,13 +177,13 @@ function writesOf(qc: QueryClient): Map<string, FieldWrites> {
 }
 
 /** The image as the first cached feed or grouped view holding it has it. */
-function cachedTile(qc: QueryClient, id: string): FeedItem | undefined {
+export function cachedTile(qc: QueryClient, id: string): FeedItem | undefined {
   for (const q of feedAndGroupQueries(qc)) {
     const hit = (q.state.data as FeedData | undefined)?.pages.flatMap((p) => p.items).find((d) => d._id === id);
     if (hit) return hit;
   }
-  // Only in a pick list (opened from Discover): its value to roll back to.
-  for (const q of pickQueries(qc)) {
+  // Only in a pick list (opened from Discover) or a batch's members.
+  for (const q of flatQueries(qc)) {
     const hit = (q.state.data as FeedItem[] | undefined)?.find((d) => d._id === id);
     if (hit) return hit;
   }
@@ -205,6 +212,18 @@ function setFields(
   if (q && cur && Object.keys(doc).length) patchData(q, apply(cur, doc));
 }
 
+/** Fields of one image as the server has them, everywhere it is cached. */
+export function setImageFields(qc: QueryClient, id: string, docId: string, fields: Partial<ImageFields>): void {
+  setFields(qc, id, docId, fields, fields);
+}
+
+/** The value a field is being set to while writes to it are in flight: the
+ * newest one's. */
+export function pendingField<K extends keyof ImageFields>(qc: QueryClient, id: string, k: K): ImageFields[K] | undefined {
+  const pending = writesOf(qc).get(`${id}\0${k}`)?.pending;
+  return pending?.[pending.length - 1]?.value as ImageFields[K] | undefined;
+}
+
 /**
  * Write fields of one image optimistically: shown at once everywhere it is
  * cached, `write` awaited, then patched again (a feed or doc fetch that
@@ -227,7 +246,8 @@ export async function writeImageFields(
   write: () => Promise<unknown>,
   docId: string = id,
 ): Promise<void> {
-  await qc.cancelQueries({ queryKey: imageDocKey(docId), exact: true });
+  // Counted before anything is awaited, so a write started right after this
+  // one sees it (pendingField).
   const seq = ++writeSeq;
   const keys = Object.keys(fields) as (keyof ImageFields)[];
   const writes = writesOf(qc);
@@ -242,6 +262,7 @@ export async function writeImageFields(
     }
     w.pending.push({ seq, value: fields[k] });
   }
+  await qc.cancelQueries({ queryKey: imageDocKey(docId), exact: true });
   setFields(qc, id, docId, fields, fields);
 
   let failure: { e: unknown } | null = null;
@@ -273,6 +294,47 @@ export async function writeImageFields(
   setFields(qc, id, docId, tile, doc);
 }
 
+/** The grouped view an image is taken out of: the filters it lists (as
+ * `serializeFiltersForPeek`), the batch, and the next image to show for it
+ * (`next`, needed when the batch's tile shows the one going). */
+export type GroupedView = { peek: string; groupId?: string | null; next?: FeedItem };
+
+/**
+ * Take one image out of every cached list (quarantined, or restored out of the
+ * Quarantined view). A batch's tile stays while it has images left, a count
+ * lower, on its next image if it showed this one: exactly so in `view`, the
+ * grouped view it was done in. Any other grouped view refetches when it is
+ * next shown. False when `view` couldn't be brought up to date (no `next`):
+ * refetch it once the write is in.
+ */
+export function takeImageOut(qc: QueryClient, id: string, view?: GroupedView): boolean {
+  const without = (page: FeedItem[]) => (hasImage(page, id) ? page.filter((d) => d._id !== id) : page);
+  patchFeeds(qc, (pages) => pages.map(without));
+  for (const q of flatQueries(qc)) {
+    const old = q.state.data as FeedItem[] | undefined;
+    if (old) patchData(q, without(old));
+  }
+  let exact = true;
+  for (const q of groupQueries(qc)) {
+    const ours = !!view && serializeFiltersForPeek(q.queryKey[2] as Filters) === view.peek;
+    const inBatch = (d: FeedItem) => ours && !!view.groupId && d.group_id === view.groupId;
+    patchPages(q, (page) => {
+      if (!page.some((d) => d._id === id || inBatch(d))) return page;
+      return page.flatMap((d): FeedItem[] => {
+        const left = (d.group_count ?? 1) - 1;
+        if (d._id === id && left < 1) return [];
+        if (!inBatch(d)) return [d];
+        if (d._id !== id) return [{ ...d, group_count: Math.max(1, left) }];
+        if (view?.next) return [{ ...view.next, group_id: d.group_id, group_count: left }];
+        exact = false;
+        return [d];
+      });
+    });
+    if (!ours) void qc.invalidateQueries({ queryKey: q.queryKey, exact: true, refetchType: "none" });
+  }
+  return exact;
+}
+
 /** Drop images from every cached feed in one pass (a batch quarantine or purge). */
 export function removeImagesFromFeeds(
   qc: QueryClient,
@@ -291,15 +353,11 @@ export function removeImagesFromFeeds(
       ? page.filter((d) => !drop.has(d._id) || (d.group_count ?? 1) > 1)
       : page;
   for (const q of groupQueries(qc)) patchPages(q, keepGroup);
-  for (const q of pickQueries(qc)) {
+  for (const q of flatQueries(qc)) {
     const old = q.state.data as FeedItem[] | undefined;
     if (old) patchData(q, keep(old));
   }
 }
-
-/** The image view's batch strip: a batch's members under the viewer's filters.
- * Its own key, not under the feeds': their cache patches assume a paged feed. */
-export const BATCH_STRIP_KEY = ["batch-strip"] as const;
 
 /**
  * Refetch the feed, the grouped view, the tag aggregates and the Overview

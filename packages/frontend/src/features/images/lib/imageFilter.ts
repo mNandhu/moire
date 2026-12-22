@@ -172,15 +172,13 @@ export type Filters = {
   madeFrom?: number;
   madeTo?: number;
   // Batch grouping: `group` is the grouping setting (the grouped view, and the
-  // saved choice); `groupId` drills into one batch's members, shown ungrouped.
-  // Both can be set: a drill from the grouped view keeps `group`, so leaving
-  // it goes back there. The view is grouped only with `group` and no
-  // `groupId` (`isGroupedView`).
+  // saved choice); `groupId` shows one batch's members, ungrouped. Both can
+  // be set: `group` is then where leaving the batch goes back to. The view is
+  // grouped only with `group` and no `groupId` (`isGroupedView`).
   group: boolean;
   groupId?: string;
   /** One Generation batch's images (one press of Queue), by its id: what
-   * its batch page shows. Narrower than a group, which is every run of the
-   * same prompt and workflow. */
+   * its batch page shows. */
   genBatch?: number;
   // Workflow: a whole family (its editor-graph id, every version Rules groups
   // under it) or one version (its signature). One or the other.
@@ -360,8 +358,8 @@ export function serializeFiltersForPeek(filters: Filters): string {
   return sp.toString();
 }
 
-/** Into one group of the grouped view: its members, ungrouped. `group`
- * stays as it was, so `leaveGroup` goes back to the view it was opened from. */
+/** One group of the grouped view on its own: its members, ungrouped. `group`
+ * stays as it was, so `leaveGroup` goes back to the view it is one of. */
 export function enterGroup(f: Filters, groupId: string): Filters {
   return { ...f, groupId };
 }

@@ -15,7 +15,6 @@ import {
   hasActiveFilter,
   type Filters,
   activeFilterChips,
-  enterGroup,
   galleryTitle,
   isGroupedView,
   leaveGroup,
@@ -74,8 +73,8 @@ export default function AllImagesPage() {
 
   // Image filter (URL is the single source of truth) and the Image feed it drives.
   const [filters, setFilters] = useFilters();
-  // Grouped (batch-collapsed) view: active only when collapsing AND not drilled
-  // into a specific batch. Drilling in (groupId) shows that batch ungrouped.
+  // Grouped (batch-collapsed) view: active only when collapsing AND not on one
+  // batch's own images (groupId), which show ungrouped.
   const groupMode = isGroupedView(filters);
   const feed = useImageFeed(filters, PAGE_LIMIT, !groupMode);
   const groups = useImageGroups(filters, groupMode);
@@ -231,7 +230,7 @@ export default function AllImagesPage() {
   const density = useDensity();
 
   // Keyboard triage: index of the focused tile (-1 = none). Disabled in
-  // selection mode and in the grouped view (tiles there are batch reps).
+  // selection mode.
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement | null>(null);
   // The column count the grid packed, as it reports it: arrow-key row jumps
@@ -355,40 +354,25 @@ export default function AllImagesPage() {
     scrollRootOrViewport,
   ]);
 
-  // Open a tile: in grouped view, clicking a batch (>1) drills into its members
-  // instead of opening the representative image.
-  const openTile = useCallback(
-    (id: string) => {
-      if (groupMode) {
-        const it = items.find((x) => x._id === id);
-        if (it && (it.group_count ?? 1) > 1 && it.group_id) {
-          setFilters(enterGroup(filters, it.group_id));
-          return;
-        }
-      }
-      openImage(id);
-    },
-    [groupMode, items, filters, setFilters, openImage],
-  );
-  // Tiles are memoized, and `openTile` changes with every page append (new
-  // `items`) and navigation (new `location`), which re-rendered every mounted
-  // tile. They get a stable wrapper that calls the latest one.
-  const openTileRef = useRef(openTile);
-  openTileRef.current = openTile;
+  // Tiles are memoized, and `openImage` changes with every navigation (new
+  // `location`), which re-rendered every mounted tile. They get a stable
+  // wrapper that calls the latest one. A batch's tile opens like any other:
+  // the view walks this same list, its batch in reach there.
+  const openTileRef = useRef(openImage);
+  openTileRef.current = openImage;
   const onOpenTile = useCallback((id: string) => openTileRef.current(id), []);
 
   // --- Keyboard triage on the focused tile -----------------------------------
-  const triageEnabled = !selectionMode && !groupMode;
   useTriage({
     items,
     focusedIndex,
     setFocusedIndex,
-    enabled: triageEnabled,
+    enabled: !selectionMode,
     quarantined: filters.quarantined,
     gridColsRef,
     getScrollContainer,
-    openTile,
-    refetchFeed: feed.refetch,
+    openTile: openImage,
+    peekQuery,
   });
 
   // --- Bulk actions ----------------------------------------------------------

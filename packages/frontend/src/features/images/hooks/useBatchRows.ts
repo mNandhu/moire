@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { useImageFeed } from "./useImageFeed";
+import { useWalkFeed } from "./useImageFeed";
 import { IMAGE_DOC_STALE_MS } from "./useImageStepper";
 import { batchMembersQuery, useBatchMembers } from "./useBatchMembers";
 import { fetchImage, fetchImageIds } from "@/features/images/lib/imageApi";
 import { imageDocKey } from "@/features/images/lib/feedCache";
 import {
   imageHref,
-  PAGE_LIMIT,
+  isGroupedView,
   parseFilters,
   serializeFiltersForPeek,
   type Filters,
@@ -21,9 +21,11 @@ import {
   batchStripQuery,
   enterBatchState,
   foldBatches,
+  groupKey,
   inBatch,
   leaveBatch,
   nestBatch,
+  standIn,
   stripOf,
   type KnownBatch,
 } from "@/features/images/lib/batchStrip";
@@ -51,6 +53,8 @@ export type StripRow = {
  * stays gathered, so the list holds still as the walk leaves one: back in the
  * feed's own order a later batch-mate would gather it again further on. A
  * page's own list (Discover, Generate) gathers only the images it holds.
+ * The grouped view already lists one tile per batch: the open image takes its
+ * batch's place there when the tile shows another of it.
  * Called before the stepper, which walks `fold`'s list; `learn` records a
  * batch, with `rep` (the open image) standing for it from then on, or without
  * one (read ahead) its first image in the list, and with `members`, the open
@@ -61,13 +65,13 @@ export function useFoldedBatches(routeId: string | undefined, placement: BatchPl
   const batchFrom = batchFromOf(location.state);
   const [known, setKnown] = useState<ReadonlyMap<string, KnownBatch<StepItem>>>(() => new Map());
   const learn = useCallback(
-    (key: string, ids: readonly string[], rep?: string, members?: readonly StepItem[]) => {
+    (key: string, group: string, ids: readonly string[], rep?: string, members?: readonly StepItem[]) => {
       setKnown((m) => {
         const was = m.get(key);
         const next = rep && ids.includes(rep) ? rep : (was?.rep ?? "");
         const kept = members ?? was?.members;
         if (was && was.ids.length === ids.length && was.rep === next && was.members === kept) return m;
-        return new Map(m).set(key, { ids, rep: next, members: kept });
+        return new Map(m).set(key, { ids, group, rep: next, members: kept });
       });
     },
     [],
@@ -75,22 +79,25 @@ export function useFoldedBatches(routeId: string | undefined, placement: BatchPl
   // In a batch, its row has its images: the feed keeps the tile it was left from.
   const keep = batchFrom?.id ?? routeId;
   const add = !useSteps(location);
+  const search = batchFrom?.search ?? location.search;
+  const grouped = useMemo(() => add && isGroupedView(parseFilters(new URLSearchParams(search))), [add, search]);
   const fold = useCallback(
     <T extends { _id: string }>(items: readonly T[]): readonly T[] => {
-      if (placement === "row") return foldBatches(items, known.values(), keep);
       let list = items;
+      if (grouped && keep) for (const b of known.values()) if (b.ids.includes(keep)) list = standIn(list, b, keep);
+      if (placement === "row") return foldBatches(list, known.values(), keep);
       // Members are feed rows of the same shape as the list's.
       for (const b of known.values()) if (b.members) list = nestBatch(list, b as unknown as KnownBatch<T>, add);
       return list;
     },
-    [placement, known, keep, add],
+    [placement, known, keep, add, grouped],
   );
   const gathered = useCallback(
     (id: string): readonly string[] | undefined =>
       placement === "feed" ? [...known.values()].find((b) => b.members && b.ids.includes(id))?.ids : undefined,
     [placement, known],
   );
-  return { fold, learn, gathered, batchFrom, placement };
+  return { fold, learn, gathered, batchFrom, placement, grouped };
 }
 
 /** A batch's members with the open image among them (it may be past the
@@ -148,7 +155,7 @@ export function useBatchRows({
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { fold, learn, gathered, batchFrom, placement } = folded;
+  const { fold, learn, gathered, batchFrom, placement, grouped } = folded;
   const inFeed = placement === "feed";
   const batchScope = serializeFiltersForPeek(filters);
   const docId = doc?._id;
@@ -192,7 +199,7 @@ export function useBatchRows({
     [batchFrom?.search, filters], // eslint-disable-line react-hooks/exhaustive-deps -- the search is what it reads
   );
   const fromSteps = useSteps({ state: batchFrom?.steps ? { steps: batchFrom.steps } : null });
-  const fromFeed = useImageFeed(fromFilters, PAGE_LIMIT, inTheBatch && !!batchFrom && !fromSteps);
+  const fromFeed = useWalkFeed(fromFilters, inTheBatch && !!batchFrom && !fromSteps);
 
   // The batch's row from its members: on the feed, and in the batch until
   // the stepper's list of it has the open image.
@@ -212,8 +219,14 @@ export function useBatchRows({
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = fromFeed;
   const heldFeedRow: StripRow | null = useMemo(() => {
     if (!inTheBatch || !batchFrom) return null;
-    const mates = new Set(stepper.items.map((x) => x._id));
-    const items = fold(fromItems.filter((x) => x._id === batchFrom.id || !mates.has(x._id)));
+    const ids = stepper.items.map((x) => x._id);
+    const mates = new Set(ids);
+    // The grouped view's tile for the batch may show another of its images.
+    const listed =
+      grouped && batchOf
+        ? standIn(fromItems, { ids, group: groupKey(batchOf), rep: "", members: stepper.items }, batchFrom.id)
+        : fromItems;
+    const items = fold(listed.filter((x) => x._id === batchFrom.id || !mates.has(x._id)));
     return {
       items,
       index: items.findIndex((x) => x._id === batchFrom.id),
@@ -222,7 +235,7 @@ export function useBatchRows({
         if (!fromSteps && hasNextPage && !isFetchingNextPage) void fetchNextPage();
       },
     };
-  }, [inTheBatch, batchFrom, stepper.items, fromItems, fold, leave, fromSteps, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [inTheBatch, batchFrom, stepper.items, grouped, batchOf, fromItems, fold, leave, fromSteps, hasNextPage, isFetchingNextPage, fetchNextPage]);
   // The tile it was entered from may be past the feed's loaded pages (a
   // reload in the batch starts the feed over): page on until it's there.
   const heldMissing = !!heldFeedRow && heldFeedRow.index < 0;
@@ -242,21 +255,23 @@ export function useBatchRows({
   // read ahead so a batch is one tile before the arrows reach it.
   // Not the batch the view already walks: that list is the batch.
   useEffect(() => {
-    if (!id || !members || !batchQuery || inTheBatch) return;
+    if (!id || !members || !batchOf || !batchQuery || inTheBatch) return;
     let live = true;
     void batchIds(members, batchQuery).then((ids) => {
-      if (live) learn(batchQuery, ids.includes(id) ? ids : [id, ...ids], id, withOpen(members, id, openItem, thumbUrl));
+      if (live) learn(batchQuery, groupKey(batchOf), ids.includes(id) ? ids : [id, ...ids], id, withOpen(members, id, openItem, thumbUrl));
     });
     return () => {
       live = false;
     };
-  }, [id, members, batchQuery, inTheBatch, learn, openItem, thumbUrl]);
+  }, [id, members, batchOf, batchQuery, inTheBatch, learn, openItem, thumbUrl]);
   const asked = useRef(new Set<string>());
+  // In the feed only the grouped view needs it (its members aren't listed):
+  // read late, a step onto a batch would skip the rest of it.
   const near =
-    !inFeed && feedRow.index >= 0
+    (!inFeed || grouped) && feedRow.index >= 0
       ? [-2, -1, 1, 2]
           .map((d) => feedRow.items[feedRow.index + d]?._id)
-          .filter(Boolean)
+          .filter((x) => x && !gathered(x))
           .join("|")
       : "";
   useEffect(() => {
@@ -275,13 +290,13 @@ export function useBatchRows({
           if (!of) return;
           const q = batchStripQuery(of, batchScope);
           const ms = await queryClient.fetchQuery(batchMembersQuery(q));
-          if (ms.length > 1) learn(q, await batchIds(ms, q));
+          if (ms.length > 1) learn(q, groupKey(of), await batchIds(ms, q), undefined, inFeed ? ms : undefined);
         } catch {
           asked.current.delete(nid);
         }
       })();
     }
-  }, [near, queryClient, batchScope, learn]);
+  }, [near, queryClient, batchScope, learn, inFeed]);
 
   // Up or down, acted on once the image on screen is the one it was asked
   // from and its batch is read, so a press during a step isn't lost.

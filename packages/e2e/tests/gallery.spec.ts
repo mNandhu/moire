@@ -170,6 +170,28 @@ test("the query is typed like a log search, and a chip opens back into text", as
   await expect.poll(() => qOf(page)).toBe('-blue_hair or file:"filler 04"');
 });
 
+test("clearing the search and pressing Enter shows everything again, the filters kept", async ({ page }) => {
+  await page.goto("/?q=blue_hair&sort=top");
+  await expect(page.locator(tiles)).toHaveCount(2);
+  const box = page.locator('input[aria-autocomplete="list"]').first();
+  // Backspace opens the last chip as text; cleared, Enter drops the term.
+  await box.click();
+  await box.press("Backspace");
+  await expect(box).toHaveValue("blue_hair");
+  await box.fill("");
+  await box.press("Enter");
+  await expect.poll(() => qOf(page)).toBeNull();
+  await expect.poll(() => page.locator(tiles).count()).toBeGreaterThan(2);
+  expect(new URL(page.url()).searchParams.get("sort")).toBe("top");
+
+  // Opened with a click and left empty, the same.
+  await page.goto("/?q=blue_hair");
+  await page.getByRole("button", { name: "Edit blue hair" }).click();
+  await box.fill("");
+  await box.blur();
+  await expect.poll(() => qOf(page)).toBeNull();
+});
+
 test("a file name runs on past a space while only file rows match", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(tiles).first()).toBeVisible();
@@ -482,6 +504,14 @@ test("pointing at a tile and pressing 1-5 or X scores or quarantines it in place
     // The tile shows it, still in the gallery: no image view opened.
     await expect(scored.getByLabel("Score 3 of 5")).toBeVisible();
     await expect(page).not.toHaveURL(/\/image\//);
+    // Its own score again clears it; held down, a key counts once.
+    await page.keyboard.press("3");
+    await expect(scored.getByLabel(/^Score/)).toHaveCount(0);
+    await expect.poll(async () => (await imageById(request, scoredId)).score).toBe(0);
+    await page.keyboard.down("2");
+    await page.keyboard.down("2");
+    await page.keyboard.up("2");
+    await expect.poll(async () => (await imageById(request, scoredId)).score).toBe(2);
 
     await dropped.hover();
     await page.keyboard.press("x");

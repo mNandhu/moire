@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { useImageFeed } from "./useImageFeed";
-import { imageHref, PAGE_LIMIT, serializeFilters, type Filters } from "@/features/images/lib/imageFilter";
+import { useWalkFeed } from "./useImageFeed";
+import { imageHref, serializeFilters, type Filters } from "@/features/images/lib/imageFilter";
 import { useSteps } from "@/lib/stepList";
 import { fetchImage } from "@/features/images/lib/imageApi";
 import { imageDocKey } from "@/features/images/lib/feedCache";
@@ -22,7 +22,8 @@ const MAX_HOLD_MS = 2000;
 const NO_PAGES = { hasNextPage: false, isFetchingNextPage: false, fetchNextPage: () => Promise.resolve() };
 
 /**
- * ImageView's walk through the shared Image feed. `routeId` is where the URL
+ * ImageView's walk through the shared Image feed, or, opened from the grouped
+ * view, through its batches (see useWalkFeed). `routeId` is where the URL
  * points; the returned `id` is the image actually on screen. They diverge
  * only while a not-yet-decoded image is being waited on (`pending`); see the
  * commit-on-decode effect below. `index` tracks `routeId`, not `id`; `shown`
@@ -91,7 +92,7 @@ export function useImageStepper(
   // Every paging path below reads `feed`, so with a list none can fetch
   // (`enabled` only stops the automatic fetches, not `fetchNextPage`).
   const steps = useSteps(location);
-  const query = useImageFeed(filters, PAGE_LIMIT, !steps);
+  const query = useWalkFeed(filters, !steps);
   const feed = steps ? { ...NO_PAGES, items: steps } : query;
   const items = feed.items;
   const list = useMemo(() => (fold ? (fold(items) as typeof items) : items), [items, fold]);

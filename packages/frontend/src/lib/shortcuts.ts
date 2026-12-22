@@ -59,7 +59,7 @@ export const GALLERY = {
 export const isZoomIn = (key: string) => ZOOM_IN_KEYS.includes(key);
 
 export const TRIAGE = {
-  score: { keys: DIGITS_0_5, label: "0 – 5", desc: "Score the hovered or focused image" },
+  score: { keys: DIGITS_0_5, label: "0 – 5", desc: "Score the hovered or focused image; its own score clears it" },
   quarantine: { keys: QUARANTINE_KEYS, label: "X / Del", desc: "Quarantine (or restore) it" },
 } satisfies Record<string, ShortcutSpec>;
 
@@ -72,7 +72,7 @@ export const FILTER = {
 
 export const IMAGE = {
   step: { keys: [...PREV_IMAGE_KEYS, ...NEXT_IMAGE_KEYS], label: "← →", desc: "Previous / next image" },
-  score: { keys: DIGITS_0_5, label: "0 – 5", desc: "Score it" },
+  score: { keys: DIGITS_0_5, label: "0 – 5", desc: "Score it; its own score clears it" },
   quarantine: { keys: QUARANTINE_KEYS, label: "X / Del", desc: "Quarantine (or restore) it" },
   back: { keys: ["Escape"], label: "Esc", desc: "Back to the gallery" },
   filmstrip: { keys: ["f", "F"], label: "F", desc: "Show or hide the filmstrip" },

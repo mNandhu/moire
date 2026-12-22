@@ -24,10 +24,7 @@ import { fetchImage, markImageViewed } from "@/features/images/lib/imageApi";
 import { IMAGE_DOC_STALE_MS, useImageStepper } from "@/features/images/hooks/useImageStepper";
 import { useLucky } from "@/features/images/hooks/useLucky";
 import { fetchWorkflow, workflowClipboardText } from "@/features/metadata/lib/rules";
-import {
-  setScore as apiSetScore,
-  setQuarantine as apiSetQuarantine,
-} from "@/features/images/lib/imageMutations";
+import { setQuarantine as apiSetQuarantine } from "@/features/images/lib/imageMutations";
 import { accentFromBlurhash } from "@/lib/blurhash";
 import { pickRating } from "@/lib/rating";
 import { tagFlow, toPromptText } from "@/features/tags/lib/tags";
@@ -53,7 +50,8 @@ import { FilmStripRows } from "@/features/images/components/viewer/FilmStripRows
 import { useLocalPref } from "@/hooks/useLocalPref";
 
 import { OVERLAY_BTN, ViewContext } from "@/features/images/components/viewer/ImageViewLoading";
-import { imageDocKey, invalidateFeeds, syncFeedsFromDoc, writeImageFields } from "@/features/images/lib/feedCache";
+import { imageDocKey, invalidateFeeds, syncFeedsFromDoc } from "@/features/images/lib/feedCache";
+import { pressScore, writeScore } from "@/features/images/lib/scoreImage";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { QuarantineBar } from "@/features/images/components/viewer/QuarantineBar";
 
@@ -173,21 +171,27 @@ export default function ImageView() {
   // It belongs to the image it was set on.
   useEffect(() => setScoreMark(null), [id]);
 
+  /** Score it `n`, or with `digit` what pressing that key means: the score it
+   * has clears it. */
   const applyScore = useCallback(
-    async (n: number) => {
+    async (set: { n: number } | { digit: number }) => {
       if (!id) return;
-      setScoreMark((m) => (n > 0 ? { n, key: (m?.key ?? 0) + 1, leaving: false } : null));
       const canonical = data?._id ?? id;
+      const { score: n, done } =
+        "n" in set
+          ? { score: set.n, done: writeScore(queryClient, canonical, set.n, id) }
+          : pressScore(queryClient, canonical, data?.score, set.digit, id);
+      setScoreMark((m) => (n > 0 ? { n, key: (m?.key ?? 0) + 1, leaving: false } : null));
       // Shown at once, here and on the gallery tile; undone if the write fails.
       try {
-        await writeImageFields(queryClient, canonical, { score: n }, () => apiSetScore(id, n), id);
+        await done;
         refreshImage();
       } catch (e) {
         setScoreMark(null);
         push(`Failed to set score: ${errorText(e)}`, "error");
       }
     },
-    [id, data?._id, push, refreshImage, queryClient],
+    [id, data?._id, data?.score, push, refreshImage, queryClient],
   );
 
   const toggleQuarantine = useCallback(async () => {
@@ -295,13 +299,14 @@ export default function ImageView() {
       // that is not the one the URL has moved to, so ignore these until the
       // stage and the route agree; better than scoring an image you have
       // already stepped past.
-      // Curation: 1-5 set score, 0 clears, X quarantines/restores.
+      // Curation: 1-5 set score, 0 or the same digit clears, X quarantines/restores.
       {
         ...IMAGE.score,
         run: (e) => {
           if (pending) return;
           e.preventDefault();
-          void applyScore(Number(e.key));
+          // Held down, it would set and clear the score by turns.
+          if (!e.repeat) void applyScore({ digit: Number(e.key) });
         },
       },
       {
@@ -309,7 +314,7 @@ export default function ImageView() {
         run: (e) => {
           if (pending) return;
           e.preventDefault();
-          void toggleQuarantine();
+          if (!e.repeat) void toggleQuarantine();
         },
       },
     ],
@@ -733,7 +738,7 @@ export default function ImageView() {
                           onDone={refreshImage}
                         />
                         <div className="flex items-center gap-1">
-                          <ScorePicker value={score} onSet={applyScore} />
+                          <ScorePicker value={score} onSet={(n) => void applyScore({ n })} />
                           <Tooltip content={quarantined ? "Restore (X)" : "Quarantine (X)"} bubble className="ml-1">
                             <button
                               type="button"

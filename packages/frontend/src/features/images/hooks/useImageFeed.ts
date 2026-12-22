@@ -70,6 +70,18 @@ export function useImageFeed(
 }
 
 /**
+ * What the gallery lists under `filters`, for a view that steps through it:
+ * the feed, or with batches grouped one tile per batch. The gallery's own
+ * cache either way, so an image opened from it is already there.
+ */
+export function useWalkFeed(filters: Filters, enabled: boolean) {
+  const grouped = isGroupedView(filters);
+  const feed = useImageFeed(filters, PAGE_LIMIT, enabled && !grouped);
+  const groups = useImageGroups(filters, enabled && grouped);
+  return grouped ? groups : feed;
+}
+
+/**
  * The grouped (batch-collapsed) view of the feed. Cursor-paged like the feed;
  * each item is a batch representative carrying `group_count`. Same filter
  * shape as the feed.
