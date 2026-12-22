@@ -38,7 +38,10 @@ test("an insight lights a soft window without the outline model", async ({ page 
   await page.route("**/api/v1/llm/outlines/**", (route) => route.fulfill({ json: { ready: false, outlines: [] } }));
   await openInsights(page);
   const chip = page.getByRole("button", { name: /^Locate / }).first();
-  await chip.hover();
+  // Anywhere on its row: here, past the end of the note.
+  const row = await chip.locator("xpath=ancestor::div[1]").boundingBox();
+  if (!row) throw new Error("Missing row");
+  await page.mouse.move(row.x + row.width - 40, row.y + row.height / 2);
   await expect(lit(page, "window")).toHaveCount(1);
   await expect(lit(page, "window")).toHaveCSS("opacity", "1");
   await expect(lit(page, "window")).toHaveCSS("pointer-events", "none");

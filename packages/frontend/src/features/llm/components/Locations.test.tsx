@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Feedback, Region } from "../lib/llmApi";
+import { Results } from "./FeedbackPanel";
 import { Locations } from "./Locations";
 
 // What an insight points at, lifted off the picture: the soft window until
@@ -95,6 +96,26 @@ it("pins on click, moves with the focus, and Escape puts the picture back", () =
   expect(lit()).toHaveLength(0);
   expect(active()).toBe(0);
   expect(hat.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("points from anywhere on a finding's row, and only where it has a place", () => {
+  const fb = feedback({ unwanted: [{ what: "blur", note: "Soft edges" }] as Feedback["unwanted"] });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <div data-insight-scope>
+      <div><img alt="" src="data:," data-insight-image={fb.image_id} /></div>
+      <Locations fb={fb} viewer>{(_, spot) => <Results fb={fb} spot={spot} />}</Locations>
+    </div>
+  </QueryClientProvider>);
+  const hat = screen.getByRole("button", { name: "Locate hat" });
+  fireEvent.click(screen.getByText("Seen"));
+  expect(hat.getAttribute("aria-pressed")).toBe("true");
+  expect(lit()).toEqual(["window"]);
+  // Its own button's click counts once.
+  fireEvent.click(hat);
+  expect(hat.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(screen.getByText("Soft edges"));
+  expect(lit()).toHaveLength(0);
+  expect(screen.queryByRole("button", { name: "Locate blur" })).toBeNull();
 });
 
 it("points at nothing for an outdated check", () => {

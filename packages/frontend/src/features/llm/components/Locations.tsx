@@ -1,34 +1,44 @@
-import { type CSSProperties, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ButtonHTMLAttributes, type CSSProperties, type DOMAttributes, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Scan } from "lucide-react";
 import { formatTag } from "@/features/tags/lib/tags";
 import { cn } from "@/lib/cn";
 import type { Feedback, Region } from "../lib/llmApi";
 import { type Shape, shapesOf, useOutlines } from "../lib/outlines";
 import { imageFrame, softWindow } from "../lib/regions";
 
-type Point = { name: string; color: string; boxes: Region[] };
+type Point = { name: string; color: string; tint: Tint; boxes: Region[] };
+type Tint = { on: string; off: string };
 
-/** The button that shows where a finding is; null when it has no place. */
-export type Chip = (regions?: Region[]) => ReactNode;
+const SKY = { color: "text-sky-300", tint: { on: "bg-sky-400/25", off: "bg-sky-400/10" } };
+const EMERALD = { color: "text-emerald-300", tint: { on: "bg-emerald-400/25", off: "bg-emerald-400/10" } };
+const ROSE = { color: "text-rose-300", tint: { on: "bg-rose-400/25", off: "bg-rose-400/10" } };
 
-export function Locations({ fb, viewer = false, children }: { fb: Feedback; viewer?: boolean; children: (chip: Chip) => ReactNode }) {
+/** The small tag that shows where a finding is, for a line of text; null
+ * when it has no place. */
+type Chip = (regions?: Region[]) => ReactNode;
+/** The same for a finding with a row of its own: the whole `row` points at
+ * it, and the `button` inside is its name (its click is the row's). */
+type Spot = { active: boolean; color: string; tint: Tint; row: DOMAttributes<HTMLElement>; button: ButtonHTMLAttributes<HTMLButtonElement> };
+export type SpotOf = (regions?: Region[]) => Spot | null;
+type Layout = (chip: Chip, spot: SpotOf) => ReactNode;
+
+export function Locations({ fb, viewer = false, children }: { fb: Feedback; viewer?: boolean; children: Layout }) {
   // An outdated check may be of another picture: nothing to point at.
-  if (fb.outdated) return children(() => null);
+  if (fb.outdated) return children(() => null, () => null);
   const points: Point[] = [];
   for (const m of fb.missed) {
     if (m.verdict !== "absent" && m.regions?.length) points.push({
       name: formatTag(m.tag), boxes: m.regions,
-      color: m.verdict === "partial" ? "text-sky-300" : "text-emerald-300",
+      ...(m.verdict === "partial" ? SKY : EMERALD),
     });
   }
   for (const u of fb.unwanted) {
-    if (u.regions?.length) points.push({ name: u.what, boxes: u.regions, color: "text-rose-300" });
+    if (u.regions?.length) points.push({ name: u.what, boxes: u.regions, ...ROSE });
   }
-  return points.length ? <Locator id={fb.image_id} at={fb.at} points={points} viewer={viewer} layout={children} /> : children(() => null);
+  return points.length ? <Locator id={fb.image_id} at={fb.at} points={points} viewer={viewer} layout={children} /> : children(() => null, () => null);
 }
 
-function Locator({ id, at, points, viewer, layout }: { id: string; at: number; points: Point[]; viewer: boolean; layout: (chip: Chip) => ReactNode }) {
+function Locator({ id, at, points, viewer, layout }: { id: string; at: number; points: Point[]; viewer: boolean; layout: Layout }) {
   const controls = useRef<HTMLDivElement>(null);
   const [image, setImage] = useState<HTMLImageElement>();
   const [hover, setHover] = useState<number>();
@@ -57,20 +67,34 @@ function Locator({ id, at, points, viewer, layout }: { id: string; at: number; p
     observer.observe(scope, { subtree: true, attributes: true, attributeFilter: ["data-insight-image"] });
     return () => observer.disconnect();
   }, [id]);
-  const chip = (p: Point, i: number) => (
-    <button key={i} type="button" aria-pressed={pin === i}
-      aria-label={`Locate ${p.name}`}
-      className={cn("inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs [@media(pointer:coarse)]:min-h-10", p.color,
-        active === i ? "border-current bg-white/10" : "border-line bg-raised/50")}
-      onPointerEnter={e => { if (e.pointerType === "mouse") setHover(i); }}
-      onPointerLeave={() => setHover(undefined)}
-      onFocus={() => setHover(i)}
-      onBlur={() => setHover(undefined)}
-      onClick={() => { setPin(pin === i ? undefined : i); setHover(undefined); }}
-      onKeyDown={e => { if (e.key === "Escape") { setPin(undefined); setHover(undefined); } }}>
-      <Scan size={14} className="shrink-0" aria-hidden /><span className="truncate">{p.name}</span>
-    </button>
-  );
+  const spot = (p: Point, i: number): Spot => ({
+    active: active === i, color: p.color, tint: p.tint,
+    row: {
+      onPointerEnter: e => { if (e.pointerType === "mouse") setHover(i); },
+      onPointerLeave: () => setHover(undefined),
+      onClick: () => { setPin(pin === i ? undefined : i); setHover(undefined); },
+    },
+    button: {
+      type: "button", "aria-pressed": pin === i, "aria-label": `Locate ${p.name}`,
+      onFocus: () => setHover(i),
+      onBlur: () => setHover(undefined),
+      onKeyDown: e => { if (e.key === "Escape") { setPin(undefined); setHover(undefined); } },
+    },
+  });
+  const chip = (p: Point, i: number) => {
+    const { row, button, tint } = spot(p, i);
+    return (
+      <button key={i} {...row} {...button}
+        className={cn("inline-flex min-h-5 max-w-full items-center rounded px-1.5 text-xs transition-colors [@media(pointer:coarse)]:min-h-8 [@media(pointer:coarse)]:px-2.5",
+          p.color, active === i ? tint.on : tint.off)}>
+        <span className="truncate">{p.name}</span>
+      </button>
+    );
+  };
+  const found = <T,>(regions: Region[] | undefined, make: (p: Point, i: number) => T) => {
+    const index = points.findIndex(p => p.boxes === regions);
+    return index < 0 ? null : make(points[index], index);
+  };
   return (
     <div ref={controls} role="group" aria-label="In the image" onPointerEnter={() => setNear(true)}>
       {image?.parentElement && createPortal(
@@ -81,10 +105,7 @@ function Locator({ id, at, points, viewer, layout }: { id: string; at: number; p
         <img src={image.src} alt="" className="max-h-[26dvh] max-w-full" />
         <Highlights {...layers} aspect={image.naturalWidth / image.naturalHeight || 1} />
       </div>}
-      {layout(regions => {
-        const index = points.findIndex(p => p.boxes === regions);
-        return index < 0 ? null : chip(points[index], index);
-      })}
+      {layout(regions => found(regions, chip), regions => found(regions, spot))}
     </div>
   );
 }

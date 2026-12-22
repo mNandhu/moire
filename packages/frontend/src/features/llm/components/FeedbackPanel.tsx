@@ -1,6 +1,6 @@
-import { Locations, type Chip } from "./Locations";
+import { Locations, type SpotOf } from "./Locations";
 import React, { useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, History, RotateCcw, Shuffle } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, Eye, History, RotateCcw, Shuffle } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -23,7 +23,7 @@ const PARTS: { id: PartId; label: string; color: string }[] = [
   { id: "absent", label: "missing", color: "bg-amber-400" },
 ];
 
-const LIST = "divide-y divide-line/60 rounded-lg border border-line/70 bg-raised/20";
+const LIST = "overflow-hidden divide-y divide-line/60 rounded-lg border border-line/70 bg-raised/20";
 const NOT_TAGGABLE = "Not a tag the tagger knows, so it can never see it";
 
 /** The bar's parts, each as wide as its count. */
@@ -137,15 +137,15 @@ function Fold({ title, dot, count, open, children }: { open?: boolean; title: st
   );
 }
 
-/** One finding: what (a tag) on the left, the model's note beside it. */
-function Row({ what, note, dotted, tip, chip }: { what: React.ReactNode; note: string; dotted?: boolean; tip?: string; chip?: React.ReactNode }) {
-  const name = chip ?? (
-    <span className={cn("text-neutral-100", dotted && "underline decoration-dotted decoration-line-strong underline-offset-4")}>
-      {what}
-    </span>
-  );
+/** One finding: what (a tag) on the left, the model's note beside it. With
+ * a place in the image, the whole row points at it. */
+function Row({ what, note, dotted, tip, spot }: { what: React.ReactNode; note: string; dotted?: boolean; tip?: string; spot: ReturnType<SpotOf> }) {
+  const look = cn("max-w-full truncate transition-colors", spot?.active ? spot.color : "text-neutral-100",
+    dotted && "underline decoration-dotted decoration-line-strong underline-offset-4");
+  const name = spot ? <button {...spot.button} className={cn(look, "text-left focus-visible:outline-none")}>{what}</button> : <span className={look}>{what}</span>;
   return (
-    <div className="grid grid-cols-[minmax(0,9.5rem)_1fr] items-center gap-3 px-3 py-1.5 text-sm">
+    <div {...spot?.row} className={cn("grid grid-cols-[minmax(0,9.5rem)_1fr_auto] items-center gap-3 px-3 py-1.5 text-sm transition-colors",
+      spot && "cursor-pointer [@media(pointer:coarse)]:min-h-10", spot?.active && spot.tint.off)}>
       {tip ? (
         <Tooltip bubble side="up" className="min-w-0 truncate" content={<div className="text-xs">{tip}</div>}>
           {name}
@@ -154,6 +154,8 @@ function Row({ what, note, dotted, tip, chip }: { what: React.ReactNode; note: s
         <span className="min-w-0 truncate">{name}</span>
       )}
       <span className="text-muted">{note}</span>
+      {/* Where nothing can hover, always there: it says the row can be tapped. */}
+      {spot && <Eye size={13} aria-hidden className={cn("transition-opacity", spot.active ? spot.color : "text-faint opacity-0 [@media(hover:none)]:opacity-100")} />}
     </div>
   );
 }
@@ -162,41 +164,41 @@ type Missed = Feedback["missed"];
 
 /** A verdict's tags, each with the model's note. `blind`: marks the ones
  * the tagger can't know (what it missed). */
-const MissedRows = ({ missed, blind, chip }: { missed: Missed; blind?: boolean; chip: Chip }) =>
+const MissedRows = ({ missed, blind, spot }: { missed: Missed; blind?: boolean; spot: SpotOf }) =>
   missed.map((m) => {
     const unknown = blind && !m.taggable;
-    return <Row key={m.tag} chip={chip(m.regions)} what={formatTag(m.tag)} note={m.note} dotted={unknown} tip={unknown ? NOT_TAGGABLE : undefined} />;
+    return <Row key={m.tag} spot={spot(m.regions)} what={formatTag(m.tag)} note={m.note} dotted={unknown} tip={unknown ? NOT_TAGGABLE : undefined} />;
   });
 
 /** What needs a look: each verdict that has tags, and what wasn't asked for. */
-function Findings({ fb, absent, partial, removals, chip }: { chip: Chip; fb: Feedback; absent: Missed; partial: Missed; removals: Missed }) {
+function Findings({ fb, absent, partial, removals, spot }: { spot: SpotOf; fb: Feedback; absent: Missed; partial: Missed; removals: Missed }) {
   return (
     <>
       {absent.length > 0 && (
-        <Section title="Missing" dot="bg-amber-400" count={absent.length}><MissedRows missed={absent} chip={chip} /></Section>
+        <Section title="Missing" dot="bg-amber-400" count={absent.length}><MissedRows missed={absent} spot={spot} /></Section>
       )}
       {partial.length > 0 && (
-        <Section title="Partly there" dot="bg-sky-400" count={partial.length}><MissedRows missed={partial} chip={chip} /></Section>
+        <Section title="Partly there" dot="bg-sky-400" count={partial.length}><MissedRows missed={partial} spot={spot} /></Section>
       )}
       {fb.unwanted.length > 0 && (
         <Section title="Not asked for" dot="bg-rose-400" count={fb.unwanted.length}>
-          {fb.unwanted.map((u, i) => <Row key={i} chip={chip(u.regions)} what={u.what} note={u.note} />)}
+          {fb.unwanted.map((u, i) => <Row key={i} spot={spot(u.regions)} what={u.what} note={u.note} />)}
         </Section>
       )}
       {removals.length > 0 && (
-        <Section title="Suggested removal" count={removals.length}><MissedRows missed={removals} chip={chip} /></Section>
+        <Section title="Suggested removal" count={removals.length}><MissedRows missed={removals} spot={spot} /></Section>
       )}
     </>
   );
 }
 
 /** What the tagger missed and what it saw itself, folded. */
-function Folds({ fb, found, chip }: { fb: Feedback; found: Missed; chip: Chip }) {
+function Folds({ fb, found, spot }: { fb: Feedback; found: Missed; spot: SpotOf }) {
   const seen = seenTags(fb);
   return (
     <>
-      <Fold title="Tagger missed" dot="bg-emerald-400" count={found.length} open={found.some((m) => chip(m.regions))}>
-        <div className={LIST}><MissedRows missed={found} blind chip={chip} /></div>
+      <Fold title="Tagger missed" dot="bg-emerald-400" count={found.length} open={found.some((m) => spot(m.regions))}>
+        <div className={LIST}><MissedRows missed={found} blind spot={spot} /></div>
       </Fold>
       <Fold title="Seen by the tagger" dot="bg-brand-400" count={seen.length}>
         <p className={cn(LIST, "px-3 py-1.5 text-sm leading-relaxed text-neutral-100")}>{seen.map(formatTag).join(", ")}</p>
@@ -264,7 +266,7 @@ function TryFixes({ fixes, onRemix }: { fixes: Fix[]; onRemix?: (fixes: Fix[]) =
 /** The Feedback tab: one line saying what needs a look, then each verdict
  * and the fixes to try; the adherence count small at the foot, what the
  * tagger missed folded. */
-function VerdictsFirst({ fb, model, onRemix, chip }: { fb: Feedback; model: string; chip: Chip; onRemix?: (fixes: Fix[]) => void }) {
+function VerdictsFirst({ fb, model, onRemix, spot }: { fb: Feedback; model: string; spot: SpotOf; onRemix?: (fixes: Fix[]) => void }) {
   const { absent, partial, found, removals } = verdicts(fb);
   const parts = [
     absent.length && `${absent.length} missing`,
@@ -287,10 +289,10 @@ function VerdictsFirst({ fb, model, onRemix, chip }: { fb: Feedback; model: stri
         )}
         {fb.summary && <p className="text-sm leading-relaxed text-muted">{fb.summary}</p>}
       </div>
-      <Findings fb={fb} absent={absent} partial={partial} removals={removals} chip={chip} />
+      <Findings fb={fb} absent={absent} partial={partial} removals={removals} spot={spot} />
       {fb.fixes.length > 0 && <TryFixes key={fb.at} fixes={fb.fixes} onRemix={onRemix} />}
       <MiniMeter fb={fb} model={model} />
-      <Folds fb={fb} found={found} chip={chip} />
+      <Folds fb={fb} found={found} spot={spot} />
     </div>
   );
 }
@@ -299,24 +301,24 @@ export function Results({
   fb,
   inline = false,
   onRemix,
-  chip = () => null,
+  spot = () => null,
 }: {
   fb: Feedback;
   inline?: boolean;
   /** Remixes the image with the fixes picked; none: the fixes are a list. */
   onRemix?: (fixes: Fix[]) => void;
   /** Shows where a finding is in the image. */
-  chip?: Chip;
+  spot?: SpotOf;
 }) {
   const model = shortModel(fb.model);
   // The tab leads with the verdicts; under a Generate output, the count.
-  if (!inline) return <VerdictsFirst fb={fb} model={model} onRemix={onRemix} chip={chip} />;
+  if (!inline) return <VerdictsFirst fb={fb} model={model} onRemix={onRemix} spot={spot} />;
   const { absent, partial, found, removals } = verdicts(fb);
   return (
     <div className="space-y-5">
       <Adherence fb={fb} model={model} />
-      <Findings fb={fb} absent={absent} partial={partial} removals={removals} chip={chip} />
-      <Folds fb={fb} found={found} chip={chip} />
+      <Findings fb={fb} absent={absent} partial={partial} removals={removals} spot={spot} />
+      <Folds fb={fb} found={found} spot={spot} />
     </div>
   );
 }
@@ -395,7 +397,7 @@ export function FeedbackPanel({ imageId, preview }: { imageId: string; preview?:
       {busy ? (
         <Pending />
       ) : (
-        fb && <Locations key={fb.at} fb={fb} viewer={preview}>{(chip) => <Results fb={fb} onRemix={remix ?? undefined} chip={chip} />}</Locations>
+        fb && <Locations key={fb.at} fb={fb} viewer={preview}>{(_, spot) => <Results fb={fb} onRemix={remix ?? undefined} spot={spot} />}</Locations>
       )}
     </>
   );
