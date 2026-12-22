@@ -133,6 +133,56 @@ body {
   }
 }
 
+/* Generate's settings, in as many columns as the card has room for: beside
+   the output and an open sidebar it is far narrower than the window. */
+.run-settings {
+  container-type: inline-size;
+}
+.run-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+.run-settings-count {
+  grid-column: span 2;
+}
+/* Two a row still, but the counts leave the batch name room beside them. */
+@container (min-width: 21rem) {
+  .run-settings-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .run-settings-grid > * {
+    grid-column: span 3;
+  }
+  .run-settings-grid > .run-settings-count {
+    grid-column: span 4;
+  }
+  .run-settings-grid > .run-settings-count + * {
+    grid-column: span 2;
+  }
+}
+@container (min-width: 28rem) {
+  .run-settings-grid {
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  }
+  .run-settings-grid > *,
+  .run-settings-grid > .run-settings-count + * {
+    grid-column: auto;
+  }
+  .run-settings-grid > .run-settings-count {
+    grid-column: span 2;
+  }
+}
+@container (min-width: 44rem) {
+  .run-settings-grid {
+    grid-template-columns: var(--row);
+  }
+  .run-settings-grid > .run-settings-count {
+    grid-column: auto;
+  }
+}
+
 /* Welcome page background (features/onboarding/components/RingBackground). The masks
  * fade the rings out toward the form; the wash is a faint light in the
  * colours generated images tend to have, dithered by the grain. */

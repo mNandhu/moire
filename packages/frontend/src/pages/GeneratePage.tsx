@@ -580,7 +580,9 @@ export default function GeneratePage() {
         visible={conversation} layers={layers} form={form} setForm={setForm}
         gen={gen} models={models} autoName={autoName} defaultPerRequest={defaultPerRequest} />
       {!conversation && <PageBody width="wide" className="pb-0">
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_30rem] lg:items-start">
+        {/* The output gives way first: the settings need 24rem, more than an
+            open sidebar leaves them beside a full column on a small laptop. */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(24rem,1fr)_minmax(0,30rem)] lg:items-start">
           {/* From lg the run bar pins to the bottom of the view; long layers scroll above it. A phone has no room to spare for it. */}
           <div
             className="flex min-w-0 flex-col gap-4 lg:min-h-[calc(100dvh-5.5rem)]"

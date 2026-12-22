@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleAlert, FlaskConical, Loader2, Lock, Wand2 } from "lucide-react";
 import { Button, Card } from "@/components/ui";
@@ -218,19 +218,21 @@ export function RunBar({
   const runButton = <RunButton {...run} count={form.count} countMode={countMode} />;
   return (
     <>
-      <div className="lg:sticky bottom-0 z-[5] -mx-2 bg-gradient-to-t from-canvas from-80% to-transparent px-2 pb-4 pt-3">
+      {/* Solid up to the card's top edge: the layers scroll under it unseen. */}
+      <div className="lg:sticky bottom-0 z-[5] -mx-2 bg-gradient-to-t from-canvas from-[calc(100%-0.75rem)] to-transparent px-2 pb-4 pt-3">
         <Card className="space-y-3 p-4 shadow-panel">
           {gen && !ready && (
             <TestRunCard gen={gen} checkpoint={bar.checkpoint ? form.checkpoint : null} disabled={!connected} />
           )}
+          <div className="run-settings" role="group" aria-label="Run settings">
           <div
-            className={cn(
-              "grid grid-cols-2 items-start gap-3",
-              ownBatchSize ? "md:grid-cols-4" : "md:grid-cols-3",
-              hasSampling
-                ? "2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_minmax(0,1.6fr)_auto_minmax(0,0.9fr)]"
-                : "2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.6fr)_auto_minmax(0,0.9fr)]",
-            )}
+            className="run-settings-grid"
+            style={{
+              "--columns": ownBatchSize ? 4 : 3,
+              "--row": hasSampling
+                ? "minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,0.7fr) minmax(0,1.6fr) auto minmax(0,0.9fr)"
+                : "minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.6fr) auto minmax(0,0.9fr)",
+            } as CSSProperties}
           >
             {bar.checkpoint ? (
               <CheckpointPicker
@@ -272,12 +274,13 @@ export function RunBar({
               value={form.count}
               onChange={(v) => set("count", v)}
               mode={countMode}
-              className={ownBatchSize ? "col-span-2 2xl:col-span-1" : undefined}
+              className={ownBatchSize ? "run-settings-count" : undefined}
               batchSize={
                 ownBatchSize ? { value: form.perRequest, default: defaultPerRequest, onChange: (n) => set("perRequest", n) } : null
               }
             />
             <BatchName auto={autoName} custom={form.name} onChange={(v) => set("name", v)} />
+          </div>
           </div>
           {rejected && (
             <RejectedBox

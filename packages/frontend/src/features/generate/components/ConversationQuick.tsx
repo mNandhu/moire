@@ -53,6 +53,9 @@ function SeedDrop({ seed, onSeed, image, close, bounds }: {
 }
 
 const CELL = "px-3 py-1.5 text-neutral-100 transition-colors hover:bg-raised/40 focus-within:bg-raised/40";
+const HALF = "max-md:col-span-6 [@container_(max-width:21.9rem)]:col-span-6";
+/** The line above a cell that starts or continues a wrapped row. */
+const WRAPPED = "max-md:border-t [@container_(max-width:21.9rem)]:border-t";
 const VALUE = "mt-0.5 block truncate text-sm leading-6 tabular-nums";
 
 /** A cell's label; `reset`: the value differs from the workflow's, and the
@@ -137,16 +140,21 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
   const ckpt = checkpoint.value ? stemOf(checkpoint.value) : null;
   // The sheet's 12 columns: what runs above, the image below, each row's
   // cells sharing the column lines.
-  const lower = 1 + (steps ? 1 : 0) + (cfg ? 1 : 0) + (size.value || size.fixed ? 1 : 0);
-  const span = (k: "ckpt" | "count" | "low") =>
-    k === "ckpt" ? "col-span-6 min-w-0 max-md:col-span-12" : k === "count" ? (perRequest ? "col-span-3 max-md:col-span-6" : "col-span-6")
-    : ({ 1: "col-span-12", 2: "col-span-6", 3: "col-span-4 max-md:col-span-6", 4: "col-span-3 max-md:col-span-6" } as Record<number, string>)[lower];
+  const sized = !!((size.value && size.onChange) || size.fixed);
+  const lower = 1 + (steps ? 1 : 0) + (cfg ? 1 : 0) + (sized ? 1 : 0);
+  // A phone, or a panel too narrow for "Per request" in a quarter of it: the
+  // checkpoint has a row of its own and the rest go two by two.
+  const ckptSpan = "col-span-6 min-w-0 max-md:col-span-12 [@container_(max-width:21.9rem)]:col-span-12";
+  const countSpan = perRequest ? `col-span-3 ${HALF} ${WRAPPED}` : `col-span-6 ${WRAPPED}`;
+  const low = (at: number) => cn(
+    ({ 1: "col-span-12", 2: "col-span-6", 3: `col-span-4 ${HALF}`, 4: `col-span-3 ${HALF}` } as Record<number, string>)[lower],
+    at > 1 && WRAPPED);
   const row = "grid grid-cols-12 divide-x divide-line/60";
   return (
-    <div ref={group} aria-label="Quick settings" role="group" className="divide-y divide-line/60">
+    <div ref={group} aria-label="Quick settings" role="group" className="divide-y divide-line/60 [container-type:inline-size]">
       <div className={row}>
         {checkpoint.options ? (
-          <Picker aria-label="Checkpoint" value={checkpoint.value ?? ""} searchable portal fill className={span("ckpt")}
+          <Picker aria-label="Checkpoint" value={checkpoint.value ?? ""} searchable portal fill className={ckptSpan}
             options={checkpoint.options.map((n) => ({ value: n, label: stemOf(n), detail: n.includes("/") ? n : undefined }))}
             onChange={checkpoint.onChange}
             trigger={({ open }) => (
@@ -155,31 +163,31 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
                 <span className={cn(VALUE, !ckpt && "text-faint")}>{ckpt ?? "Choose a checkpoint"}</span>
               </span>
             )} />
-        ) : <FixedCell label="Checkpoint" icon={<Box size={12} />} value={ckpt ?? "In the workflow"} grow className={span("ckpt")} />}
-        <StepperCell label={count.label} icon={<Images size={12} />} value={count.value} onChange={count.onChange} step={1} range={[1, 500]} className={span("count")} />
+        ) : <FixedCell label="Checkpoint" icon={<Box size={12} />} value={ckpt ?? "In the workflow"} grow className={ckptSpan} />}
+        <StepperCell label={count.label} icon={<Images size={12} />} value={count.value} onChange={count.onChange} step={1} range={[1, 500]} className={countSpan} />
         {perRequest && (
-          <StepperCell label="Per request" icon={<SquareStack size={12} />} value={perRequest.value} onChange={perRequest.onChange} step={1} range={[1, PER_REQUEST_MAX]} className={span("count")} />
+          <StepperCell label="Per request" icon={<SquareStack size={12} />} value={perRequest.value} onChange={perRequest.onChange} step={1} range={[1, PER_REQUEST_MAX]} className={countSpan} />
         )}
       </div>
       <div className={row}>
         {size.value && size.onChange ? (
-          <SizePicker value={size.value} onChange={size.onChange} className={span("low")}
+          <SizePicker value={size.value} onChange={size.onChange} className={low(0)}
             trigger={(on) => (
               <span className={cn(CELL, "block w-full text-left", on && "bg-raised/70")}>
                 <Label icon={<ShapeIcon width={size.value!.width} height={size.value!.height} size={12} />}>Size</Label>
                 <span className={VALUE}>{size.value!.width}×{size.value!.height}</span>
               </span>
             )} />
-        ) : size.fixed ? <FixedCell label="Size" icon={<ShapeIcon width={1} height={1} size={12} />} value={size.fixed.replace(/\s/g, "")} className={span("low")} /> : null}
+        ) : size.fixed ? <FixedCell label="Size" icon={<ShapeIcon width={1} height={1} size={12} />} value={size.fixed.replace(/\s/g, "")} className={low(0)} /> : null}
         {steps && (
           <StepperCell label="Steps" icon={<Layers size={12} />} value={steps.value} onChange={(n) => onSampling("steps", n)}
-            step={1} range={STEPS_RANGE} reset={reset("steps", steps)} className={span("low")} />
+            step={1} range={STEPS_RANGE} reset={reset("steps", steps)} className={low(sized ? 1 : 0)} />
         )}
         {cfg && (
           <StepperCell label="CFG" icon={<Gauge size={12} />} value={cfg.value} onChange={(n) => onSampling("cfg", n)}
-            step={0.5} range={CFG_RANGE} reset={reset("cfg", cfg)} className={span("low")} />
+            step={0.5} range={CFG_RANGE} reset={reset("cfg", cfg)} className={low(lower - 2)} />
         )}
-        <div ref={seedRef} onKeyDown={seedDismiss.onKeyDown} className={cn("relative", span("low"))}>
+        <div ref={seedRef} onKeyDown={seedDismiss.onKeyDown} className={cn("relative", low(lower - 1))}>
           <button type="button" aria-label="Seed" aria-haspopup="dialog" aria-expanded={seedOpen} onClick={() => setSeedOpen((o) => !o)}
             className={cn(CELL, "block w-full text-left", seedOpen && "bg-raised/70")}>
             <Label icon={fixed ? <Pin size={12} /> : <Dices size={12} />}>Seed</Label>
