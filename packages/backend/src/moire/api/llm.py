@@ -281,7 +281,8 @@ class WriteBody(BaseModel):
     picture: str | None = Field(default=None, max_length=3_000_000, repr=False)
     text: str = Field(min_length=1, max_length=1000)
     current: str | None = Field(default=None, max_length=4000)
-    #: ``current`` is the last prompt written, still open: this refines it.
+    #: The last prompt written is still open and this refines it: it is
+    #: ``current``, or in a chat what the conversation says of it.
     open_suggestion: bool = False
     variants: int = Field(default=1, ge=1, le=4)
     #: None: as Settings says for the connection in use.

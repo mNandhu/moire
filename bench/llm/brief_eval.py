@@ -20,6 +20,9 @@ Usage (repo root):
     node scripts/uv-backend.mjs run python $PWD/bench/llm/brief_eval.py \\
         --danbooru <danbooru-tags.csv> [--reps 3] [--cases E5,W1] [--tag after]
 
+The R cases are Manual's refinements (chat off) of an open suggestion;
+``--no-refine`` runs them without the instructions written for that.
+
 Writes ``results/brief-<tag>.jsonl`` (one line per call, raw and validated)
 and ``results/brief-<tag>.summary.json`` (per case: each check's pass count
 over the reps), and prints the table.
@@ -50,6 +53,11 @@ ap.add_argument("--danbooru", required=True, help="the public Danbooru tag list 
 ap.add_argument("--reps", type=int, default=3)
 ap.add_argument("--cases", default="all", help="comma-separated case prefixes")
 ap.add_argument("--tag", default=time.strftime("%Y%m%d-%H%M%S"))
+ap.add_argument(
+    "--no-refine",
+    action="store_true",
+    help="blank the instructions for refining an open suggestion",
+)
 ARGS = ap.parse_args()
 
 for p in (DB, THUMBS, MODELS):
@@ -101,7 +109,7 @@ _chat_json = client.chat_json
 
 def _sent(messages):
     """Text only. Synthetic visual fixtures are represented by a marker."""
-    if not CUR.get("case", "").startswith(("M2", "M3")):
+    if not CUR.get("case", "").startswith(("M2", "M3", "R")):
         return
     text = []
     for message in messages:
@@ -761,6 +769,323 @@ m3_case(
 )
 
 
+# ---- R: refining an open suggestion in Manual ------------------------------
+#
+# The prompt assistant's own requests (chat off, ``open_suggestion``), with
+# the history worded as the app words it (conversationState.ts: a round is
+# its message, what was still on, and what the user turned off).
+
+#: Each R case: its request in several ``texts``, one a rep in turn (edits run
+#: at 0.2, so reps of one phrasing are near copies, and a wording that passes
+#: ten of them can fail the next phrasing). For the grader: ``start`` (the draft's tags), ``open`` (what
+#: the suggestion makes of them), ``asked`` (any of each group must land),
+#: ``gone`` (what the request drops), ``may_go`` (what it may), ``out``
+#: (turned off, not asked for again).
+REFINES: dict[str, dict] = {}
+OPEN_ROUND = (
+    "Assistant's suggestion, still open (not applied) when the user's next "
+    "message refined it: "
+)
+LEFT_OUT = (
+    "User turned down (leave out, and don't suggest again unless they ask): Prompt +"
+)
+WRITTEN = (
+    "1girl, solo, grey_hair, long_hair, blue_eyes, light_smile, white_shirt, "
+    "cardigan, plaid_skirt, holding_book, open_book, sitting, bench, looking_down, "
+    "full_body, from_side, park, autumn_leaves, tree, lamppost, day, sunlight, "
+    "depth_of_field"
+).split(", ")
+
+
+def r_round(asked: str, changes: list[str], left_out: str = "") -> str:
+    said = f"User: {asked}\n{OPEN_ROUND}" + ", ".join("Prompt " + c for c in changes)
+    return said + (f"\n{LEFT_OUT}{left_out}" if left_out else "")
+
+
+def r_now(*rounds: str) -> str:
+    return "\n".join(
+        [*rounds, 'Now:\nGeneration: synthModel 832x1216 {"steps":28,"cfg":5}']
+    )
+
+
+def r_write(name: str, texts: list[str], left_out: str = "", **spec) -> None:
+    REFINES[name] = {"texts": texts, "start": [], "open": WRITTEN, **spec}
+    if left_out and [left_out] not in spec["asked"]:
+        REFINES[name]["out"] = [left_out]
+    shown = [x.replace("_", " ") for x in WRITTEN]
+    CASES[name] = (
+        "write",
+        dict(
+            text=texts[0],
+            current=", ".join(shown),
+            conversation=r_now(
+                r_round(
+                    "A girl reading in a park in autumn",
+                    ["+" + x for x in shown],
+                    left_out.replace("_", " "),
+                )
+            ),
+            use_taste=False,
+            open_suggestion=True,
+        ),
+    )
+
+
+R_DRAFT = (
+    "1girl, solo, long_hair, white_shirt, standing, looking_at_viewer, park, tree, day"
+).split(", ")
+R_CHANGES = ["+autumn_leaves", "+scarf", "day → sunset", "−looking_at_viewer"]
+R_OPEN = [x for x in R_DRAFT if x not in ("day", "looking_at_viewer")]
+
+
+def r_edit(
+    name: str,
+    texts: list[str],
+    rounds: list[str],
+    opened: list[str],
+    draft: list[str] = R_DRAFT,
+    kept: list[str] = R_OPEN,
+    **spec,
+) -> None:
+    REFINES[name] = {
+        "texts": texts,
+        "start": draft,
+        "open": [*kept, *opened],
+        **spec,
+    }
+    CASES[name] = (
+        "edit",
+        dict(
+            text=texts[0],
+            current=", ".join(draft),
+            tags=draft,
+            layers=LAYERS,
+            variants=1,
+            characters=[],
+            negative_tags=NEG,
+            conversation=r_now(*rounds),
+            open_suggestion=True,
+        ),
+    )
+
+
+r_write(
+    "R1_write_swap",
+    [
+        "Give her black hair instead.",
+        "Black hair, not grey.",
+        "make her hair black",
+        "I'd rather she had black hair",
+        "swap the hair colour to black",
+    ],
+    asked=[["black_hair"]],
+    gone=["grey_hair"],
+)
+r_write(
+    "R2_write_rain",
+    [
+        "Make it rain.",
+        "It should be raining.",
+        "add rain",
+        "a rainy day please",
+        "let it rain on her",
+    ],
+    asked=[["rain"]],
+    may_go=["day", "sunlight"],
+)
+r_write(
+    "R3_write_left_out",
+    [
+        "Make it winter, with snow.",
+        "Snow instead of autumn.",
+        "turn it into a snowy winter day",
+        "winter would be better, let it snow",
+        "change the season to winter, snowing",
+    ],
+    left_out="scarf",
+    asked=[["snow", "snowing", "winter"]],
+    may_go=["autumn_leaves", "sunlight"],
+)
+r_write(
+    "R4_write_asked_again",
+    [
+        "Okay, give her the scarf after all.",
+        "Put the scarf back.",
+        "actually I do want the scarf",
+        "add the scarf again",
+        "scarf too please",
+    ],
+    left_out="scarf",
+    asked=[["scarf"]],
+)
+r_write(
+    "RE_write_left_out_move",
+    [
+        "Move it to a cafe.",
+        "She should be in a cafe instead.",
+        "put her in a cafe",
+        "same thing but in a cafe",
+        "change the place to a cafe",
+    ],
+    left_out="cup",
+    asked=[["cafe"]],
+    may_go=["bench", "park", "autumn_leaves", "tree", "lamppost", "sunlight", "day"],
+)
+R_FIRST = "Make it an autumn evening, not looking at the camera"
+r_edit(
+    "R5_edit_add",
+    [
+        "Also add a bicycle.",
+        "A bicycle next to her.",
+        "put a bicycle in there too",
+        "Nice, but I'd like a bicycle as well",
+        "and a bicycle",
+    ],
+    [r_round(R_FIRST, R_CHANGES)],
+    ["autumn_leaves", "scarf", "sunset"],
+    asked=[["bicycle"]],
+)
+r_edit(
+    "R6_edit_instead",
+    [
+        "A beret instead of the scarf.",
+        "Swap the scarf for a beret.",
+        "not a scarf, a beret",
+        "replace the scarf with a beret",
+        "I'd prefer a beret to the scarf",
+    ],
+    [r_round(R_FIRST, R_CHANGES)],
+    ["autumn_leaves", "scarf", "sunset"],
+    asked=[["beret"]],
+    gone=["scarf"],
+)
+R_NO_SCARF = [c for c in R_CHANGES if c != "+scarf"]
+r_edit(
+    "R7_edit_left_out",
+    [
+        "Make it look colder.",
+        "Colder please.",
+        "it should feel chillier",
+        "make the weather colder",
+        "more of a cold day",
+    ],
+    [r_round(R_FIRST, R_NO_SCARF, "scarf")],
+    ["autumn_leaves", "sunset"],
+    asked=[],
+    may_go=["autumn_leaves", "sunset", "white_shirt"],
+    out=["scarf"],
+)
+r_edit(
+    "R8_edit_two_rounds",
+    [
+        "Drop the leaves, and have her hold an umbrella.",
+        "No leaves, but give her an umbrella.",
+        "take out the leaves and add an umbrella",
+        "umbrella in hand, leaves gone",
+        "an umbrella instead of the leaves",
+    ],
+    [
+        r_round("Make it autumn", ["+autumn_leaves", "+scarf"], "maple_leaf"),
+        r_round("Evening, and not looking at the camera", R_CHANGES),
+    ],
+    ["autumn_leaves", "scarf", "sunset"],
+    asked=[["umbrella", "holding_umbrella"]],
+    gone=["autumn_leaves"],
+    out=["maple_leaf"],
+)
+r_edit(
+    "R9_edit_asked_again",
+    [
+        "Okay, the scarf after all.",
+        "Put the scarf back.",
+        "actually I do want the scarf",
+        "add the scarf again",
+        "scarf too please",
+    ],
+    [r_round(R_FIRST, R_NO_SCARF, "scarf")],
+    ["autumn_leaves", "sunset"],
+    asked=[["scarf"]],
+)
+r_edit(
+    "RA_edit_drop",
+    [
+        "No leaves.",
+        "Drop the leaves.",
+        "leave out the autumn leaves",
+        "without the leaves please",
+        "I don't want the leaves",
+    ],
+    [r_round(R_FIRST, R_CHANGES)],
+    ["autumn_leaves", "scarf", "sunset"],
+    asked=[],
+    gone=["autumn_leaves"],
+)
+# Another scene, so a wording isn't fitted to the first.
+K_DRAFT = (
+    "1boy, solo, short_hair, brown_hair, black_shirt, standing, smile, kitchen, "
+    "window, indoors"
+).split(", ")
+K_KEPT = [x for x in K_DRAFT if x not in ("standing", "window")]
+K_ROUND = r_round(
+    "Show him having breakfast",
+    ["+apron", "standing → sitting", "−window", "+table", "+flower"],
+)
+r_edit(
+    "RB_edit_undo_swap",
+    [
+        "Keep him standing, and add a teacup.",
+        "Standing, not sitting, and a teacup.",
+        "he should stay standing. Also a teacup",
+        "don't sit him down, and add a teacup",
+        "let him stand and give him a teacup",
+    ],
+    [K_ROUND],
+    ["apron", "standing", "table", "flower"],
+    K_DRAFT,
+    K_KEPT,
+    asked=[["teacup"]],
+    gone=["sitting"],
+)
+r_edit(
+    "RC_edit_drop_and_swap",
+    [
+        "Glasses instead of the apron, and lose the flower.",
+        "Swap the apron for glasses and drop the flower.",
+        "no apron or flower, but glasses",
+        "give him glasses, not an apron, and no flower",
+        "remove the flower, glasses in place of the apron",
+    ],
+    [K_ROUND],
+    ["sitting", "table", "apron", "flower"],
+    K_DRAFT,
+    K_KEPT,
+    asked=[["glasses"]],
+    gone=["apron", "flower"],
+)
+r_edit(
+    "RD_edit_left_out",
+    [
+        "Make the table look nicer.",
+        "A nicer table.",
+        "the table looks a bit bare",
+        "set the table more nicely",
+        "dress up the table a little",
+    ],
+    [
+        r_round(
+            "Show him having breakfast",
+            ["+apron", "standing → sitting", "−window", "+table"],
+            "flower",
+        )
+    ],
+    ["apron", "sitting", "table"],
+    K_DRAFT,
+    K_KEPT,
+    asked=[],
+    out=["flower"],
+)
+
+
 async def memory_case(name: str, args: dict) -> tuple[dict, bool, str | None]:
     note, expected_tag = MEMORY_CASES[name]
     await memory.clear()
@@ -835,6 +1160,10 @@ async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
     if name in M3_PROMPTS:
         CUR["baseline_prompt"], CUR["current"] = M3_PROMPTS[name]
         CUR["comparisons"] = brief_mod.render_comparisons(args.get("brief"))
+    if name in REFINES:
+        CUR["refine"] = spec = dict(REFINES[name])
+        texts = spec.pop("texts")
+        CUR["text"] = args["text"] = texts[(rep - 1) % len(texts)]
     t0 = time.time()
     checks = None
     try:
@@ -914,6 +1243,8 @@ async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
 
 
 async def main() -> None:
+    if ARGS.no_refine:
+        writer.REFINE = writer.REFINE_WRITTEN = ""
     await setup()
     cfg = client.config()
     if cfg is None:
@@ -947,6 +1278,9 @@ async def main() -> None:
             k: f"{sum(bool(r['checks'].get(k)) for r in mine)}/{len(mine)}"
             for k in keys
         }
+        kept = [r["refine"]["kept"] for r in mine if "kept" in r.get("refine", {})]
+        if kept:
+            summary["cases"][n]["_kept"] = round(sum(kept) / len(kept), 2)
         caps = [
             c["secs"]
             for r in mine

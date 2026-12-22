@@ -354,7 +354,8 @@ async def test_a_refinement_outside_a_chat_asks_for_the_whole_suggestion_back(
     assert "still open" not in plain
     system, refined = await said(conversation=history, open_suggestion=True)
     assert history in refined
-    assert refined.index("Request: less red") < refined.index(writer.REFINE)
+    # Read before the request: what to do with it.
+    assert refined.index(writer.REFINE) < refined.index("Request: less red")
     assert writer.CHAT not in system
     # In a chat the rules say it already.
     _, chatted = await said(conversation=history, open_suggestion=True, chat=True)

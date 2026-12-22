@@ -165,6 +165,9 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           isPrivate,
           baselinePrompt: baselinePrompt(thread.turns, branch.baseline, liveRun),
         }),
+        // Never of a turn the history leaves out: private, with an image
+        // attached, or answered with memories.
+        open_suggestion: over != null && history.filter(inHistory).pop()?.id === over,
         // The app's own message says nothing of what the user wants.
         capture: !auto && !o.private,
         signal: control.signal,
@@ -180,7 +183,6 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         const result = await edit.mutateAsync({
           ...common, ...editContext(form.prompt, board),
           negative_tags: promptTerms(fullNegative(form)).filter(t => t.kind === "tag").map(t => t.name),
-          open_suggestion: over != null && history.filter(inHistory).pop()?.id === over,
         });
         usedMemories = result.used_memories;
         noted = result.variants.find(v => v.brief)?.brief;

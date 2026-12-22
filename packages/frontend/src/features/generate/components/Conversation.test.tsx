@@ -172,6 +172,33 @@ it("refines an open proposal with a message: its answer replaces it", async () =
   expect(screen.getByRole("status")).not.toHaveTextContent("smile");
 });
 
+it.each([
+  ["", {}, true],
+  [" of a private turn", { private: true }, false],
+  [" with an image attached", { reference: "first" }, false],
+  [" answered with memories", { usedMemories: ["m1"] }, false],
+])("tells the writer it refines a first draft not applied%s: %j", async (_, turn, refines) => {
+  const option = writtenProposal({ title: "Sunset", terms: [{ tag: "sky", status: "known" }], characters: [], dropped: [] } as never);
+  saved({ name: "First", turns: [{ id: 1, message: "A sunset", reply: "", ...turn }],
+    pending: { options: [option], base: DEFAULT_FORM, option: 0, skipped: [], turn: 1 } });
+  const fetch = mount(url => url.endsWith("/llm/memory") ? { items: [], settings: {} } : undefined);
+  sendAs("Make it warmer");
+  const written = () => fetch.mock.calls.filter(([url]) => url.endsWith("/write"));
+  await waitFor(() => expect(written()).toHaveLength(1));
+  const body = JSON.parse(String(written()[0][1]?.body));
+  // What the history leaves out isn't named as open either.
+  expect(body.open_suggestion).toBe(refines);
+  expect(/still open \(not applied\)/.test(body.conversation)).toBe(refines);
+  await screen.findByText("Apply changes");
+});
+
+it("doesn't call a first message a refinement", async () => {
+  const fetch = mount();
+  sendAs("A sunset");
+  await screen.findByText("Apply changes");
+  expect(JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/write"))?.[1]?.body)).open_suggestion).toBe(false);
+});
+
 it("shows each lookup while the answer is on its way", async () => {
   let finish = () => {};
   const body = new ReadableStream<Uint8Array>({
