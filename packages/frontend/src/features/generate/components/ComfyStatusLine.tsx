@@ -29,7 +29,7 @@ export function ComfyStatusLine({ withActions = true, ready, dot }: { dot?: bool
       : ready === false
         ? (["bg-amber-400", "Needs a test run"] as const)
         : (["bg-emerald-400", ready ? "Ready" : "Connected"] as const);
-  if (dot) return <span role="img" aria-label={label} title={label} className={cn("size-2 shrink-0 rounded-full", tone)} />;
+  if (dot) return <Tooltip bubble content={label} className="shrink-0"><span role="img" aria-label={label} className={cn("size-2 rounded-full", tone)} /></Tooltip>;
   return (
     <div role={down ? "alert" : undefined} className="flex min-w-0 items-center gap-2 text-sm">
       <span className={cn("h-2 w-2 shrink-0 rounded-full", tone)} />

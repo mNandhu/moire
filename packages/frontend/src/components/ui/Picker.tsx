@@ -48,6 +48,7 @@ export function Picker({
   onChange,
   placeholder = "Choose…",
   "aria-label": ariaLabel,
+  current,
   searchable,
   className,
   trigger,
@@ -67,6 +68,9 @@ export function Picker({
   onChange: (value: string) => void;
   placeholder?: string;
   "aria-label"?: string;
+  /** What is chosen, said after the button's name ("Drafts: 2"), for a
+   * trigger whose name would otherwise hide it. */
+  current?: string;
   /** Show the search box; by default only for long lists. */
   searchable?: boolean;
   className?: string;
@@ -199,7 +203,7 @@ export function Picker({
         ref={buttonRef}
         type="button"
         disabled={disabled}
-        aria-label={ariaLabel}
+        aria-label={ariaLabel && current ? `${ariaLabel}: ${current}` : ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}

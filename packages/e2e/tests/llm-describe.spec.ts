@@ -125,9 +125,10 @@ test("The prompt assistant folds to a line that shows what waits, and keeps ever
   await message.fill("Make it outdoors");
   await send.click();
   await page.getByRole("button", { name: "Hide the prompt assistant" }).click();
-  const line = page.getByRole("button", { name: "Show the prompt assistant" });
+  const line = page.getByRole("button", { name: /^Show the prompt assistant/ });
   await expect(line).toContainText("Working");
   await expect(line).toContainText("2 changes", { timeout: 30_000 });
+  await expect(line).toHaveAccessibleName("Show the prompt assistant: 2 changes");
   await line.click();
   await message.fill("half a thought");
   await page.getByRole("button", { name: "Hide the prompt assistant" }).click();
@@ -152,14 +153,14 @@ test("The prompt assistant fits its card, with the model switch in it", async ({
     await expect(page.getByRole("img", { name: "Attached image" })).toBeVisible();
     const { message } = parts(page);
     await expect(message).toBeVisible();
-    const model = page.getByRole("button", { name: "Model", exact: true });
+    const model = page.getByRole("button", { name: /^Model: / });
     await expect(model).toBeVisible();
     // Send on the mode's row, all inside the card and none over another. Read
     // in one frame, once the page has settled at the new width.
     const card = message.locator("xpath=ancestor::div[2]");
     await expect(async () => {
       const wrong = await card.evaluate((el) => {
-        const at = (name: string) => el.querySelector(`[aria-label="${name}"]`)!.getBoundingClientRect();
+        const at = (name: string) => el.querySelector(`[aria-label="${name}"], [aria-label^="${name}: "]`)!.getBoundingClientRect();
         const box = el.getBoundingClientRect();
         const all = ["Prompt assistant", "Remove attached image", "Drafts", "Model", "Send"].map((name) => ({ name, r: at(name) }));
         const middle = (r: DOMRect) => r.top + r.height / 2;
@@ -174,6 +175,23 @@ test("The prompt assistant fits its card, with the model switch in it", async ({
       expect(wrong).toEqual([]);
     }).toPass({ timeout: 5_000 });
   }
-  await page.getByRole("button", { name: "Model", exact: true }).click();
+  await page.getByRole("button", { name: /^Model: / }).click();
   await expect(page.getByRole("option").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // At its narrowest the modes are bare icons, named on hover; with room for
+  // the words, no tip repeats them.
+  const { editMode, writeNew, prompt } = parts(page);
+  const tip = page.getByRole("tooltip");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await writeNew.hover();
+  await page.waitForTimeout(500);
+  await expect(tip).toHaveCount(0);
+  await page.setViewportSize({ width: 300, height: 780 });
+  await expect(writeNew.getByText("Write")).toBeHidden();
+  await writeNew.hover();
+  await expect(tip).toHaveText("Write new");
+  await prompt.fill("");
+  await editMode.locator("xpath=..").hover();
+  await expect(tip).toHaveText("The prompt is empty");
 });

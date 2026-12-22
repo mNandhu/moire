@@ -22,7 +22,7 @@ import { editable, landed, modeOf, refinement, takeWritten, writtenOptions, type
 import { modelState, sendBlock } from "../lib/llmState";
 import { useEditPrompt, useLlmStatus, useWritePrompt } from "../lib/llmApi";
 import { AssistantContext, FOLDED_KEY, ProposalsContext } from "./AssistantProvider";
-import { DescribeSuggestion, FoldedState, Working } from "./DescribeSuggestion";
+import { DescribeSuggestion, foldedText, FoldedState, Working } from "./DescribeSuggestion";
 import { ModelSwitch } from "./ModelSwitch";
 
 /** The image the assistant works from: the remixed one, or the one attached
@@ -50,6 +50,37 @@ const MODES = [
   ["write", Sparkles, "Write", "Write new"],
   ["edit", FilePenLine, "Edit", "Edit prompt"],
 ] as const;
+
+/** A mode's button: at the card's narrowest only its icon, which then says
+ * what it is on hover. */
+function ModeButton({ mode: [, Icon, word, label], active, waits, why, busy, onClick }: {
+  mode: typeof MODES[number]; active: boolean;
+  /** A suggestion waits in it. */
+  waits: boolean;
+  /** Why it is off. */
+  why?: string;
+  busy: boolean; onClick: () => void;
+}) {
+  const text = useRef<HTMLSpanElement>(null);
+  const [bare, setBare] = useState(false);
+  useEffect(() => {
+    const group = text.current?.closest('[role="group"]');
+    if (!group || typeof ResizeObserver === "undefined") return;
+    const seen = new ResizeObserver(() => setBare(!text.current?.getClientRects().length));
+    seen.observe(group);
+    return () => seen.disconnect();
+  }, []);
+  return (
+    <Tooltip bubble content={why ?? (bare ? label : undefined)}>
+      <Button size="sm" variant="ghost" className="relative h-7 gap-1.5 px-2.5 max-md:h-8 [@container_(max-width:15rem)]:px-2" aria-label={label} active={active} aria-pressed={active}
+        disabled={!!why || busy} onClick={onClick}>
+        <Icon size={14} />
+        <span ref={text} className="[@container_(max-width:17.9rem)]:hidden">{word}</span>
+        {waits && <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-brand-400" />}
+      </Button>
+    </Tooltip>
+  );
+}
 
 /**
  * Generate's prompt assistant, over the Prompt: a line that writes a prompt
@@ -178,12 +209,14 @@ export function DescribeBox({
   if (folded) {
     // A suggestion waiting in the other mode shows too, and opens on it.
     const away = !open && !asking && desk.open[other] && (other === "write" || canEdit) ? desk.open[other] : undefined;
+    const state = { open: open ?? away, form, kind: away ? other : kind, asking: !!asking, error: !!error, note: !!note };
+    const holds = [text.trim(), foldedText(state)].filter(Boolean).join(", ");
     return (
-      <button ref={bar} type="button" aria-label="Show the prompt assistant" aria-expanded={false} onClick={() => { if (away) pick(other); fold(false); }}
+      <button ref={bar} type="button" aria-label={`Show the prompt assistant${holds && `: ${holds}`}`} aria-expanded={false} onClick={() => { if (away) pick(other); fold(false); }}
         className="mb-2 flex h-9 w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 text-left text-sm text-muted transition-colors hover:border-line-strong hover:text-neutral-100 max-md:h-10">
         <Sparkles size={14} className="shrink-0 text-brand-300" />
         <span className="min-w-0 flex-1 truncate">{text.trim() || "Assistant"}</span>
-        <FoldedState open={open ?? away} form={form} kind={away ? other : kind} asking={!!asking} error={!!error} note={!!note} />
+        <FoldedState {...state} />
         <ChevronDown size={15} className="shrink-0" />
       </button>
     );
@@ -227,15 +260,9 @@ export function DescribeBox({
         {note && <p role="status" className="px-3 pt-1 text-xs text-muted">{note}</p>}
         <div className="flex flex-wrap items-center gap-1 p-2 pt-1.5">
           <div role="group" aria-label="Prompt assistant" className="flex shrink-0 rounded-lg bg-canvas/70 p-0.5">
-            {MODES.map(([mode, Icon, word, label]) => (
-              <Tooltip key={mode} bubble content={mode === "edit" && !canEdit ? "The prompt is empty" : undefined}>
-                <Button size="sm" variant="ghost" className="relative h-7 gap-1.5 px-2.5 max-md:h-8 [@container_(max-width:15rem)]:px-2" aria-label={label} active={kind === mode} aria-pressed={kind === mode}
-                  disabled={(mode === "edit" && !canEdit) || !!asking} onClick={() => pick(mode)}>
-                  <Icon size={14} />
-                  <span className="[@container_(max-width:17.9rem)]:hidden">{word}</span>
-                  {kind !== mode && desk.open[mode] && <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-brand-400" />}
-                </Button>
-              </Tooltip>
+            {MODES.map((mode) => (
+              <ModeButton key={mode[0]} mode={mode} active={kind === mode[0]} waits={kind !== mode[0] && !!desk.open[mode[0]]}
+                why={mode[0] === "edit" && !canEdit ? "The prompt is empty" : undefined} busy={!!asking} onClick={() => pick(mode[0])} />
             ))}
           </div>
           {remix ? <Attached image={remix} />
@@ -247,7 +274,7 @@ export function DescribeBox({
                 </Button>
               </Tooltip>
             )}
-          <Picker aria-label="Drafts" value={String(variants)} onChange={(v) => setVariants(Number(v))}
+          <Picker aria-label="Drafts" current={String(variants)} value={String(variants)} onChange={(v) => setVariants(Number(v))}
             options={[1, 2, 3].map((n) => ({ value: String(n), label: `${n} draft${n > 1 ? "s" : ""}` }))}
             trigger={() => (
               <span className={cn("flex h-8 items-center gap-1 rounded-lg px-1.5 text-xs hover:bg-raised hover:text-neutral-100 max-md:h-9", variants > 1 ? "text-brand-200" : "text-muted")}>
@@ -257,11 +284,13 @@ export function DescribeBox({
             )} />
           <ModelSwitch className={cn("flex-1 basis-0 justify-end max-md:[&_button]:min-h-8", OWN_LINE)} disabled={!!asking} />
           {asking ? (
-            <Button aria-label="Stop" size="iconSm" variant="primary" className="ml-auto shrink-0 max-md:size-9" onClick={store.stop}>
-              <Square size={12} fill="currentColor" />
-            </Button>
+            <Tooltip bubble content="Stop" className="ml-auto shrink-0">
+              <Button aria-label="Stop" size="iconSm" variant="primary" className="max-md:size-9" onClick={store.stop}>
+                <Square size={12} fill="currentColor" />
+              </Button>
+            </Tooltip>
           ) : (
-            <Tooltip bubble content={blocked} className="ml-auto shrink-0">
+            <Tooltip bubble content={blocked ?? "Send"} className="ml-auto shrink-0">
               <Button aria-label="Send" size="iconSm" variant="primary" className="max-md:size-9" disabled={!!blocked || !text.trim()} onClick={() => send(variants)}>
                 <ArrowUp size={16} />
               </Button>

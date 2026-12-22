@@ -2,6 +2,7 @@ import { ConversationReply } from "./ConversationReply";
 import { VERDICT_SETTLE } from "../hooks/useAutoReview";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
 import { ToastProvider } from "@/components/ui/Toasts";
 import { MemoryRouter } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -38,7 +39,7 @@ function Harness({ start = DEFAULT_FORM, edit }: { start?: typeof DEFAULT_FORM; 
     board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
     blocked={null} queuePending={false} enqueue={enqueue} autoName="Demo" defaultPerRequest={1} />;
 }
-function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void) {
+function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void, confirms = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["llm", "status"], { configured: true, ok: true, vision, model: "Test" });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -56,7 +57,7 @@ function mount(answer?: (url: string, body: { text?: string }, init?: RequestIni
     return Response.json([]);
   });
   vi.stubGlobal("fetch", fetch);
-  render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider><Harness start={start} edit={edit} /></ToastProvider></QueryClientProvider></MemoryRouter>);
+  render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider>{confirms ? <ConfirmProvider><Harness start={start} edit={edit} /></ConfirmProvider> : <Harness start={start} edit={edit} />}</ToastProvider></QueryClientProvider></MemoryRouter>);
   return fetch;
 }
 
@@ -1218,4 +1219,53 @@ it("tells the model a suggestion is open only where it is in what is sent", asyn
   sendAs("denser");
   await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith("/edit"))).toBe(true));
   expect(JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))![1]!.body)).open_suggestion).toBe(true);
+});
+
+it("keeps the keyboard in the phone's sheet and its row menus, and gives the focus back", async () => {
+  screenOf(390);
+  saved({ name: "Harbour" }, { name: "Rooftop" });
+  mount(undefined, false, undefined, undefined, true);
+  const opener = screen.getByRole("button", { name: "Conversations: Harbour" });
+  opener.focus();
+  fireEvent.click(opener);
+  const list = screen.getByRole("dialog", { name: "Conversations" });
+  const at = () => document.activeElement as HTMLElement;
+  const key = (k: string, more = {}) => fireEvent.keyDown(at(), { key: k, ...more });
+  const first = within(list).getByRole("button", { name: "New conversation" });
+  const last = within(list).getByRole("button", { name: "Options for Rooftop" });
+  key("Tab", { shiftKey: true });
+  expect(last).toHaveFocus();
+  key("Tab");
+  expect(first).toHaveFocus();
+  // What had the focus is gone: Tab comes back in, not to the chat behind.
+  at().blur();
+  key("Tab");
+  expect(first).toHaveFocus();
+  // The row's menu, with the keys.
+  last.focus();
+  fireEvent.click(last);
+  expect(screen.getByRole("menuitem", { name: "Rename" })).toHaveFocus();
+  key("ArrowDown");
+  expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+  key("Escape");
+  expect(last).toHaveFocus();
+  expect(list).toBeInTheDocument();
+  // Renamed or not, back on the row's button.
+  for (const [k, name] of [["Escape", "Rooftop"], ["Enter", "Attic"]]) {
+    fireEvent.click(within(list).getByRole("button", { name: "Options for Rooftop" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.change(at(), { target: { value: "Attic" } });
+    key(k);
+    expect(within(list).getByRole("button", { name: `Options for ${name}` })).toHaveFocus();
+  }
+  // A confirm over it closes alone.
+  fireEvent.click(within(list).getByRole("button", { name: "Options for Attic" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  await screen.findByRole("dialog", { name: /Delete "Attic"/ });
+  key("Escape");
+  expect(screen.queryByRole("dialog", { name: /Delete/ })).toBeNull();
+  expect(within(list).getByRole("button", { name: "Options for Attic" })).toHaveFocus();
+  key("Escape");
+  expect(list).not.toBeInTheDocument();
+  expect(opener).toHaveFocus();
 });

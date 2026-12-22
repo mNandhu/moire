@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { focusables, onModalKeyDown, useModalKeys } from "@/hooks/useModalKeys";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
 
@@ -18,15 +19,12 @@ import { Button } from "./Button";
  * Escape from inside the panel closes the dialog as it bubbles out, unless a
  * control on the way claimed it (called `preventDefault` or stopped it): an
  * open list, menu or inline editor closes itself and the next Escape closes the
- * dialog. Escape from outside the panel, and Tab, are handled at the document
- * (capture phase), where only the topmost open dialog reacts, so a confirm
- * opened over a dialog closes alone.
+ * dialog. Escape from outside the panel, and Tab, are `useModalKeys`': only the
+ * topmost open dialog reacts, so a confirm opened over a dialog closes alone.
  *
  * Rendered into <body>: a transformed ancestor (the image view's sliding side
  * panel) would otherwise make `fixed` mean "fixed to the panel".
  */
-const openStack: object[] = [];
-
 export function Dialog({
   open,
   onClose,
@@ -60,46 +58,7 @@ export function Dialog({
   placement?: "center" | "top";
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!open) return;
-    const token = {};
-    openStack.push(token);
-    const onKey = (e: KeyboardEvent) => {
-      if (openStack[openStack.length - 1] !== token) return;
-      const panel = panelRef.current;
-      const inside = !!panel && panel.contains(e.target as Node);
-      if (!inside) e.stopPropagation();
-      // From inside, Escape is decided as it leaves the panel (below).
-      if (e.key === "Escape" && !inside) {
-        e.stopPropagation();
-        e.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (e.key !== "Tab" || !panel) return;
-      // Focus trap: wrap Tab / Shift+Tab inside the panel, and pull focus back
-      // in if it escaped to <body>.
-      const els = focusables(panel);
-      if (!els.length) return;
-      const first = els[0];
-      const last = els[els.length - 1];
-      if (!inside || (e.shiftKey && document.activeElement === first)) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("keydown", onKey, true);
-      openStack.splice(openStack.indexOf(token), 1);
-    };
-  }, [open]);
+  useModalKeys(open, panelRef, onClose);
 
   useEffect(() => {
     if (!open) return;
@@ -120,13 +79,7 @@ export function Dialog({
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape" && !e.isDefaultPrevented()) {
-          e.preventDefault();
-          onClose();
-        }
-      }}
+      onKeyDown={onModalKeyDown(onClose)}
     >
       <div
         ref={panelRef}
@@ -210,14 +163,5 @@ export function DialogFooter({
         {confirmLabel}
       </Button>
     </div>
-  );
-}
-
-function focusables(root: HTMLElement | null): HTMLElement[] {
-  if (!root) return [];
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ),
   );
 }

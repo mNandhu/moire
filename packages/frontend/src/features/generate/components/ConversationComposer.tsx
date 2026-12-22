@@ -89,7 +89,7 @@ export function ConversationComposer({
           : <Link className="text-xs text-brand-300" to="/settings?section=llm">Configure LLM</Link>}
         {attach && <Checkbox className="text-xs" checked={attach.checked} onChange={attach.set}
           label={"Attach image" + (attach.number ? ` #${attach.number}` : "")} />}
-        <Picker aria-label="Drafts" className="w-24" side="up" value={String(variants)} onChange={v => setVariants(Number(v))}
+        <Picker aria-label="Drafts" current={String(variants)} className="w-24" side="up" value={String(variants)} onChange={v => setVariants(Number(v))}
           options={[1, 2, 3].map(n => ({ value: String(n), label: `${n} draft${n > 1 ? "s" : ""}` }))} />
         <Tooltip content={queue.blocked ?? queue.warn}>
           <Button type="button" size="sm" aria-label="Queue" pending={queue.pending}

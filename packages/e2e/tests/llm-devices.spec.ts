@@ -142,6 +142,62 @@ test("A private turn stays on its device: the other shows its place, and nothing
   await b.context.close();
 });
 
+test("Two tabs keep their own unsent messages, and a private recipe taken from one stays private in the other", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const a = await device(browser);
+  await say(a.page, "A smiling person in a garden");
+  await apply(a.page);
+  await expect(prompt(a.page)).toHaveValue(/garden.*smile/);
+  const tab = await a.context.newPage();
+  const wire: string[] = [];
+  tab.on("request", r => { if (r.url().includes("/llm/conversations")) wire.push(r.postData() ?? ""); });
+  await tab.goto(CONVERSATION);
+  await expect(history(tab).getByText("A smiling person in a garden")).toBeVisible();
+  const box = (page: Page) => page.getByLabel("Message", { exact: true });
+  await box(a.page).fill("From the first");
+  await box(tab).fill("From the second");
+  // Stored a moment after the last key.
+  await tab.waitForTimeout(1200);
+  await Promise.all([a.page.reload(), tab.reload()]);
+  await expect(box(a.page)).toHaveValue("From the first");
+  await expect(box(tab)).toHaveValue("From the second");
+
+  // Someone is at this one: it asks before it takes the recipe.
+  await box(tab).press("End");
+  await togglePrivate(a.page, true);
+  await prompt(a.page).fill("hushhush harbour");
+  await expect(tab.getByText("Recipe changed on another device")).toBeVisible({ timeout: 30_000 });
+  await tab.getByRole("button", { name: "Use it" }).click();
+  await expect(prompt(tab)).toHaveValue("hushhush harbour");
+  await tab.waitForTimeout(1500);
+  expect(wire.join("\n")).not.toMatch(/hushhush/);
+  for (const { key } of await (await request.get(`${API}/llm/conversations`)).json() as { key: string }[]) {
+    expect(await (await request.get(`${API}/llm/conversations/${key}`)).text()).not.toMatch(/hushhush/);
+  }
+  await a.context.close();
+});
+
+test("A name given offline to a conversation only listed is kept until it can be saved", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const a = await device(browser);
+  await say(a.page, "A smiling person in a garden");
+  await apply(a.page);
+  const b = await device(browser);
+  await expect(row(b.page, "Garden scene")).toBeVisible({ timeout: 30_000 });
+  await b.context.route("**/llm/conversations**", r => r.abort());
+  await list(b.page).getByRole("button", { name: "Options for Garden scene" }).click();
+  await b.page.getByRole("menuitem", { name: "Rename" }).click();
+  await b.page.getByLabel("Conversation name").fill("Garden walk");
+  await b.page.getByLabel("Conversation name").press("Enter");
+  await expect(row(b.page, "Garden walk")).toBeVisible();
+  await b.context.unroute("**/llm/conversations**");
+  await b.page.reload();
+  await expect(row(b.page, "Garden walk")).toBeVisible();
+  await expect(row(a.page, "Garden walk")).toBeVisible({ timeout: 30_000 });
+  await a.context.close();
+  await b.context.close();
+});
+
 test("Conversations from before move to the server once, private turns staying behind", async ({ browser, request }) => {
   test.setTimeout(90_000);
   const old = [

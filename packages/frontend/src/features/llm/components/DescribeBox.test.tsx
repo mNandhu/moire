@@ -129,7 +129,9 @@ it("applies only the parts left on, for an edit and a written prompt", async () 
   say("a library");
   fireEvent.click(await screen.findByRole("button", { name: "crowd" }));
   fireEvent.click(button(/friend/i));
-  fireEvent.click(button("Use prompt"));
+  // One is there already: it says what happens to it.
+  expect(button("Add")).toBeTruthy();
+  fireEvent.click(button("Replace prompt"));
   expect(page.form).toMatchObject({ prompt: "library, night", characters: [] });
 });
 
@@ -220,8 +222,9 @@ it("folds to a line that remembers, shows what waits and loses nothing typed", a
   expect(screen.getByRole("status")).toHaveTextContent("Working");
   await act(async () => answer.go(edited([{ before: "", after: "lantern" }, { before: "", after: "night" }])));
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("2 changes"));
+  expect(button("Show the prompt assistant: 2 changes")).toBeTruthy();
   expect(localStorage.getItem("moire.generate.assistantFolded")).toBe("1");
-  fireEvent.click(button("Show the prompt assistant"));
+  fireEvent.click(button(/^Show the prompt assistant/));
   expect(button("+ lantern")).toBeTruthy();
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "half a thought" } });
   fireEvent.click(button("Hide the prompt assistant"));
@@ -229,7 +232,7 @@ it("folds to a line that remembers, shows what waits and loses nothing typed", a
   // Leaving the page and coming back: folded still, and all there.
   page.unmount();
   mount({ prompt: "smile" });
-  fireEvent.click(button("Show the prompt assistant"));
+  fireEvent.click(button(/^Show the prompt assistant/));
   expect(screen.getByRole("textbox")).toHaveValue("half a thought");
   expect(button("+ lantern")).toBeTruthy();
 });
@@ -241,7 +244,8 @@ it("folded, shows a suggestion waiting in the other mode and opens on it", async
   fireEvent.click(button("Edit prompt"));
   fireEvent.click(button("Hide the prompt assistant"));
   expect(screen.getByRole("status")).toHaveTextContent("Prompt ready");
-  fireEvent.click(button("Show the prompt assistant"));
+  expect(button("Show the prompt assistant: Prompt ready")).toBeTruthy();
+  fireEvent.click(button(/^Show the prompt assistant/));
   expect(button("Write new")).toHaveAttribute("aria-pressed", "true");
   expect(button("library")).toBeTruthy();
 });
@@ -296,7 +300,7 @@ it("offers nothing when no written tag is usable, and says which were skipped", 
   mount({ prompt: "smile" }, () => written([{ tag: "made_up", status: "unknown" }]));
   say("something");
   expect(await screen.findByText(/Skipped · made_up/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Use prompt" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /(Use|Replace) prompt/ })).toBeNull();
 });
 
 it("stays when the model can't be checked", async () => {
