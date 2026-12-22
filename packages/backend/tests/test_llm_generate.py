@@ -83,7 +83,9 @@ async def test_refining_a_written_prompt_asks_for_all_of_it_back(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_chat_refining_its_first_draft_gets_no_random_setting(monkeypatch):
+async def test_a_chat_whose_first_draft_was_all_turned_down_gets_no_random_setting(
+    monkeypatch,
+):
     monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
     monkeypatch.setattr(
         client, "probe", AsyncMock(return_value={"vision": False, "model": "m"})
@@ -113,8 +115,6 @@ async def test_a_chat_refining_its_first_draft_gets_no_random_setting(monkeypatc
     assert "a pier" in first and "ponytail" in first
     refined = await said(open_suggestion=True)
     assert "a pier" not in refined and "ponytail" not in refined
-    # A chat's rules say how to refine already.
-    assert writer.REFINE_WRITTEN not in refined
 
 
 @pytest.mark.asyncio

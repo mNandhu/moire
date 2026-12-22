@@ -10,14 +10,14 @@ import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { formatTag } from "@/features/tags/lib/tags";
 import { useThumbUrl } from "@/features/images/lib/queries";
-import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
 import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
+import { editProposals, editRequest, openSuggestion } from "@/features/generate/lib/openSuggestion";
 import type { BoardLayer } from "@/features/generate/lib/promptBoard";
 import { applyProposal, fitting } from "@/features/generate/components/conversationLocks";
-import { selectedChanges, toProposals } from "@/features/generate/components/conversationState";
-import { editContext, type Change } from "../lib/promptChanges";
+import { selectedChanges } from "@/features/generate/components/conversationState";
+import type { Change } from "../lib/promptChanges";
 import { editable, landed, modeOf, refinement, takeWritten, writtenOptions, type AskKind, type Open } from "../lib/describe";
 import { modelState, sendBlock } from "../lib/llmState";
 import { useEditPrompt, useLlmStatus, useWritePrompt } from "../lib/llmApi";
@@ -147,17 +147,16 @@ export function DescribeBox({
     const round = open && refinement(kind, open, form);
     const common = {
       text: asked, variants: n, reference_id: ref, checkpoint: form.checkpoint, workflow: form.workflow,
-      ...(round ? { open_suggestion: true, conversation: round.conversation } : {}),
+      ...(round ? { conversation: round.conversation } : {}),
     };
     const next = { base: form, asked, turns: round?.turns ?? [] };
     if (kind === "edit") {
+      const waiting = open && openSuggestion(open, form);
       store.ask(kind, async (wait) => {
         const got = await editPrompt.mutateAsync({
-          ...common, ...wait, ...editContext(form.prompt, layers), characters: form.characters,
-          negative_tags: promptTerms([form.negativePreset?.text, form.negative].filter(Boolean).join(", "))
-            .filter((term) => term.kind === "tag").map((term) => term.name),
+          ...common, ...wait, ...editRequest(form, layers, waiting),
         });
-        return (now) => landed(now, kind, { ...next, options: toProposals(got.variants, form.characters) });
+        return (now) => landed(now, kind, { ...next, options: editProposals(got.variants, form, waiting) });
       });
       return;
     }
@@ -166,6 +165,7 @@ export function DescribeBox({
     store.ask(kind, async (wait) => {
       const got = await writePrompt.mutateAsync({
         ...common, ...wait, current: round ? round.words || undefined : from,
+        ...(round ? { open_suggestion: true } : {}),
         characters: [...new Set([...form.characters, ...(round?.characters ?? [])])].slice(0, MAX_CHARACTERS),
       });
       return (now) => landed(now, kind, { ...next, ...writtenOptions(got.variants, round?.characters) });

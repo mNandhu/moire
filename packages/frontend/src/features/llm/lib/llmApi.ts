@@ -340,8 +340,8 @@ type Target = {
 
 export type WriteRequest = Target & {
   text: string; reference_id?: string; picture?: string; current?: string; variants?: number; characters?: string[];
-  /** The last prompt written is not taken yet and this refines it: it is
-   * `current`, or in a chat what the conversation says of it. */
+  /** The last prompt written is not taken yet and this refines it: what is
+   * left on of it is `current`. */
   open_suggestion?: boolean;
 };
 
@@ -374,6 +374,8 @@ export function termsText(terms: readonly Term[]): string {
     .join(", ");
 }
 
+type OpenChange = Change & { field: "Prompt" | "Negative" | "Characters" };
+
 export type EditRequest = Target & {
   text: string;
   reference_id?: string;
@@ -385,12 +387,14 @@ export type EditRequest = Target & {
   layers: string;
   characters: string[];
   variants: number;
-  /** The conversation's last suggestion is still open and this refines it. */
-  open_suggestion?: boolean;
+  /** The last suggestion, not applied yet, this is sent over: what is on
+   * (taken into the prompt, negative and cast sent here) and off. The answer
+   * is the whole suggestion, for the draft without it. */
+  open_suggestion?: { on: OpenChange[]; off: OpenChange[] };
 };
 
 /** One proposed edit: prompt and negative changes, the cast after it. */
-interface EditVariant {
+export interface EditVariant {
   diagnostics?: string[];
   changes: Change[];
   negative?: Change[];

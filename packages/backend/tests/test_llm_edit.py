@@ -317,6 +317,7 @@ async def test_a_refinement_of_an_open_suggestion_skips_the_facet_shortcut(
     from unittest.mock import AsyncMock
 
     from moire.services.llm import creative
+    from moire.services.llm.open_suggestion import OpenSuggestion
 
     chat = AsyncMock(return_value={"changes": [], "reply": "Sitting, then."})
     writer = _setup(monkeypatch, chat)
@@ -325,7 +326,14 @@ async def test_a_refinement_of_an_open_suggestion_skips_the_facet_shortcut(
     monkeypatch.setattr(creative, "place", lambda t, *_: {"section": "other"})
     monkeypatch.setattr(writer, "sparks", lambda _g: ["library"])
     await writer.edit(
-        "another pose", "hat", ["hat"], "", 1, [], chat=True, open_suggestion=True
+        "another pose",
+        "hat",
+        ["hat"],
+        "",
+        1,
+        [],
+        chat=True,
+        open_suggestion=OpenSuggestion(on=[{"field": "Prompt", "after": "hat"}]),
     )
     shortcut.assert_not_awaited()
     assert chat.await_args.kwargs["name"] == "edit_prompt"
@@ -333,33 +341,6 @@ async def test_a_refinement_of_an_open_suggestion_skips_the_facet_shortcut(
     assert "library" not in chat.await_args.args[1][1]["content"]
     await writer.edit("another pose", "hat", ["hat"], "", 1, [], chat=True)
     shortcut.assert_awaited_once()
-
-
-async def test_a_refinement_outside_a_chat_asks_for_the_whole_suggestion_back(
-    monkeypatch,
-):
-    from unittest.mock import AsyncMock
-
-    chat = AsyncMock(return_value={"changes": [{"before": "", "after": "smile"}]})
-    writer = _setup(monkeypatch, chat)
-    history = "User: friendlier\nAssistant's suggestion, still open: Prompt +smile"
-
-    async def said(**extra) -> tuple[str, str]:
-        chat.reset_mock()
-        await writer.edit("less red", "hat", ["hat"], "", 1, [], **extra)
-        system, user = chat.await_args_list[0].args[1][:2]
-        return system["content"], user["content"]
-
-    _, plain = await said()
-    assert "still open" not in plain
-    system, refined = await said(conversation=history, open_suggestion=True)
-    assert history in refined
-    # Read before the request: what to do with it.
-    assert refined.index(writer.REFINE) < refined.index("Request: less red")
-    assert writer.CHAT not in system
-    # In a chat the rules say it already.
-    _, chatted = await said(conversation=history, open_suggestion=True, chat=True)
-    assert writer.REFINE not in chatted
 
 
 async def test_setting_ideas_only_when_the_request_asks_for_scene_content(

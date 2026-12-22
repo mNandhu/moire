@@ -283,9 +283,20 @@ The prompt assistant at the top of Generate's Prompt card (Manual): one composer
 
 - **Enter** sends; **Shift+Enter** asks for three drafts, shown as options.
 - **The suggestion** opens over the message line, a chip per tag or change as in Conversation's proposals; each can be left out, and **Apply** (an edit), **Use prompt** (**Replace prompt** when one is there) or **Add** (what isn't there yet, after it) takes the rest, on the draft as it is then. Written tags are coloured by status. Only a change the draft no longer fits is held back: a prefix, preset, style or setting changed meanwhile never stops one, and a tag the user added a second time meanwhile is theirs. The free character slots go to the characters left on, in order (`conversationLocks.misfits`): the chips, Apply and what a turn records all read that one answer.
-- **A message sent while one is open refines it.** It is not a chat (no memory, brief or replies): the request carries `open_suggestion` and, as `conversation`, the rounds so far with what was turned off. A written prompt is sent back as `current`, only what is still on. An answer with nothing to change leaves the open one.
+- **A message sent while one is open refines it.** It is not a chat (no memory, brief or replies). An open edit goes as data (see [A message over an open suggestion](#a-message-over-an-open-suggestion)). A written prompt is sent back as `current`, only what is still on, with `open_suggestion` and, as `conversation`, the rounds so far with what was turned off. An answer with nothing to change leaves the open one.
 - **It folds to a line** (remembered on the device) that shows an answer on its way and a suggestion waiting. What is typed and what waits stay with their draft for the browser session.
 - Nothing is queued: the user presses Queue as before. The connected ComfyUI may be public, so a person reads every prompt before it leaves.
+
+### A message over an open suggestion
+
+Conversation, and Manual's Edit prompt, send it to Edit the same way (`features/generate/lib/openSuggestion.ts`, `services/llm/open_suggestion.py`):
+
+- **The prompt as the suggestion would make it** is what the model edits (`current`, the tags, the negative prompt, the characters), fitted to the draft as it is now, so an edit made by hand meanwhile stays.
+- **The open changes go beside it as data** (`open_suggestion`): `on`, what is still ticked, and `off`, what was turned down and stays out unless the message names it.
+- **The model returns only what the message asks for.** The server puts that together with the open changes into one suggestion for the user's own draft, so nothing depends on the model repeating the rest. No edit at all proposes nothing: a question leaves the suggestion open.
+- **Something new instead** is the answer's own `start_over`: the suggestion is dropped and the edits are read against the user's own prompt. It is ignored when the edits still change a tag of the suggestion.
+- **The clash check** may drop a tag here only for one of its own kind that this edit added: it also calls unrelated tags contradictory.
+- In Conversation a suggestion goes along only when its turn is in the history the model gets, so never that of a private turn, one with an image, or one that used memories.
 
 ### Conversation (decided 2026-12-20)
 
