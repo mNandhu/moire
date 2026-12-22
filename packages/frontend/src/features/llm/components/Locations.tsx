@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Scan } from "lucide-react";
 import { formatTag } from "@/features/tags/lib/tags";
@@ -77,9 +77,6 @@ function Locator({ id, points, viewer, layout }: { id: string; points: Point[]; 
   );
 }
 
-/** The picture stays clean until it, or its findings, are pointed at. */
-const IDLE = "h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white bg-current opacity-0 shadow-md [[data-insight-scope]:hover_&]:opacity-100";
-
 type Layers = { points: Point[]; active?: number };
 
 function Marks({ image, points, active, onHover }: Layers & {
@@ -124,14 +121,55 @@ function Marks({ image, points, active, onHover }: Layers & {
   </div>;
 }
 
+// One luminance mask cuts every opening out of the same veil. The soft
+// falloff extends beyond the model's estimate, especially on small details.
 function Highlights({ points, active }: Layers) {
-  return points.map((p,i) => p.boxes.map(([l,t,r,b], j) => (
-    <span key={i + "-" + j} aria-hidden data-region={active === i ? "active" : "idle"}
-      className={cn("pointer-events-none absolute motion-safe:transition-opacity", p.color,
-        active === i && p.boxes.length === 1 && "shadow-[0_0_0_100vmax_#06091855]",
-        active === i ? "rounded-lg border-2 border-current bg-white/10"
-          : active == null ? IDLE : "opacity-0")}
-      style={active === i ? { left:l*100+"%", top:t*100+"%", width:(r-l)*100+"%", height:(b-t)*100+"%" }
-        : { left:(l+r)*50+"%", top:(t+b)*50+"%" }} />
-  )));
+  const id = useId();
+  const selected = active == null ? undefined : points[active];
+  const [last, setLast] = useState(selected);
+  // Keep the light in place while fading out. Reuse slots across findings
+  // so the browser can interpolate their positions and sizes.
+  if (selected && last !== selected) setLast(selected);
+  const light = selected ?? last;
+  const spots = (fill: string) => light?.boxes.map(([l, t, r, b], i) => {
+    const width = Math.max(0.09, (r - l) * 1.62);
+    const height = Math.max(0.09, (b - t) * 1.62);
+    return (
+      <rect key={i} fill={`url(#${id}-${fill})`}
+        className="motion-safe:transition-[x,y,width,height] motion-safe:duration-200 motion-safe:ease-out"
+        x={`${(l + r - width) * 50}%`} y={`${(t + b - height) * 50}%`}
+        width={`${width * 100}%`} height={`${height * 100}%`} />
+    );
+  });
+  return (
+    <>
+      <svg aria-hidden className={cn("pointer-events-none absolute inset-0 h-full w-full motion-safe:transition-opacity motion-safe:duration-200",
+        selected ? "opacity-100" : "opacity-0", light?.color)}>
+        <defs>
+          <radialGradient id={`${id}-focus`}>
+            <stop offset=".62" />
+            <stop offset=".78" stopOpacity=".68" />
+            <stop offset="1" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id={`${id}-glow`}>
+            <stop stopColor="currentColor" offset=".58" stopOpacity="0" />
+            <stop stopColor="currentColor" offset=".73" stopOpacity=".14" />
+            <stop stopColor="currentColor" offset="1" stopOpacity="0" />
+          </radialGradient>
+          <mask id={`${id}-veil`}>
+            <rect width="100%" height="100%" fill="white" />
+            {spots("focus")}
+          </mask>
+        </defs>
+        <rect width="100%" height="100%" fill="#06091a" opacity=".48" mask={`url(#${id}-veil)`} />
+        {spots("glow")}
+      </svg>
+      {points.map((p, i) => p.boxes.map(([l, t, r, b], j) => (
+        <span key={i + "-" + j} aria-hidden data-region={active === i ? "active" : "idle"}
+          className={cn("pointer-events-none absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/80 bg-current opacity-0 shadow-[0_1px_4px_#0009] motion-safe:transition-opacity", p.color,
+            active == null && "[[data-insight-scope]:hover_&]:opacity-80")}
+          style={{ left: (l + r) * 50 + "%", top: (t + b) * 50 + "%" }} />
+      )))}
+    </>
+  );
 }
