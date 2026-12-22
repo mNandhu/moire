@@ -122,9 +122,13 @@ export const runOf = (turns: RunTurn[], image: string, live?: LiveRun) => turns[
 type AppliedTurn = {
   batch?: { id: number; created: number; outputs?: string[]; source?: string; private?: boolean; trial?: { private?: boolean } };
   recipe?: boolean; dismissed?: boolean; private?: boolean; took?: string; images?: string[];
+  edits?: string[]; kept?: "note" | "recipe";
   changes?: { field: string; before: string; after: string }[];
 };
 const applies = (t: AppliedTurn) => !!t.recipe && !t.dismissed && !!t.changes;
+/** Whether from this turn on the recipe holds what a private turn wrote,
+ * or the user did under Private turn. */
+const taints = (t: AppliedTurn) => (applies(t) && !!t.private) || t.kept === "recipe";
 
 /** Whether a draft or an output carries what a private turn wrote: applied
  * since its baseline, or brought in with an output that does (the baseline
@@ -133,7 +137,7 @@ const applies = (t: AppliedTurn) => !!t.recipe && !t.dismissed && !!t.changes;
  * it was. */
 function privacy(turns: AppliedTurn[], live?: LiveRun) {
   const known = new Map<number, boolean>();
-  const anyBefore = (end: number) => turns.slice(0, end).some(t => (applies(t) && t.private) || t.batch?.private || t.batch?.trial?.private);
+  const anyBefore = (end: number) => turns.slice(0, end).some(t => taints(t) || t.batch?.private || t.batch?.trial?.private);
   function batchAt(at: number): boolean {
     const had = known.get(at);
     if (had !== undefined) return had;
@@ -148,7 +152,7 @@ function privacy(turns: AppliedTurn[], live?: LiveRun) {
     if (at >= 0 && at < end && batchAt(at)) return true;
     return turns.slice(0, end).some((t, i) => {
       if (i <= at) return false;
-      if (applies(t) && t.private) return true;
+      if (taints(t)) return true;
       if (t.took) {
         const from = madeAt(turns, t.took, live);
         if (from >= 0 && from < i ? batchAt(from) : anyBefore(i)) return true;
@@ -165,6 +169,34 @@ function privacy(turns: AppliedTurn[], live?: LiveRun) {
     output: (image: string) => {
       const at = madeAt(turns, image, live);
       return at >= 0 ? batchAt(at) : anyBefore(turns.length);
+    },
+  };
+}
+
+/** What of a conversation may leave this device (`threadShare`), by the
+ * same marks as `privacy` and stricter: a private change applied, a private
+ * batch or a recipe edited under Private turn is a cause, and nothing this
+ * device adds from the first one on can be told clean of it (the recipe,
+ * the history and the brief all go on from it). `foreign`: written on
+ * another device, so never this one's private turns. Pure. */
+export function sharing<T extends AppliedTurn>(turns: T[], foreign: (t: T) => boolean) {
+  const cause = turns.findIndex((t, i) => !foreign(t) && (
+    taints(t) || t.batch?.private || t.batch?.trial?.private
+    // Saved before edits said so: made just before a private turn, they may be of it.
+    || (!!t.edits && !t.kept && !!turns[i + 1]?.private && !foreign(turns[i + 1]))));
+  const local = (t: T, i: number) => !foreign(t) && (!!t.private || !!t.kept || (cause >= 0 && i >= cause));
+  const kept = new Set(turns.filter(local));
+  return {
+    /** Whether the recipe and all that goes on from it stay here. */
+    tainted: cause >= 0,
+    /** Whether anything at all does. */
+    any: kept.size > 0,
+    turn: (t: T) => kept.has(t),
+    /** Whether an output stays unnamed: made by a turn that stays here, or
+     * by none known while something could have been. */
+    image: (id: string) => {
+      const at = madeAt(turns, id);
+      return at >= 0 ? kept.has(turns[at]) : cause >= 0;
     },
   };
 }

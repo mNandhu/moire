@@ -35,6 +35,16 @@ async function writeFirst(page: Page) {
   await expect(prompt).toHaveValue(/garden.*smile/);
 }
 
+/** The same on a phone, where the recipe is on its own side. */
+async function writeFirstOnPhone(page: Page) {
+  const { message, send, apply } = conversation(page);
+  await message.fill("A smiling person in a garden");
+  await send.click();
+  await expect(apply).toBeEnabled({ timeout: 30_000 });
+  await apply.click();
+  await expect(page.getByText("Recipe updated")).toBeVisible();
+}
+
 async function drafts(page: Page, n: 1 | 3) {
   await page.getByRole("button", { name: "Drafts" }).click();
   await page.getByRole("option", { name: n === 1 ? "1 draft" : "3 drafts" }).click();
@@ -231,11 +241,14 @@ test("Phone Conversation scrolls settings away and keeps the draft across views"
 test("Phone recipe fits a narrow viewport with a long conversation name", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/generate?mode=conversation");
-  await page.getByRole("button", { name: "Conversation menu" }).click();
-  await page.getByText("Rename conversation", { exact: true }).click();
+  await page.getByRole("button", { name: /^Conversations: / }).click();
+  await page.getByRole("button", { name: "Options for New conversation" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
   const name = page.getByLabel("Conversation name");
   await name.fill("A long conversation about a garden in the mountains");
   await name.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Conversations" })).toHaveCount(0);
   const toggle = page.getByRole("button", { name: "Recipe", exact: true });
   await toggle.click();
   const { recipe } = conversation(page);
@@ -243,6 +256,74 @@ test("Phone recipe fits a narrow viewport with a long conversation name", async 
   await expect(toggle).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   expect(await recipe.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
+test("Phone conversation list: opens from the header, full or compact, to start, switch, rename and delete", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.goto("/generate?mode=conversation");
+  await writeFirstOnPhone(page);
+  const opener = page.getByRole("button", { name: /^Conversations: / });
+  const list = page.getByRole("dialog", { name: "Conversations" });
+  const row = (name: string) => list.getByRole("button", { name, exact: true });
+  await opener.click();
+  await expect(row("Garden scene")).toHaveAttribute("aria-current", "true");
+  // A finger's size, and nothing wider than the screen.
+  expect((await row("Garden scene").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await list.getByRole("button", { name: "New conversation" }).first().click();
+  await expect(list).toHaveCount(0);
+  await expect(page.getByText("Describe the image you want to make.")).toBeVisible();
+
+  // Tapping a name opens that conversation, and nothing else.
+  await opener.click();
+  await row("Garden scene").click();
+  await expect(list).toHaveCount(0);
+  await expect(page.getByText("A smiling person in a garden")).toBeVisible();
+
+  // The compact header, reading older messages, has it too.
+  const history = page.getByRole("region", { name: "Conversation history" });
+  await page.getByLabel("Message", { exact: true }).evaluate(el => el.blur());
+  await history.evaluate(el => { (el.firstElementChild as HTMLElement).style.minHeight = "1800px"; });
+  await expect.poll(() => history.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await history.evaluate(el => { el.scrollTop = 0; });
+  await expect(page.getByLabel("Show generation controls")).toBeVisible();
+  await opener.click();
+  await list.getByRole("button", { name: "Options for Garden scene" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await list.getByLabel("Conversation name").fill("Garden walk");
+  await list.getByLabel("Conversation name").press("Enter");
+  await expect(row("Garden walk")).toBeVisible();
+  await list.getByRole("button", { name: "Options for Garden walk" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog", { name: /Delete/ }).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(row("Garden walk")).toHaveCount(0);
+  await list.getByRole("button", { name: "Close conversations" }).click();
+  await expect(page.getByText("A smiling person in a garden")).toHaveCount(0);
+});
+
+test("Conversation list beside the chat folds away and comes back, remembered", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/generate?mode=conversation");
+  await writeFirst(page);
+  const list = page.getByRole("complementary", { name: "Conversation list" });
+  const chat = page.getByRole("region", { name: "Conversation history" });
+  const before = (await chat.boundingBox())!.width;
+  await list.getByRole("button", { name: "Hide conversations" }).click();
+  await expect(list).toHaveCount(0);
+  expect((await chat.boundingBox())!.width).toBeGreaterThan(before);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Show conversations" })).toBeVisible();
+  await expect(list).toHaveCount(0);
+  // Starting one and switching stay in reach.
+  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  await expect(page.getByText("Describe the image you want to make.")).toBeVisible();
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
+  await page.getByRole("option", { name: "Garden scene" }).click();
+  await expect(page.getByText("A smiling person in a garden")).toBeVisible();
+  await page.getByRole("button", { name: "Show conversations" }).click();
+  await expect(list.getByRole("button", { name: "Garden scene", exact: true })).toBeVisible();
 });
 
 test("Phone swipes between Chat and Recipe", async ({ page }) => {

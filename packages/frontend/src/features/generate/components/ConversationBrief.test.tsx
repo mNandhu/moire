@@ -6,7 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Conversation } from "./Conversation";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import type { Batch } from "../lib/generate";
-import { readThreads, storageKey, type Thread } from "./conversationState";
+import { OLD_KEY as storageKey, readThreads } from "../lib/threadStore";
+import type { Thread } from "./conversationState";
 
 // Every model answer here comes from a fake: no provider is called.
 const batch = {
@@ -20,7 +21,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   enqueue.mockClear();
-  localStorage.removeItem(storageKey);
+  localStorage.clear();
 });
 
 type Body = { text?: string; brief?: Record<string, unknown>; conversation?: string; reference_id?: string };

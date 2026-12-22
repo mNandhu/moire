@@ -51,6 +51,8 @@ def test_expected_tables_exist():
         "llm_memory_revisions",
         "llm_trials",
         "llm_outcomes",
+        "conversations",
+        "conversation_parts",
     }
 
 

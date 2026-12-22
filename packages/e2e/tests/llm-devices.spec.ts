@@ -1,0 +1,173 @@
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { API, FAKE_LLM, connectFakeLlm, resetLlm } from "./helpers";
+
+// Generate's conversations on two devices at once: each browser context has
+// its own storage, and the server is what they share. Against the fake LLM.
+
+test.beforeEach(async ({ request }) => { await connectFakeLlm(request); });
+test.afterEach(async ({ request }) => {
+  await request.post(`${FAKE_LLM}/fake/reset`);
+  await resetLlm(request);
+});
+
+const CONVERSATION = "/generate?mode=conversation";
+
+/** Another device, with all it ever sent, and was answered about
+ * conversations (tags and batches name the same things for everyone). */
+async function device(browser: Browser, setUp?: (page: Page) => Promise<void>) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const wire: { url: string; text: string }[] = [];
+  page.on("request", r => { if (r.url().includes(API)) wire.push({ url: r.url(), text: r.url() + (r.postData() ?? "") }); });
+  page.on("response", r => {
+    if (r.url().includes(`${API}/llm/`) && /json/.test(r.headers()["content-type"] ?? "")) {
+      void r.text().then(text => wire.push({ url: r.url(), text })).catch(() => { /* Gone with its page. */ });
+    }
+  });
+  await setUp?.(page);
+  await page.goto(CONVERSATION);
+  return { context, page, wire };
+}
+const list = (page: Page) => page.getByRole("complementary", { name: "Conversation list" });
+const row = (page: Page, name: string) => list(page).getByRole("button", { name, exact: true });
+const prompt = (page: Page) => page.getByLabel("Prompt", { exact: true });
+const history = (page: Page) => page.getByRole("region", { name: "Conversation history" });
+
+async function say(page: Page, message: string) {
+  await page.getByLabel("Message", { exact: true }).fill(message);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+}
+async function apply(page: Page) {
+  const button = page.getByRole("button", { name: "Apply changes" });
+  await expect(button).toBeEnabled({ timeout: 30_000 });
+  await button.click();
+}
+async function togglePrivate(page: Page, on: boolean) {
+  await page.getByRole("button", { name: /^Memory options/ }).click();
+  await page.getByRole("menuitem", { name: on ? "Use private turn" : "Turn off private turn" }).click();
+}
+
+test("Two devices share a conversation: turns come in by themselves, both add, the recipe is offered, a delete reaches both", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const a = await device(browser), b = await device(browser);
+  await say(a.page, "A smiling person in a garden");
+  await apply(a.page);
+  await expect(prompt(a.page)).toHaveValue(/garden.*smile/);
+
+  // Listed on the other, and read when opened.
+  await row(b.page, "Garden scene").click();
+  await expect(history(b.page).getByText("A smiling person in a garden")).toBeVisible();
+  await expect(history(b.page).getByText("Recipe updated")).toBeVisible();
+  await expect(prompt(b.page)).toHaveValue(/garden.*smile/);
+
+  // A turn on one shows on the other, what is typed there left alone.
+  await b.page.getByLabel("Message", { exact: true }).fill("Half a thought");
+  await say(a.page, "How can we improve this?");
+  await expect(history(b.page).getByText("How can we improve this?")).toBeVisible({ timeout: 30_000 });
+  await expect(history(b.page).getByText("Softer light would help the face read better.")).toBeVisible();
+  await expect(b.page.getByLabel("Message", { exact: true })).toHaveValue("Half a thought");
+
+  // Both at once: neither turn is lost, on either.
+  await Promise.all([say(a.page, "Please keep the grain"), say(b.page, "What do we keep?")]);
+  for (const { page } of [a, b]) {
+    for (const text of ["Please keep the grain", "What do we keep?"]) {
+      await expect(history(page).getByText(text, { exact: true })).toHaveCount(1, { timeout: 30_000 });
+    }
+  }
+
+  // The recipe changed on one is offered on the other, in use too.
+  await prompt(b.page).fill("garden, smile, lantern");
+  await expect(a.page.getByText("Recipe changed on another device")).toBeVisible({ timeout: 30_000 });
+  await expect(prompt(a.page)).not.toHaveValue(/lantern/);
+  await a.page.getByRole("button", { name: "Use it" }).click();
+  await expect(prompt(a.page)).toHaveValue("garden, smile, lantern");
+  await expect(a.page.getByText("Recipe changed on another device")).toHaveCount(0);
+
+  // Deleted on one, it goes from the other, the open one too.
+  await list(a.page).getByRole("button", { name: "Options for Garden scene" }).click();
+  await a.page.getByRole("menuitem", { name: "Delete" }).click();
+  await a.page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(row(b.page, "Garden scene")).toHaveCount(0, { timeout: 30_000 });
+  await expect(history(b.page).getByText("A smiling person in a garden")).toHaveCount(0);
+  await b.page.reload();
+  await a.page.reload();
+  for (const { page } of [a, b]) {
+    await expect(list(page).getByRole("button", { name: "New conversation", exact: true }).first()).toBeVisible();
+    await expect(row(page, "Garden scene")).toHaveCount(0);
+  }
+  await a.context.close();
+  await b.context.close();
+});
+
+test("A private turn stays on its device: the other shows its place, and nothing of it is on the wire", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const a = await device(browser), b = await device(browser);
+  // The first turn, private and applied: its words, its answer and the name taken from it.
+  await togglePrivate(a.page, true);
+  await say(a.page, "Hushhush, a smiling person in a garden");
+  await apply(a.page);
+  await expect(prompt(a.page)).toHaveValue(/garden.*smile/);
+  // What goes on from it is as private, though the toggle is off by now.
+  await say(a.page, "How can we improve this?");
+  await expect(history(a.page).getByText("Softer light would help the face read better.")).toBeVisible({ timeout: 30_000 });
+
+  await row(b.page, "Private conversation").click();
+  await expect(history(b.page).getByText("2 private turns")).toBeVisible({ timeout: 30_000 });
+  // The other device can add its own, which the first one gets.
+  await expect(prompt(b.page)).toHaveValue("");
+  await prompt(b.page).fill("harbour");
+  await say(b.page, "What do we keep?");
+  await expect(history(b.page).getByText("Nothing is kept yet.")).toBeVisible({ timeout: 30_000 });
+  await expect(history(a.page).getByText("What do we keep?")).toBeVisible({ timeout: 30_000 });
+  await expect(history(b.page).getByText("2 private turns")).toBeVisible();
+
+  const secret = /hushhush|garden|smil|softer light|improve this/i;
+  const telling = (wire: typeof a.wire, what: RegExp) => wire.filter(x => what.test(x.text)).map(x => x.url);
+  // From the writer, only the model's own requests carry it, and the
+  // recipe's tags are looked up for its board (read, never kept).
+  const sent = a.wire.filter(x => !/\/llm\/(write|edit)/.test(x.url));
+  expect(sent.some(x => x.url.includes("/llm/conversations/"))).toBe(true);
+  expect(telling(sent.filter(x => !x.url.includes("/api/v1/tags/")), secret)).toEqual([]);
+  expect(telling(sent, /hushhush|softer light|improve this/i)).toEqual([]);
+  expect(telling(b.wire, secret)).toEqual([]);
+  expect(await b.page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toMatch(secret);
+  const rows = await (await request.get(`${API}/llm/conversations`)).json() as { key: string }[];
+  for (const { key } of rows) expect(await (await request.get(`${API}/llm/conversations/${key}`)).text()).not.toMatch(secret);
+
+  // Whole, still, where it was written.
+  await a.page.reload();
+  await expect(history(a.page).getByText("Hushhush, a smiling person in a garden")).toBeVisible();
+  await expect(prompt(a.page)).toHaveValue(/garden.*smile/);
+  await a.context.close();
+  await b.context.close();
+});
+
+test("Conversations from before move to the server once, private turns staying behind", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const old = [
+    { id: 1, name: "Lighthouse", draft: { prompt: "lighthouse, dusk" }, text: "", locks: [], last: 3,
+      turns: [{ id: 1, message: "A lighthouse at dusk", reply: "Here it is." }, { id: 2, message: "Hushhush", reply: "Between us.", private: true }] },
+    { id: 2, name: "Harbour", draft: { prompt: "harbour" }, text: "", locks: [], last: 2, turns: [{ id: 1, message: "A harbour", reply: "Done." }] },
+  ];
+  const a = await device(browser, async page => {
+    await page.goto("/");
+    await page.evaluate(x => localStorage.setItem("moire.generate.conversations.v1", x), JSON.stringify(old));
+  });
+  await expect(history(a.page).getByText("A lighthouse at dusk")).toBeVisible();
+  // The old entry goes once all of it is safe.
+  await expect.poll(() => a.page.evaluate(() => localStorage.getItem("moire.generate.conversations.v1"))).toBeNull();
+  const b = await device(browser);
+  await row(b.page, "Harbour").click();
+  await expect(history(b.page).getByText("A harbour", { exact: true })).toBeVisible();
+  // Its name may be from the private turn: not said there.
+  await row(b.page, "Private conversation").click();
+  await expect(history(b.page).getByText("A lighthouse at dusk")).toBeVisible();
+  await expect(history(b.page).getByText("Private turn", { exact: true })).toBeVisible();
+  for (const x of [...a.wire, ...b.wire]) expect(x.text, x.url).not.toMatch(/hushhush|between us/i);
+  await a.page.reload();
+  await expect(history(a.page).getByText("Hushhush")).toBeVisible();
+  await expect(row(a.page, "Harbour")).toBeVisible();
+  expect(((await (await request.get(`${API}/llm/conversations`)).json()) as unknown[]).length).toBe(2);
+  await a.context.close();
+  await b.context.close();
+});

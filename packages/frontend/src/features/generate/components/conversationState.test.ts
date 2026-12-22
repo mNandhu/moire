@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import {
-  byRecency, conversationContext, finishTurn, MAX_THREADS, newNumbers, newThread, nextThreadId, recipeEdits, reviewableTurn, saveThreads, storageKey, storedThreads,
+  byRecency, conversationContext, finishTurn, newNumbers, newThread, nextThreadId, recipeEdits, reviewableTurn,
   threadName, toProposals, type Turn,
 } from "./conversationState";
 
@@ -95,48 +95,6 @@ it("names a thread from the written title, else the message's first words up to 
 it("lists threads by their latest turn, those never timed last in the order used", () => {
   const t = (id: number, last?: number) => ({ ...newThread(id, DEFAULT_FORM), last });
   expect(byRecency([t(1, 10), t(2), t(3, 30), t(4)]).map(x => x.id)).toEqual([3, 1, 2, 4]);
-});
-
-describe("saving threads", () => {
-  const thread = (id: number) => ({
-    ...newThread(id, DEFAULT_FORM),
-    turns: [{ message: "", reply: "r", calls: [{ did: "Searched", got: "a long answer" }] }],
-  });
-  const memory = (limit = Infinity) => {
-    const items = new Map<string, string>();
-    return {
-      items,
-      setItem: (key: string, value: string) => {
-        if (value.length > limit) throw new DOMException("full", "QuotaExceededError");
-        items.set(key, value);
-      },
-    };
-  };
-
-  it("keeps at most the 50 most recent, without what lookups returned", () => {
-    const store = memory();
-    expect(saveThreads(store, Array.from({ length: 60 }, (_, i) => thread(i + 1)))).toEqual({
-      dropped: Array.from({ length: 60 - MAX_THREADS }, (_, i) => MAX_THREADS + i + 1),
-    });
-    const saved = JSON.parse(store.items.get(storageKey)!);
-    expect(saved).toHaveLength(50);
-    expect(saved[0].id).toBe(1);
-    expect(saved[0].turns[0].calls).toEqual([{ did: "Searched", got: "" }]);
-  });
-
-  it("drops the oldest threads until the rest fit, and says when even one doesn't", () => {
-    const one = JSON.stringify(storedThreads([thread(1)])).length;
-    const store = memory(one * 2 + 10);
-    expect(saveThreads(store, [thread(1), thread(2), thread(3), thread(4)])).toEqual({ dropped: [3, 4] });
-    expect(JSON.parse(store.items.get(storageKey)!).map((t: { id: number }) => t.id)).toEqual([1, 2]);
-    // Nothing written: nothing is said dropped, so nothing leaves memory.
-    expect(saveThreads(memory(10), [thread(1), thread(2)])).toEqual({ dropped: [], problem: "full" });
-  });
-
-  it("says storage is unavailable on any other failure", () => {
-    const store = { setItem: () => { throw new Error("denied"); } };
-    expect(saveThreads(store, [thread(1), thread(2)])).toEqual({ dropped: [], problem: "unavailable" });
-  });
 });
 
 it("never gives a new thread the id of one deleted", () => {

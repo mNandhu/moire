@@ -98,9 +98,18 @@ export async function resetLlm(request: APIRequestContext) {
 /** The fake LLM server (`servers/fake_llm_server.py`). */
 export const FAKE_LLM = `http://127.0.0.1:${LLM_PORT}`;
 
-/** The fake LLM put back to its defaults and saved as the one connection. */
+/** No conversation on the server: every browser of the run lists the same
+ * ones, so a spec would meet those of the specs before it. */
+export async function resetConversations(request: APIRequestContext) {
+  const rows = (await (await request.get(`${API}/llm/conversations`)).json()) as { key: string }[];
+  for (const r of rows) await request.delete(`${API}/llm/conversations/${r.key}`);
+}
+
+/** The fake LLM put back to its defaults and saved as the one connection,
+ * with no conversations yet. */
 export async function connectFakeLlm(request: APIRequestContext) {
   await request.post(`${FAKE_LLM}/fake/reset`);
+  await resetConversations(request);
   await resetLlm(request);
   const saved = await request.put(`${API}/llm/connection`, {
     data: { provider: "openai_compatible", base_url: `${FAKE_LLM}/v1`, model: "fake-vision", api_key: "" },

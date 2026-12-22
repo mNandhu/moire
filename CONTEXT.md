@@ -294,6 +294,18 @@ belongs in this file.
   Records what was *asked*, which an image's own metadata can't (the picked
   character, outfit, recipe). Named "Character, Outfit" (or "Generator, first
   Extra tags" without a character) until the user names it.
+- **Conversation**: a thread of Generate's Conversation view under a random
+  key: turns, branches with their briefs, comparisons and the recipe worked on
+  (its **desk**). Kept on the server as **parts**, each with an id every device
+  agrees on, so two devices adding at once merge by id; deleting one leaves its
+  key taken, so an old copy can't bring it back. The browser keeps a copy to
+  work from. (`services/llm/conversations.py`, `api/llm_conversations.py`,
+  `features/generate/lib/threadSession.ts`; the design is in
+  `docs/dev/llm-integration-plan.md`, "Conversations on every device")
+- **Private turn**: a turn whose content stays in the browser that wrote it,
+  with everything made from it once it is applied. The server and other devices
+  get only its **place** (that there is one, and where).
+  (`features/generate/lib/threadShare.ts` decides, the server refuses the rest)
 - **Trial**: a Generation batch queued in Conversation on a branch that
   builds from a baseline image. Its snapshot copies, as values, the recipe the
   baseline actually ran with (its batch, else its file's metadata) and the

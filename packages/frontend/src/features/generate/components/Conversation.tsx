@@ -1,7 +1,7 @@
 import { SavedMemory, UsedMemories } from "./ConversationMemory";
 import { useChatMemorySave, previewTurnMemory } from "@/features/llm/lib/memoryApi";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
-import { ArrowDown, ChevronUp, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, ChevronUp, Lock, PanelLeftOpen, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
@@ -34,8 +34,8 @@ import { PhoneConversationHeader } from "./PhoneConversationHeader";
 import { ConversationThreadPicker, ConversationThreads } from "./ConversationThreads";
 import { ConversationComposer } from "./ConversationComposer";
 import { applyProposal, fitting } from "./conversationLocks";
-import { finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, type Thread, type Turn } from "./conversationState";
-import { takeBack } from "./conversationTurns";
+import { byRecency, finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, threadLabel, type Thread, type Turn } from "./conversationState";
+import { pendingTurn, takeBack } from "./conversationTurns";
 import { ConversationBrief } from "./ConversationBrief";
 import { appliedChanges, randomKey, restoreBaseline } from "../lib/trials";
 import { fetchBaseline, recordTrial } from "../lib/trialsApi";
@@ -45,6 +45,7 @@ import { CompareCardView } from "./ConversationCompare";
 import type { CompareOption } from "./ComparePick";
 import { activeBranch, branchesOf, buildFrom, clearVerdict, editBrief, setVerdict, switchBranch, undoBrief, verdictOn, type Brief } from "../lib/brief";
 import { imageLabel } from "../hooks/useConversationAsk";
+import { useLocalPref } from "@/hooks/useLocalPref";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 type Props = RecipeProps & {
@@ -66,11 +67,12 @@ const TIMELINE_PAGE = 40;
 export function Conversation({ visible, board, blocked, queuePending, enqueue, switchDraft, openNav, phoneTools, phoneStatus, ...recipe }: Props) {
   const { form, setForm } = recipe;
   const [showRecipe, setShowRecipe] = useState(true);
+  const [folded, setFolded] = useLocalPref("moire.generate.threadsFolded", false);
   const phone = useMediaQuery("(max-width: 767px)");
   const [phoneView, setPhoneView] = useState<"chat" | "recipe">("chat");
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const phoneRecipe = phone && phoneView === "recipe";
-  const { threads, thread, updateThread, switchThread, removeThread, storage } = useThreads(form, visible);
+  const { threads, thread, updateThread, switchThread, removeThread, storage, session } = useThreads(form, visible);
   const { text, locks, turns, pending } = thread;
   const update = (patch: ThreadPatch) => updateThread(thread.id, patch);
   const [error, setError] = useState("");
@@ -125,7 +127,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   // A library image being read into the recipe: claimed at once, like a turn.
   const [taking, setTaking] = useState(false);
   const takingRef = useRef(false);
-  const busy = !!asking || queuePending || taking || saveMemory.isPending;
+  // A conversation only listed so far, on its way to be opened.
+  const [opening, setOpening] = useState(false);
+  const busy = !!asking || queuePending || taking || opening || saveMemory.isPending;
   // What a wait (the library take) finds when it ends.
   const latest = useRef({ id: thread.id, visible, form, edits: editsTurn });
   useEffect(() => { latest.current = { id: thread.id, visible, form, edits: editsTurn }; });
@@ -153,14 +157,23 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     }
   }, [thread.follow, thread.id, latestImage, newest?.id, unchanged, updateThread]);
 
-  function switchTo(target: Thread, discard = false) {
+  async function switchTo(target: Thread, discard = false) {
     if (busy || target.id === thread.id) return;
-    switchThread(target, discard);
-    switchDraft(restore(target.draft));
+    if (target.stub) {
+      setOpening(true);
+      const got = await session.open(target.id).finally(() => setOpening(false));
+      if (latest.current.id !== thread.id || !latest.current.visible) return;
+      if (!got) { setError("That conversation couldn’t be opened. Try again."); return; }
+      target = got;
+    }
+    show(target, discard);
+    input.current?.focus();
+  }
+  function show(target: Thread, discard: boolean) {
+    switchDraft(restore(switchThread(target, discard).draft));
     setError("");
     setAttach(undefined);
     assistant?.attach(undefined);
-    input.current?.focus();
   }
   function fresh() {
     return newThread(nextThreadId(threads), {
@@ -168,12 +181,26 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       sampling: form.sampling, count: form.count, perRequest: form.perRequest,
     });
   }
-  const newConversation = () => switchTo(fresh());
+  const newConversation = () => void switchTo(fresh());
+  /** The one to show when the one shown goes: the latest that is here. */
+  const nextThread = () => byRecency(threads.slice(1).filter(t => !t.stub && !t.gone))[0] ?? fresh();
+  // Deleted on another device, and nothing here that was only here.
+  const emptied = visible && !busy && thread.gone === "empty";
+  useEffect(() => {
+    if (emptied) show(nextThread(), false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when it goes
+  }, [emptied]);
+  /** Goes on with the recipe another device left this conversation with. */
+  const takeElsewhere = () => switchDraft(restore(session.takeElsewhere().draft));
+  useEffect(() => {
+    if (visible && !busy && thread.elsewhere && session.followsDesk()) takeElsewhere();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when it comes
+  }, [thread.elsewhere, visible, busy]);
   async function remove(target: Thread = thread) {
-    const ok = await confirm({ title: `Delete "${target.name}"?`, message: "Generated images and batches will be kept.",
+    const ok = await confirm({ title: `Delete "${threadLabel(target)}"?`, message: "Generated images and batches will be kept.",
       confirmLabel: "Delete", tone: "danger" });
     if (!ok) return;
-    if (target.id === thread.id) switchTo(threads[1] ?? fresh(), true);
+    if (target.id === thread.id) void switchTo(nextThread(), true);
     else removeThread(target.id);
   }
 
@@ -185,8 +212,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
    * `next`. A proposal still waiting stays the last turn: Apply and Dismiss
    * settle it. */
   const logged = (took: Turn, next: GenerateForm, edits = editsTurn) => (t: Thread) => {
-    const before = t.pending ? t.turns.slice(0, -1) : t.turns;
-    return { seen: next, turns: [...before, ...edits, took, ...(t.pending ? [t.turns[t.turns.length - 1]] : [])] };
+    const open = pendingTurn(t);
+    return { seen: next, turns: [...t.turns.filter(x => x !== open), ...edits, took, ...(open ? [open] : [])] };
   };
   /** Take an output's settings and seed into the draft, and its prompt too
    * when asked. Count and batch size stay as they are. */
@@ -431,6 +458,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   }, [jumpShot, busy]);
 
   const lastTurn = turns[turns.length - 1];
+  const openTurn = pendingTurn(thread);
   // The last thing said is the user's message and its answer changed
   // nothing yet: it can be taken back to edit.
   const retakable = !busy && lastTurn?.message && !lastTurn.auto && !lastTurn.batch && !lastTurn.recipe ? lastTurn.id : undefined;
@@ -452,10 +480,13 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     const settled = apply && fits ? fits : { proposal, skipped: pending.skipped };
     // The model knows what it changed; the user's own edits stay to log.
     const known = thread.seen ? restore(thread.seen) : pending.base;
-    update(t => ({
-      pending: undefined, seen: apply ? applyProposal(known, selected, locks) : t.seen,
-      turns: t.turns.map((x, i) => i !== t.turns.length - 1 ? x : finishTurn(x, settled.proposal, apply, settled.skipped, locks)),
-    }));
+    update(t => {
+      const of = pendingTurn(t);
+      return {
+        pending: undefined, seen: apply ? applyProposal(known, selected, locks) : t.seen,
+        turns: t.turns.map(x => x !== of ? x : finishTurn(x, settled.proposal, apply, settled.skipped, locks)),
+      };
+    });
   }
 
   async function queue() {
@@ -465,7 +496,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       const batch = await enqueue();
       // Where its outputs come from: the branch, and the image it builds from.
       const applied = appliedChanges(thread.turns, branch.baseline, liveRun);
-      const secret = privateTurn || applied.private;
+      const secret = privateTurn || !!thread.privateRecipe || applied.private;
       const from = { branch: branch.id, ...(branch.baseline ? { source: branch.baseline } : {}), ...(secret ? { private: true } : {}) };
       update(t => ({ follow: batch._id, turns: [...t.turns, {
         message: "", reply: "", batch: { id: batch._id, created: batch.created_at, recipe: form, ...from },
@@ -491,6 +522,15 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
    * one a resend is replacing. */
   function timelineTurn(turn: Turn, i: number) {
     if (i < from) return null;
+    // Private turns of another device, a run of them as one row.
+    if (turn.elsewhere) {
+      if (i > from && turns[i - 1].elsewhere) return null;
+      const end = turns.findIndex((t, j) => j > i && !t.elsewhere);
+      const n = (end < 0 ? turns.length : end) - i;
+      return <p key={turn.id} className="flex items-center justify-center gap-1.5 text-xs text-muted">
+        <Lock size={12} className="shrink-0" />{n === 1 ? "Private turn" : `${n} private turns`}
+      </p>;
+    }
     if (shown?.replaces != null && shown.replaces === turn.id) return null;
     const key = turn.id ?? `at${i}`;
     if (turn.edits) return <EditsNote key={key} edits={turn.edits} />;
@@ -520,7 +560,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
               setIgnoreMemories([...ignoreMemories, id]);
             }
           }}
-          ignore={!busy && model && (!pending || i === turns.length - 1)
+          ignore={!busy && model && (!pending || turn === openTurn)
             ? () => retry(turn, turn.usedMemories) : undefined} />}
         <ConversationReply turn={turn}
           retry={turn.message && !turn.recipe && !pending && !busy && model ? () => retry(turn) : undefined}
@@ -573,24 +613,29 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
         }
       }}>
       <div className="flex min-h-0 flex-1 flex-col gap-1 md:pt-3 md:flex-row">
-        <ConversationThreads threads={threads} busy={busy} open={switchTo} start={newConversation}
-          rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
-        <section className={cn("mx-auto flex min-h-0 w-full min-w-0 max-w-3xl flex-col px-3 pb-4",
+        {!folded && <ConversationThreads hide={() => setFolded(true)} threads={threads} busy={busy} open={switchTo} start={newConversation}
+          rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />}
+        <section className={cn("mx-auto flex min-h-0 w-full min-w-0 flex-col px-3 pb-4", folded ? "max-w-3xl lg:max-w-[62rem]" : "max-w-3xl",
           phoneRecipe ? "shrink-0 pb-0" : "flex-1")}>
           {phone ? <PhoneConversationHeader nav={openNav}
             away={timeline.away && !phoneRecipe} recipe={phoneRecipe} select={setPhoneView}
-            tools={phoneTools} status={phoneStatus} thread={thread} threads={threads} busy={busy}
-            open={switchTo} start={newConversation} rename={name => update({ name })} remove={() => void remove()} />
+            tools={phoneTools} status={phoneStatus} threads={threads} busy={busy}
+            open={switchTo} start={newConversation} rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
             : <div className="flex items-center gap-2 pb-2">
-            {threads.length > 1 && <ConversationThreadPicker threads={threads} busy={busy} open={switchTo} />}
-            <InlineRename className="min-w-0" textClassName="truncate font-semibold" label="conversation" value={thread.name}
+            {folded && <Tooltip content="Show conversations" bubble className="hidden shrink-0 lg:inline-flex">
+              <Button size="iconSm" variant="ghost" aria-label="Show conversations"
+                onClick={() => setFolded(false)}><PanelLeftOpen size={16} /></Button>
+            </Tooltip>}
+            {threads.length > 1 && <ConversationThreadPicker threads={threads} busy={busy} open={switchTo} folded={folded} />}
+            <InlineRename className="min-w-0" textClassName="truncate font-semibold" label="conversation" value={threadLabel(thread)}
               onCommit={name => { if (name) update({ name }); }} />
-            <Button className="shrink-0 lg:hidden" aria-label="New conversation" size="iconSm" disabled={busy} onClick={newConversation}>
-              <Plus size={14} />
-            </Button>
+            <Tooltip content="New conversation" bubble className={cn("shrink-0", !folded && "lg:hidden")}>
+              <Button aria-label="New conversation" size="iconSm" disabled={busy} onClick={newConversation}><Plus size={14} /></Button>
+            </Tooltip>
             {/* The list beside, on a wide screen, holds each one's menu. */}
-            <Button className="shrink-0 lg:hidden" aria-label="Delete conversation" size="iconSm" variant="ghost" disabled={busy}
-              onClick={() => void remove()}><Trash2 size={14} /></Button>
+            <Tooltip content="Delete conversation" bubble className={cn("shrink-0", !folded && "lg:hidden")}>
+              <Button aria-label="Delete conversation" size="iconSm" variant="ghost" disabled={busy} onClick={() => void remove()}><Trash2 size={14} /></Button>
+            </Tooltip>
             <Button className="ml-auto shrink-0" size="iconSm" variant="ghost" active={showRecipe} aria-expanded={showRecipe}
               aria-label={showRecipe ? "Hide recipe" : "Show recipe"}
               onClick={() => setShowRecipe(v => !v)}><SlidersHorizontal size={17} /></Button>
@@ -654,10 +699,10 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                     </div>
                   </div>
                 )}
-                {pending && !(shown?.replaces != null && shown.replaces === lastTurn?.id) && (
+                {pending && !(shown?.replaces != null && shown.replaces === openTurn?.id) && (
                   <ConversationProposal pending={pending} locks={locks} selected={selected} form={form} busy={busy}
                     setPending={next => { if (!busy) update({ pending: next }); }} takeLibrary={takeLibrary}
-                    retry={() => retry(turns[turns.length - 1])} finish={finish} />
+                    retry={() => { if (openTurn) retry(openTurn); }} finish={finish} />
                 )}
               </div>
             </div>
@@ -667,10 +712,17 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
               </Button>
             )}
           </div>
-          {typeof storage === "object" ? <p className="text-muted" role="status">
-            Browser storage is full: removed the {storage.dropped === 1 ? "oldest conversation" : `${storage.dropped} oldest conversations`}.
-          </p> : storage && <p className="text-red-300" role="alert">
-            {storage === "full" ? "Browser storage is full." : "Browser storage unavailable."} Changes are only in memory.
+          {storage && <p className="text-red-300" role="alert">
+            {storage === "refused" ? "Part of this conversation couldn’t be saved for your other devices."
+              : `${storage === "full" ? "Browser storage is full." : "Browser storage unavailable."} Changes are only in memory.`}
+          </p>}
+          {thread.gone === "kept" ? <p className="flex flex-wrap items-center gap-x-2 py-1 text-muted" role="status">
+            Deleted on another device
+            <Button size="sm" variant="ghost" onClick={() => session.keep(thread.id)}>Keep</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void switchTo(nextThread(), true)}>Delete here</Button>
+          </p> : thread.elsewhere && <p className="flex flex-wrap items-center gap-x-2 py-1 text-muted" role="status">
+            Recipe changed on another device
+            <Button size="sm" variant="ghost" disabled={busy} onClick={takeElsewhere}>Use it</Button>
           </p>}
           {error && <p className="max-h-20 overflow-auto text-red-300" role="alert">{error}</p>}
           {savedMemory?.thread === thread.id && <SavedMemory id={savedMemory.id} created={savedMemory.created} undone={() => setSavedMemory(undefined)} />}

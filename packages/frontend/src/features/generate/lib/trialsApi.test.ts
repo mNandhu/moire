@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newThread, readThreads, storageKey, type Thread } from "../components/conversationState";
+import { newThread, type Thread } from "../components/conversationState";
+import { OLD_KEY as storageKey, readThreads } from "./threadStore";
 import { DEFAULT_FORM } from "./generateForm";
-import type { Trial } from "./trials";
+import { validKey, type Trial } from "./trials";
 
 const apiJson = vi.fn();
 const api = vi.fn();
 vi.mock("@/lib/api", () => ({ api: (...a: unknown[]) => api(...a), apiJson: (...a: unknown[]) => apiJson(...a) }));
-const { clearComparisonKept, fetchBaseline, forgetTrials, pendingClears, recordComparison, recordTrial } = await import("./trialsApi");
+const { clearComparisonKept, fetchBaseline, pendingClears, recordComparison, recordTrial } = await import("./trialsApi");
 
 const trial: Trial = {
   batch: 7, baseline_image: "base", stored: false, diff: [{ field: "prompt", before: "soft", after: "rim" }],
@@ -30,7 +31,9 @@ describe("threads have a key of their own", () => {
     expect(newThread(1, DEFAULT_FORM).key).toMatch(/^[0-9a-f]{32}$/);
     window.localStorage.setItem(storageKey, JSON.stringify([{ ...newThread(1, DEFAULT_FORM), key: undefined, comparisons: [{ id: "bad" }] }]));
     const [t] = readThreads(DEFAULT_FORM);
-    expect(t.key).toMatch(/^[0-9a-f]{32}$/);
+    expect(validKey(t.key)).toBeTruthy();
+    // The same one however often it is read: nothing of it is made twice.
+    expect(readThreads(DEFAULT_FORM)[0].key).toBe(t.key);
     expect(t.comparisons).toBeUndefined();
   });
 });
@@ -120,26 +123,6 @@ describe("taking back a judgment", () => {
     expect(pendingClears()).toEqual([c]);
     expect(await clearComparisonKept(c)).toBe(true);
     expect(pendingClears()).toEqual([]);
-  });
-});
-
-describe("deleting a gone thread's evidence", () => {
-  const A = "thread-key-aaaa", B = "thread-key-bbbb";
-
-  it("tries a failed delete again with the next one", async () => {
-    apiJson.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({});
-    await forgetTrials([A]);
-    expect(JSON.parse(window.localStorage.getItem("moire.generate.trialDeletes.v1") ?? "[]")).toEqual([A]);
-    await forgetTrials([B, "../bad"]);
-    expect(apiJson.mock.calls.map(c => c[0])).toEqual([
-      `/api/v1/llm/trials?thread=${A}`, `/api/v1/llm/trials?thread=${A}`, `/api/v1/llm/trials?thread=${B}`,
-    ]);
-    expect(window.localStorage.getItem("moire.generate.trialDeletes.v1")).toBeNull();
-  });
-
-  it("does nothing with nothing to delete", async () => {
-    await forgetTrials([undefined]);
-    expect(apiJson).not.toHaveBeenCalled();
   });
 });
 

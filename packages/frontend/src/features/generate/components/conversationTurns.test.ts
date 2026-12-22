@@ -36,13 +36,17 @@ it("leaves the kept proposal on the newest turn only", () => {
   expect(withoutReopens(turns)[1]).toBe(asked);
 });
 
-it("gives each new turn the next id, keeping the ones turns have", () => {
+it("gives each new turn an id and a place after the rest, keeping the ones turns have", () => {
   const turns = [{ id: 4, message: "a", reply: "" }, { message: "b", reply: "" }, { message: "c", reply: "" }];
-  expect(withTurnIds(turns).map(t => t.id)).toEqual([4, 5, 6]);
-  expect(withTurnIds(turns)[0]).toBe(turns[0]);
   const all = withTurnIds(turns);
+  const [a, b, c] = all.map(t => t.id!);
+  expect(a).toBe(4);
+  expect(b).toBeGreaterThan(a);
+  expect(c).toBeGreaterThan(b);
+  expect(all.map(t => t.order)).toEqual([1, 2, 3]);
   expect(withTurnIds(all)).toBe(all);
-  expect(withTurnIds([{ message: "", reply: "" }])[0].id).toBe(1);
+  // One put between two gets a place between theirs; the rest keep theirs.
+  expect(withTurnIds([all[0], { message: "d", reply: "" }, ...all.slice(1)]).map(t => t.order)).toEqual([1, 1.5, 2, 3]);
 });
 
 it("gives a private message and its exclusions back to the box as private", () => {
@@ -51,4 +55,6 @@ it("gives a private message and its exclusions back to the box as private", () =
   ] };
   expect(takeBack({ ...t, draftMemory: { ignoreMemories: ["b"] } }, 1).draftMemory)
     .toEqual({ private: true, ignoreMemories: ["a", "b"] });
+  // Not last: another device added one since, and it stays.
+  expect(takeBack({ ...t, turns: [...t.turns, { id: 2, message: "Else", reply: "" }] }, 1).turns?.map(x => x.id)).toEqual([2]);
 });

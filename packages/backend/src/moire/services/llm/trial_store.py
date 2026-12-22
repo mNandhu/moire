@@ -254,6 +254,15 @@ async def _stored_trial(
     return _trial_row(row) if row else None
 
 
+async def _gone(key: str) -> bool:
+    """Whether the thread was deleted (services/llm/conversations.py): a page
+    still open on it elsewhere keeps nothing more under its key."""
+    c = t.conversations
+    async with async_conn() as conn:
+        q = sa.select(c.c._id).where(c.c._id == key, c.c.deleted_at.is_not(None))
+        return (await conn.execute(q)).first() is not None
+
+
 async def record_trial(
     key: str,
     baseline_image: str,
@@ -269,7 +278,7 @@ async def record_trial(
     stays as it was (snapshots are immutable). Returns the trial and
     ``stored``."""
     key = thread_key(key)
-    keep = not private and await enabled()
+    keep = not private and await enabled() and not await _gone(key)
     if keep and created is not None:
         async with async_conn() as conn:
             have = await _stored_trial(conn, key, batch_id, created)
@@ -441,7 +450,7 @@ async def record_outcome(
     private = private or (
         isinstance(trial_copy, dict) and trial_copy.get("private") is True
     )
-    keep = not private and await enabled()
+    keep = not private and await enabled() and not await _gone(key)
     async with async_conn() as conn:
         if keep:
             dup = (
@@ -610,8 +619,13 @@ async def delete_thread(key: str) -> dict[str, int]:
     """Everything kept for a thread: its trials and outcomes."""
     key = thread_key(key)
     async with async_tx() as conn:
-        o = await conn.execute(sa.delete(_O).where(_O.c.thread_key == key))
-        tr = await conn.execute(sa.delete(_T).where(_T.c.thread_key == key))
+        return await delete_thread_tx(conn, key)
+
+
+async def delete_thread_tx(conn, key: str) -> dict[str, int]:
+    """:func:`delete_thread` within the caller's transaction."""
+    o = await conn.execute(sa.delete(_O).where(_O.c.thread_key == key))
+    tr = await conn.execute(sa.delete(_T).where(_T.c.thread_key == key))
     return {"trials": tr.rowcount or 0, "outcomes": o.rowcount or 0}
 
 
