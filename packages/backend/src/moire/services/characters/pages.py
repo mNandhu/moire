@@ -32,6 +32,7 @@ from ..tags import (
     index as tag_index,
     views as tag_views,
 )
+from ..tags.names import canonical_name
 from ..images import visibility as image_visibility
 
 
@@ -245,6 +246,15 @@ async def names_of(base: str) -> tuple[str, list[str], bool]:
     character), and whether it is a character."""
     key, names, key_of, _ = await named(base)
     return key, names, base in key_of
+
+
+async def search_names(name: str) -> tuple[str, ...]:
+    """The tag bases that mean the character ``name`` in a search: all its
+    names, merged characters' included (a name that is no character is just
+    that tag). Character tags are lower case (the tagger's, and those made by
+    hand), so `Hu Tao` from a link finds `hu_tao`."""
+    _, names, _ = await names_of(canonical_name(name).lower())
+    return tuple(dict.fromkeys(canonical_name(n) for n in names))
 
 
 # -- Characters made by hand ----------------------------------------------------

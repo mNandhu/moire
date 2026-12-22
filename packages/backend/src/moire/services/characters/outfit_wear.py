@@ -26,13 +26,16 @@ def wears_most(n: int) -> int:
 
 
 class WearRule(NamedTuple):
-    """When an image wears an outfit: it carries ``need`` of ``tags``, or it
-    is the outfit's own thumbnail (``image_id``), which wears it by being
-    picked, whatever its tags say."""
+    """When an image wears an outfit: it carries ``need`` of ``tags`` and,
+    when the outfit is one character's own, one of that character's names
+    (``wearer``; empty: anybody can wear it), or it is the outfit's own
+    thumbnail (``image_id``), which wears it by being picked, whatever its
+    tags say."""
 
     tags: tuple[str, ...]
     need: int
     image_id: str | None
+    wearer: tuple[str, ...] = ()
 
 
 def wears(rule: WearRule, image_id: str, bases: Iterable[str]) -> bool:
@@ -40,21 +43,32 @@ def wears(rule: WearRule, image_id: str, bases: Iterable[str]) -> bool:
     rule as :func:`wear_condition`."""
     if image_id == rule.image_id:
         return True
-    return bool(rule.tags) and len(set(rule.tags) & set(bases)) >= rule.need
+    has = set(bases)
+    if rule.wearer and has.isdisjoint(rule.wearer):
+        return False
+    return bool(rule.tags) and len(set(rule.tags) & has) >= rule.need
 
 
 def wear_condition(rule: WearRule) -> sa.ColumnElement[bool]:
     """:func:`wears` as a condition on ``images`` rows: its thumbnail, or
-    carries ``need`` of its tags, from any source."""
+    carries ``need`` of its tags (and its wearer), from any source."""
     it = t.image_tags
     either = []
     if rule.image_id:
         either.append(t.images.c._id == rule.image_id)
     if rule.tags:
+        carries = [it.c.base.in_(rule.tags)]
+        if rule.wearer:
+            who = it.alias("wearer")
+            carries.append(
+                it.c.image_id.in_(
+                    sa.select(who.c.image_id).where(who.c.base.in_(rule.wearer))
+                )
+            )
         either.append(
             t.images.c._id.in_(
                 sa.select(it.c.image_id)
-                .where(it.c.base.in_(rule.tags))
+                .where(*carries)
                 .group_by(it.c.image_id)
                 .having(sa.func.count(sa.distinct(it.c.base)) >= rule.need)
             )

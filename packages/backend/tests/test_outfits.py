@@ -323,8 +323,10 @@ async def test_gallery_outfit_filter(client, seed, monkeypatch):
     monkeypatch.setattr(tag_categories, "load", _chars(HU, hu_tao="genshin_impact"))
     await asyncio.to_thread(_library, seed)
     seed("L1:all", tags=(HU, "porkpie_hat", "long_coat", "prompt:black_shorts"))
-    seed("L1:two", tags=("porkpie_hat", "manual:long_coat"))
+    seed("L1:two", tags=(f"prompt:{HU}", "porkpie_hat", "manual:long_coat"))
     seed("L1:one", tags=("long_coat",))
+    # Somebody else in the same clothes.
+    seed("L1:other", tags=("bea_(series_b)", "porkpie_hat", "long_coat"))
     o = (
         await client.post(
             "/generate/outfits",
@@ -341,7 +343,7 @@ async def test_gallery_outfit_filter(client, seed, monkeypatch):
 
     # Wears most of it (2 of 3), from any tag source.
     got = ids(await client.get("/images", params={"q": f"outfit:{o['_id']}"}))
-    assert {"L1:all", "L1:two"} <= got and "L1:one" not in got
+    assert got == {"L1:all", "L1:two"}
     # With the character too.
     got = ids(await client.get("/images", params={"q": f"outfit:{o['_id']} ai:{HU}"}))
     assert got == {"L1:all"}
@@ -349,11 +351,53 @@ async def test_gallery_outfit_filter(client, seed, monkeypatch):
     # Default by character works.
     assert (await client.get("/images", params={"q": "outfit:nope"})).status_code == 422
     got = ids(await client.get("/images", params={"q": f"outfit:default:{HU}"}))
-    assert "L1:h0" in got
+    assert {"L1:h0", "L1:two"} <= got and "L1:other" not in got
+    got = ids(await client.get("/images", params={"q": f"-outfit:default:{HU}"}))
+    assert "L1:other" in got and "L1:h0" not in got
     # Its thumbnail wears it, even carrying less than most of its tags.
     await client.put(f"/generate/outfits/{o['_id']}", json={"image_id": "L1:one"})
     got = ids(await client.get("/images", params={"q": f"outfit:{o['_id']}"}))
-    assert {"L1:all", "L1:two", "L1:one"} <= got
+    assert got == {"L1:all", "L1:two", "L1:one"}
+    # Shared, anybody can wear it.
+    await client.put(f"/generate/outfits/{o['_id']}", json={"shared": True})
+    got = ids(await client.get("/images", params={"q": f"outfit:{o['_id']}"}))
+    assert got == {"L1:all", "L1:two", "L1:one", "L1:other"}
+
+
+async def test_an_own_outfit_is_worn_under_any_of_the_characters_names(
+    client, seed, monkeypatch
+):
+    ana, bea, cara = "ana_(series_a)", "bea_(series_b)", "cara_(series_c)"
+
+    async def vocab():
+        return tag_categories.vocab({ana, bea, cara}, set())
+
+    monkeypatch.setattr(tag_categories, "load", vocab)
+    for who, tag in (("a", ana), ("b", bea), ("c", cara)):
+        seed(f"L1:{who}", tags=(tag, "hat", "scarf"))
+    o = (
+        await client.post(
+            "/generate/outfits",
+            json={"name": "Winter", "character": bea, "tags": ["hat", "scarf"]},
+        )
+    ).json()
+
+    async def found():
+        r = await client.get("/images", params={"q": f"outfit:{o['_id']}"})
+        return {i["_id"] for i in r.json()}
+
+    async def worn(image, who):
+        r = await client.get(
+            "/generate/outfits/worn", params={"image": image, "characters": [who]}
+        )
+        return o["_id"] in {w["_id"] for w in r.json()}
+
+    assert await found() == {"L1:b"}
+    assert await worn("L1:b", bea) and not await worn("L1:c", bea)
+    merged = await client.post("/tags/characters/merge", json={"tag": ana, "into": bea})
+    assert merged.status_code == 200, merged.text
+    assert await found() == {"L1:a", "L1:b"}
+    assert await worn("L1:a", ana)
 
 
 async def test_outfits_worn_by_an_image(client, seed, monkeypatch):

@@ -23,7 +23,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ...database.db import async_conn, async_tx
 from ...database import schema as t
-from . import attire
+from . import attire, pages
 from ..generate import recipes
 from ..tags import (
     categories as tag_categories,
@@ -112,17 +112,25 @@ def tag_info(tags: Iterable[str], general: frozenset[str]) -> list[dict[str, Any
     ]
 
 
-def rule_of(o: dict[str, Any]) -> WearRule:
+def rule_of(o: dict[str, Any], wearer: tuple[str, ...] = ()) -> WearRule:
     """An outfit view's wear rule: the tags the tagger can check (all of them
-    when it can check none) and how many an image must carry. Pure."""
+    when it can check none), how many an image must carry, and whose it is
+    (``wearer``, their names; empty: anybody's). Pure."""
     seen = [x["tag"] for x in o["tags"] if x["checkable"]] or [
         x["tag"] for x in o["tags"]
     ]
-    return WearRule(tuple(seen), wears_most(len(seen)), o.get("image_id"))
+    return WearRule(tuple(seen), wears_most(len(seen)), o.get("image_id"), wearer)
+
+
+async def _rule(o: dict[str, Any]) -> WearRule:
+    """:func:`rule_of` with its wearer looked up: a character's own outfit
+    (saved or Default) is worn by them alone, under any of their names; a
+    shared one by anybody."""
+    return rule_of(o, () if o["shared"] else await pages.search_names(o["character"]))
 
 
 async def wear_rule(outfit_id: str) -> WearRule | None:
-    """The gallery filter's view of an outfit (:func:`rule_of`). ``outfit_id``
+    """The gallery filter's view of an outfit (:func:`_rule`). ``outfit_id``
     is a saved id, ``default:<character>`` or ``starter:<id>``. None when it
     is unknown."""
     from . import starters  # starters builds on this module
@@ -133,7 +141,7 @@ async def wear_rule(outfit_id: str) -> WearRule | None:
         o = await default(outfit_id.split(":", 1)[1])
     else:
         o = await get(outfit_id)
-    return None if o is None else rule_of(o)
+    return None if o is None else await _rule(o)
 
 
 # The people tagged in one image the viewer asks about: a read-path guard, not
@@ -195,7 +203,7 @@ async def worn(image_id: str, characters: list[str]) -> list[dict[str, Any]] | N
     for view in [*defaults, *saved]:
         is_default = view["_id"] == DEFAULT_ID
         oid = f"{DEFAULT_ID}:{view['character']}" if is_default else view["_id"]
-        rule = rule_of(view)
+        rule = await _rule(view)
         if oid in found or not wears(rule, img["_id"], bases):
             continue
         found[oid] = {

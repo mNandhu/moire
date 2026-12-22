@@ -22,6 +22,9 @@ IMAGES = {
     "L1:aa": ("a", "prompt:a", "manual:a"),
     "L1:z": ("z",),
     "L1:thumb": ("z",),
+    "L1:ana": ("a", "b", "c", "prompt:ana"),
+    "L1:anna": ("a", "b", "anna"),
+    "L1:ana_bare": ("a", "ana"),
 }
 
 
@@ -37,6 +40,14 @@ def test_wears_matches_the_thumbnail_or_most_tags():
     assert not wears(WearRule((), 0, None), "x", ["a"])
 
 
+def test_a_characters_own_outfit_needs_them():
+    rule = WearRule(("a", "b"), 2, "img", ("ana", "anna"))
+    assert wears(rule, "x", ["a", "b", "anna"])
+    assert not wears(rule, "x", ["a", "b", "bea"])
+    # Picked as its thumbnail, whoever is tagged in it.
+    assert wears(rule, "img", [])
+
+
 @pytest.mark.parametrize(
     "rule",
     [
@@ -48,6 +59,10 @@ def test_wears_matches_the_thumbnail_or_most_tags():
         WearRule((), 0, "L1:thumb"),
         WearRule((), 0, None),
         WearRule(("q",), 1, "L1:gone"),
+        WearRule(("a", "b", "c"), 2, None, ("ana",)),
+        WearRule(("a", "b", "c"), 2, "L1:thumb", ("ana", "anna")),
+        WearRule(("a",), 1, None, ("nobody",)),
+        WearRule((), 0, "L1:thumb", ("ana",)),
     ],
 )
 async def test_sql_and_pure_wear_rules_agree(seed, rule):

@@ -894,7 +894,8 @@ Gallery outfit filter (user's call 2026-10-21: a real filter, an
 aggregate, reachable from the search box): `outfit=<id>` (or
 `default:<character>`) in the feed filter; an image matches when it carries
 two thirds of the outfit's tagger-checkable tags, rounded up (1 of 1, 2 of
-3, 4 of 6), from any tag source. Search box: `outfit:Name` chips (id in the
+3, 4 of 6), from any tag source, and, for a character's own outfit, the
+character. Search box: `outfit:Name` chips (id in the
 URL), outfits suggested by name, and a plain name that is an outfit and not
 a library tag resolves to it. Open in gallery uses it (plus the character
 from their page). This replaces the plan's "no new Gallery filter kind".
