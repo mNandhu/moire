@@ -760,6 +760,23 @@ describe("two tabs of a browser", () => {
   });
 });
 
+it.each(["replaced by a retry", "taken back"])("holds a private recipe back once the turn that said so is %s", async how => {
+  const a = await new Device().load();
+  await a.say("a harbour");
+  await a.update({ draftMemory: { private: true } });
+  a.use(); a.session.setForm({ ...DEFAULT_FORM, prompt: "hushhush" });
+  await a.rest();
+  await a.update({ draftMemory: undefined });
+  await a.say("brighter");
+  expect(a.thread.turns[1].kept).toBe("recipe");
+  const again = { message: "from the recipe", reply: "Sure." };
+  if (how === "taken back") { await a.update(t => ({ turns: t.turns.slice(0, 1) })); await a.say(again.message); }
+  else await a.update(t => ({ turns: [t.turns[0], again] }));
+  await a.say("and after");
+  expect(seen()).toContain("a harbour");
+  for (const words of ["hushhush", "from the recipe", "and after"]) expect(seen()).not.toContain(words);
+});
+
 it("never writes a private turn's place over the turn itself", async () => {
   const a = await new Device().load();
   await a.say("hushhush", { private: true });

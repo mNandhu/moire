@@ -59,7 +59,8 @@ export function withoutReopens(turns: Turn[]): Turn[] {
 
 /** Turn `id` (the last message) taken back to the box with its image, the answer to it
  * dropped. A proposal its message settled opens again as it was, its turn
- * last again (the proposal follows it). Pure. */
+ * last again (the proposal follows it), unless another device applied it
+ * since. Pure. */
 export function takeBack(t: Thread, id: number): Partial<Thread> {
   const i = turnAt(t.turns, id);
   if (i < 0) return {};
@@ -71,7 +72,8 @@ export function takeBack(t: Thread, id: number): Partial<Thread> {
   // Only that turn: another device may have added one after it.
   const before = t.turns.filter((_, x) => x !== i);
   const at = turnAt(before, reopens?.turn.id);
-  const back = reopens && at >= 0 ? reopens : undefined;
+  const applied = at >= 0 && !!before[at].recipe && !before[at].dismissed;
+  const back = reopens && at >= 0 && !applied ? reopens : undefined;
   return {
     text: message, staged, ...(draftMemory ? { draftMemory } : {}),
     ...withPending(t, back ? [...before.slice(0, at), ...before.slice(at + 1), back.turn] : before, back?.pending, [id, back?.turn.id]),

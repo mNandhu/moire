@@ -479,7 +479,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       // Held here first: with its turn gone, the server lets go of it.
       setError("");
       setTaking(true);
-      try { await readPicture(thread.key!, own, turn?.private); } catch (e) { setError(llmErrorText(e)); return; } finally { setTaking(false); }
+      try {
+        if (!await readPicture(thread.key!, own, turn?.private)) { setError("The image of this message hasn’t arrived here yet. Try again in a moment."); return; }
+      } catch (e) { setError(llmErrorText(e)); return; } finally { setTaking(false); }
       if (latest.current.id !== thread.id || !latest.current.visible) return;
     }
     setAttach(undefined);

@@ -15,7 +15,7 @@ import {
 } from "./threadStore";
 import { NOT_SYNCED, outgoing, reconcile, sent, takeDesk, worthSaving, type Change, type Outgoing, type Sync } from "./threadSync";
 import { deleteThreads, fetchChanges, isDeleted, pendingDeletes, pendingNames, setPendingName, writeParts, type Changes, type ThreadRow } from "./threadsApi";
-import { randomKey } from "./trials";
+import { randomKey, taints } from "./trials";
 
 export type ThreadPatch = Partial<Thread> | ((t: Thread) => Partial<Thread>);
 
@@ -78,6 +78,9 @@ function marked(t: Thread, next: Thread, form: GenerateForm): Thread {
   const out = { ...next };
   // Not known what it was when turned on: it may have been edited since.
   if (t.draftMemory?.private && t.draftMemory.recipe !== recipeKey(form)) out.privateRecipe = true;
+  // The turn that said so goes (Retry, Edit): the recipe still holds it.
+  const stays = new Set(next.turns.map(x => x.id));
+  if (t.turns.some(x => !stays.has(x.id) && !x.elsewhere && taints(x))) out.privateRecipe = true;
   if (out.draftMemory?.private && (!out.draftMemory.recipe || !t.draftMemory?.private)) {
     out.draftMemory = { ...out.draftMemory, recipe: recipeKey(form) };
   }

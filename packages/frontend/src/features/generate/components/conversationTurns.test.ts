@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { DEFAULT_FORM } from "../lib/generateForm";
-import { newThread, reviseTurn, withTurnIds, type Thread } from "./conversationState";
+import { finishTurn, newThread, reviseTurn, withTurnIds, type Thread } from "./conversationState";
 import { reopening, settledBy, takeBack, withoutReopens } from "./conversationTurns";
 
 const rain = { field: "Prompt" as const, before: "", after: "rain" };
@@ -26,6 +26,9 @@ it("takes a refining message back, opening the proposal it settled again as the 
   // Nothing was open: the turns before it, as they were.
   const plain = { ...t, turns: [t.turns[0], { id: 5, message: "Make it snow", reply: "" }] };
   expect(takeBack(plain, 5)).toEqual({ text: "Make it snow", pending: undefined, turns: [t.turns[0]] });
+  // Applied on another device since: it stays so.
+  const applied = { ...t, turns: [finishTurn(asked, proposal, true, [], []), ...t.turns.slice(1)] };
+  expect(takeBack(applied, 4)).toEqual({ text: "Make it snow", pending: undefined, turns: applied.turns.slice(0, 2) });
   // A turn already gone: nothing changes.
   expect(takeBack(plain, 9)).toEqual({});
 });

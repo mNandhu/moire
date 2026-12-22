@@ -128,7 +128,7 @@ type AppliedTurn = {
 const applies = (t: AppliedTurn) => !!t.recipe && !t.dismissed && !!t.changes;
 /** Whether from this turn on the recipe holds what a private turn wrote,
  * or the user did under Private turn. */
-const taints = (t: AppliedTurn) => (applies(t) && !!t.private) || t.kept === "recipe";
+export const taints = (t: AppliedTurn) => (applies(t) && !!t.private) || t.kept === "recipe";
 
 /** Whether a draft or an output carries what a private turn wrote: applied
  * since its baseline, or brought in with an output that does (the baseline
