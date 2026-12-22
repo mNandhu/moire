@@ -11,7 +11,8 @@ const texts = (b: Brief, list: "keep" | "change" | "avoid" | "concerns") => b[li
 describe("folding the model's additions", () => {
   it("adds only what is new, never what the user took out", () => {
     let b = addItem(emptyBrief(), "keep", "film grain");
-    b = removeItem(addItem(b, "avoid", "glossy lighting"), "avoid", 2);
+    b = addItem(b, "avoid", "glossy lighting");
+    b = removeItem(b, "avoid", b.avoid[0].id);
     b = foldUpdate(b, {
       keep: [{ text: "Film  grain", said: "keep the grain" }, { text: "empty space", said: "the empty space" }],
       avoid: [{ text: "glossy lighting", said: "lose the glossy lighting" }],
@@ -31,7 +32,7 @@ describe("folding the model's additions", () => {
   it("records a verdict on the image it names, its reason only when given", () => {
     const b = foldUpdate(emptyBrief(), { verdict: { verdict: "off", image: "#2", said: "something is off with #2" } }, 4,
       label => label === "#2" ? "img-2" : undefined);
-    expect(b.verdicts).toEqual([{ id: 1, image: "img-2", verdict: "off", source: "chat", turn: 4, said: "something is off with #2" }]);
+    expect(b.verdicts).toEqual([{ id: expect.any(Number), image: "img-2", verdict: "off", source: "chat", turn: 4, said: "something is off with #2" }]);
     // An image the conversation doesn't have: no verdict.
     expect(foldUpdate(emptyBrief(), { verdict: { verdict: "off", image: "#9" } }, 4, none).verdicts).toEqual([]);
   });
@@ -137,16 +138,16 @@ describe("branches", () => {
     const built = buildFrom(t0, "img-2", draft("before"), 10);
     expect(built.created).toBe(true);
     let t = { ...t0, ...built };
-    expect(activeBranch(t)).toMatchObject({ id: 1, baseline: "img-2", parent: 0 });
+    expect(activeBranch(t)).toMatchObject({ id: built.branch, baseline: "img-2", parent: 0 });
     expect(texts(activeBranch(t).brief, "keep")).toEqual(["grain"]);
     t = { ...t, ...editBrief(t, b => addItem(b, "change", "warmer light")) };
     // Back on the start: its draft back, and none of the branch's brief.
     t = { ...t, ...switchBranch(t, 0, draft("on the branch")) };
     expect(activeBranch(t).draft?.prompt).toBe("before");
     expect(activeBranch(t).brief.change).toEqual([]);
-    expect(t.branches.find(b => b.id === 1)?.draft?.prompt).toBe("on the branch");
+    expect(t.branches.find(b => b.id === built.branch)?.draft?.prompt).toBe("on the branch");
     // The same image again: its branch, not a second one.
-    expect(buildFrom(t, "img-2", draft("x"))).toMatchObject({ created: false, branch: 1 });
+    expect(buildFrom(t, "img-2", draft("x"))).toMatchObject({ created: false, branch: built.branch });
   });
 
   it("reads back what it can, dropping only what is malformed", () => {

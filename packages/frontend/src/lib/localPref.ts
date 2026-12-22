@@ -20,6 +20,7 @@
  *   viewer:outfits-open          WornOutfits: panel open ("1"/"0")
  *   moire.generate.boardFolded   PromptBoard: board folded ("1"/"0")
  *   moire.generate.defaultCount  Settings: Images a new Generate draft starts with
+ *   moire.generate.threadsFolded Conversation: the list beside it folded away ("1"/"0")
  *   generate:output-cleared-at   OutputFeed: newest batch's created_at when cleared, and the queued ones kept (JSON)
  *   libraries:collapsedFolders   LibrariesPage: JSON array of folder keys
  *   rules:collapsedWorkflows     RulesPage: JSON array of workflow keys

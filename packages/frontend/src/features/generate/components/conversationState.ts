@@ -7,6 +7,7 @@ import { promptTerms } from "../lib/prompt/promptOutline";
 import { lockable, protectedBy, type Proposal, type Section, type Suggestion } from "./conversationLocks";
 import { readBranches, type Branch } from "../lib/brief";
 import { readCards, type CompareCard } from "../lib/compare";
+import { newId } from "../lib/ids";
 import { randomKey, readComparisons, readTrial, validKey, type Comparison, type Trial } from "../lib/trials";
 
 export type Turn = {
@@ -14,12 +15,21 @@ export type Turn = {
    * proposal a message reopens), whatever comes or goes before it. Given
    * when the turn joins its thread (`withTurnIds`): set on every stored turn. */
   id?: number;
+  /** Its place in the conversation, the same on every device (`withTurnIds`). */
+  order?: number;
   message: string;
   reply: string;
   diagnostics?: string[];
   usedMemories?: string[];
   ignoredMemories?: string[];
   private?: boolean;
+  /** A private turn written on another device: only its place is known here. */
+  elsewhere?: boolean;
+  /** Stays on this device though it isn't private: "note", recipe edits
+   * logged with a private turn; "recipe", the first turn after the recipe
+   * was edited while Private turn was on, and so does what goes on from it
+   * (`trials.sharing`). */
+  kept?: "note" | "recipe";
   reference?: string;
   /** What the reply proposed: applied, or only suggested when `dismissed`. */
   changes?: Suggestion[];
@@ -73,8 +83,15 @@ export type Turn = {
   /** The open proposal this turn's message settled (refined or dismissed),
    * and its turn, as they were before: taking the message back reopens it. */
   reopens?: { turn: Turn; pending: Pending };
+  /** Its proposal, still open, while another turn's is the one shown
+   * (`Thread.pending`): two devices can each have asked. */
+  open?: Pending;
 };
-export type Pending = { options: Proposal[]; base: GenerateForm; option: number; skipped: number[] };
+/** `turn`, the one whose proposal it is (id). */
+export type Pending = { options: Proposal[]; base: GenerateForm; option: number; skipped: number[]; turn?: number };
+/** What a conversation is worked on with: it goes from device to device as
+ * one, and never under the user's hands (`Thread.elsewhere`). */
+export type Desk = Pick<Thread, "draft" | "seen" | "locks" | "active" | "selections" | "branch">;
 export type Thread = {
   id: number;
   name: string;
@@ -90,7 +107,14 @@ export type Thread = {
   seen?: GenerateForm;
   pending?: Pending;
   /** Memory options for the composer, including drafts restored by Edit. */
-  draftMemory?: { private?: boolean; ignoreMemories?: string[] };
+  draftMemory?: {
+    private?: boolean; ignoreMemories?: string[];
+    /** The recipe (`recipeKey`) when Private turn was turned on. */
+    recipe?: string;
+  };
+  /** The recipe was edited while Private turn was on, and no turn says so
+   * yet (`Turn.kept`). */
+  privateRecipe?: boolean;
   /** A typed message on its way, saved so that a reload doesn't lose it:
    * found with no answer coming, it was interrupted. */
   sending?: { message: string; private?: boolean; reference?: string; ignoreMemories?: string[] };
@@ -100,6 +124,8 @@ export type Thread = {
    * first read: a batch gone, imported late or hidden leaves a gap rather
    * than moving the later ones. */
   numbers?: Record<string, number>;
+  /** The highest number given on any device, to outputs not named here too. */
+  top?: number;
   /** Where the conversation builds from, each with its working brief
    * (`lib/brief`); none saved, it is on its start with an empty brief. */
   branches?: Branch[];
@@ -115,8 +141,22 @@ export type Thread = {
   /** Compare cards in the log (`lib/compare`), each after the turn it
    * was opened at. */
   compares?: CompareCard[];
+  /** The name comes from a private turn, or may: it stays on this device. */
+  nameLocal?: boolean;
+  /** The desk as another device left it since: offered, never put in place.
+   * `asked`: this one's was saved over it, so only when the user asks. */
+  elsewhere?: Desk & { asked?: boolean };
+  /** Only its row is here: the rest is read when it is opened. */
+  stub?: boolean;
+  /** Deleted on another device: "kept", still here for what only this one
+   * has; "empty", nothing is, and it goes once it is not the one shown. */
+  gone?: "kept" | "empty";
 };
 export const NEW_THREAD_NAME = "New conversation";
+/** A conversation whose name stays on the device it was given on. */
+export const UNNAMED = "Private conversation";
+/** The name a list shows for `t`. */
+export const threadLabel = (t: Thread) => t.name === NEW_THREAD_NAME && t.turns.some(x => x.elsewhere) ? UNNAMED : t.name;
 /** An id no thread has had: a deleted one's id is never given again (the
  * Describe box keeps proposals by thread id). */
 let lastThreadId = 0;
@@ -131,9 +171,9 @@ export function newThread(id: number, draft: GenerateForm): Thread {
 /** Numbers for the outputs not numbered yet, after the highest so far:
  * `batches`, each batch's output ids in turn order, null for one still
  * loading (numbering waits there, so an earlier batch never comes after a
- * later one). Pure. */
-export function newNumbers(known: Record<string, number> | undefined, batches: (string[] | null)[]): Record<string, number> {
-  let next = Math.max(0, ...Object.values(known ?? {})) + 1;
+ * later one); `top`, the highest given elsewhere. Pure. */
+export function newNumbers(known: Record<string, number> | undefined, batches: (string[] | null)[], top = 0): Record<string, number> {
+  let next = Math.max(top, ...Object.values(known ?? {})) + 1;
   const added: Record<string, number> = {};
   for (const ids of batches) {
     if (!ids) break;
@@ -155,41 +195,46 @@ export function threadName(message: string, options: Proposal[]) {
   return options[0]?.title || words.split(",")[0] || words;
 }
 
-export const storageKey = "moire.generate.conversations.v1";
-
-/** `turns` with an id on each: one without gets the next after the highest
- * there. Unchanged (the same array) when all have one. Pure. */
+/** `turns` with an id and a place on each, places going up: a turn put
+ * between two gets one between theirs, one at the end the next. Unchanged
+ * (the same array) when all are right. Pure but for the ids. */
 export function withTurnIds(turns: Turn[]): Turn[] {
-  if (turns.every(t => t.id != null)) return turns;
-  let next = Math.max(0, ...turns.map(t => t.id ?? 0));
-  return turns.map(t => t.id != null ? t : { ...t, id: ++next });
+  const after = (t: Turn, order: number, id: number) => t.order != null && (t.order > order || (t.order === order && t.id! > id));
+  if (turns.every((t, i) => t.id != null && (i ? after(t, turns[i - 1].order!, turns[i - 1].id!) : t.order != null))) return turns;
+  const used = turns.map(t => t.id ?? 0);
+  let order = 0, id = -1;
+  return turns.map((t, i) => {
+    const mine = t.id ?? newId(used);
+    if (t.id == null) used.push(mine);
+    let place = t.order;
+    if (place == null || !after({ ...t, id: mine }, order, id)) {
+      const next = turns.slice(i + 1).find(x => x.order != null && x.order > order)?.order;
+      place = next != null ? (order + next) / 2 : Math.floor(order) + 1;
+    }
+    order = place;
+    id = mine;
+    return t.id === mine && t.order === place ? t : { ...t, id: mine, order: place };
+  });
 }
 
 /** Where turn `id` is in `turns`; -1 when it's gone. */
 export const turnAt = (turns: Turn[], id: number | undefined) => id == null ? -1 : turns.findIndex(t => t.id === id);
-export function readThreads(form: GenerateForm): Thread[] {
-  try {
-    const saved = JSON.parse(browserStorage()?.getItem(storageKey) ?? "null");
-    if (Array.isArray(saved) && saved.length && saved.every(t => t && Array.isArray(t.turns) && Array.isArray(t.locks))) {
-      // Only tags and the sections a proposal can change take a lock.
-      const held = (key: string) => key.startsWith("tag:") || lockable.includes(key as Section);
-      return saved.map(t => {
-        // A brief or branch that doesn't read is dropped, never the thread.
-        const branches = readBranches(t.branches, restore);
-        const branch = branches?.some(b => b.id === t.branch) ? t.branch : undefined;
-        // A comparison or trial that doesn't read is dropped, never the thread.
-        const comparisons = readComparisons(t.comparisons);
-        const compares = readCards(t.compares);
-        const turns = withTurnIds(t.turns).map(readTurnTrial);
-        return { ...t, turns, locks: t.locks.filter(held), draft: restore(t.draft), branches, branch,
-          key: validKey(t.key) ?? randomKey(), comparisons, compares };
-      });
-    }
-  } catch { /* Storage unavailable. The editor still works in memory. */ }
-  return [newThread(1, form)];
+/** A saved thread as far as it reads: a brief, branch, comparison or trial
+ * that doesn't is dropped, never the thread. */
+export function readThread(t: Thread): Thread {
+  // Only tags and the sections a proposal can change take a lock.
+  const held = (key: string) => key.startsWith("tag:") || lockable.includes(key as Section);
+  const branches = readBranches(t.branches, restore);
+  const turns = withTurnIds(t.turns).map(readTurnTrial);
+  return {
+    ...t, turns, locks: t.locks.filter(held), draft: restore(t.draft), branches,
+    branch: branches?.some(b => b.id === t.branch) ? t.branch : undefined,
+    key: validKey(t.key) ?? randomKey(), comparisons: readComparisons(t.comparisons), compares: readCards(t.compares),
+    ...(t.pending ? { pending: { ...t.pending, turn: t.pending.turn ?? turns[turns.length - 1]?.id } } : {}),
+  };
 }
 /** `turn` with its batch's saved trial as far as it reads. */
-function readTurnTrial(turn: Turn): Turn {
+export function readTurnTrial(turn: Turn): Turn {
   if (!turn.batch || turn.batch.trial === undefined) return turn;
   const trial = readTrial(turn.batch.trial);
   const batch = { ...turn.batch };
@@ -197,49 +242,9 @@ function readTurnTrial(turn: Turn): Turn {
   return { ...turn, batch: trial ? { ...batch, trial } : batch };
 }
 
-/** The most threads kept: past it the least recently used go. */
-export const MAX_THREADS = 50;
-
-/** Threads as stored: at most `MAX_THREADS`, and what the model looked up
- * kept without what came back (it can be long, and is only for show). */
-export function storedThreads(threads: Thread[]): Thread[] {
-  const quiet = (calls: ToolCall[]) => calls.map(c => ({ did: c.did, got: "" }));
-  return threads.slice(0, MAX_THREADS).map(t => ({
-    ...t,
-    turns: t.turns.map(turn => turn.calls ? { ...turn, calls: quiet(turn.calls) } : turn),
-    ...(t.pending ? { pending: { ...t.pending, options: t.pending.options.map(o => ({ ...o, calls: quiet(o.calls) })) } } : {}),
-  }));
-}
-
-function isQuotaError(e: unknown) {
-  return e instanceof DOMException && (e.name === "QuotaExceededError" || e.name === "NS_ERROR_DOM_QUOTA_REACHED"
-    || e.code === 22 || e.code === 1014);
-}
-
-/** What a save did: the threads left out to make room (ids), and
- * `problem` when nothing was written: the store is full even for the
- * current thread alone, or unavailable. */
-export type SaveResult = { dropped: number[]; problem?: "full" | "unavailable" };
-
-/** Saves the threads (most recently used first). When the store is full the
- * oldest go until the rest fit. */
-export function saveThreads(storage: Pick<Storage, "setItem">, threads: Thread[]): SaveResult {
-  let kept = storedThreads(threads);
-  const dropped = () => {
-    const stored = new Set(kept.map(t => t.id));
-    return threads.filter(t => !stored.has(t.id)).map(t => t.id);
-  };
-  for (;;) {
-    try {
-      storage.setItem(storageKey, JSON.stringify(kept));
-      return { dropped: dropped() };
-    } catch (e) {
-      if (!isQuotaError(e)) return { dropped: [], problem: "unavailable" };
-      if (kept.length <= 1) return { dropped: [], problem: "full" };
-      kept = kept.slice(0, -1);
-    }
-  }
-}
+/** What the model looked up, without what came back (it can be long, and
+ * is only for show). */
+export const quiet = (calls: ToolCall[]) => calls.map(c => ({ did: c.did, got: "" }));
 
 /** The browser's store, or null where even reaching it throws (storage
  * blocked for the site). */

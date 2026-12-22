@@ -8,8 +8,9 @@ import type { BoardLayer } from "../lib/promptBoard";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { writtenProposal, type Proposal } from "../components/conversationLocks";
 import { conversationContext, finishTurn, NEW_THREAD_NAME, reviseTurn, threadName, toProposals, turnAt, type Thread, type Turn } from "../components/conversationState";
-import { reopening, withoutReopens } from "../components/conversationTurns";
+import { pendingTurn, reopening, withoutReopens } from "../components/conversationTurns";
 import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
+import { newId } from "../lib/ids";
 import { baselinePrompt, comparisonsPayload, runOf } from "../lib/trials";
 import type { ThreadPatch } from "./useThreads";
 import type { Shot } from "./useConversationRuns";
@@ -26,8 +27,8 @@ export type AskOptions = {
   /** The model's own turn on new Insights: no message shown. */
   auto?: boolean;
   about?: About;
-  /** The turn (id) this one stands in for (a retry of the latest): it and
-   * what follows are replaced, and hidden meanwhile. */
+  /** The turn (id) this one stands in for (a retry of the latest): it is
+   * replaced, and hidden meanwhile. */
   replaces?: number;
   /** Sent from the message box: cleared at once, given back on failure
    * or Stop, and saved with the thread while on its way. Default: not
@@ -133,7 +134,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       const fb = about ? about.feedback : viewed.feedback;
       const image = !o.private && about ? about.shot.image._id : attached;
       const base = replaces != null ? upTo(thread.turns, replaces) : settled(thread);
-      const previous = base[base.length - 1];
+      const previous = pendingTurn(thread) ?? base[base.length - 1];
       const common = {
         text: message, characters: form.characters, checkpoint: form.checkpoint, workflow: form.workflow,
         variants, reference_id: model?.vision ? image : undefined, chat: true,
@@ -178,14 +179,15 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       updateThread(id, t => {
         // An answer proposing nothing was about something else: the open
         // proposal is left as dismissed, not refined.
-        const kept = withoutReopens(replaces != null ? upTo(t.turns, replaces) : settled(t, proposes, locks));
+        const kept = withoutReopens(replaces != null ? t.turns.filter(x => x.id !== replaces) : settled(t, proposes, locks));
         const before = reviews == null ? kept : kept.map(turn => turn.batch?.id === reviews ? { ...turn, reviewed: true } : turn);
         // Kept so that taking this message back opens the proposal again.
         const reopens = replaces != null ? t.turns[turnAt(t.turns, replaces)]?.reopens : reopening(t);
         // Ids given here, so the brief can name the turn that added to it.
-        let next = Math.max(0, ...t.turns.map(x => x.id ?? 0));
-        const logged = edits.map(e => ({ ...e, id: ++next }));
-        const turnId = ++next;
+        const used = t.turns.map(x => x.id ?? 0);
+        const give = () => { const id = newId(used); used.push(id); return id; };
+        const logged = edits.map(e => ({ ...e, id: give() }));
+        const turnId = give();
         // The app's own message on new Insights says nothing of the user's.
         const seen = (about?.shot ?? viewed.shot)?.image._id;
         const briefed = !auto && noted && t.branches?.some(b => b.id === branch.id) !== false
@@ -210,7 +212,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
             ...(!proposes && said.images.length ? { images: said.images } : {}),
             ...(!proposes && said.calls.length ? { calls: said.calls } : {}),
           }],
-          pending: proposes ? { options, base: form, option: 0, skipped: [] } : undefined,
+          pending: proposes ? { options, base: form, option: 0, skipped: [], turn: turnId } : undefined,
         };
       });
       return true;
@@ -218,6 +220,9 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       const why = control.signal.aborted ? control.signal.reason : null;
       // Gone with the page: saved as on its way, it shows as interrupted.
       if (why === "gone") return false;
+      // A page going away fails its requests just before it is saved: past
+      // this wait only one that stays gives the message back.
+      if (!why) await new Promise(done => window.setTimeout(done));
       if (why === "late") setError(`No answer after ${TURN_DEADLINE / 60_000} minutes. Try again.`);
       else if (why !== "stop") setError(llmErrorText(e));
       // The message goes back to the box, to send again.
@@ -238,10 +243,10 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
    * replaces it), else, the answer proposing nothing, as dismissed. */
   function settled(t: Thread, refined = true, locks = t.locks): Turn[] {
     const open = t.pending?.options[t.pending.option];
-    if (!t.pending || !open) return t.turns;
-    const last = t.turns[t.turns.length - 1];
-    const done = refined ? reviseTurn(last, open, t.pending.skipped, locks) : finishTurn(last, open, false, t.pending.skipped, locks);
-    return [...t.turns.slice(0, -1), done];
+    const of = pendingTurn(t);
+    if (!t.pending || !open || !of) return t.turns;
+    const done = refined ? reviseTurn(of, open, t.pending.skipped, locks) : finishTurn(of, open, false, t.pending.skipped, locks);
+    return t.turns.map(x => x === of ? done : x);
   }
 
   async function ask(o: AskOptions): Promise<boolean | null> {
@@ -252,7 +257,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
    * asked again at the end. A review is asked about the same image, with
    * its check as it is now. */
   function retry(turn: Turn, ignoreMemories?: string[]) {
-    const latest = thread.turns[thread.turns.length - 1] === turn;
+    const latest = thread.turns[thread.turns.length - 1] === turn || pendingTurn(thread) === turn;
     const o = { message: turn.message, private: turn.private, reference: turn.reference, ignoreMemories: [...new Set([...(turn.ignoredMemories ?? []), ...(ignoreMemories ?? [])])], auto: !!turn.auto, typed: false, replaces: latest ? turn.id : undefined };
     if (!claim(o)) return;
     const shot = turn.about ? shots.find(s => s.image._id === turn.about) : undefined;

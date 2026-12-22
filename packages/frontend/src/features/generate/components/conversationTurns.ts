@@ -1,13 +1,14 @@
-import type { ToolCall } from "@/features/llm/lib/llmApi";
-import { turnAt, type Thread, type Turn } from "./conversationState";
+import { quiet, turnAt, type Thread, type Turn } from "./conversationState";
 
-/** What a lookup brought back, dropped: kept only to show, and long. */
-const quiet = (calls: ToolCall[]) => calls.map(c => ({ did: c.did, got: "" }));
+/** The turn whose proposal is open: the last one, unless another device
+ * added turns since. Pure. */
+export const pendingTurn = (t: Pick<Thread, "turns" | "pending">): Turn | undefined =>
+  t.pending && (t.turns.find(x => x.id != null && x.id === t.pending!.turn) ?? t.turns[t.turns.length - 1]);
 
 /** The open proposal of `t` and its turn as they are, for the turn a new
  * message adds to keep (`Turn.reopens`); none open, undefined. Pure. */
 export function reopening(t: Thread): Turn["reopens"] {
-  const turn = t.turns[t.turns.length - 1];
+  const turn = pendingTurn(t);
   if (!t.pending || !turn) return undefined;
   return {
     turn: turn.calls ? { ...turn, calls: quiet(turn.calls) } : turn,
@@ -22,7 +23,7 @@ export function withoutReopens(turns: Turn[]): Turn[] {
 
 /** Turn `id` (the last message) taken back to the box, the answer to it
  * dropped. A proposal its message settled opens again as it was, its turn
- * last again (Apply and Dismiss settle the last turn). Pure. */
+ * last again (the proposal follows it). Pure. */
 export function takeBack(t: Thread, id: number): Partial<Thread> {
   const i = turnAt(t.turns, id);
   if (i < 0) return {};
@@ -31,7 +32,8 @@ export function takeBack(t: Thread, id: number): Partial<Thread> {
     private: privateTurn || t.draftMemory?.private,
     ignoreMemories: [...new Set([...(ignoredMemories ?? []), ...(t.draftMemory?.ignoreMemories ?? [])])].slice(0, 100),
   } : undefined;
-  const before = t.turns.slice(0, i);
+  // Only that turn: another device may have added one after it.
+  const before = t.turns.filter((_, x) => x !== i);
   const at = turnAt(before, reopens?.turn.id);
   if (!reopens || at < 0) return { text: message, ...(draftMemory ? { draftMemory } : {}), pending: undefined, turns: before };
   return {

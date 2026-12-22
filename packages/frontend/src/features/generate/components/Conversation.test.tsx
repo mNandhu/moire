@@ -2,6 +2,7 @@ import { ConversationReply } from "./ConversationReply";
 import { VERDICT_SETTLE } from "../hooks/useAutoReview";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ToastProvider } from "@/components/ui/Toasts";
 import { MemoryRouter } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -9,7 +10,8 @@ import { Conversation } from "./Conversation";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import type { Batch } from "../lib/generate";
 import { applyProposal, protectedBy, writtenProposal } from "./conversationLocks";
-import { readThreads, storageKey } from "./conversationState";
+import { OLD_KEY as storageKey, readThreads } from "../lib/threadStore";
+import { conversationServer } from "@/test/conversationServer";
 import { TURN_DEADLINE } from "../hooks/useConversationAsk";
 
 const batch = {
@@ -24,7 +26,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   enqueue.mockClear();
-  localStorage.removeItem(storageKey);
+  localStorage.clear();
 });
 
 function Harness({ start = DEFAULT_FORM }: { start?: typeof DEFAULT_FORM }) {
@@ -51,7 +53,7 @@ function mount(answer?: (url: string, body: { text?: string }, init?: RequestIni
     return Response.json([]);
   });
   vi.stubGlobal("fetch", fetch);
-  render(<MemoryRouter><QueryClientProvider client={client}><Harness start={start} /></QueryClientProvider></MemoryRouter>);
+  render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider><Harness start={start} /></ToastProvider></QueryClientProvider></MemoryRouter>);
   return fetch;
 }
 
@@ -1012,3 +1014,85 @@ it("sends the user's full list on a follow-up and keeps edit diagnostics out of 
   fireEvent.click(screen.getByText("Apply changes"));
   expect(screen.getAllByText("Edit diagnostics")).toHaveLength(2);
 });
+
+/** A screen `width` wide, as the phone's media query sees it. */
+function screenOf(width: number) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? 0), media: query,
+    addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {},
+  }));
+}
+const saved = (...threads: object[]) => localStorage.setItem(storageKey, JSON.stringify(threads.map((t, i) => ({
+  id: i + 1, draft: DEFAULT_FORM, text: "", locks: [], last: 100 - i, turns: [{ message: `Said ${i}`, reply: "Yes" }], ...t,
+}))));
+
+it("lists the conversations on a phone in a sheet: latest first, the current one marked, one tap to open", async () => {
+  screenOf(390);
+  saved({ name: "Older", last: 1 }, { name: "Newer", last: 9 });
+  mount();
+  // The old entry's first is the one shown.
+  fireEvent.click(screen.getByRole("button", { name: "Conversations: Older" }));
+  const list = screen.getByRole("dialog", { name: "Conversations" });
+  expect(within(list).getAllByRole("button").map(b => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
+    "New conversation", "Close conversations", "Newer", "Options for Newer", "Older", "Options for Older",
+  ]);
+  expect(within(list).getByRole("button", { name: "Older" })).toHaveAttribute("aria-current", "true");
+  // Its menu renames in place, the list still up.
+  fireEvent.click(within(list).getByRole("button", { name: "Options for Newer" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+  fireEvent.change(within(list).getByLabelText("Conversation name"), { target: { value: "Harbour" } });
+  fireEvent.keyDown(within(list).getByLabelText("Conversation name"), { key: "Enter" });
+  fireEvent.click(await within(list).findByRole("button", { name: "Harbour" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await screen.findByText("Said 1")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Conversations: Harbour" }));
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("folds the list beside the chat away, and remembers it", () => {
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Hide conversations" }));
+  expect(screen.queryByRole("complementary", { name: "Conversation list" })).toBeNull();
+  expect(screen.getByRole("button", { name: "New conversation" })).toBeInTheDocument();
+  cleanup();
+  mount();
+  expect(screen.queryByRole("complementary", { name: "Conversation list" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show conversations" }));
+  expect(screen.getByRole("complementary", { name: "Conversation list" })).toBeInTheDocument();
+});
+
+it("shows a run of another device's private turns as one row, and leaves them out of the model's history", async () => {
+  const place = (id: number) => ({ id, message: "", reply: "", private: true, elsewhere: true });
+  saved({ name: "Shared", turns: [{ id: 1, message: "Before", reply: "Yes" }, place(2), place(3), { id: 4, message: "Between", reply: "Yes" }, place(5)] });
+  const fetch = mount();
+  expect(screen.getByText("2 private turns")).toBeInTheDocument();
+  expect(screen.getByText("Private turn")).toBeInTheDocument();
+  sendAs("A sunset");
+  await screen.findByText("Apply changes");
+  const asked = JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/write"))?.[1]?.body));
+  expect(asked.conversation).toContain("Between");
+  expect(asked.conversation).not.toMatch(/private/i);
+});
+
+it("offers the recipe another device left, and what to do with a conversation deleted there", async () => {
+  const server = conversationServer();
+  const at = (key: string) => `/api/v1/llm/conversations/${key}`;
+  const post = (key: string, rev: number, parts: object) => server.handle(at(key), { method: "POST", body: JSON.stringify({ rev, last: 1, by: "other", parts }) });
+  saved({ name: "Shared", key: "shared-key" }, { name: "Mine", key: "mine-key" });
+  mount((url, _body, init) => server.handle(url, init));
+  await waitFor(() => expect(server.rows.get("shared-key")?.rev).toBeGreaterThan(0));
+  fireEvent.keyDown(document.body, { key: "Shift" });
+  const desk = server.rows.get("shared-key")!.parts.get("desk")!.data as { draft: object };
+  post("shared-key", server.rows.get("shared-key")!.rev, { desk: { ...desk, draft: { ...desk.draft, prompt: "from the phone" } } });
+  fireEvent(window, new Event("visibilitychange"));
+  const use = await screen.findByRole("button", { name: "Use it" }, { timeout: 7000 });
+  fireEvent.click(use);
+  expect(screen.getByText("from the phone")).toBeInTheDocument();
+  // Something typed is only here: the conversation stays until the user says.
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Half a thought" } });
+  server.handle(at("shared-key"), { method: "DELETE" });
+  expect(await screen.findByText("Deleted on another device", {}, { timeout: 7000 })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Delete here" }));
+  await waitFor(() => expect(screen.getByText("Said 1")).toBeInTheDocument());
+}, 20_000);

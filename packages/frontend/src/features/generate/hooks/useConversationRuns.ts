@@ -47,14 +47,14 @@ export function useConversationRuns(thread: Thread, visible: boolean, updateThre
   });
   // Outputs final (settled, or gone) and not kept on the turn yet.
   const keep = runs.map((run, i) => !run.outputs && !!outputs[i] && (!batches[i] || batchSettled(batches[i]!)));
-  const added = visible ? newNumbers(thread.numbers, outputs) : {};
+  const added = visible ? newNumbers(thread.numbers, outputs, thread.top) : {};
   const numbers = { ...thread.numbers, ...added };
   const changeKey = [...Object.keys(added), ...runs.filter((_, i) => keep[i]).map(r => r.id)].join("\n");
   const id = thread.id;
   useEffect(() => {
     if (!changeKey || !visible) return;
     updateThread(id, t => {
-      const more = newNumbers(t.numbers, outputs);
+      const more = newNumbers(t.numbers, outputs, t.top);
       const all = { ...t.numbers, ...more };
       let i = -1;
       let kept = false;

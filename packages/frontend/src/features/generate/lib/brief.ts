@@ -9,6 +9,7 @@
 
 import type { GenerateForm } from "./generateForm";
 import type { ComparisonPayload } from "./trials";
+import { hashNumber, newId } from "./ids";
 
 export const BRIEF_LISTS = ["keep", "change", "avoid", "concerns"] as const;
 export type BriefList = typeof BRIEF_LISTS[number];
@@ -19,10 +20,11 @@ export const VERDICT_LABELS: Record<VerdictKind, string> = { works: "Works", off
 /** What a verdict can be about: optional, never asked for. */
 export const FACETS = ["light", "framing", "texture", "colour", "proportions", "mood"] as const;
 
-/** Who said it: the user (typed or picked here), or the model reading the
+/** Who said it: the user (typed or picked here; `from`, the turn that added
+ * an entry they then reworded), or the model reading the
  * user's message (`turn`, the turn whose answer added it; `said`, the
  * user's words it quotes). */
-type Source = { source: "user" } | { source: "chat"; turn: number; said?: string };
+type Source = { source: "user"; from?: number } | { source: "chat"; turn: number; said?: string };
 export type BriefItem = { id: number; text: string; why?: string } & Source;
 /** `run`, the batch (id) that made the image. */
 export type Verdict = { id: number; image: string; verdict: VerdictKind; facet?: string; note?: string; run?: number } & Source;
@@ -36,7 +38,7 @@ export type Brief = {
    * come back when that turn goes (taken back, asked again). */
   superseded?: Superseded[];
 };
-type Superseded = { turn: number; list: BriefList; item: BriefItem };
+export type Superseded = { turn: number; list: BriefList; item: BriefItem };
 export type Branch = {
   id: number;
   /** The image it builds from (id): none for the conversation's start. */
@@ -72,7 +74,7 @@ const norm = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}']+/gu, "
 
 function nextId(b: Brief) {
   const ids = [b.feel?.id ?? 0, ...BRIEF_LISTS.flatMap(k => b[k].map(i => i.id)), ...b.verdicts.map(v => v.id)];
-  return Math.max(0, ...ids) + 1;
+  return newId(ids);
 }
 
 const clip = (text: string, max: number) => text.replace(/\s+/g, " ").trim().slice(0, max);
@@ -116,7 +118,11 @@ export function addItem(b: Brief, list: BriefList, text: string, why?: string): 
 export function editItem(b: Brief, list: BriefList, id: number, text: string): Brief {
   const t = clip(text, 200);
   if (!t) return removeItem(b, list, id);
-  return { ...b, [list]: b[list].map(i => i.id === id ? { id: i.id, text: t, ...(i.why ? { why: i.why } : {}), source: "user" } : i) };
+  return { ...b, [list]: b[list].map((i): BriefItem => {
+    if (i.id !== id) return i;
+    const from = i.source === "chat" ? i.turn : i.from;
+    return { id: i.id, text: t, ...(i.why ? { why: i.why } : {}), source: "user", ...(from != null ? { from } : {}) };
+  }) };
 }
 
 export function removeItem(b: Brief, list: BriefList, id: number): Brief {
@@ -312,6 +318,21 @@ export function undoBrief(t: Branched): { branches: Branch[] } {
   return withBranch(t, at.id, b => b.undo ? { ...b, brief: b.undo, undo: undefined } : b);
 }
 
+/** `b` with an entry said twice (added on two devices at once) kept once:
+ * the user's own, else the first. The same brief when there is none. Pure. */
+export function distinct(b: Brief): Brief {
+  let out = b;
+  for (const list of BRIEF_LISTS) {
+    const best = new Map<string, BriefItem>();
+    for (const i of b[list]) {
+      const had = best.get(norm(i.text));
+      if (!had || (had.source === "chat" && i.source === "user") || (had.source === i.source && i.id < had.id)) best.set(norm(i.text), i);
+    }
+    if (best.size < b[list].length) out = { ...out, [list]: b[list].filter(i => best.get(norm(i.text)) === i) };
+  }
+  return out;
+}
+
 /** A new branch building from `baseline`, its brief the active one's (what
  * the user said so far still holds), made the active one; `draft`, the
  * draft as it is now, kept on the branch left. The branch already built
@@ -322,7 +343,7 @@ export function buildFrom(t: Branched, baseline: string, draft: GenerateForm, no
   const existing = all.find(b => b.baseline === baseline);
   const left = all.map(b => b.id === at.id ? { ...b, draft } : b);
   if (existing) return { branches: left, branch: existing.id, created: false };
-  const branch: Branch = { id: Math.max(...all.map(b => b.id)) + 1, baseline, parent: at.id, created: now, brief: at.brief };
+  const branch: Branch = { id: hashNumber(baseline), baseline, parent: at.id, created: now, brief: at.brief };
   // Past the most kept, the oldest one not in use (never the start).
   let branches = [...left, branch];
   while (branches.length > MAX_BRANCHES) {
@@ -358,7 +379,7 @@ export function prunedBriefs<T extends Branched>(t: T): T {
 
 const str = (x: unknown, max: number) => typeof x === "string" && x.trim() ? x.slice(0, max) : undefined;
 function source(x: Record<string, unknown>): Source | null {
-  if (x.source === "user") return { source: "user" };
+  if (x.source === "user") return { source: "user", ...(typeof x.from === "number" ? { from: x.from } : {}) };
   if (x.source === "chat" && typeof x.turn === "number") return { source: "chat", turn: x.turn, ...(str(x.said, 300) ? { said: str(x.said, 300) } : {}) };
   return null;
 }

@@ -141,33 +141,3 @@ export async function clearComparisonKept(c: PairClear): Promise<boolean> {
 
 /** What a baseline image ran with, for restoring it (`trials.restoreBaseline`). */
 export const fetchBaseline = (imageId: string) => api<BaselineInfo>(`${BASE}/baseline/${encodeURIComponent(imageId)}`);
-
-const PENDING = "moire.generate.trialDeletes.v1";
-
-function pending(): string[] {
-  try {
-    const got = JSON.parse(window.localStorage.getItem(PENDING) ?? "[]");
-    return Array.isArray(got) ? got.filter((k): k is string => !!validKey(k)) : [];
-  } catch { return []; }
-}
-function setPending(keys: string[]) {
-  try {
-    if (keys.length) window.localStorage.setItem(PENDING, JSON.stringify(keys.slice(-200)));
-    else window.localStorage.removeItem(PENDING);
-  } catch { /* Storage unavailable: tried once, now. */ }
-}
-
-/** Deletes the server's evidence of threads that are gone (removed, or
- * dropped to make room), by their keys. A delete that fails waits in the
- * browser and is tried again with the next one (and on the next load). */
-export async function forgetTrials(keys: (string | undefined)[] = []) {
-  const all = [...new Set([...pending(), ...keys.filter((k): k is string => !!validKey(k))])];
-  if (!all.length) return;
-  setPending(all);
-  const left: string[] = [];
-  for (const key of all) {
-    try { await apiJson(`${BASE}?thread=${encodeURIComponent(key)}`, "DELETE"); } catch { left.push(key); }
-  }
-  // Keys added meanwhile stay.
-  setPending([...left, ...pending().filter(k => !all.includes(k))]);
-}
