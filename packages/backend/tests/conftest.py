@@ -121,6 +121,16 @@ def no_outline_model(monkeypatch):
     outline_model.reset_for_tests()
 
 
+@pytest.fixture(autouse=True)
+def fresh_locks(monkeypatch):
+    """Locks made at import belong to the first event loop that waits on them,
+    and each test runs its own."""
+    from moire.services.llm import pictures
+
+    monkeypatch.setattr(db, "_async_write_lock", asyncio.Lock())
+    monkeypatch.setattr(pictures, "_files", asyncio.Lock())
+
+
 @pytest_asyncio.fixture
 async def temp_db(tmp_path: Path):
     """Point the engines at a fresh temp-file DB holding the schema.
