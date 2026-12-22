@@ -27,7 +27,11 @@ from .generate.jobs import get_generation_manager
 from .metadata import derive_worker
 from .library.storage_fs import ensure_thumb_root
 from .update_check import checker as update_checker
-from .llm import auto as llm_auto, connection as llm_connection
+from .llm import (
+    auto as llm_auto,
+    connection as llm_connection,
+    pictures as llm_pictures,
+)
 
 logger = logging.getLogger("moire")
 
@@ -60,6 +64,10 @@ async def start() -> None:
     await anyio.to_thread.run_sync(tag_sensitivity.sync_levels)  # type: ignore[attr-defined]
     # Ensure the thumbnail root dir exists (run off the event loop)
     await anyio.to_thread.run_sync(ensure_thumb_root)  # type: ignore[attr-defined]
+    try:
+        await llm_pictures.sweep()
+    except Exception:
+        logger.exception("Failed to clear unused conversation images")
     # The saved LLM connection (Settings > LLM), over the environment's.
     try:
         await llm_connection.load()

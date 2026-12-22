@@ -17,7 +17,7 @@ logger = logging.getLogger("moire")
 
 class GZipExceptMedia:
     """GZip for API responses; the media routes (an image's ``/thumb`` and
-    ``/file``) pass through untouched. Images and video are already
+    ``/file``, a conversation's images) pass through untouched. Images and video are already
     compressed: gzipping a thumbnail made it larger, an original saved ~2%
     for ~30 ms of CPU, and both lost Content-Length. Level 6 (zlib's
     default) costs less CPU than 9 for nearly the same size."""
@@ -28,8 +28,11 @@ class GZipExceptMedia:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "") if scope["type"] == "http" else ""
-        if path.startswith(f"{API_PREFIX}/images/") and path.endswith(
-            ("/thumb", "/file")
+        if (
+            path.startswith(f"{API_PREFIX}/images/")
+            and path.endswith(("/thumb", "/file"))
+        ) or (
+            path.startswith(f"{API_PREFIX}/llm/conversations/") and "/images/" in path
         ):
             await self.app(scope, receive, send)
         else:

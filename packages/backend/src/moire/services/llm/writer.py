@@ -23,7 +23,15 @@ from typing import Any
 
 import httpx
 
-from . import brief as brief_mod, client, library, memory, progress, strengths
+from . import (
+    brief as brief_mod,
+    client,
+    library,
+    memory,
+    pictures,
+    progress,
+    strengths,
+)
 from .recommend import recommend
 from .creative import alternatives, open_facet, open_request, scene_request
 from .tools import SPECS as TOOL_SPECS, Session
@@ -731,11 +739,13 @@ async def write(
     private: bool = False,
     ignore_memories: tuple[str, ...] = (),
     open_suggestion: bool = False,
+    picture: bytes | None = None,
 ) -> dict[str, Any]:
     """A prompt written from ``text``. In a chat, the ``brief`` is sent and
     (``capture``) what the message adds to it read beside the drafts.
     ``open_suggestion``: ``current`` is the last prompt written, not taken
-    yet, and ``text`` refines it."""
+    yet, and ``text`` refines it. ``picture``: an image of the user's own
+    (:mod:`.pictures`), in place of ``reference_id``."""
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
@@ -764,9 +774,12 @@ async def write(
             picked,
             private,
             ignore_memories,
-            reference_id,
+            reference_id if picture is None else None,
             cap["vision"],
         )
+    if picture is not None:
+        visual, check = await pictures.attach(cfg, picture, cap["vision"], check)
+    attached = picture is not None or bool(reference_id)
 
     weights = _weights(current or "")
     # The same in the message: the history, the recipe, the image, then
@@ -781,7 +794,7 @@ async def write(
             + ", ".join(picked)
             + ". Leave their names and identity tags out."
         )
-    if current and (open_suggestion or not reference_id):
+    if current and (open_suggestion or not attached):
         lines.append(
             f"Current prompt:\n{current}\nChange it as asked and return the whole revised prompt."
         )
@@ -790,15 +803,17 @@ async def write(
     content: list[dict[str, Any]] = []
     if lines:
         content.append({"type": "text", "text": "\n\n".join(lines)})
-    if reference_id:
+    if attached:
         content.extend(
-            visual if chat else await visual_context(reference_id, cap["vision"])
+            visual
+            if chat or picture is not None
+            else await visual_context(reference_id, cap["vision"])
         )
     asked = [f"Request: {text}"]
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
         asked.append(gist)
-    if not current and not reference_id and not open_suggestion:
+    if not current and not attached and not open_suggestion:
         places = sparks(g)
         if places:
             asked.append(SPARKS + ", ".join(places))
@@ -2200,19 +2215,28 @@ async def edit(
     capture: bool = True,
     private: bool = False,
     ignore_memories: tuple[str, ...] = (),
+    picture: bytes | None = None,
 ) -> dict[str, Any]:
     """Proposed edits of a prompt. ``open_suggestion``: the conversation's
     last suggestion is still open and this message refines it, so the whole
     suggestion comes back (the conversation history has it), never a
     facet-only shortcut built from the prompt alone. ``capture``: read what
-    the message adds to the ``brief`` (not for the app's own messages)."""
+    the message adds to the ``brief`` (not for the app's own messages).
+    ``picture``: an image of the user's own (:mod:`.pictures`), in place of
+    ``reference_id``."""
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
     g = _EditGrounding(await grounding(), text, characters)
     negative_tags = negative_tags or []
     note, _ = await checkpoint_note(checkpoint)
-    vision = (await client.probe(cfg))["vision"] if reference_id else False
+    if picture is not None:
+        reference_id = None
+    vision = (
+        (await client.probe(cfg))["vision"]
+        if reference_id or picture is not None
+        else False
+    )
     recalled = check = None
     visual = []
     memories = ""
@@ -2227,6 +2251,8 @@ async def edit(
             reference_id,
             vision,
         )
+    if picture is not None:
+        visual, check = await pictures.attach(cfg, picture, vision, check)
     slots = dict(enumerate(characters, 1))
     # In the recipe, which the facet and cast shortcuts read too.
     block = brief_mod.render(brief) if chat else ""
@@ -2274,7 +2300,7 @@ async def edit(
             layers,
             variants,
             characters,
-            reference_id,
+            reference_id if picture is None else pictures.id_of(picture),
             negative_tags,
             conversation,
             chat,

@@ -20,6 +20,7 @@ from ..services.llm import (
     connection,
     feedback,
     outlines,
+    pictures,
     progress,
     strengths,
     trial_store,
@@ -275,6 +276,9 @@ class WriteBody(BaseModel):
     private: bool = False
     ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
     reference_id: str | None = None
+    #: An image of the user's own, prepared (base64): shown to the model
+    #: with this request, never kept. In place of ``reference_id``.
+    picture: str | None = Field(default=None, max_length=3_000_000, repr=False)
     text: str = Field(min_length=1, max_length=1000)
     current: str | None = Field(default=None, max_length=4000)
     #: ``current`` is the last prompt written, still open: this refines it.
@@ -289,6 +293,16 @@ class WriteBody(BaseModel):
     workflow: str | None = Field(default=None, max_length=200)
 
 
+async def _picture(text: str | None) -> bytes | None:
+    """The request's image, checked before anything is answered."""
+    if not text:
+        return None
+    try:
+        return await asyncio.to_thread(pictures.decoded, text)
+    except pictures.BadPicture as e:
+        raise HTTPException(422, str(e)) from e
+
+
 async def _target(checkpoint: str | None, workflow: str | None) -> str | None:
     """The draft's checkpoint, or none: it only adds an optional note."""
     try:
@@ -300,15 +314,16 @@ async def _target(checkpoint: str | None, workflow: str | None) -> str | None:
 
 @router.post("/write", response_model=None)
 async def write(body: WriteBody) -> dict | StreamingResponse:
+    picture = await _picture(body.picture)
     if body.stream:
-        return _streamed(lambda: _write(body))
+        return _streamed(lambda: _write(body, picture))
     try:
-        return await _write(body)
+        return await _write(body, picture)
     except (client.LlmError, httpx.HTTPError) as e:
         raise _fail(e) from e
 
 
-async def _write(body: WriteBody) -> dict:
+async def _write(body: WriteBody, picture: bytes | None) -> dict:
     return await writer.write(
         body.text,
         current=body.current,
@@ -321,6 +336,7 @@ async def _write(body: WriteBody) -> dict:
             else body.use_taste
         ),
         reference_id=body.reference_id,
+        picture=picture,
         characters=body.characters,
         checkpoint=await _target(body.checkpoint, body.workflow),
         brief=await trial_store.checked(body.brief),
@@ -341,6 +357,9 @@ class EditBody(BaseModel):
     ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
     negative_tags: list[str] = Field(default_factory=list, max_length=1000)
     reference_id: str | None = None
+    #: An image of the user's own, prepared (base64): shown to the model
+    #: with this request, never kept. In place of ``reference_id``.
+    picture: str | None = Field(default=None, max_length=3_000_000, repr=False)
     text: str = Field(min_length=1, max_length=1000)
     current: str = Field(max_length=4000)
     characters: list[str] = Field(default_factory=list, max_length=8)
@@ -356,16 +375,18 @@ class EditBody(BaseModel):
 
 @router.post("/edit", response_model=None)
 async def edit(body: EditBody) -> dict | StreamingResponse:
+    picture = await _picture(body.picture)
     if body.stream:
-        return _streamed(lambda: _edit(body))
+        return _streamed(lambda: _edit(body, picture))
     try:
-        return await _edit(body)
+        return await _edit(body, picture)
     except (client.LlmError, httpx.HTTPError) as e:
         raise _fail(e) from e
 
 
-async def _edit(body: EditBody) -> dict:
-    args = body.model_dump(exclude={"workflow", "stream", "brief"})
+async def _edit(body: EditBody, picture: bytes | None) -> dict:
+    args = body.model_dump(exclude={"workflow", "stream", "brief", "picture"})
+    args["picture"] = picture
     args["brief"] = await trial_store.checked(body.brief)
     args["checkpoint"] = await _target(body.checkpoint, body.workflow)
     return await writer.edit(**args)
