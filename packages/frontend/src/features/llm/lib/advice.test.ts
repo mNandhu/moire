@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { byState, changeLine, drawsText, readAdvice, splitUsed, verdictsText, type TagState } from "./advice";
 
-const marks = (...states: TagState[]) => states.map(state => ({ state }));
+const marks = (...states: TagState[]) => states.map((state, i) => ({ state, tag: ["fog", "night_sky", "rain", "sea", "sun"][i] }));
 
 describe("a row in words", () => {
   it("counts the tags by state, leaving out states with none", () => {
-    expect(drawsText(marks("usually", "rarely", "usually", "unknown"))).toBe("draws 2 of 4 tags usually, 1 rarely, 1 too few images to tell");
+    expect(drawsText(marks("usually", "rarely", "usually", "unknown"))).toBe("draws 2 of 4 tags usually, 1 rarely (night sky), 1 too few images to tell");
+    expect(drawsText(marks("rarely", "rarely", "rarely", "rarely", "rarely"))).toBe("draws 0 of 5 tags usually, 5 rarely (fog, night sky, rain, 2 more)");
     expect(drawsText(marks("sometimes"))).toBe("draws 0 of 1 tag usually, 1 sometimes");
     expect(drawsText([])).toBe("");
   });
@@ -43,14 +44,15 @@ describe("readAdvice", () => {
   it("keeps what is shown and drops what doesn't read", () => {
     const got = readAdvice({
       verdict: "differs", current: { ...side("a"), installed: true }, other: side("b"),
-      tags: [{ tag: "fog", current: mark, other: { ...mark, rate: null } }, { tag: "bad", current: { state: "often" } }, 7],
+      tags: [{ tag: "fog", current: mark, other: { ...mark, rate: null } }, { tag: "bad", current: { state: "often" } }, 7], of: 8,
     });
-    expect(got).toEqual({ current: side("a"), other: side("b"), tags: [{ tag: "fog", current: mark, other: { ...mark, state: "unknown", rate: null } }] });
+    expect(got).toEqual({ current: side("a"), other: side("b"), tags: [{ tag: "fog", current: mark, other: { ...mark, state: "unknown", rate: null } }], of: 8 });
+    expect(readAdvice({ current: side("a"), scored: true })?.scored).toBe(true);
     // Read again as saved, it is the same.
     expect(readAdvice(JSON.parse(JSON.stringify(got)))).toEqual(got);
   });
   it("is none without a checkpoint in use", () => {
     for (const x of [null, undefined, [], {}, { current: { key: 1 } }]) expect(readAdvice(x)).toBeUndefined();
-    expect(readAdvice({ current: side("a"), other: null, tags: null })).toEqual({ current: side("a"), other: null, tags: [] });
+    expect(readAdvice({ current: side("a"), other: null, tags: null })).toEqual({ current: side("a"), other: null, tags: [], of: 0 });
   });
 });

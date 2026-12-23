@@ -33,6 +33,13 @@ function mount({ answer = () => Response.json(LISTING), workflow = "wf" as strin
 }
 const about = (name: string) => screen.findByRole("group", { name: `About ${name}` });
 
+/** The pointer moving on a row: jsdom's events carry no movement of their own. */
+function moveTo(el: Element) {
+  const e = new MouseEvent("mousemove", { bubbles: true });
+  Object.defineProperty(e, "movementX", { value: 4 });
+  fireEvent(el, e);
+}
+
 describe("CheckpointList", () => {
   it("asks once it opens, never while the prompt is typed", async () => {
     const { fetch, type, open } = mount();
@@ -48,7 +55,7 @@ describe("CheckpointList", () => {
 
   it("says each row in words, with a square a tag", async () => {
     mount().open();
-    expect(await screen.findByRole("option", { name: "hazel_v1, in use, draws 1 of 3 tags usually, 1 rarely, 1 too few images to tell, Score 4.1, 412 images" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "hazel_v1, in use, draws 1 of 3 tags usually, 1 rarely (rain), 1 too few images to tell, Score 4.1, 412 images" })).toBeInTheDocument();
     const second = screen.getByRole("option", { name: "hazel_v2, draws 2 of 3 tags usually, 1 sometimes, 3 images" });
     expect([...second.querySelectorAll("[data-state]")].map(s => s.getAttribute("data-state"))).toEqual(["sometimes", "usually", "usually"]);
     // Nothing known of it: only its name.
@@ -59,8 +66,8 @@ describe("CheckpointList", () => {
     const { onChange, fetch, open } = mount();
     open();
     const first = await about("hazel_v1");
-    expect(within(first).getByText("too few to tell")).toBeInTheDocument();
-    expect(within(first).getByText("87 scored")).toBeInTheDocument();
+    expect(within(first).getByText("40 images, too few")).toBeInTheDocument();
+    expect(within(first).getByText(/from 87 scored/)).toBeInTheDocument();
     // Tried in this workflow only.
     expect(await within(first).findByText("fog 1.0 → 1.2")).toBeInTheDocument();
     expect(within(first).getByText("2 better · 1 worse")).toBeInTheDocument();
@@ -69,7 +76,7 @@ describe("CheckpointList", () => {
     expect(search).toHaveFocus();
     fireEvent.keyDown(search, { key: "ArrowDown" });
     const second = await about("hazel_v2");
-    expect(within(second).queryByText("Your Scores")).toBeNull();
+    expect(within(second).queryByText(/scored/)).toBeNull();
     expect(within(second).queryByText("Tried here")).toBeNull();
     expect(fetch.mock.calls.filter(([url]) => url.includes("/profile"))).toHaveLength(1);
     // One it knows nothing of has no panel.
@@ -84,16 +91,31 @@ describe("CheckpointList", () => {
     mount().open();
     const panel = await about("hazel_v1");
     vi.useFakeTimers();
-    fireEvent.mouseEnter(screen.getByRole("option", { name: /^hazel_v2/ }));
+    moveTo(screen.getByRole("option", { name: /^hazel_v2/ }));
     act(() => { vi.advanceTimersByTime(60); });
     expect(panel).toBeInTheDocument();
     fireEvent.mouseEnter(panel);
     act(() => { vi.advanceTimersByTime(500); });
     expect(screen.getByRole("group", { name: "About hazel_v1" })).toBeInTheDocument();
     // Resting on a row, the panel follows.
-    fireEvent.mouseEnter(screen.getByRole("option", { name: /^hazel_v2/ }));
+    moveTo(screen.getByRole("option", { name: /^hazel_v2/ }));
     act(() => { vi.advanceTimersByTime(150); });
     expect(screen.getByRole("group", { name: "About hazel_v2" })).toBeInTheDocument();
+  });
+
+  it("isn't moved by a pointer resting where the list opens, nor chosen by a double click's second press", async () => {
+    const { onChange, open } = mount();
+    open();
+    const second = await screen.findByRole("option", { name: /^hazel_v2/ });
+    fireEvent.mouseEnter(second);
+    fireEvent.mouseMove(second);
+    fireEvent.mouseDown(second, { detail: 2 });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByLabelText("Search options"), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith(FILES[0]);
+    open();
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /^hazel_v2/ }), { detail: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(FILES[1]);
   });
 
   it("without a pointer opens the profile under its row, and a tap on the row still chooses", async () => {

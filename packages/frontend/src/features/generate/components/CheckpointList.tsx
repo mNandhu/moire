@@ -88,7 +88,8 @@ export function FixedCheckpoint({ name, prompt, workflow }: { name: string | nul
   const { data } = useAdvice(asked);
   const row = name ? data?.checkpoints.find(c => c.key === ckptKey(name)) : undefined;
   return (
-    <div className="w-[17rem] max-w-full">
+    // Short enough for above or below the cell; a long prompt's tags scroll.
+    <div className="max-h-[45vh] w-[17rem] max-w-full overflow-y-auto overscroll-contain">
       <p className="text-muted">Set by this workflow</p>
       {row && <div className="mt-2 border-t border-line pt-2"><CheckpointProfile row={row} workflow={workflow} /></div>}
     </div>

@@ -29,6 +29,17 @@
 - M3e1, no effect seen: 7 of 10 offer a cleaner next trial. None claims a lesson.
 - M1 and M2: only the known gaps in the [M3 report](llm-memory-m3-report.md).
 
+## Review, 2026-12-23
+
+A code review and a design review of the merged code, each by an agent that didn't build it. Fixed, each with a test where it can have one:
+
+- **Privacy:** a removed tag, or one with a qualifier, got past the sensitivity filter in trials from other conversations. The filter's text check missed both everywhere it is used. A reply that worded Scores stayed in the history a hosted provider could read. The comment on a private image's verdict read other conversations' trials.
+- **Weights:** "reduce by 0.2" could raise a tag, percentages were read as weights, naming the present weight blocked the step, `fate (series)` was dropped in silence, and the reply could claim a value past the limit.
+- **Cost:** looking up trials walked every image (0.18 s at 200,000). It now reads only the images they name.
+- **UI:** the squares for "rarely" and "too little known" read the wrong way round, a resting pointer could move what Enter picks, and a long prompt pushed Scores out of view.
+
+Left: a cut name can show a small gap at the cut, and the unfolded profile on a phone repeats the name under its row.
+
 ## Limits
 
 - Whether a workflow reads weights is told from its nodes and file names. A checkpoint with an encoder of its own and an unusual name can be judged wrongly.

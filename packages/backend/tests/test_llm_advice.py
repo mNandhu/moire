@@ -713,8 +713,10 @@ async def test_a_hosted_provider_reads_scores_only_with_taste_sharing(
     await auto.put_settings({"use_taste": taste})
     got = await _turn(cfg, ask)
     assert ("Scores" in got.text) is taste
-    # The card is the user's own screen: it has them either way.
+    # The card is the user's own screen: it has them either way, and says
+    # whether the model read them, so the reply stays out of later history.
     assert got.card["current"]["scores"]
+    assert got.card["scored"] is taste
 
 
 async def test_what_changed_since_is_caught_before_the_send(client, tried, cfg):

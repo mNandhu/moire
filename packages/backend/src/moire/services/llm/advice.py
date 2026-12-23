@@ -732,6 +732,12 @@ async def turn(
             )
             blocks.append(advice_text(listed, text, bool(workflow), scores))
             out.card = card(listed, text)
+            if out.card:
+                # The reply may word them: it stays out of later history,
+                # which can go to a provider that isn't given them.
+                out.card["scored"] = scores and any(
+                    r["scores"]["count"] for r in listed["checkpoints"]
+                )
     except Exception:  # an optional note never stops the writer
         log.warning("Couldn't compare checkpoints", exc_info=True)
     ask = evidence.Ask(

@@ -372,6 +372,12 @@ export function reviewableTurn(turns: Turn[], outputs: (turn: Turn) => readonly 
   return turns.slice(i + 1).every(t => !t.took || own.includes(t.took)) ? turn : undefined;
 }
 
+/** What the assistant said, as the model reads it. One that was given the
+ * user's Scores may word them, and the next request can go to a provider that
+ * isn't: only what it was about. */
+const replyText = (turn: Turn) => !turn.reply ? undefined : !turn.advice?.scored ? turn.reply
+  : `(compared ${[turn.advice.current, turn.advice.other].flatMap(s => s ? [s.name] : []).join(" and ")} on this prompt)`;
+
 /** A turn in full, as the model reads it. `before`, the prompt of the
  * batch before (in the lines given). */
 function turnText(turn: Turn, before?: string) {
@@ -379,7 +385,7 @@ function turnText(turn: Turn, before?: string) {
   const declined = changeList(turn.declined);
   const held = changeList(turn.held);
   return clip([turn.message && (turn.auto ? "(Insights arrived) " : "User: ") + turn.message + (turn.attachment ? " (with an image attached, shown then only)" : ""),
-    !turn.changes && turn.reply && "Assistant: " + turn.reply,
+    !turn.changes && turn.reply && "Assistant: " + replyText(turn),
     turn.edits?.length && "User edited the recipe: " + turn.edits.join("; "),
     turn.images?.length && "Shown from the library: " + turn.images.map(imageName).join(", "),
     changes && (turn.revised ? "Assistant's suggestion, still open (not applied) when the user's next message refined it: "
@@ -394,7 +400,7 @@ function briefText(turn: Turn) {
   const said = turn.message && !turn.auto ? "User: " + clip(turn.message, 120)
     : turn.edits?.length ? "User edited the recipe: " + clip(turn.edits.join("; "), 120)
     : turn.batch ? "Rendered a batch"
-    : !turn.changes && turn.reply ? "Assistant: " + clip(turn.reply, 120) : "";
+    : !turn.changes && turn.reply ? "Assistant: " + clip(replyText(turn)!, 120) : "";
   const changes = changeList(turn.changes);
   const outcome = changes && (turn.revised ? "refined: " : turn.dismissed ? "dismissed: " : "applied: ") + clip(changes, 120);
   const declined = changeList(turn.declined);

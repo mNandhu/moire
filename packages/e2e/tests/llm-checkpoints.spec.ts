@@ -52,8 +52,8 @@ test("the checkpoint list: a profile beside the rows by pointer and keys, under 
   await expect(quick(page)).toBeVisible();
   expect(asked).toBe(0);
   await quick(page).click();
-  await expect(row(page, USED)).toHaveAccessibleName(`${USED}, in use, draws 1 of 3 tags usually, 1 rarely, 1 too few images to tell, Score 4.1, 412 images`);
-  await expect(about(page, USED)).toContainText("too few to tell");
+  await expect(row(page, USED)).toHaveAccessibleName(`${USED}, in use, draws 1 of 3 tags usually, 1 rarely (fog), 1 too few images to tell, Score 4.1, 412 images`);
+  await expect(about(page, USED)).toContainText("1 image, too few");
   await expect(about(page, USED)).toContainText("87 scored");
 
   // Typing filters, the arrows move, and the panel follows; focus stays in the box.
@@ -61,7 +61,7 @@ test("the checkpoint list: a profile beside the rows by pointer and keys, under 
   await expect(search).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(about(page, OTHER)).toContainText("88%");
-  await expect(about(page, OTHER)).not.toContainText("Your Scores");
+  await expect(about(page, OTHER)).not.toContainText("scored");
   await page.keyboard.type("illus");
   await expect(page.getByRole("option")).toHaveCount(1);
   await expect(about(page, USED)).toBeVisible();

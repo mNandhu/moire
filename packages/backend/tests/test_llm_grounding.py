@@ -40,6 +40,26 @@ def test_free_text_naming_a_hidden_tag_is_not_allowed(filter_on):
     assert not sensitivity_filter.text_allowed("secret_thing")
 
 
+@pytest.mark.parametrize(
+    "text, ok",
+    [
+        ("Prompt -secret_thing", False),
+        ("Prompt +rain, -secret_thing (the user's own edit)", False),
+        ("Prompt +mist_(series)", False),
+        ("Prompt mist_(series):1.2 → mist_(series)", False),
+        (r"tree, (mist \(series\):1.2), hat", False),
+        ("the mist (series) one", False),
+        ("Prompt -mist, +rose_(series)", True),
+        ("(mist:1.2), rain (soft)", True),
+    ],
+)
+def test_a_change_naming_a_hidden_tag_is_not_allowed(monkeypatch, filter_on, text, ok):
+    monkeypatch.setattr(
+        tag_sensitivity, "level_of", lambda t: 3 * (t in (HIDDEN, "mist_(series)"))
+    )
+    assert sensitivity_filter.text_allowed(text) is ok
+
+
 def test_free_text_is_always_allowed_with_the_filter_off(monkeypatch):
     monkeypatch.setattr(sensitivity_filter, "_max", None)
     assert sensitivity_filter.text_allowed(f"{HIDDEN} at dusk")

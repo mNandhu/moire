@@ -151,7 +151,7 @@ describe("what comes in", () => {
 
 describe("the checkpoints compared for an answer", () => {
   const side = (key: string) => ({ key, name: key, images: 4, scores: { count: 0, mean: null, stars: [] } });
-  const advice = { current: side("hazel_v1"), other: side("hazel_v2"), tags: [{ tag: "fog", current: { state: "rarely" as const, rate: 0.2, n: 9, seen: 1, unsure: false }, other: null }] };
+  const advice = { current: side("hazel_v1"), other: side("hazel_v2"), tags: [{ tag: "fog", current: { state: "rarely" as const, rate: 0.2, n: 9, seen: 1, unsure: false }, other: null }], of: 8 };
   const at = partId.advice(1);
 
   it("are a part of their own, read back with the turn", () => {

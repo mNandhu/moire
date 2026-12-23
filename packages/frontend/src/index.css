@@ -255,3 +255,12 @@ body {
   65% { opacity: 1; }
   to { opacity: 0; }
 }
+
+/* A scrolling panel with more below: a light edge, gone at the end (the
+   panel's own colour, moving with the content, covers it there). */
+.scroll-more {
+  background:
+    linear-gradient(theme(colors.raised), theme(colors.raised)) bottom / 100% 2rem no-repeat local,
+    linear-gradient(to top, theme(colors.brand.500 / 45%), transparent) bottom / 100% 1.75rem no-repeat scroll,
+    theme(colors.raised);
+}

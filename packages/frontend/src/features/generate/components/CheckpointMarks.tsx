@@ -17,17 +17,17 @@ export function CheckpointName({ name, className }: { name: string; className?: 
   );
 }
 
-/** One tag's state. Told by shape as well as colour: full, half full, small,
- * empty. */
-export function StateSquare({ state }: { state: TagState }) {
+/** One tag's state. Told by shape as well as colour: a box full, half full
+ * or nearly empty, and only a dot where nothing is known. */
+export function StateSquare({ state, unsure }: { state: TagState; unsure?: boolean }) {
   return (
     <span aria-hidden data-state={state} className={cn(
       "flex size-[9px] shrink-0 items-center justify-center rounded-[2px]",
       state === "usually" && "bg-brand-400",
       state === "sometimes" && "border border-brand-400 bg-[linear-gradient(0deg,theme(colors.brand.400)_50%,transparent_50%)]",
-      state === "unknown" && "border border-faint/50",
+      state === "rarely" && (unsure ? "border border-b-2 border-faint" : "border border-b-2 border-amber-400"),
     )}>
-      {state === "rarely" && <span className="size-[5px] rounded-[1px] bg-faint" />}
+      {state === "unknown" && <span className="size-[3px] rounded-full bg-faint" />}
     </span>
   );
 }
@@ -38,7 +38,7 @@ const PER_LINE = 12;
 
 /** The prompt's tags as squares, in the prompt's order: the same place is the
  * same tag on every row. */
-export function TagStrip({ tags }: { tags: readonly Pick<Mark, "state">[] }) {
+export function TagStrip({ tags }: { tags: readonly (Pick<Mark, "state"> & { unsure?: boolean })[] }) {
   if (tags.length > MAX_SQUARES) {
     return (
       <span aria-hidden className="grid shrink-0 grid-cols-[repeat(2,2.25rem)] gap-x-1 gap-y-0.5 text-2xs tabular-nums text-muted">
@@ -51,21 +51,23 @@ export function TagStrip({ tags }: { tags: readonly Pick<Mark, "state">[] }) {
   const lines = Math.ceil(tags.length / PER_LINE);
   return (
     <span aria-hidden className="grid shrink-0 gap-[2px]" style={{ gridTemplateColumns: `repeat(${Math.ceil(tags.length / lines)}, 9px)` }}>
-      {tags.map((t, i) => <StateSquare key={i} state={t.state} />)}
+      {tags.map((t, i) => <StateSquare key={i} state={t.state} unsure={t.unsure} />)}
     </span>
   );
 }
 
-/** A rate as a thin bar and its percent; a low one in amber. */
+/** A rate as a thin bar, its percent and the images it is of; a low one in
+ * amber, unless every checkpoint is low on the tag. */
 export function RateBar({ mark, className }: { mark: Mark; className?: string }) {
   if (mark.rate == null) return null;
-  const low = mark.state === "rarely";
+  const rare = mark.state === "rarely", low = rare && !mark.unsure, unsure = rare && mark.unsure;
   return (
-    <span className={cn("flex min-w-0 items-center gap-2", className)}>
-      <span aria-hidden className="h-1 min-w-2 flex-1 overflow-hidden rounded-full bg-line-strong/70">
-        <span className={cn("block h-full rounded-full", low ? "bg-amber-400" : "bg-brand-400")} style={{ width: percent(mark.rate) }} />
+    <span className={cn("flex min-w-0 items-center gap-x-2 [@container_(max-width:24rem)]:flex-wrap [@container_(max-width:24rem)]:gap-x-1", className)}>
+      <span aria-hidden className="h-1 min-w-2 flex-1 overflow-hidden rounded-full bg-line-strong/70 [@container_(max-width:24rem)]:hidden">
+        <span className={cn("block h-full rounded-full", low ? "bg-amber-400" : unsure ? "bg-faint" : "bg-brand-400")} style={{ width: percent(mark.rate) }} />
       </span>
-      <span className={cn("w-8 shrink-0 text-right tabular-nums", low ? "text-amber-300" : "text-neutral-200")}>{percent(mark.rate)}</span>
+      <span className={cn("w-8 shrink-0 text-right tabular-nums", low ? "text-amber-300" : unsure ? "text-muted" : "text-neutral-200")}>{percent(mark.rate)}</span>
+      <span className="min-w-8 shrink-0 text-right tabular-nums text-faint">of {mark.n.toLocaleString("en")}<span className="sr-only"> images{mark.unsure && ", rarely seen on any checkpoint"}</span></span>
     </span>
   );
 }

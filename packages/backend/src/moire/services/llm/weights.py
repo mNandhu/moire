@@ -44,6 +44,24 @@ FIELD = {
 }
 
 _NUMBER = re.compile(r"(?<![\w.])\d*\.?\d+(?![\w]|\.\d)")
+#: A difference named: "by 0.2", "by 20%", "20% stronger".
+_BY = re.compile(
+    r"\bby\s+(?P<n>\d*\.?\d+)\s*(?P<share>%|percent\b)?"
+    r"|(?<![\w.])(?P<m>\d*\.?\d+)\s*(?:%|percent)\s+"
+    r"(?=(?:more|less|stronger|weaker|higher|lower|up|down)\b)",
+    re.I,
+)
+#: Which way it goes, by the word nearest before it (or right after).
+_TOWARD = re.compile(
+    r"\b(?:(?P<down>reduc\w*|lower\w*|decreas\w*|drop\w*|cut|down|less|weaken|weaker"
+    r"|ease|soften|back)"
+    r"|(?P<up>rais\w*|increas\w*|boost\w*|bump\w*|up|more|higher|strengthen|stronger|add))\b",
+    re.I,
+)
+#: A share as a value: "to 80%".
+_SHARE = re.compile(r"\b(?:to|at)\s+(\d*\.?\d+)\s*(?:%|percent\b)", re.I)
+#: A tag with its qualifier, as a prompt would have to escape it.
+_QUALIFIED = re.compile(r"[^,():]+(?:\([^,():]+\))+")
 _NOT = r"(?:(?:is|does|did|are|was|were|wo|ca)n['’]?t|(?:is|does|did|are|was|were) not)"
 #: What a message about a tag's strength says.
 _CUE = re.compile(
@@ -55,7 +73,8 @@ _CUE = re.compile(
     r"|increase|decrease|back to (?:normal|default|1)|normal (?:again|level)"
     rf"|(?:{_NOT}|not|never)\s+(?:\w+\s+)?(?:visible|noticeable|com\w+ (?:through|out))"
     rf"|{_NOT}\s+(?:\w+\s+)?show\w*|not show\w* up"
-    r"|can(?:['’]?t|not)\s+(?:\w+\s+)?see|to \d*\.?\d+)\b",
+    r"|can(?:['’]?t|not)\s+(?:\w+\s+)?see|to \d*\.?\d+"
+    r"|(?:lower|raise|drop|bump|cut)\b.{0,30}\bby \d*\.?\d+)\b",
     re.I,
 )
 #: One that finds a tag too strong, or wants less of it.
@@ -148,6 +167,8 @@ class Weighed:
     said: list[str] = field(default_factory=list)
     #: The same for the trace: (operation, why).
     left: list[tuple[Any, str]] = field(default_factory=list)
+    #: Whether one went less far than was asked.
+    capped: bool = False
 
     def named(self) -> list[dict[str, str]]:
         """The changes as edits of a tag that stays, by its bare name."""
@@ -265,8 +286,12 @@ class Strength:
             if not isinstance(op, dict):
                 continue
             side = op.get("in") if op.get("in") in SIDES else "prompt"
-            pieces = prompt_pieces(str(op.get("tag") or ""))
-            name = pieces[0][0] if len(pieces) == 1 else ""
+            name, at = _tag(op)
+            if not name and str(op.get("tag") or "").strip():
+                why = "I couldn't tell which tag's weight to change"
+                if _sentence(why) not in out.said:
+                    out.said.append(_sentence(why))
+                out.left.append((op, why))
             if not name or (side, name) in done:
                 continue
             if done and not {n for _, n in done} | {name} <= named:
@@ -274,13 +299,13 @@ class Strength:
                 continue
             done.add((side, name))
             why = self._held(name, side, touched)
-            old = None if why else self._occurrence(name, side, pieces[0][2], op)
+            old = None if why else self._occurrence(name, side, at, op)
             if not why and old is None:
                 why = (
                     f"it is in the {_place(side)} more than once, so I can't tell which"
                 )
             if not why:
-                new, note = self._value(op, old)
+                new, note = self._value(name, op, old)
                 if new is None:
                     out.said.append(
                         _sentence(f"{display_tag(name)} stays at {_show(old)}: {note}")
@@ -295,6 +320,7 @@ class Strength:
                 out.left.append((op, why))
                 continue
             if note:
+                out.capped = True
                 out.said.append(
                     _sentence(f"{display_tag(name)} goes to {_show(new)}, {note}")
                 )
@@ -329,43 +355,78 @@ class Strength:
         have = self.weights(side)[name]
         if len(have) == 1:
             return have[0]
-        if self._way(op)[0] == "reset":
+        if self._way(name, op)[0] == "reset":
             # The one that isn't at normal.
             off = [w for w in have if w != 1]
             return off[0] if len(off) == 1 else None
         return said if have.count(round(said, 3)) == 1 else None
 
-    def _way(self, op: dict, old: float = 1) -> tuple[str, float | None]:
-        """Which way an operation goes, and the number when it is one: a value
-        the message names counts whatever the way beside it."""
+    def _way(self, name: str, op: dict, old: float = 1) -> tuple[str, float | None]:
+        """Which way an operation goes, and the value when it is one: one the
+        message names counts whatever the way beside it. "by": it names the
+        difference, None when it can't be told which way."""
         way = str(op.get("to") or "").strip().lower()
         if way in ("up", "down"):
-            pieces = prompt_pieces(str(op.get("tag") or ""))
-            way = self.leans.get(pieces[0][0], way) if pieces else way
+            way = self.leans.get(name, way)
+        number = 0.0
         for said in (way, op.get("number")):
             try:
                 number = float(said)
+                break
             except (TypeError, ValueError):
                 continue
-            if by := self._by(number):
-                return "number", round(old + (-by if way == "down" else by), 3)
-            if number and (way not in WAYS or self._names(number, old)):
-                return "number", number
+        if way != "reset" and (by := self._by(name, number, old, way)):
+            return by
+        for m in _SHARE.finditer(self.text):
+            if abs(number) in (float(m[1]), float(m[1]) / 100):
+                number = float(m[1]) / 100
+        # The weight it has now, named beside a way: said to tell which.
+        if number and (way not in WAYS or (number != old and self._names(number, old))):
+            return "number", number
         if way not in WAYS and _NORMAL.search(self.text):
             way = "reset"
         return way, None
 
-    def _by(self, number: float) -> float | None:
-        """``number`` when the message names it as a difference ("by 0.2")."""
-        said = re.findall(r"\bby\s+(\d*\.?\d+)", self.text, re.I)
-        return next((abs(number) for n in said if float(n) == abs(number)), None)
+    def _by(
+        self, name: str, number: float, old: float, way: str
+    ) -> tuple[str, float | None] | None:
+        """The value the message names as a difference from ``old``. The
+        direction is its own word's, then the model's."""
+        found = list(_BY.finditer(self.text))
+        # The only one, of the only tag: it is meant, whatever came with it.
+        only = len(found) == 1 and [n for s in self.named.values() for n in s] == [name]
+        for m in found:
+            said = float(m["n"] or m["m"])
+            share = bool(m["share"] or m["m"])
+            by = old * said / 100 if share else said
+            fits = [said, by, *([said / 100] if share else [])]
+            near = [w for w in (old + by, old - by) if abs(number - w) < 1e-6]
+            if (
+                not only
+                and not near
+                and not any(abs(abs(number) - f) < 1e-6 for f in fits)
+            ):
+                continue
+            words = [*_TOWARD.finditer(self.text[: m.start()])][-1:]
+            after = _TOWARD.match(self.text[m.end() :].lstrip())
+            told = (after if m["m"] or not words else None) or (words or [None])[0]
+            if told:
+                down = bool(told["down"])
+            elif way in ("up", "down"):
+                down = way == "down"
+            elif number < 0 or near:
+                down = number < old
+            else:
+                return "by", None
+            return "by", round(old + (-by if down else by), 3)
+        return None
 
-    def _value(self, op: dict, old: float) -> tuple[float | None, str]:
+    def _value(self, name: str, op: dict, old: float) -> tuple[float | None, str]:
         """The weight an operation means for a tag at ``old``, None to leave
         it, and what the reply has to say of it."""
-        way, asked = self._way(op, old)
+        way, asked = self._way(name, op, old)
         if asked is not None:
-            if self._names(asked, old):
+            if way == "by" or self._names(asked, old):
                 new = min(max(asked, NAMED[0]), NAMED[1])
                 if new == old:
                     return None, "that is what it is already"
@@ -397,7 +458,11 @@ class Strength:
 
     def _names(self, asked: float, old: float) -> bool:
         """Whether the message says the number, or how far it is from ``old``."""
-        said = [float(n) for n in _NUMBER.findall(self.text)]
+        said = [
+            float(m[0])
+            / (100 if re.match(r"\s*(?:%|percent)", self.text[m.end() :]) else 1)
+            for m in _NUMBER.finditer(self.text)
+        ]
         return any(
             abs(n - asked) < 1e-6 or abs(n - abs(asked - old)) < 1e-6 for n in said
         )
@@ -419,6 +484,17 @@ class Strength:
         if not why or not self.named or re.search(r"\bweight", reply, re.I):
             return []
         return [_sentence(why)]
+
+
+def _tag(op: dict) -> tuple[str, float]:
+    """The tag an operation names and the weight it has there; "" when it
+    reads as none, or as several."""
+    said = str(op.get("tag") or "").replace("\\", "").strip()
+    if _QUALIFIED.fullmatch(said):
+        # "fate (series)": as text of a prompt it would be two.
+        return canonical_name(said), 1.0
+    pieces = prompt_pieces(str(op.get("tag") or ""))
+    return (pieces[0][0], pieces[0][2]) if len(pieces) == 1 else ("", 1.0)
 
 
 def _place(side: str) -> str:

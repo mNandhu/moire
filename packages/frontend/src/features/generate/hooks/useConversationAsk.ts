@@ -159,7 +159,10 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         text: message, characters: form.characters, checkpoint: form.checkpoint, workflow: form.workflow,
         variants, reference_id: model?.vision && !picture ? image : undefined, picture, chat: true,
         attachment: attachment && !picture ? true : undefined,
-        private: o.private, ignore_memories: o.ignoreMemories, thread: thread.key,
+        private: o.private, ignore_memories: o.ignoreMemories,
+        // Without it no other conversation's trials are read: not for a
+        // private output's verdict, whose turn is private.
+        thread: o.privateJudgment ? undefined : thread.key,
         conversation: conversationContext({ ...thread, turns: [...history, ...edits] }, form, o.private ? undefined : fb,
           o.private ? undefined : (about?.shot ?? viewed.shot)?.run.recipe.prompt),
         brief: briefPayload(branch.brief, branch.baseline, image => imageLabel(thread, image), {

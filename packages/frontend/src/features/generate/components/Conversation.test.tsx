@@ -149,7 +149,7 @@ it("talks: a question is answered, and a reply stays after Apply or Dismiss", as
 const compared = (other: string) => {
   const side = (key: string) => ({ key, name: key, images: 40, scores: { count: 2, mean: 4, stars: [] } });
   const mark = (rate: number) => ({ state: rate < 0.4 ? "rarely" : "usually", rate, n: 40, seen: 1, unsure: false });
-  return { current: side("one"), other: side(other), tags: [{ tag: "fog", current: mark(0.1), other: mark(0.9) }] };
+  return { current: side("one"), other: side(other), tags: [{ tag: "fog", current: mark(0.1), other: mark(0.9) }], of: 5 };
 };
 
 it("shows the checkpoints an answer compared, under its words, before and after it is settled", async () => {
@@ -172,6 +172,19 @@ it("shows the checkpoints an answer compared, under its words, before and after 
   for (const body of asked) expect(body).toMatchObject({ thread: key, workflow: DEFAULT_FORM.workflow });
   // Kept with their turns.
   await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.filter(t => t.advice)).toHaveLength(2));
+});
+
+it("says how much of the prompt a comparison is of, and shows none with nothing beside it once edits were asked for", async () => {
+  const alone = { ...compared("two"), other: null };
+  mount((url, body) => !url.endsWith("/edit") ? undefined
+    : { ...said("Here.", /which/i.test(body.text ?? "") ? [] : [{ before: "", after: "rain" }]), advice: /which/i.test(body.text ?? "") ? compared("two") : alone });
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("Which checkpoint suits this?");
+  expect(await screen.findByRole("table")).toHaveTextContent(/1 of 5 tags/);
+  sendAs("Add rain, the checkpoint is fine");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  expect(screen.getAllByRole("table")).toHaveLength(1);
 });
 
 it("previews the trials memory would send, for this conversation and workflow", async () => {
@@ -574,6 +587,8 @@ it.each([false, true])("comments once after judging an output (private origin: %
     && JSON.parse(String(init.body)).text === "Try a longer lens")).toBe(true));
   const later = fetch.mock.calls.filter(([url]) => url.endsWith("/edit"))
     .map(([, init]) => JSON.parse(String(init?.body))).find(b => b.text === "Try a longer lens");
+  // Without the conversation's key no other conversation's trials are read.
+  expect(!!review.thread).toBe(!privateOrigin);
   if (privateOrigin) {
     expect(review.brief?.verdicts ?? []).toEqual([]);
     expect(later.brief?.verdicts ?? []).toEqual([]);

@@ -622,17 +622,21 @@ async def observed(without_thread: str | None = None) -> list[dict[str, Any]]:
     (quarantine or the sensitivity filter) doesn't count; one of a deleted
     image still does. The group judged last comes last."""
     im = t.images
-    # Uncorrelated: the hidden ids once, not a lookup per outcome.
-    hidden = sa.select(im.c._id).where(sa.not_(visibility.visible()))
+    sides = [sa.func.json_extract(s, "$.image") for s in (_O.c.first, _O.c.second)]
+    # The hidden ones of the images named, once: not a walk of every image,
+    # nor a lookup per outcome.
+    named = sa.union(
+        sa.select(_T.c.baseline_image.label("id")), *(sa.select(s) for s in sides)
+    ).subquery()
+    hidden = sa.select(im.c._id).where(
+        im.c._id.in_(sa.select(named.c.id)), sa.not_(visibility.visible())
+    )
     counted = (
         sa.select(_O)
         .join(_T, _T.c._id == _O.c.trial_id)
         .where(
             _T.c.baseline_image.not_in(hidden),
-            *(
-                sa.func.json_extract(side, "$.image").not_in(hidden)
-                for side in (_O.c.first, _O.c.second)
-            ),
+            *(side.not_in(hidden) for side in sides),
             *([_O.c.thread_key != without_thread] if without_thread else []),
         )
         .order_by(_O.c.created_at)

@@ -96,17 +96,34 @@ def allowed(tag: str) -> bool:
 
 
 def text_allowed(text: str | None) -> bool:
-    """Whether free text (an LLM's title or note) names no tag the filter
-    hides: every run of one to three words is read as a tag name. Always
-    while the filter is off."""
+    """Whether free text (an LLM's title or note, a trial's change) names no
+    tag the filter hides: every run of one to three words is read as a tag
+    name, with the qualifier after it too (``mist (series)``). Always while
+    the filter is off."""
     if _max is None or not text:
         return True
-    words = re.findall(r"[\w'-]+", text.lower())
+    text = text.lower()
+    words = _words(text)
     return all(
         allowed("_".join(words[i : i + n]))
         for n in (1, 2, 3)
         for i in range(len(words) - n + 1)
+    ) and all(
+        allowed("_".join(head[-n:]) + f"_({'_'.join(m[1].split())})")
+        for m in _QUALIFIER.finditer(text)
+        for head in [_words(text[max(0, m.start() - 100) : m.start()])]
+        for n in range(1, min(len(head), 4) + 1)
     )
+
+
+#: A tag's qualifier, escaped or not.
+_QUALIFIER = re.compile(r"\\?\(([^()\\:]{1,80})\\?\)")
+
+
+def _words(text: str) -> list[str]:
+    """The words of ``text``, without the marks a change puts at their ends
+    (``-fog``)."""
+    return [w for x in re.findall(r"[\w'-]+", text) if (w := x.strip("-'_"))]
 
 
 def allowed_keys(by_tag: dict[str, Any]) -> dict[str, Any]:

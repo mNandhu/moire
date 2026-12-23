@@ -86,7 +86,8 @@ export function Tooltip({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    const onScroll = () => setOpen(false);
+    // The page moving under it, not the tip's own long content.
+    const onScroll = (e: Event) => { if (!tipRef.current?.contains(e.target as Node)) setOpen(false); };
     window.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll, true);
     return () => {

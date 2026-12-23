@@ -9,7 +9,7 @@ const CELL = "py-1 pl-3 align-middle";
 
 function Rate({ mark }: { mark: Mark | null }) {
   if (mark?.rate == null) return <span className="block text-right text-faint">too few</span>;
-  const rate = <><RateBar mark={mark} className="flex-1" /><span className="sr-only">of {mark.n} images</span></>;
+  const rate = <RateBar mark={mark} className="flex-1 justify-end" />;
   return mark.unsure ? <Tooltip content="Rarely seen on any checkpoint" bubble className="flex">{rate}</Tooltip> : <span className="flex">{rate}</span>;
 }
 
@@ -23,23 +23,24 @@ export function CheckpointCompare({ advice, inUse, use }: {
   inUse: string;
   use?: { disabled: boolean; run: () => void };
 }) {
-  const { current, other, tags } = advice;
+  const { current, other, tags, of } = advice;
   const sides = other ? [current, other] : [current];
   const scored = sides.some(s => s.scores.count > 0);
   // Nothing counted, and nothing to put beside it.
   if (!other && !scored && !tags.length) return null;
   return (
     <div className="space-y-2 sm:ml-6">
-      <div className={cn("overflow-hidden rounded-lg border border-line bg-surface/60 px-3 py-2", other ? "max-w-xl" : "max-w-sm")}>
+      <div className={cn("overflow-hidden rounded-lg border border-line bg-surface/60 px-3 py-2 [container-type:inline-size]", other ? "max-w-xl" : "max-w-sm")}>
         <table className="w-full table-fixed text-xs text-neutral-200" aria-label={other ? `${current.name} and ${other.name} on this prompt` : `${current.name} on this prompt`}>
           <colgroup><col className={other ? "w-[30%]" : "w-1/2"} />{sides.map(s => <col key={s.key} />)}</colgroup>
           <thead>
             <tr className={cn((tags.length > 0 || scored) && "border-b border-line")}>
-              <td />
+              {/* Not the whole prompt: said, or it reads as one doing better on all of it. */}
+              <td className="pb-1.5 align-top text-2xs leading-4 tabular-nums text-faint">{tags.length > 0 && tags.length < of && `${tags.length} of ${of} tags`}</td>
               {sides.map(s => (
                 <th key={s.key} scope="col" className="pb-1.5 pl-3 text-left align-top font-medium text-neutral-100">
                   <CheckpointName name={s.name} />
-                  <span className="block text-2xs font-normal tabular-nums text-faint">{s.key === inUse && "in use · "}{imagesText(s.images)}</span>
+                  <span className="block text-2xs font-normal tabular-nums text-faint">{imagesText(s.images)}{s.key === inUse && <span className="[@container_(max-width:24rem)]:block"><span className="[@container_(max-width:24rem)]:hidden"> · </span>in use</span>}</span>
                 </th>
               ))}
             </tr>

@@ -544,6 +544,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   function adviceOf(turn: Turn | undefined) {
     if (!turn?.advice) return undefined;
     const { other } = turn.advice;
+    // Nothing beside it: no answer to a message that asked for edits.
+    if (!other && (turn.changes?.length || (pending && turn === openTurn))) return undefined;
     const own = runBarOf(recipe.gen).checkpoint;
     const files = other && own ? (recipe.models?.checkpoints ?? []).filter(f => ckptKey(f) === other.key) : [];
     // Two files under one name: which is meant is the user's to say, in the list.

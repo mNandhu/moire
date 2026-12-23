@@ -97,7 +97,7 @@ function StepperCell({ label, icon, value, onChange, step, range, reset, classNa
 function FixedCell({ label, icon, value, grow, className, tip }: { label: string; icon: ReactNode; value: ReactNode; grow?: boolean; className?: string; tip?: ReactNode }) {
   return (
     <Tooltip content={tip ?? "Set by this workflow"} className={className ?? (grow ? "flex min-w-[11rem] flex-1" : "flex")}>
-      <div className={cn(CELL, "w-full", "hover:bg-transparent")}>
+      <div {...(tip ? { tabIndex: 0, role: "group", "aria-label": label } : {})} className={cn(CELL, "w-full", "hover:bg-transparent")}>
         <Label icon={icon}>{label}</Label>
         <span className={cn(VALUE, "text-muted")}>{value}</span>
       </div>

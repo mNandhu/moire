@@ -193,6 +193,9 @@ export function Picker({
   const byPointer = useRef(false);
   const asideTimer = useRef<number | undefined>(undefined);
   const pointer = useRef({ x: 0, y: 0 });
+  // The press that opened the list, until the next one: the second press of a
+  // double click lands on whatever row the list put under the pointer.
+  const opening = useRef(false);
   const activeValue = shown[active]?.value;
   // After the list was put in its place, before it is painted. Settles at
   // once: set only when it differs.
@@ -313,7 +316,11 @@ export function Picker({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => {
+          opening.current = !open;
+          if (open) close();
+          else setOpen(true);
+        }}
         className={cn(
           !trigger &&
             "w-full h-9 rounded-lg bg-canvas border border-line px-3 text-sm text-left flex items-center gap-2 hover:border-line-strong focus-visible:border-brand-500/70 transition-colors disabled:opacity-50",
@@ -387,50 +394,57 @@ export function Picker({
                     </li>
                   )}
                   <li
-                    id={`${listId}-${i}`}
-                    data-index={i}
-                    role="option"
-                    aria-selected={isOn(o)}
-                    aria-label={o.name}
-                    onMouseEnter={() => {
+                    role="presentation"
+                    // Moved to, not merely under a resting pointer as the
+                    // list opens or scrolls: Enter picks this row.
+                    onMouseMove={(e) => {
+                      if (e.nativeEvent.movementX === 0 && e.nativeEvent.movementY === 0) return;
                       byPointer.current = true;
                       setActive(i);
                     }}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      pick(o);
-                    }}
-                    className={cn(
-                      "flex items-center gap-2 px-3 py-1.5 text-sm cursor-pointer",
-                      o.indent && !query && "pl-7",
-                      i === active ? "bg-brand-900/40" : !checks && isOn(o) && "bg-white/[0.06]",
-                      o.dim && "opacity-45",
-                    )}
+                    className={cn("flex", i === active ? "bg-brand-900/40" : !checks && isOn(o) && "bg-white/[0.06]")}
                   >
-                    {checks && <span className="w-4 shrink-0 text-brand-300">{isOn(o) && <Check size={14} />}</span>}
-                    {o.icon}
-                    {o.content ?? (
-                      <>
-                        <span className="flex-1 min-w-0 truncate text-neutral-100">
-                          {o.label}
-                          {o.detail && <span className="ml-2 text-xs text-faint tabular-nums">{o.detail}</span>}
-                        </span>
-                        {o.hint != null && <span className="shrink-0 text-xs text-faint tabular-nums">{o.hint}</span>}
-                      </>
-                    )}
+                    <div
+                      id={`${listId}-${i}`}
+                      data-index={i}
+                      role="option"
+                      aria-selected={isOn(o)}
+                      aria-label={o.name}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        const again = opening.current && e.detail > 1;
+                        opening.current = false;
+                        if (!again) pick(o);
+                      }}
+                      className={cn(
+                        "flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-sm cursor-pointer",
+                        o.indent && !query && "pl-7",
+                        o.dim && "opacity-45",
+                      )}
+                    >
+                      {checks && <span className="w-4 shrink-0 text-brand-300">{isOn(o) && <Check size={14} />}</span>}
+                      {o.icon}
+                      {o.content ?? (
+                        <>
+                          <span className="flex-1 min-w-0 truncate text-neutral-100">
+                            {o.label}
+                            {o.detail && <span className="ml-2 text-xs text-faint tabular-nums">{o.detail}</span>}
+                          </span>
+                          {o.hint != null && <span className="shrink-0 text-xs text-faint tabular-nums">{o.hint}</span>}
+                        </>
+                      )}
+                    </div>
+                    {/* Beside the option, whose own content isn't announced as controls. */}
                     {more && (
                       <button
                         type="button"
                         tabIndex={-1}
                         aria-label={`About ${o.label}`}
                         aria-expanded={isUnfolded}
-                        // Choosing is the rest of the row's.
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                        }}
+                        // Keeps the focus where it is.
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => setUnfolded(isUnfolded ? undefined : o.value)}
-                        className="-my-1.5 -mr-3 flex w-11 shrink-0 items-center justify-center self-stretch text-faint hover:text-neutral-100"
+                        className="flex w-11 shrink-0 items-center justify-center self-stretch text-faint hover:text-neutral-100"
                       >
                         <ChevronDown size={16} className={cn("transition-transform", isUnfolded && "rotate-180")} />
                       </button>
@@ -465,7 +479,7 @@ export function Picker({
                 [asidePlace.from]: -1,
                 [asidePlace.at === "left" ? "right" : "left"]: `calc(100% + ${ASIDE_GAP}px)`,
               }}
-              className="absolute overflow-y-auto overscroll-contain rounded-lg border border-line-strong bg-raised p-3 shadow-panel"
+              className="scroll-more absolute overflow-y-auto overscroll-contain rounded-lg border border-line-strong bg-raised p-3 shadow-panel"
             >
               {asideBody}
             </div>

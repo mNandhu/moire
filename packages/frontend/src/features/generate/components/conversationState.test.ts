@@ -244,3 +244,17 @@ it("keeps a batch up for review past a note about its own output, not past anyth
   expect(reviewableTurn([{ ...batch, reviewed: true }, note("a")], own)).toBeUndefined();
   expect(reviewableTurn([], own)).toBeUndefined();
 });
+
+it("sends on what was compared, not a reply that was given the user's Scores", () => {
+  const side = (name: string) => ({ key: name, name, images: 9, scores: { count: 5, mean: 4, stars: [] } });
+  const at = (scored: boolean, n = 1) => conversationContext({ ...newThread(1, DEFAULT_FORM), turns: [
+    { message: "Which checkpoint suits this?", reply: "One has a mean of 4.0 of 5.", advice: { current: side("one"), other: side("two"), tags: [], of: 3, ...(scored ? { scored } : {}) } },
+    ...Array.from({ length: n }, (_, i) => ({ message: `Next ${i} ` + "x".repeat(n > 1 ? 1500 : 1), reply: "Fine." })),
+  ] }, DEFAULT_FORM);
+  expect(at(false)).toContain("mean of 4.0");
+  for (const text of [at(true), at(true, 14)]) {
+    expect(text).toContain("Which checkpoint suits this?");
+    expect(text).not.toContain("4.0");
+  }
+  expect(at(true)).toContain("(compared one and two on this prompt)");
+});

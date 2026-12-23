@@ -2436,13 +2436,13 @@ class _Edit:
             none = "None of the suggested edits could be applied to this recipe."
             wanted = bool(_asked(out) or ops)
             landed = bool(changes or negative or made or cast != self.characters)
-            if self.strength and not landed:
+            if self.strength and (not landed or weighed.capped):
                 reply = " ".join(
                     x
                     for x in re.split(r"(?<=[.!?])\s+", reply)
                     if not _states(_WEIGHED, x)
                 )
-            if weighed.said and not wanted:
+            if weighed.said and not wanted and not landed:
                 # Only a weight was asked for: why it stays is the answer.
                 none = weighed.said.pop(0)
                 wanted = True

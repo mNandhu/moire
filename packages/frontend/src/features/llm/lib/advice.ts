@@ -46,6 +46,10 @@ export type Advice = {
   current: Side;
   other: Side | null;
   tags: { tag: string; current: Mark; other: Mark | null }[];
+  /** The prompt's tags, of which `tags` are those that differ or do badly. */
+  of: number;
+  /** The model was given Scores: its reply may word them. */
+  scored?: boolean;
 };
 
 const isObservationId = (id: string) => id.startsWith("obs_");
@@ -83,7 +87,7 @@ export function readAdvice(x: unknown): Advice | undefined {
     const mark = isRaw(t) && typeof t.tag === "string" ? readMark(t.current) : null;
     return mark ? [{ tag: t.tag as string, current: mark, other: other && readMark(t.other) }] : [];
   });
-  return { current, other, tags };
+  return { current, other, tags, of: count(x.of), ...(x.scored === true ? { scored: true } : {}) };
 }
 
 export const percent = (rate: number) => `${Math.round(rate * 100)}%`;
@@ -94,14 +98,19 @@ export const imagesText = (n: number) => n === 1 ? "1 image" : n ? `${n.toLocale
 export const byState = (tags: readonly Pick<Mark, "state">[]) =>
   STATES.map(state => ({ state, n: tags.filter(t => t.state === state).length }));
 
+/** The most rarely drawn tags named in a row's words. */
+const MAX_NAMED = 3;
+
 /** A row in words, for who can't see the squares: "draws 5 of 8 tags
- * usually, 2 sometimes, 1 too few images to tell". */
-export function drawsText(tags: readonly Pick<Mark, "state">[]): string {
+ * usually, 2 sometimes, 1 rarely (fog)". */
+export function drawsText(tags: readonly { state: TagState; tag: string }[]): string {
   if (!tags.length) return "";
+  const rarely = tags.filter(t => t.state === "rarely").map(t => formatTag(t.tag));
+  const named = [...rarely.slice(0, MAX_NAMED), ...(rarely.length > MAX_NAMED ? [`${rarely.length - MAX_NAMED} more`] : [])].join(", ");
   const n = Object.fromEntries(byState(tags).map(s => [s.state, s.n])) as Record<TagState, number>;
   return [
     `draws ${n.usually} of ${tags.length} ${tags.length === 1 ? "tag" : "tags"} usually`,
-    n.sometimes && `${n.sometimes} sometimes`, n.rarely && `${n.rarely} rarely`, n.unknown && `${n.unknown} too few images to tell`,
+    n.sometimes && `${n.sometimes} sometimes`, n.rarely && `${n.rarely} rarely (${named})`, n.unknown && `${n.unknown} too few images to tell`,
   ].filter(Boolean).join(", ");
 }
 

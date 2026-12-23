@@ -94,13 +94,59 @@ def test_a_number_the_user_names(text, to, after, says):
     assert (sides(done.prompt), done.said) == ([("fog", after)], says)
 
 
+@pytest.mark.parametrize(
+    "text, now, to, after",
+    [
+        # The message's own word says which way, not what the model made of it.
+        ("reduce the fog by 0.2", "fog", op("number", number=0.2), "(fog:0.8)"),
+        ("Could you reduce the fog by 0.2?", "fog", op("number", number=0.2), "(fog:0.8)"),
+        ("Lower the fog's weight by 0.2", "(fog:1.4)", op("number", number=0.2), "(fog:1.2)"),
+        ("Lower the fog's weight by 0.2", "(fog:1.4)", op("number", number=-0.2), "(fog:1.2)"),
+        ("lower the fog by 0.2", "(fog:1.4)", op("up", number=0), "(fog:1.2)"),
+        ("raise the fog by 0.2", "fog", op("number", number=0.2), "(fog:1.2)"),
+        ("turn the fog by 0.2 down", "fog", op("number", number=0.2), "(fog:0.8)"),
+        # No word for it: the model's way, or its number's sign.
+        ("the fog's weight, by 0.2", "fog", op("down", number=0.2), "(fog:0.8)"),
+        ("the fog's weight, by 0.2", "fog", op("number", number=-0.2), "(fog:0.8)"),
+        # A share is of the weight it has.
+        ("reduce the fog weight by 20%", "fog", op("down", number=20), "(fog:0.8)"),
+        ("reduce the fog weight by 20 percent", "fog", op("number", number=0.8), "(fog:0.8)"),
+        ("boost the fog by 10%", "(fog:1.2)", op("up", number=10), "(fog:1.32)"),
+        ("make the fog 20% stronger", "fog", op("up", number=0), "(fog:1.2)"),
+        ("the fog weight to 80%", "fog", op("number", number=80), "(fog:0.8)"),
+        # The weight it has, named to say which: a step.
+        ("the fog at 1.3 is too strong", "(fog:1.3)", op("down", number=1.3), "(fog:1.2)"),
+    ],
+)  # fmt: skip
+def test_a_difference_or_a_share_the_user_names(text, now, to, after):
+    done = strength(text, f"tree, {now}").resolve([to], [])
+    assert (sides(done.prompt), done.said) == ([(now, after)], [])
+
+
+def test_a_difference_goes_to_its_own_tag():
+    s = strength("raise the fog by 0.2 and reduce the rain by 0.3", "fog, rain")
+    ops = [op("number", number=0.2), op("number", "rain", number=0.3)]
+    assert sides(s.resolve(ops, []).prompt) == [
+        ("fog", "(fog:1.2)"),
+        ("rain", "(rain:0.7)"),
+    ]
+
+
+def test_a_difference_that_says_no_way_changes_nothing():
+    done = strength("the fog's weight, by 0.2").resolve([op("number", number=0.2)], [])
+    assert (done.prompt, done.said) == (
+        [],
+        ["Fog stays at 1: I couldn't tell which way to change it."],
+    )
+
+
 def test_the_tag_is_the_one_meant():
     # In a group, at the group's weight.
     done = strength(current="(rain, fog:1.2), hat").resolve([op("up")], [])
     assert sides(done.prompt) == [("(fog:1.2)", "(fog:1.3)")]
     # Its qualifier escaped, however the model spells it.
     rose = strength("more rose please", r"tree, rose \(flower\)")
-    for tag in ("rose_(flower)", r"rose \(flower\)"):
+    for tag in ("rose_(flower)", r"rose \(flower\)", "rose (flower)"):
         assert sides(rose.resolve([op("up", tag)], []).prompt) == [
             ("rose_(flower)", r"(rose_\(flower\):1.1)")
         ]
@@ -111,6 +157,14 @@ def test_the_tag_is_the_one_meant():
         ("(fog:1.3)", "(fog:1.4)")
     ]
     assert sides(twice.resolve([op("reset")], []).prompt) == [("(fog:1.3)", "fog")]
+
+
+def test_one_that_reads_as_no_single_tag_is_said():
+    done = strength().resolve([op("up", "fog, tree"), op("up", "")], [])
+    assert (done.prompt, done.said) == (
+        [],
+        ["I couldn't tell which tag's weight to change."],
+    )
 
 
 def test_the_negative_prompt_is_its_own():
@@ -307,6 +361,15 @@ async def test_a_weight_that_cannot_be_set_is_said(monkeypatch):
     )
     (v,) = await _send("The fog is barely there", chat=False)
     assert v["reason"] == f"I left the weight of fog: {prompt_weights.UNREAD}."
+
+
+async def test_a_reply_does_not_keep_a_value_that_was_not_set(monkeypatch):
+    answer = {"reply": "I've set fog to 5.", "weights": [op("number", number=5)]}
+    _setup(monkeypatch, answer)
+    (v,) = await _send("set the fog weight to 5")
+    assert v["changes"] == [{"before": "fog", "after": "(fog:2)"}]
+    assert v["reply"].endswith("Fog goes to 2, the most I set.")
+    assert "5" not in v["reply"]
 
 
 async def test_three_drafts_of_one_weight_are_alike(monkeypatch):

@@ -308,6 +308,10 @@ Two places, one source.
 
 Built as `CheckpointList` (quick settings and Manual's run bar), `CheckpointProfile` and `CheckpointCompare` in `features/generate/components`. The list and profile are counted on the Prompt section alone, asked for when the list opens. "Tried here" is the trials on that checkpoint in the current workflow. The card is a thread part of its own (`advice:<turn>`), withheld with a private turn. Its button is left out when two installed files share the name: the user picks in the list.
 
+A square is full, half full or nearly empty for usually, sometimes and rarely, and a dot where too little is known. A tag rare on every checkpoint is grey, not amber: the tagger may just not see it. The card says how many of the prompt's tags it lists, and each rate the images it is of. With no second checkpoint it is left out of an answer that proposes edits.
+
+A reply that was given Scores stays out of later requests (`advice.scored`): the history says only which checkpoints were compared, since the next request can go to a provider that isn't given Scores.
+
 ### Observations from other conversations
 
 M3 kept these out of prompts. From M4 they may be used, under all of these conditions:
@@ -316,6 +320,7 @@ M3 kept these out of prompts. From M4 they may be used, under all of these condi
 - A hosted provider gets them only when sharing of memory text is on.
 - Visibility and sensitivity are checked again at send time.
 - Same checkpoint (by `ckpt_key`) and same workflow, and about a tag or an aspect in the request. At most six, contradicting ones included, as counts.
+- The app's own comment on a private image's verdict reads none, since its turn is private.
 - The reply lists them as used, with the same way to leave them out as memories, and the turn is kept out of later model history like a memory-assisted turn.
 - Deleting a conversation or clearing trial history removes them at once, since they are derived on read.
 
