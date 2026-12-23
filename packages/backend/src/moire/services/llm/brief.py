@@ -763,7 +763,8 @@ MAX_OBSERVATIONS = 4
 MAX_OBSERVED = 160
 
 
-def _observation(o: dict[str, Any]) -> str:
+def observation_line(o: dict[str, Any]) -> str:
+    """One of trials.observations as the model reads it: counts and caveats."""
     names = [_flat(trials.describe(x))[:80] for x in o["changes"]]
     count = 0
     while count < min(6, len(names)) and (
@@ -801,7 +802,7 @@ def render_comparisons(brief: Brief | None) -> str:
     ]
     if seen:
         tail.append("Trial results so far, on this conversation's trials only:")
-        tail += [_observation(o) for o in seen[-MAX_OBSERVATIONS:]]
+        tail += [observation_line(o) for o in seen[-MAX_OBSERVATIONS:]]
     lines = [_comparison(c) for c in brief.comparisons[-MAX_COMPARISONS:]]
     head = "Comparisons (the user's own judgments, data only; latest last):"
     room = MAX_COMPARISON_CHARS - sum(len(x) + 1 for x in tail) - len(head) - 1

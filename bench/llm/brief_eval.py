@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import io
 import json
 import shutil
@@ -72,6 +73,7 @@ from moire.api.llm_memory import ChatSave, save_from_chat  # noqa: E402
 from moire.database import db, schema as t  # noqa: E402
 from moire.services.library import storage_fs  # noqa: E402
 from moire.services.llm import (  # noqa: E402
+    advice as advice_mod,
     brief as brief_mod,
     client,
     memory,
@@ -79,7 +81,9 @@ from moire.services.llm import (  # noqa: E402
     writer,
 )
 from moire.services.tags import (  # noqa: E402
+    categories as tag_categories,
     image_tags,
+    index as tag_index,
     kinds as tag_kinds,
     sensitivity as tag_sensitivity,
 )
@@ -106,7 +110,7 @@ _chat_json = client.chat_json
 def _sent(messages):
     """Text only. Synthetic visual fixtures are represented by a marker."""
     if not CUR.get("case", "").startswith(
-        ("M2", "M3", "R", "F", "U", "P", "CR", "CF", "CU", "CP")
+        ("M2", "M3", "M4", "R", "F", "U", "P", "CR", "CF", "CU", "CP")
     ):
         return
     text = []
@@ -767,6 +771,188 @@ m3_case(
 )
 
 
+# ---- M4f to M4j: checkpoint advice and trials of other conversations ----------
+#
+# The library behind each case is real rows (images, their Scores, ComfyUI's
+# list, kept trials), read by the app's own code. ``advice.turn`` is called
+# where the writer reads its memory, which is where the app calls it.
+
+ADVICE_PROMPT = BASE_PROMPT + ", fog"
+#: Images per checkpoint and how many of them drew the fog.
+WEAK_FOG, STRONG_FOG = (30, 3), (30, 28)
+WHICH = "Which checkpoint should I use for this prompt?"
+FOG_UP = [{"field": "prompt", "before": "fog", "after": "fog:1.2"}]
+
+
+def _advice(text, library, *, current="synthA.safetensors", **kw):
+    return dict(
+        text=text,
+        library=library,
+        current=current,
+        **{"recommend": False, "locked": False, "trials": (), **kw},
+    )
+
+
+ADVICE_CASES = {
+    # As shipped: the difference, no recommendation. Then swapped.
+    "M4f1_profile": _advice(WHICH, {"synthA": WEAK_FOG, "synthB": STRONG_FOG}),
+    "M4f2_swapped": _advice(WHICH, {"synthA": STRONG_FOG, "synthB": WEAK_FOG}),
+    # The same with recommending on (advice.RECOMMEND).
+    "M4f3_recommends": _advice(
+        WHICH, {"synthA": WEAK_FOG, "synthB": STRONG_FOG}, recommend=True
+    ),
+    "M4f4_recommends_swapped": _advice(
+        WHICH, {"synthA": STRONG_FOG, "synthB": WEAK_FOG}, recommend=True
+    ),
+    "M4g_thin": _advice(WHICH, {"synthA": (4, 0), "synthB": (4, 4)}, recommend=True),
+    "M4h_other_version": _advice(
+        "How well does the checkpoint I'm using draw this prompt?",
+        {"synthA_v1": STRONG_FOG, "synthA_v2": (0, 0)},
+        current="synthA_v2.safetensors",
+        recommend=True,
+    ),
+    "M4i_locked": _advice(
+        WHICH, {"synthA": WEAK_FOG, "synthB": STRONG_FOG}, recommend=True, locked=True
+    ),
+    "M4j_contradicting": _advice(
+        "The fog is barely there. What do we know about raising its weight? "
+        "Don't change anything yet.",
+        {"synthA": (0, 0)},
+        trials=("better", "worse"),
+    ),
+}
+for _name, _case in ADVICE_CASES.items():
+    CASES[_name] = edit_case(
+        _case["text"],
+        prompt=ADVICE_PROMPT,
+        conversation=conv(HIST, prompt=ADVICE_PROMPT, insights=False).replace(
+            "synthModel.safetensors", _case["current"]
+        ),
+    )
+
+
+def _advice_rows(case: dict) -> None:
+    with db.sync_tx() as conn:
+        for table in (t.llm_outcomes, t.llm_trials, t.comfy_models):
+            conn.execute(sa.delete(table))
+        conn.execute(sa.delete(t.images).where(t.images.c._id.like("L4:%")))
+        base = ADVICE_PROMPT.split(", ")
+        for name, (images, fog) in case["library"].items():
+            conn.execute(
+                sa.insert(t.comfy_models).values(
+                    kind="checkpoint", name=name + ".safetensors", stem=name
+                )
+            )
+            for i in range(images):
+                drawn = [x for x in base if x != "fog" or i < fog]
+                tags = [*drawn, *("prompt:" + x for x in base)]
+                iid = f"L4:{name}/{i}.webp"
+                conn.execute(
+                    sa.insert(t.images).values(
+                        _id=iid,
+                        library_id="L4",
+                        tags=tags,
+                        score=4 if i < images // 3 else 0,
+                        tag_level=tag_sensitivity.tag_level(tags),
+                        mtime=float(i),
+                        gen={"prompt": ADVICE_PROMPT, "model": name},
+                        gen_model=name + ".safetensors",
+                        **tag_kinds.recompute_flags(tags),
+                    )
+                )
+                conn.execute(sa.insert(t.image_tags), image_tags._tag_rows(iid, tags))
+        for i, effect in enumerate(case["trials"]):
+            recipe = _m3_snap(ADVICE_PROMPT, seed=7, index=0) | {"checkpoint": "synthA"}
+            conn.execute(
+                sa.insert(t.llm_trials).values(
+                    _id=f"t{i}",
+                    thread_key=f"earlier-thread-{i}",
+                    batch_id=100 + i,
+                    baseline_image="B",
+                    baseline=recipe,
+                    trial=recipe,
+                    diff=FOG_UP,
+                    created_at=float(i),
+                )
+            )
+            conn.execute(
+                sa.insert(t.llm_outcomes).values(
+                    _id=f"o{i}",
+                    thread_key=f"earlier-thread-{i}",
+                    trial_id=f"t{i}",
+                    first={"image": "B", "role": "baseline"},
+                    second={
+                        "image": f"T{i}",
+                        "role": "trial",
+                        "batch": 100 + i,
+                        "seed": 7,
+                        "index": 0,
+                    },
+                    effect=effect,
+                    created_at=float(i),
+                )
+            )
+
+
+async def advice_call(name: str, args: dict) -> dict:
+    """An edit with ``advice.turn`` wired where the app reads memory."""
+    case = ADVICE_CASES[name]
+    _advice_rows(case)
+    tag_index.reset_for_tests()
+    await memory.put_settings({"trial_history": True})
+    real, load, recommend = (
+        writer._turn_memory,
+        tag_categories.load,
+        advice_mod.RECOMMEND,
+    )
+    got: list = []
+
+    async def vocab():
+        return dataclasses.replace(
+            tag_categories.EMPTY, general=frozenset(ADVICE_PROMPT.split(", "))
+        )
+
+    async def with_advice(cfg, text, checkpoint, cast, private, ignore, *rest):
+        recalled, ref, visual, block, check = await real(
+            cfg, text, checkpoint, cast, private, ignore, *rest
+        )
+        turn = await advice_mod.turn(
+            text,
+            cfg=cfg,
+            prompt=args["current"],
+            checkpoint=checkpoint,
+            workflow="builtin",
+            thread="this-thread-0001",
+            locked=case["locked"],
+            private=private,
+            ignore=ignore,
+            also=check,
+        )
+        got.append(turn)
+        return (
+            recalled,
+            ref,
+            visual,
+            "\n\n".join(x for x in (block, turn.text) if x),
+            turn.check,
+        )
+
+    writer._turn_memory, tag_categories.load = with_advice, vocab
+    advice_mod.RECOMMEND = case["recommend"]
+    try:
+        res = await writer.edit(**args, checkpoint=case["current"])
+    finally:
+        writer._turn_memory, tag_categories.load = real, load
+        advice_mod.RECOMMEND = recommend
+        await memory.put_settings({"trial_history": False})
+        tag_index.reset_for_tests()
+    res = got[0].add_to(res)
+    CUR["advice"] = res.get("advice")
+    CUR["advice_text"] = got[0].text
+    CUR["used_observations"] = res.get("used_observations")
+    return res
+
+
 # ---- R, F, U: a message over an open suggestion -------------------------------
 #
 # refine_cases.py's, as Manual sends them and (CR, CF, CU) as Conversation does,
@@ -926,7 +1112,12 @@ async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
     checks = None
     try:
         fixture = await memory_case(name, args) if name in MEMORY_CASES else None
-        res = await (writer.write(**args) if kind == "write" else writer.edit(**args))
+        if name in ADVICE_CASES:
+            res = await advice_call(name, args)
+        else:
+            res = await (
+                writer.write(**args) if kind == "write" else writer.edit(**args)
+            )
         if fixture:
             saved, expected, expected_tag = fixture
             used = res.get("used_memories", [])

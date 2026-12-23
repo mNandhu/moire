@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ..services.llm import client, memory, strengths
+from ..services.llm import client, evidence, memory, strengths
 
 router = APIRouter()
 
@@ -124,6 +124,8 @@ class PreviewBody(BaseModel):
     private: bool = False
     text: str | None = Field(default=None, max_length=1000)
     workflow: str | None = Field(default=None, max_length=200)
+    #: The conversation's key: what trials in others showed is listed too.
+    thread: str = Field(default="", max_length=100)
     ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
     #: Images the user picked to attach: which of them may go.
     attach: list[str] = Field(default_factory=list, max_length=8)
@@ -142,6 +144,7 @@ async def preview(body: PreviewBody) -> dict:
         private=body.private,
         hosted=hosted,
     )
+    found = evidence.Found()
     if body.text is not None:
         checkpoint = await strengths.target(body.checkpoint, body.workflow)
         ctx = memory.turn_context(
@@ -152,8 +155,23 @@ async def preview(body: PreviewBody) -> dict:
             ignore=body.ignore_memories,
             hosted=hosted,
         )
+        found = await evidence.retrieve(
+            evidence.Ask(
+                text=body.text,
+                checkpoint=checkpoint or "",
+                workflow=body.workflow or "",
+                thread=body.thread,
+                private=body.private,
+                ignore=body.ignore_memories,
+                hosted=hosted,
+            )
+        )
     got = await memory.retrieve(ctx)
-    return {**got.public(), "attach": await memory.attachable(body.attach, ctx)}
+    return {
+        **got.public(),
+        "observations": [evidence.public(o) for o in found.items],
+        "attach": await memory.attachable(body.attach, ctx),
+    }
 
 
 class PatchBody(BaseModel):

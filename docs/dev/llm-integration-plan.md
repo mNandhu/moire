@@ -226,7 +226,7 @@ The LLM keeps nothing between calls, so it can't learn an image model's strength
 - **Where it goes:**
   - Write and Edit take the draft's checkpoint, else its Generator's default, and add a note to the system prompt.
   - Written terms carry `render` (rate and trials). The UI doesn't show it yet.
-  - `GET /llm/strengths?checkpoint=` returns the profile.
+  - `GET /llm/advice/profile?checkpoint=` returns the profile (it was `/llm/strengths`).
 - **Gap:** most ComfyUI images loaded through `LoadDiskWorkflowJSON` (about 1,900 in the author's library) record no checkpoint, so they teach nothing. Reading the loaded file's checkpoint needs an extraction change and a reprojection.
 
 ### When feedback runs (decided 2026-12-19: by hand, plus an opt-in for Generate)

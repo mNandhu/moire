@@ -68,7 +68,7 @@ TRIVIAL = 0.97
 GAP = 0.3
 
 
-_EXTENSIONS = (".safetensors", ".ckpt", ".pt", ".gguf", ".sft")
+_EXTENSIONS = (".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft")
 
 
 def ckpt_key(name: str | None) -> str:
@@ -312,15 +312,25 @@ async def strengths() -> Strengths:
     )
 
 
-async def target(checkpoint: str | None, workflow: str | None) -> str | None:
-    """The checkpoint a Generate draft will run: its own pick, else its
-    Generator's default."""
-    if checkpoint:
-        return checkpoint
+async def resolve(
+    checkpoint: str | None, workflow: str | None
+) -> tuple[str | None, bool]:
+    """The checkpoint a Generate draft will run and whether its workflow
+    loads it itself: then the draft's own pick is never used. Else that pick,
+    or the workflow's default."""
     if not workflow:
-        return None
+        return checkpoint, False
     # Imported here: generate imports this package's auto-check.
-    from ..generate import batches, generators_store
+    from ..generate import batches, generator_discovery, generators_store
 
     gen = await generators_store.load_generator(workflow)
-    return batches.checkpoint_default(gen) if gen else None
+    if gen is None:
+        return checkpoint, False
+    if not gen["slots"].get("checkpoint"):
+        return generator_discovery.base_settings(gen["graph"])["checkpoint"], True
+    return checkpoint or batches.checkpoint_default(gen), False
+
+
+async def target(checkpoint: str | None, workflow: str | None) -> str | None:
+    """The checkpoint a Generate draft will run (:func:`resolve`)."""
+    return (await resolve(checkpoint, workflow))[0]

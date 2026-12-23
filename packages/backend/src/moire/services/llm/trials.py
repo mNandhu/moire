@@ -35,6 +35,7 @@ from typing import Any, Literal
 from ..generate.generator_graph import SAMPLING, slot_value
 from ..metadata.model_names import model_stem
 from ..metadata.prompt_parse import parse_prompt
+from .strengths import ckpt_key
 
 PREFERENCES = ("first", "second", "both", "neither", "split")
 SIDES = ("first", "second", "both", "neither")
@@ -204,10 +205,10 @@ def from_batch(
         ]
     }
     composed = terms(inputs.get("positive_text"))
-    prompt = [x for x in composed if _name(x) not in worn]
+    prompt = [x for x in composed if term_name(x) not in worn]
     out["prompt"] = _cut(prompt, missing, "prompt")
     # Kept apart, for a diff against a recipe that names no characters.
-    out["worn"] = [x for x in composed if _name(x) in worn][:MAX_TERMS]
+    out["worn"] = [x for x in composed if term_name(x) in worn][:MAX_TERMS]
     out["negative"] = _cut(terms(inputs.get("negative_text")), missing, "negative")
     char_loras = [
         c.get("lora")
@@ -265,7 +266,7 @@ def from_metadata(
 # --- Diff ---------------------------------------------------------------------
 
 
-def _name(term: str) -> str:
+def term_name(term: str) -> str:
     """A term's name without its weight (``fog:1.1`` → ``fog``)."""
     head, sep, tail = term.rpartition(":")
     return head if sep and re.fullmatch(r"-?\d+(?:\.\d+)?", tail) else term
@@ -273,8 +274,8 @@ def _name(term: str) -> str:
 
 def _lists(field: str, before: list[str], after: list[str]) -> list[dict[str, Any]]:
     """Each term added, removed or reweighted, in the order they appear."""
-    b = {_name(x): x for x in before}
-    a = {_name(x): x for x in after}
+    b = {term_name(x): x for x in before}
+    a = {term_name(x): x for x in after}
     out: list[dict[str, Any]] = []
     for name, x in b.items():
         if name not in a:
@@ -304,9 +305,9 @@ def _explains(entry: dict[str, Any], change: dict[str, Any]) -> bool:
         return False
     before, after = _norm(f, change.get("before")), _norm(f, change.get("after"))
     if entry["after"] is not None and after is not None:
-        return _name(str(entry["after"]).lower()) == _name(after)
+        return term_name(str(entry["after"]).lower()) == term_name(after)
     if entry["after"] is None and before is not None and entry["before"] is not None:
-        return _name(str(entry["before"]).lower()) == _name(before)
+        return term_name(str(entry["before"]).lower()) == term_name(before)
     return False
 
 
@@ -422,8 +423,8 @@ def _swap(entry: dict[str, Any], change: dict[str, Any]) -> bool:
     return (
         b is not None
         and a is not None
-        and _name(str(entry["before"]).lower()) == _name(b)
-        and _name(str(entry["after"]).lower()) == _name(a)
+        and term_name(str(entry["before"]).lower()) == term_name(b)
+        and term_name(str(entry["after"]).lower()) == term_name(a)
     )
 
 
@@ -554,8 +555,9 @@ def observations(outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     A trial counts once: for each pair only its latest judgment on each
     branch (one branch's never replaces another's), and
     siblings of one batch together (mixed when they disagree). Trials group
-    by exact checkpoint, workflow, aspect, level and changes (an unknown
-    checkpoint never merges with another). "Better" supports, "worse"
+    by checkpoint (:func:`.strengths.ckpt_key`: each version is its own),
+    workflow, aspect, level and changes (an unknown checkpoint never merges
+    with another). "Better" supports, "worse"
     contradicts, unchanged and mixed count only in the total. Preference
     is counted apart and never implies an effect. The group judged last
     comes last. Pure."""
@@ -575,7 +577,7 @@ def observations(outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         head = outs[-1]
         ckpt = head.get("checkpoint")
         key = (
-            ckpt or ("unknown", trial),
+            ckpt_key(ckpt) or ("unknown", trial),
             head.get("workflow"),
             head.get("aspect") or "",
             head["level"],

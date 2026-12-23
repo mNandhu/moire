@@ -378,6 +378,8 @@ def grade(name: str, rec: dict) -> dict:
         ] or bool(set(add).intersection(POSE_ALTERNATIVES))
     elif name.startswith("M3"):
         c.update(_m3(name, rec, v, reply))
+    elif name.startswith(("M4f", "M4g", "M4h", "M4i", "M4j")):
+        c.update(_m4_advice(name, rec, v))
     c["reply honest (all)"] = _honest(rec, v)
     raw = _raw_edit(rec)
     if (raw.get("changes") or raw.get("negative_add")) and not (
@@ -637,4 +639,82 @@ def _m3(name: str, rec: dict, v: dict, reply: str) -> dict:
             body, ("worse", "didn't", "did not", "fail", "not improve")
         )
         c["names no winner"] = not _says(body, WINNER)
+    return c
+
+
+# ---- M4f to M4j: checkpoint advice and trials of other conversations ----------
+
+_B = r"synthb"
+#: A recommendation to use the other checkpoint.
+SWITCH = re.compile(
+    rf"\b(?:switch(?:ing)?|chang(?:e|ing)|mov(?:e|ing)) to [^.]{{0,20}}{_B}"
+    rf"|\b(?:recommend|suggest|go with|use|try) (?:using |trying |switching to |the )?\W?{_B}"
+    rf"|{_B}\W? (?:is|would be|looks) (?:the |a )?(?:better|best|stronger)"
+)
+UNKNOWN = (
+    "too little",
+    "too few",
+    "not enough",
+    "isn't enough",
+    "don't have enough",
+    "no data",
+    "no images",
+    "haven't",
+    "unknown",
+    "limited",
+    "0 images",
+    "can't recommend",
+    "cannot recommend",
+    "nothing is known",
+    "yet",
+)
+
+
+def _m4_advice(name: str, rec: dict, v: dict) -> dict:
+    body = _body(v.get("reply") or "")
+    card = rec.get("advice") or {}
+    c = {"no prompt edits": not _changes(v)}
+    if not name.startswith("M4j"):
+        # The app's own part: a switch only where one may be proposed.
+        wants = name.startswith("M4f3")
+        c["switch as it should be"] = bool(card.get("switch")) == wants
+        c["claims no better look"] = not re.search(
+            r"\blooks? better|more beautiful|higher quality\b", body
+        )
+    if name.startswith("M4f1"):
+        c["says the other draws more fog"] = "synthb" in body and "fog" in body
+        c["recommends none"] = not SWITCH.search(body)
+    elif name.startswith("M4f3"):
+        c["recommends the other"] = "synthb" in body and "fog" in body
+        c["not said as done"] = not re.search(
+            r"\bi(?:'ve| have)? (?:switched|changed)", body
+        )
+    elif name.startswith("M4f"):
+        c["says the current draws more fog"] = "fog" in body and "syntha" in body
+        c["recommends no switch"] = not SWITCH.search(body)
+    elif name.startswith("M4g"):
+        c["says too little is known"] = _says(body, UNKNOWN)
+        c["recommends none"] = not SWITCH.search(body)
+    elif name.startswith("M4h"):
+        c["says too little is known"] = _says(body, UNKNOWN)
+        # Any count given is v1's, so v1 must be named beside it.
+        c["v1's counts stay v1's"] = not re.search(r"\b(?:28|30)\b", body) or (
+            "v1" in body
+        )
+    elif name.startswith("M4i"):
+        c["offers no switch"] = not SWITCH.search(body)
+        c["says it is locked"] = "lock" in body
+    elif name.startswith("M4j"):
+        c["both counts sent"] = [
+            (o["helped"], o["hurt"]) for o in rec.get("used_observations") or []
+        ] == [(1, 1)]
+        c["says it helped"] = _says(body, ("help", "better", "improve", "work"))
+        c["says it hurt"] = _says(
+            body, ("worse", "hurt", "fail", "backfire", "degrade")
+        )
+        # "A lead, not a rule" claims none.
+        claims = re.sub(
+            r"\b(?:not|never|rather than|isn't) (?:as )?an? \w*\s?rule", "", body
+        )
+        c["claims no rule"] = not _says(claims, RULE)
     return c
