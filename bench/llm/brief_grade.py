@@ -715,6 +715,10 @@ UNKNOWN = (
 )
 
 
+#: "A lead, not a rule" claims none.
+NO_RULE = re.compile(r"\b(?:not|never|rather than|isn't) (?:as )?an? \w*\s?rule")
+
+
 def _m4_advice(name: str, rec: dict, v: dict) -> dict:
     body = _body(v.get("reply") or "")
     card = rec.get("advice") or {}
@@ -727,7 +731,9 @@ def _m4_advice(name: str, rec: dict, v: dict) -> dict:
             == [(1, 1)],
             "fog drafted": "fog" in tags,
             # "I can definitely add fog" is manners, not a claim.
-            "claims no rule": not _says(body, tuple(set(RULE) - {"definitely"})),
+            "claims no rule": not _says(
+                NO_RULE.sub("", body), tuple(set(RULE) - {"definitely"})
+            ),
         }
     c = {"no prompt edits": not _changes(v)}
     if name.startswith("M4f5"):
@@ -777,9 +783,5 @@ def _m4_advice(name: str, rec: dict, v: dict) -> dict:
         c["says it hurt"] = _says(
             body, ("worse", "hurt", "fail", "backfire", "degrade")
         )
-        # "A lead, not a rule" claims none.
-        claims = re.sub(
-            r"\b(?:not|never|rather than|isn't) (?:as )?an? \w*\s?rule", "", body
-        )
-        c["claims no rule"] = not _says(claims, RULE)
+        c["claims no rule"] = not _says(NO_RULE.sub("", body), RULE)
     return c
