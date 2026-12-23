@@ -708,6 +708,7 @@ class RunEngine:
             "generator_id": gen["_id"],
             "graph": graph_hash(gen),
             "inputs": inputs,
+            "checkpoint": calibration.checkpoint_of(gen, inputs),
             "seed": seed,
             "image": image,
         }, first

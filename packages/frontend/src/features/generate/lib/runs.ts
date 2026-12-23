@@ -22,7 +22,7 @@ type RunReason =
   | "user" | "restart" | "failures" | "stalled" | "provider" | "comfyui" | "outside"
   | "finished" | "budget" | "time" | "stopped" | "error";
 export type RunVerdict = "closer" | "same" | "worse";
-export type RunChange = { field: string; before: string | null; after: string | null; text: string };
+export type RunChange = { field: string; before: string | number | null; after: string | number | null; text: string };
 export type Setting = "cfg" | "steps" | "sampler" | "checkpoint";
 type SamplerPair = { sampler: string | null; scheduler: string | null };
 export type SettingValue = number | string | SamplerPair | null;
@@ -35,7 +35,7 @@ export type RunStep = {
   /** From the baseline, and from the step it builds on. */
   changes: RunChange[];
   change: RunChange[];
-  data: { stage?: number; setting?: Setting; value?: SettingValue; label?: string };
+  data: { stage?: number; setting?: Setting; value?: SettingValue; label?: string; against?: number };
   images: number;
   batch_id: number | null;
   image_id: string | null;
@@ -46,11 +46,11 @@ export type RunStep = {
   /** The seconds hold a checkpoint's loading. */
   loading: boolean;
   error: string | null;
-  progress: { value: number; max: number } | null;
+  progress: { value: number | null; max: number | null; node: string | null } | null;
   elapsed: number | null;
   created_at: number;
   settled_at: number | null;
-  reading?: { by: "model" | "user"; verdict: RunVerdict | "unsure"; remark: string } | null;
+  reading: { by: "model" | "user"; verdict: RunVerdict | "unsure"; remark: string } | null;
 };
 
 export type RunStage = {
@@ -68,6 +68,7 @@ export type Run = {
   detail: string;
   goal: string;
   generator: { _id: string; name: string | null };
+  checkpoint: string | null;
   seed: number;
   image_id: string | null;
   allowed: string[];
@@ -76,12 +77,12 @@ export type Run = {
   seconds: { used: number; cap: number };
   steps: RunStep[];
   stages: RunStage[];
-  pick: { stage: number; steps: { n: number; value: SettingValue }[]; next: Setting | null; closer: Record<string, number[]> } | null;
-  held: { n: number; change: RunChange[]; positive: string | null; negative: string | null } | null;
+  pick: { stage: number; steps: { n: number; value: SettingValue }[]; next: Setting | null; closer: Partial<Record<string, number[]>> } | null;
+  held: { n: number; change: RunChange[]; positive: string | null; negative: string | null; before_positive: string | null; before_negative: string | null } | null;
   unstopped: { n: number; batch_id: number } | null;
-  best?: number | null;
-  asking?: { step: number; against: number } | null;
-  summary?: { baseline: number; candidate: number | null; changes: RunChange[]; images: number; seconds: number; unsure: number } | null;
+  best: number | null;
+  asking: { step: number; against: number } | null;
+  summary: { baseline: number; candidate: number | null; changes: RunChange[]; images: number; seconds: number; unsure: number } | null;
   created_at: number;
   ended_at: number | null;
 };
@@ -95,7 +96,7 @@ export type SweepPlan = {
   refused: string | null;
   active: string | null;
 };
-export type ExperimentPlan = { kind: "experiment"; available: boolean; why: string | null; seconds_per_image: number | null; vision: "ok" | "no_vision" | "no_sharing" };
+export type ExperimentPlan = { kind: "experiment"; available: boolean; why: string; seconds_per_image: number | null; vision: "ok" | "no_vision" | "no_sharing" };
 
 export type Finding = {
   id: string; run_id: string; setting: Setting;
@@ -195,7 +196,7 @@ export const useFindings = (workflow: string, checkpoint: string | null, enabled
 });
 export const dismissOffer = (workflow: string, checkpoint: string | null) =>
   apiJson<Findings>(`${BASE}/findings/dismiss`, "POST", { workflow, checkpoint });
-export const deleteFinding = (id: string) => apiJson<unknown>(`${BASE}/findings/${encodeURIComponent(id)}`, "DELETE");
+export const deleteFinding = (id: string) => apiJson<{ findings: number }>(`${BASE}/findings/${encodeURIComponent(id)}`, "DELETE");
 
 /** Another run is going: `active`, which. */
 export class RunActiveError extends Error {
@@ -244,16 +245,18 @@ export type RunActions = ReturnType<typeof useRunActions>;
 export function useRunActions(id: string) {
   const qc = useQueryClient();
   const going = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<string>();
   const [error, setError] = useState("");
   const act = useCallback(async (path: string, body?: unknown) => {
     if (going.current) return false;
     going.current = true;
-    setBusy(true);
+    setPending(path);
     setError("");
     try {
       await qc.cancelQueries({ queryKey: runKey(id) });
-      qc.setQueryData(runKey(id), await apiJson<Run>(`${BASE}/${id}/${path}`, "POST", body));
+      const run = await apiJson<Run>(`${BASE}/${id}/${path}`, "POST", body);
+      await qc.cancelQueries({ queryKey: runKey(id) });
+      qc.setQueryData(runKey(id), run);
       void qc.invalidateQueries({ queryKey: ACTIVE_RUN_KEY });
       if (path === "pick") void qc.invalidateQueries({ queryKey: [...RUNS_KEY, "findings"] });
       return true;
@@ -263,11 +266,11 @@ export function useRunActions(id: string) {
       return false;
     } finally {
       going.current = false;
-      setBusy(false);
+      setPending(undefined);
     }
   }, [qc, id]);
   return {
-    busy, error,
+    busy: pending !== undefined, pending, error,
     pause: () => act("pause"), resume: () => act("resume"), stop: () => act("stop"),
     mode: (mode: RunMode) => act("mode", { mode }),
     approve: (n: number) => act(`steps/${n}/approve`), skip: (n: number) => act(`steps/${n}/skip`),
@@ -292,7 +295,7 @@ export function runLine(run: Pick<Run, "kind" | "state" | "reason" | "detail" | 
   if (state === "stopping") return { text: "Stopping", needs: false };
   if (state === "waiting") {
     switch (reason) {
-      case "unsure": return { text: "Couldn't tell which is closer", needs: true };
+      case "unsure": return { text: because("Couldn't tell which is closer"), needs: true };
       case "no_vision": return { text: "This model can't see images, so you say", needs: true };
       case "no_sharing": return { text: "This model isn't allowed your images, so you say", needs: true };
       default: return null;
@@ -303,9 +306,9 @@ export function runLine(run: Pick<Run, "kind" | "state" | "reason" | "detail" | 
       case "user": return { text: "Paused", needs: false };
       case "restart": return { text: "Paused when Moiré restarted", needs: true };
       case "failures": return { text: because("Paused after two failed images"), needs: true };
-      case "stalled": return { text: "Paused, the last two changes didn't help", needs: true };
-      case "provider": return { text: "Paused, the model or its permissions changed", needs: true };
-      case "comfyui": return { text: "Paused, ComfyUI can't be reached", needs: true };
+      case "stalled": return { text: detail ? `Paused. ${detail}.` : "Paused, the last two changes didn't help", needs: true };
+      case "provider": return { text: because("Paused, the model or its permissions changed"), needs: true };
+      case "comfyui": return { text: detail ? `Paused. ${detail}.` : "Paused, ComfyUI can't be reached", needs: true };
       case "outside": return { text: because("Paused, the next change isn't allowed"), needs: true };
       default: return { text: "Paused", needs: true };
     }
@@ -316,7 +319,7 @@ export function runLine(run: Pick<Run, "kind" | "state" | "reason" | "detail" | 
       case "time": return { text: "Ended, the time limit is up", needs: false };
       case "stopped": return { text: "Stopped", needs: false };
       case "error": return { text: because("Ended by an error"), needs: false };
-      default: return { text: "Finished", needs: false };
+      default: return { text: because("Finished"), needs: false };
     }
   }
   return null;
@@ -337,10 +340,11 @@ const said = (x: string) => {
 export function stepChange(c: RunChange): string {
   if (c.field !== "prompt" && c.field !== "negative") return c.text;
   const head = c.field === "negative" ? "Negative " : "";
-  if (!c.before) return `${head}+${said(c.after ?? "")}`;
-  if (!c.after) return `${head}\u2212${said(c.before)}`;
-  const a = term(c.before), b = term(c.after);
-  return a.name === b.name ? `${head}${a.name.replace(/_/g, " ")} ${a.weight} → ${b.weight}` : `${head}${said(c.before)} → ${said(c.after)}`;
+  const before = String(c.before ?? ""), after = String(c.after ?? "");
+  if (!before) return `${head}+${said(after)}`;
+  if (!after) return `${head}\u2212${said(before)}`;
+  const a = term(before), b = term(after);
+  return a.name === b.name ? `${head}${a.name.replace(/_/g, " ")} ${a.weight} → ${b.weight}` : `${head}${said(before)} → ${said(after)}`;
 }
 
 export const sameValue = (a: SettingValue | undefined, b: SettingValue | undefined) =>
@@ -442,7 +446,7 @@ export type Marked = { text: string; mark?: "added" | "removed" };
  * when `before` (the prompt it builds on) is known. Pure. */
 export function markedPrompt(text: string, change: RunChange[], field: string, before?: string | null): Marked[] {
   const own = change.filter(c => c.field === field);
-  const key = (x: string) => term(x).name.toLowerCase().replace(/[\s_]+/g, " ").trim();
+  const key = (x: string | number) => term(String(x)).name.toLowerCase().replace(/[\s_]+/g, " ").trim();
   const added = new Set(own.flatMap(c => c.after ? [key(c.after)] : []));
   const gone = own.flatMap(c => c.before && !(c.after && key(c.after) === key(c.before)) ? [key(c.before)] : []);
   const out: Marked[] = [];
@@ -456,7 +460,7 @@ export function markedPrompt(text: string, change: RunChange[], field: string, b
       const next = i < 0 ? undefined : old.slice(i + 1).find(t => t.kind !== "noise" && !gone.includes(key(t.name)));
       if (name === null || (next && key(next.name) === name)) {
         left.delete(g);
-        out.push({ text: g, mark: "removed" }, { text: " " });
+        out.push({ text: g, mark: "removed" });
       }
     }
   };
@@ -469,7 +473,6 @@ export function markedPrompt(text: string, change: RunChange[], field: string, b
     at = t.end;
   }
   if (at < text.length) out.push({ text: text.slice(at) });
-  if (left.size && out.length) out.push({ text: " " });
   drop(null);
   return out.filter(m => m.text);
 }
@@ -484,12 +487,9 @@ export const limitFor = (estimate: number | null) =>
 /** The most images the panels offer (the server takes 100). */
 export const RUN_IMAGES_MAX = 50;
 
-/** The tags a run must leave as they are, from the conversation's locks: a
- * locked Negative holds each tag it has. Pure. */
-export function runLocks(locks: readonly string[], negative: string): string[] {
-  const held = locks.filter(k => k.startsWith("tag:")).map(k => k.slice(4));
-  const neg = locks.includes("Negative") ? promptTerms(negative).filter(t => t.kind !== "noise").map(t => t.name) : [];
-  return [...new Set([...held, ...neg])];
+/** The tag and section locks the run engine understands. */
+export function runLocks(locks: readonly string[]): string[] {
+  return locks.filter(k => k.startsWith("tag:") || k === "Prompt" || k === "Negative");
 }
 
 /** The brief's keep list as a run takes it. */

@@ -49,7 +49,8 @@ export function ExperimentStart({ body: build, from, goal, blocked, weights, giv
   const allowed = [...(prompt ? ["prompt"] : []), ...(weigh && !weights ? ["weights"] : [])];
   const why = going ? "One run at a time"
     : blocked ?? (!goal.trim() ? "Say what to go for in the message box" : !allowed.length ? "Choose what may change"
-    : plan.data && !plan.data.available ? plan.data.why ?? "It can't start here" : null);
+    : goal.trim().length > 1000 ? "Use up to 1,000 characters for the goal"
+    : plan.error?.message ?? (!plan.data || plan.isPlaceholderData ? "Reading the workflow" : !plan.data.available ? plan.data.why : null));
   const seconds = plan.data?.seconds_per_image;
   // What it will be like, when it can start.
   const note = plan.data?.vision === "no_vision" ? "This model can't see images, so you judge each one"
@@ -102,7 +103,8 @@ export function ExperimentStart({ body: build, from, goal, blocked, weights, giv
       </PanelRow>
       <PanelRow name="Time limit"><LimitPicker value={limit} set={setLimit} side="up" /></PanelRow>
       {going && <div className="border-t border-line/60 py-2"><ActiveRun run={going} where={where(going.thread)} onClick={close} /></div>}
-      {error && <p role="alert" className="border-t border-line/60 py-2 text-red-300 [overflow-wrap:anywhere]">{error}</p>}
+      {(error || plan.error || (plan.data && !plan.data.available)) &&
+        <p role="alert" className="border-t border-line/60 py-2 text-red-300 [overflow-wrap:anywhere]">{error || plan.error?.message || plan.data?.why}</p>}
       <div className="flex justify-end pt-1.5">
         <Tooltip content={why ?? note} side="up">
           <Button size="sm" variant="primary" aria-disabled={!!why || pending || undefined} aria-busy={pending || undefined}

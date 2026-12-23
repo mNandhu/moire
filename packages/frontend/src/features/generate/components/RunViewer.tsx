@@ -51,9 +51,9 @@ export function RunViewer({ run, step, best, label, actions, show, onClose, more
   const isBest = run.best != null && run.best === step.n;
   const other = viewable(best) && best.n !== step.n ? best : undefined;
   // The newest step's reading can be put right while the run stands still.
-  const newest = run.steps.filter(s => !s.baseline && s.state !== "proposed" && s.state !== "skipped").pop();
-  const judged = run.kind === "experiment" && newest?.n === step.n && (run.state === "waiting" || run.state === "paused")
-    && (!!step.reading || run.asking?.step === step.n);
+  const newest = run.steps.filter(s => !s.baseline && ["done", "hidden", "missing"].includes(s.state)).pop();
+  const judged = run.kind === "experiment" && (run.asking ? run.asking.step === step.n
+    : newest?.n === step.n && (run.state === "waiting" || run.state === "paused") && (step.data.against ?? run.best) !== step.n);
   const size = touch ? "h-10" : "";
   return (
     <ImageFrame key={beside && other ? "pair" : "one"} label={`${label(step)}, larger`} onClose={onClose}
@@ -62,7 +62,7 @@ export function RunViewer({ run, step, best, label, actions, show, onClose, more
       <p className="text-sm text-neutral-100 [overflow-wrap:anywhere]">{stepText(step)}</p>
       <Reading step={step} />
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        {judged && <Segments label="Closer to the goal?" options={VERDICTS} pick={v => void actions.verdict(step.n, v)}
+        {judged && <Segments label="Closer to the goal?" options={VERDICTS} pick={v => { if (!actions.busy) void actions.verdict(step.n, v); }}
           value={step.reading && step.reading.verdict !== "unsure" ? step.reading.verdict : undefined} />}
         {run.kind === "experiment" && (isBest
           ? <span className={cn("inline-flex h-8 items-center gap-1.5 text-xs text-brand-200", size)}><Star size={13} fill="currentColor" />Best</span>

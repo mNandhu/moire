@@ -1223,7 +1223,7 @@ class GenerationManager:
                     await self._close_finished_batches()
                 elif not await self._halt(req):
                     raise Unavailable(
-                        "ComfyUI didn't confirm it. Try again in a moment"
+                        "ComfyUI hasn't confirmed the cancellation. The job is still in the queue. Try again in a moment."
                         if self.connected
                         else "Can't reach ComfyUI"
                     )

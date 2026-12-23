@@ -539,14 +539,13 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, q
       blocked={blocked ?? (secret ? "Not from a private turn or recipe" : pending ? "Settle the suggestion first"
         : locks.includes("Prompt") ? "The prompt is locked" : busy ? "Wait for the answer" : null)}
       weights={recipe.gen?.slots.reads_weights === false ? "This workflow doesn't read weights" : null}
-      given={{ thread: thread.key!, private: secret, keep: keepTexts(branch.brief.keep), locks: runLocks(locks, form.negative) }}
+      given={{ thread: thread.key!, private: secret, keep: keepTexts(branch.brief.keep), locks: runLocks(locks) }}
       where={where} started={run => runStarted(run, true)} />;
   }
   function runCard({ ref, run, query }: (typeof auto)[number]) {
     const shotOf = (id: string) => shots.find(s => s.image._id === id);
     return (
       <RunCard key={ref.id} id={ref.id} run={run} gone={isNotFound(query?.error)} flash={shownRun === ref.id} label={label}
-        promptOf={s => s.image_id ? shotOf(s.image_id)?.run.recipe.prompt : undefined}
         opened={s => { const shot = shotOf(s.image_id); if (shot) select(shot); }}
         ready={id => !!shotOf(id)}
         takeStep={busy ? undefined : s => { const shot = shotOf(s.image_id); if (shot) takeImage(shot, true, "", true); }}

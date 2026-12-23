@@ -116,6 +116,11 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
             }
         )
     held = next((s for s in steps if s.state == "proposed"), None)
+    parent = (
+        experiments.step_of(steps, held.parent)
+        if held and held.parent is not None
+        else None
+    )
     left = next((s for s in steps if s.state == "queued"), None)
     experiment = run.kind == model.EXPERIMENT
     return {
@@ -131,6 +136,13 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
             "_id": run.baseline["generator_id"],
             "name": gen["name"] if gen else None,
         },
+        "checkpoint": run.baseline.get(
+            "checkpoint",
+            next(
+                (s.recipe.get("checkpoint") for s in steps if s.parent is None),
+                run.baseline["inputs"].get("checkpoint"),
+            ),
+        ),
         "seed": run.baseline["seed"],
         # The output it started from, if any.
         "image_id": run.baseline["image"],
@@ -151,8 +163,10 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
             "change": _worded(held.change),
             "positive": held.inputs.get("positive_text"),
             "negative": held.inputs.get("negative_text"),
+            "before_positive": parent.inputs.get("positive_text") if parent else None,
+            "before_negative": parent.inputs.get("negative_text") if parent else None,
         }
-        if held
+        if held and run.state == model.WAITING and run.reason == "approve"
         else None,
         # Ended with a job ComfyUI wouldn't confirm it stopped.
         "unstopped": {"n": left.n, "batch_id": left.batch_id}

@@ -8,7 +8,8 @@ import { CalibrationHere } from "./CalibrationHere";
 import { ExperimentStart, type ExperimentProps } from "./ExperimentStart";
 
 const BODY = { prompt: "street" } as unknown as QueueBody;
-const PLAN = { kind: "experiment", available: true, why: null, seconds_per_image: 20, vision: "ok" };
+const PLAN = { kind: "experiment", available: true, why: "", seconds_per_image: 20, vision: "ok" };
+const RETEST = "Test this workflow again to see how many images it makes";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 type Post = { url: string; body: Record<string, unknown> };
@@ -32,13 +33,13 @@ function experiment(over: Partial<ExperimentProps> = {}) {
 
 it("starts one experiment, under one id through a double click and another try", async () => {
   let fail = true;
-  const posts = serve(url => url.endsWith("/plan") ? PLAN : url.endsWith("/active") ? null : fail ? Response.json({ detail: "Try again" }, { status: 500 }) : { id: "r", state: "running" });
+  const posts = serve(url => url.endsWith("/plan") ? PLAN : url.endsWith("/active") ? null : fail ? Response.json({ detail: RETEST }, { status: 400 }) : { id: "r", state: "running" });
   const { go, started, close } = experiment();
   expect(await screen.findByText(/about/)).toBeInTheDocument();
   expect(posts).toEqual([]);
   fireEvent.click(go());
   fireEvent.click(go());
-  await screen.findByRole("alert");
+  expect(await screen.findByRole("alert")).toHaveTextContent(RETEST);
   expect(posts).toHaveLength(1);
   fail = false;
   await waitFor(() => expect(go()).not.toHaveAttribute("aria-disabled"));
@@ -52,10 +53,11 @@ it("starts one experiment, under one id through a double click and another try",
 it.each([
   ["no goal", { goal: " " }, PLAN],
   ["a private turn", { blocked: "Not from a private turn" }, PLAN],
-  ["what the plan says", {}, { ...PLAN, available: false, why: "This workflow makes several images at once" }],
+  ["what the plan says", {}, { ...PLAN, available: false, why: RETEST }],
 ])("can't start with %s", async (_name, over, plan) => {
   const posts = serve(url => url.endsWith("/plan") ? plan : null);
   const { go } = experiment(over);
+  if (!plan.available) expect(await screen.findByRole("alert")).toHaveTextContent(RETEST);
   await waitFor(() => expect(go()).toHaveAttribute("aria-disabled", "true"));
   fireEvent.click(go());
   expect(posts).toEqual([]);

@@ -56,12 +56,13 @@ const RUN_SAYS: Record<string, string> = {
   no_sharing: "It needs you to judge an image.",
   restart: "Moiré restarted.",
   failures: "Two images failed in a row.",
-  stalled: "The last two changes didn't help.",
+  stalled: "The experiment needs your attention.",
   provider: "The model or its permissions changed.",
-  comfyui: "ComfyUI can't be reached.",
+  comfyui: "Check the run for ComfyUI's status.",
   outside: "The next change isn't allowed.",
   budget: "Its images are used up.",
   time: "Its time limit is up.",
+  stopped: "ComfyUI may still be making the last image.",
   error: "It ended with an error.",
 };
 
@@ -116,7 +117,7 @@ export function noticeOf(e: ActivityEvent, libraryName: (id: string) => string |
       const what = e.run_kind === "sweep" ? "Calibration" : "Experiment";
       const body = RUN_SAYS[e.reason ?? ""] ?? (e.state === "ended" ? "Its images are in." : "Open it to go on.");
       return {
-        title: `${what} ${e.state === "ended" ? "finished" : e.state === "paused" ? "paused" : "needs you"}`,
+        title: `${what} ${e.reason === "stopped" ? "stopped" : e.state === "ended" ? "finished" : e.state === "paused" ? "paused" : "needs you"}`,
         body,
         systemBody: body,
         href: `/generate?${e.thread ? `mode=conversation&thread=${encodeURIComponent(e.thread)}&` : ""}run=${encodeURIComponent(e.run_id)}`,

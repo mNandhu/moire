@@ -139,7 +139,7 @@ function Panel({ checkpoint, body: build, checkpoints, blocked, thread, private:
           <PanelRow name="Time limit"><LimitPicker value={max} set={setLimit} side="up" /></PanelRow>
         </>}
         {going && <div className="border-t border-line/60 py-2"><ActiveRun run={going} where={where(going.thread)} onClick={close} /></div>}
-        {(error || failed) && <p role="alert" className="border-t border-line/60 py-2 text-red-300 [overflow-wrap:anywhere]">{error || failed?.message}</p>}
+        {(error || failed || proposed.data?.refused) && <p role="alert" className="border-t border-line/60 py-2 text-red-300 [overflow-wrap:anywhere]">{error || failed?.message || proposed.data?.refused}</p>}
         <div className="flex justify-end gap-2 pt-3">
           <Button size="sm" variant="ghost" className={touch ? "h-10" : ""} onClick={close}>Cancel</Button>
           <Tooltip content={why} side="up">

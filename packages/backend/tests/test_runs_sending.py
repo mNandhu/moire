@@ -349,7 +349,8 @@ async def test_a_cancel_of_one_not_found_yet_says_so(kit, monkeypatch):
     kit.fake.pending.clear()
     batch = (await batches())[-1]["_id"]
     r = await kit.client.post(f"/generate/batches/{batch}/cancel")
-    assert r.status_code == 503 and "confirm" in r.json()["detail"]
+    assert r.status_code == 503
+    assert "The job is still in the queue." in r.json()["detail"]
     assert await kit.states() == ["queued"]
 
 

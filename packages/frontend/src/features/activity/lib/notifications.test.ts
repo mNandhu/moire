@@ -55,7 +55,8 @@ describe("noticeOf", () => {
     const run = { seq: 1, at: 0, kind: "run", run_id: "r1", run_kind: "experiment", thread: "t1", state: "ended", reason: "budget", status: "done" } as const;
     expect(noticeOf(run, libs)).toMatchObject({ title: "Experiment finished", body: "Its images are used up.", href: "/generate?mode=conversation&thread=t1&run=r1" });
     expect(noticeOf({ ...run, state: "waiting", reason: "approve" }, libs).title).toBe("Experiment needs you");
-    expect(noticeOf({ ...run, state: "paused", reason: "comfyui" }, libs)).toMatchObject({ title: "Experiment paused", body: "ComfyUI can't be reached." });
+    expect(noticeOf({ ...run, state: "paused", reason: "comfyui" }, libs)).toMatchObject({ title: "Experiment paused", body: "Check the run for ComfyUI's status." });
+    expect(noticeOf({ ...run, reason: "stopped" }, libs)).toMatchObject({ title: "Experiment stopped", body: "ComfyUI may still be making the last image." });
     // A calibration outside any conversation, and a reason it doesn't know.
     expect(noticeOf({ ...run, run_kind: "sweep", thread: null, reason: null }, libs)).toMatchObject({ title: "Calibration finished", body: "Its images are in.", href: "/generate?run=r1" });
   });

@@ -15,7 +15,7 @@ from moire.services.generate.inputs import replay_body
 from moire.services.generate.jobs import get_generation_manager
 from moire.services.generate.runs import engine as run_engine, model, store
 from moire.services.generate.runs.engine import get_run_engine
-from tests.runs_kit import BODY, announced, batches
+from tests.runs_kit import BODY, CKPT, announced, batches
 
 
 class Script:
@@ -81,6 +81,8 @@ async def test_supervised_holds_each_step_and_queues_nothing(kit, script):
     assert run["mode"] == "supervised"
     assert (run["images"]["used"], len(await batches())) == (1, 1)
     assert run["held"]["n"] == 1 and run["held"]["positive"] == RAIN
+    assert run["held"]["before_positive"] == BODY["base"]
+    assert run["checkpoint"] == CKPT
     assert [c["text"] for c in run["held"]["change"]]
     assert run["steps"][1]["state"] == "proposed"
     assert announced() == [("waiting", "approve")]

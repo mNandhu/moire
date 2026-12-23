@@ -10,7 +10,6 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { focusables } from "@/hooks/useModalKeys";
 import { stemOf } from "@/features/metadata/lib/modelNames";
-import { useConversationBatches } from "../lib/generate";
 import {
   experimentTiles, limitText, pendingStep, picked, runLine, runShape, SETTING, settingWord, stepChange, sweepSections, useRunActions, valueText, viewable,
   type Run, type RunActions, type RunStep, type Section, type Setting, type SettingValue, type Shape,
@@ -32,8 +31,6 @@ export type RunCardProps = {
   dense?: boolean;
   /** "#N" of one of its images, when the place it is in numbers them. */
   label?: (image: string) => string | undefined;
-  /** The prompt a step was made with, when at hand. */
-  promptOf?: (step: RunStep) => string | undefined;
   /** What the place it is in can do with one of its images. */
   more?: (step: RunStep & { image_id: string }, close: () => void) => ReactNode;
   /** Fill the draft with a step's recipe; build from it. */
@@ -84,21 +81,19 @@ export function RunCard(props: RunCardProps) {
   return <Live {...props} run={run} shell={shell} />;
 }
 
-function Live({ id, run, shell, dense, label, promptOf, more, takeStep, continueFrom, ready, takePicked, opened, close }: RunCardProps & { run: Run; shell: string }) {
+function Live({ id, run, shell, dense, label, more, takeStep, continueFrom, ready, takePicked, opened, close }: RunCardProps & { run: Run; shell: string }) {
   const actions = useRunActions(id);
   const { card, onFocus } = useKeepFocus();
   const touch = useMediaQuery(TOUCH);
   const [view, setView] = useState<number | "asked" | "ends">();
   const { ratio, shape } = runShape(run);
   const experiment = run.kind === "experiment";
-  const first = run.steps.find(s => s.batch_id != null)?.batch_id;
-  const made = useConversationBatches(!experiment && first != null ? [first] : [])[0]?.data;
-  const checkpoint = made?.inputs.checkpoint ?? null;
+  const checkpoint = run.checkpoint;
   const title = experiment ? run.goal : `Calibration${checkpoint ? `, ${stemOf(checkpoint)}` : ""}`;
   const line = runLine(run);
   const live = run.state !== "ended";
   const now = pendingStep(run)?.progress;
-  const share = Math.min(1, (run.images.used - (now?.max ? 1 - now.value / now.max : 0)) / run.images.cap);
+  const share = Math.min(1, (run.images.used - (now?.max && now.value != null ? 1 - now.value / now.max : 0)) / run.images.cap);
   const step = (n: number | null | undefined) => run.steps.find(s => s.n === n);
   // One image is no best of anything yet.
   const best = run.steps.filter(viewable).length > 1 ? step(run.best) : undefined;
@@ -131,13 +126,16 @@ function Live({ id, run, shell, dense, label, promptOf, more, takeStep, continue
               }))} />
           )}
           {run.state === "running" &&
-            <Button size="sm" data-act variant="ghost" className={small} onClick={guard(() => void actions.pause())}><Pause size={13} />Pause</Button>}
+            <Button size="sm" data-act variant="ghost" className={small} aria-busy={actions.pending === "pause" || undefined}
+              aria-disabled={actions.busy || undefined} onClick={guard(() => void actions.pause())}><Pause size={13} />{actions.pending === "pause" ? "Pausing" : "Pause"}</Button>}
           {run.state === "paused" && <Button size="sm" data-act className={small} onClick={guard(() => void actions.resume())}><Play size={13} />Resume</Button>}
-          {live && run.state !== "stopping" && <Button size="sm" data-act variant="ghost" className={small} onClick={guard(() => void actions.stop())}><Square size={12} />Stop</Button>}
+          {live && <Button size="sm" data-act variant="ghost" className={small} aria-busy={actions.pending === "stop" || run.state === "stopping" || undefined}
+            aria-disabled={actions.busy || run.state === "stopping" || undefined} onClick={guard(() => { if (run.state !== "stopping") void actions.stop(); })}>
+            <Square size={12} />{actions.pending === "stop" || run.state === "stopping" ? "Stopping" : "Stop"}</Button>}
           {!live && close && <IconButton name="Remove" icon={X} onClick={close} />}
         </div>
       </header>
-      <div role="progressbar" aria-label="Images used" aria-valuemin={0} aria-valuemax={run.images.cap} aria-valuenow={run.images.used}
+      <div role="progressbar" aria-label="Images used" aria-valuemin={0} aria-valuemax={run.images.cap} aria-valuenow={Math.min(run.images.used, run.images.cap)}
         className="mx-3 mt-1 h-0.5 overflow-hidden rounded-full bg-line">
         <div className={cn("h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500", live ? "bg-brand-400" : "bg-line-strong")} style={{ width: `${100 * Math.max(0, share)}%` }} />
       </div>
@@ -153,8 +151,7 @@ function Live({ id, run, shell, dense, label, promptOf, more, takeStep, continue
           <TileGrid shape={shape} dense={dense} label="Images">
             {experimentTiles(run).map(t => {
               if (t.kind === "held" && run.held) {
-                const from = promptOf && best ? promptOf(best) : undefined;
-                return <HeldTile key={t.key} held={run.held} ratio={ratio} caption={t.caption} before={from} off={actions.busy}
+                return <HeldTile key={t.key} held={run.held} ratio={ratio} caption={t.caption} off={actions.busy}
                   approve={() => void actions.approve(run.held!.n)} skip={() => void actions.skip(run.held!.n)} />;
               }
               if (t.kind === "asked" && asked && against) return (
@@ -165,7 +162,7 @@ function Live({ id, run, shell, dense, label, promptOf, more, takeStep, continue
                       <Caption end={text}>{s.baseline ? "Start" : s.change.map(stepChange).join(", ")}</Caption>
                     </div>)}
                   </Pair>
-                  <VerdictAsk off={actions.busy} give={v => void actions.verdict(asked.n, v)} />
+                  {viewable(asked) && <VerdictAsk off={actions.busy} give={v => void actions.verdict(asked.n, v)} />}
                 </li>
               );
               const isBest = !!best && t.step?.n === best.n;
@@ -224,12 +221,13 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
 }) {
   const ask = run.pick;
   const [chosen, setChosen] = useState<{ stage: number; n: number }>();
-  const n = ask && chosen?.stage === ask.stage ? chosen.n : undefined;
+  const choices = new Set(ask?.steps.map(s => s.n));
+  const n = ask && chosen?.stage === ask.stage && choices.has(chosen.n) && run.steps.some(s => s.n === chosen.n && viewable(s))
+    ? chosen.n : undefined;
   const touch = useMediaQuery(TOUCH);
   const under = (s: Section) => {
     const picking = !!ask && s.stages.includes(ask.stage);
-    const can = new Set(picking ? ask.steps.map(x => x.n) : []);
-    const firstCan = s.tiles.find(t => t.step && can.has(t.step.n))?.step?.n;
+    const firstCan = s.tiles.find(t => viewable(t.step) && choices.has(t.step.n))?.step?.n;
     const grid = (
       <TileGrid shape={shape} dense={dense} label={SETTING[s.setting]}>
         {s.tiles.map(t => {
@@ -240,7 +238,7 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
           return (
             <li key={t.key} className="min-w-0">
               <StepImage step={t.step} tile={t} ratio={ratio} best={on} tag={tagOf(t.step)} name={`${SETTING[s.setting]} ${t.caption}`} open={open(t.step)} />
-              {picking && t.step && can.has(t.step.n)
+              {picking && viewable(t.step) && choices.has(t.step.n)
                 ? <PickCaption on={on} tabbable={n == null ? t.step.n === firstCan : on} end={end} pick={() => setChosen({ stage: ask.stage, n: t.step!.n })}>{words}</PickCaption>
                 : <div className="pb-0.5"><Caption end={end}>{words}</Caption></div>}
             </li>
@@ -254,10 +252,8 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
         </div>
       : <div className="space-y-2"><p className="text-xs text-muted">{SETTING[s.setting]}</p>{grid}</div>;
   };
-  // Nothing was made to pick among: the setting stays as it was.
-  const none = !!ask && !ask.steps.length;
-  const ready = !!ask && (none || n != null);
-  const say = (then: "next" | "closer" | "finish") => () => { if (ready && !actions.busy) void actions.pick(ask.stage, n ?? null, then); };
+  const ready = !!ask && n != null;
+  const say = (then: "next" | "closer" | "finish") => () => { if (ready && !actions.busy) void actions.pick(ask.stage, n, then); };
   const closer = ask && n != null && !!ask.closer[String(n)]?.length;
   const value = ask?.steps.find(x => x.n === n)?.value;
   const button = (text: string, then: "next" | "closer" | "finish", primary: boolean) => {

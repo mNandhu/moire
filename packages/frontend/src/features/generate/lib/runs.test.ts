@@ -8,12 +8,12 @@ import { DEFAULT_FORM } from "./generateForm";
 const change = (field: string, before: string | null, after: string | null, text = ""): RunChange => ({ field, before, after, text });
 const step = (n: number, over: Partial<RunStep> = {}): RunStep => ({
   n, state: "done", parent: n ? 0 : null, baseline: n === 0, changes: [], change: [], data: {}, images: 1, batch_id: n + 1, image_id: `lib:${n}.png`, thumb_url: null,
-  width: 832, height: 1216, seconds: 10, loading: false, error: null, progress: null, elapsed: null, created_at: 1, settled_at: 2, ...over,
+  width: 832, height: 1216, seconds: 10, loading: false, error: null, progress: null, elapsed: null, created_at: 1, settled_at: 2, reading: null, ...over,
 });
 const run = (over: Partial<Run> = {}): Run => ({
-  id: "r1", kind: "experiment", mode: "supervised", thread: "t", state: "running", reason: null, detail: "", goal: "More fog", generator: { _id: "builtin", name: null }, seed: 1,
+  id: "r1", kind: "experiment", mode: "supervised", thread: "t", state: "running", reason: null, detail: "", goal: "More fog", generator: { _id: "builtin", name: null }, seed: 1, checkpoint: null,
   image_id: null, allowed: [], locks: [], images: { used: 1, cap: 8 }, seconds: { used: 1, cap: 600 }, steps: [step(0)], stages: [], pick: null, held: null, unstopped: null,
-  created_at: 1, ended_at: null, ...over,
+  best: null, asking: null, summary: null, created_at: 1, ended_at: null, ...over,
 });
 const stage = (over: Partial<RunStage>): RunStage => ({ setting: "cfg", start: 6, values: [], base: null, pick: null, closer: false, of: null, begun: true, ...over });
 
@@ -81,7 +81,7 @@ describe("an experiment's tiles", () => {
   const kinds = (r: Run) => experimentTiles(r).map(t => `${t.key} ${t.kind}`);
   it("keep one place for the next image while it is chosen, asked about and made", () => {
     expect(kinds(run())).toEqual(["s0 step", "s1 next"]);
-    expect(kinds(run({ steps: [step(0), step(1, { state: "proposed" })], state: "waiting", held: { n: 1, change: [change("prompt", null, "mist")], positive: "", negative: null } }))).toEqual(["s0 step", "s1 held"]);
+    expect(kinds(run({ steps: [step(0), step(1, { state: "proposed" })], state: "waiting", held: { n: 1, change: [change("prompt", null, "mist")], positive: "", negative: null, before_positive: null, before_negative: null } }))).toEqual(["s0 step", "s1 held"]);
     expect(kinds(run({ steps: [step(0), step(1, { state: "queued", image_id: null })] }))).toEqual(["s0 step", "s1 step"]);
     expect(kinds(run({ steps: [step(0), step(1)], asking: { step: 1, against: 0 }, state: "waiting" }))).toEqual(["s0 step", "s1 step", "asked asked"]);
   });
@@ -137,21 +137,23 @@ describe("the marked prompt", () => {
   });
   it("puts what goes out back in its old place, or at the end", () => {
     const out = [change("prompt", "mist", null)];
-    expect(marks("street, lamps", out, "prompt", "street, mist, lamps")).toBe("street, [removed mist] lamps");
-    expect(marks("street, lamps", out, "prompt")).toBe("street, lamps [removed mist] ");
+    expect(marks("street, lamps", out, "prompt", "street, mist, lamps")).toBe("street, [removed mist]lamps");
+    expect(marks("street, lamps", out, "prompt")).toBe("street, lamps[removed mist]");
+    expect(markedPrompt("street,  lamps", out, "prompt", "street, mist, lamps")
+      .filter(m => m.mark !== "removed").map(m => m.text).join("")).toBe("street,  lamps");
   });
   it("marks only the field it shows", () => {
     expect(marks("fog", [change("negative", null, "fog")], "prompt")).toBe("fog");
   });
 });
 
-it("gives a time limit with room, and a locked Negative tag by tag", () => {
+it("gives a time limit with room, and the composer section and tag locks", () => {
   expect(limitFor(null)).toBe(1800);
   expect(limitFor(10)).toBe(600);
   expect(limitFor(400)).toBe(1200);
   expect(limitFor(1e9)).toBe(240 * 60);
-  expect(runLocks(["tag:lanterns", "Prompt"], "blurry, text")).toEqual(["lanterns"]);
-  expect(runLocks(["tag:blurry", "Negative"], "blurry, text")).toEqual(["blurry", "text"]);
+  expect(runLocks(["tag:lanterns", "Prompt", "Checkpoint"])).toEqual(["tag:lanterns", "Prompt"]);
+  expect(runLocks(["tag:blurry", "Negative"])).toEqual(["tag:blurry", "Negative"]);
 });
 
 it("links to where a run is shown", () => {

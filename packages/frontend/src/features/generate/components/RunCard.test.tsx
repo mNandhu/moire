@@ -11,14 +11,14 @@ const step = (n: number, over: Partial<RunStep> = {}): RunStep => ({
   width: 832, height: 1216, seconds: 10, loading: false, error: null, progress: null, elapsed: null, created_at: 1, settled_at: 2, reading: null, ...over,
 });
 const base: Run = {
-  id: "r1", kind: "experiment", mode: "supervised", thread: "t", state: "running", reason: null, detail: "", goal: "More fog", generator: { _id: "builtin", name: null }, seed: 1,
+  id: "r1", kind: "experiment", mode: "supervised", thread: "t", state: "running", reason: null, detail: "", goal: "More fog", generator: { _id: "builtin", name: null }, seed: 1, checkpoint: null,
   image_id: null, allowed: [], locks: [], images: { used: 2, cap: 8 }, seconds: { used: 80, cap: 600 }, steps: [step(0), step(1)], stages: [], pick: null, held: null, unstopped: null,
   best: 1, asking: null, summary: null, created_at: 1, ended_at: null,
 };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 /** The card over the run as the cache has it; `next` is what an action answers. */
-function mount(over: Partial<Run>, props: Partial<RunCardProps> = {}, next: (path: string) => Response = () => Response.json({ ...base, ...over })) {
+function mount(over: Partial<Run>, props: Partial<RunCardProps> = {}, next: (path: string) => Response | Promise<Response> = () => Response.json({ ...base, ...over })) {
   const sent: { path: string; body: unknown }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.split("/runs/")[1] ?? url;
@@ -53,7 +53,7 @@ it("calls a lone first image no best", () => {
 });
 
 it("asks about the next change in its place, and keeps focus in the card after the answer", async () => {
-  const held = { n: 2, change: [add("mist")], positive: "street, mist, lamps", negative: null };
+  const held = { n: 2, change: [add("mist")], positive: "street, mist, lamps", negative: null, before_positive: null, before_negative: null };
   const { sent, card } = mount({ state: "waiting", reason: "approve", held }, {}, () => Response.json({ ...base, steps: [...base.steps, step(2, { state: "queued", image_id: null, change: [add("mist")] })] }));
   expect(card.querySelector("ins")).toHaveTextContent("mist");
   screen.getByRole("button", { name: "Approve" }).focus();
@@ -64,7 +64,7 @@ it("asks about the next change in its place, and keeps focus in the card after t
 });
 
 it("sends one answer for a double click, and says why one was refused", async () => {
-  const held = { n: 2, change: [add("mist")], positive: "street, mist", negative: null };
+  const held = { n: 2, change: [add("mist")], positive: "street, mist", negative: null, before_positive: null, before_negative: null };
   const { sent } = mount({ state: "waiting", reason: "approve", held }, {}, () => Response.json({ detail: "It moved on" }, { status: 409 }));
   click("Skip");
   click("Skip");
@@ -91,6 +91,23 @@ it("offers Pause while it works, Resume once paused, and neither at its end", as
   for (const name of ["Pause", "Resume", "Stop", "Mode: Supervised"]) expect(screen.queryByRole("button", { name })).toBeNull();
 });
 
+it.each([["Pause", "Pausing", "paused"], ["Stop", "Stopping", "stopping"]] as const)(
+  "shows %s pending while ComfyUI answers",
+  async (button, pending, state) => {
+    let finish!: (r: Response) => void;
+    const reply = new Promise<Response>(resolve => { finish = resolve; });
+    const { sent } = mount({}, {}, () => reply);
+    click(button);
+    const control = screen.getByRole("button", { name: pending });
+    expect(control).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(control);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await act(async () => finish(Response.json({ ...base, state })));
+    if (state === "paused") expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
+    else expect(control).toHaveAttribute("aria-busy", "true");
+  },
+);
+
 it("ends with the two side by side, and its recipe once that is here", () => {
   const takeStep = vi.fn(), summary = { baseline: 0, candidate: 1, changes: [add("heavy_fog")], images: 4, seconds: 60, unsure: 1 };
   const ready = vi.fn(() => false);
@@ -113,7 +130,7 @@ it("says the start is still the best when nothing beat it", () => {
 it("takes a calibration's pick by name, then goes to the next setting", async () => {
   const cfg = (n: number, value: number) => step(n, { change: [], data: { stage: 0, setting: "cfg", value } });
   const { sent } = mount({
-    kind: "sweep", mode: null, goal: "", state: "waiting", reason: "pick", best: undefined, steps: [step(0), cfg(1, 4), cfg(2, 8)],
+    kind: "sweep", mode: null, goal: "", state: "waiting", reason: "pick", best: null, steps: [step(0), cfg(1, 4), cfg(2, 8)],
     stages: [{ setting: "cfg", start: 6, values: [4, 8], base: null, pick: null, closer: false, of: null, begun: true }],
     pick: { stage: 0, steps: [{ n: 1, value: 4 }, { n: 0, value: 6 }, { n: 2, value: 8 }], next: "steps", closer: { 1: [5] } },
   });

@@ -35,7 +35,7 @@ function emptyText(tile: Tile): string {
   switch (s.state) {
     case "approved": return "Queued";
     case "queued":
-      return s.progress?.max ? `Making ${Math.round(100 * s.progress.value / s.progress.max)}%` : s.elapsed != null ? "Making" : "Queued";
+      return s.progress?.max && s.progress.value != null ? `Making ${Math.round(100 * s.progress.value / s.progress.max)}%` : s.elapsed != null ? "Making" : "Queued";
     case "made": return "Importing";
     case "hidden": return "Hidden";
     case "missing": return "Unavailable";
@@ -111,7 +111,7 @@ export function PickCaption({ on, tabbable, pick, children, end }: { on: boolean
 
 /** A prompt with what a change does to it marked, the mark brought into
  * view. */
-function Marks({ text, held, field, before }: { text: string; held: NonNullable<Run["held"]>; field: string; before?: string }) {
+function Marks({ text, held, field, before }: { text: string; held: NonNullable<Run["held"]>; field: string; before: string | null }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = box.current, mark = el?.querySelector<HTMLElement>("ins, del");
@@ -119,30 +119,31 @@ function Marks({ text, held, field, before }: { text: string; held: NonNullable<
   }, [text, held.n]);
   return (
     <div ref={box} tabIndex={0} role="group" aria-label={field === "negative" ? "Negative prompt" : "Prompt"}
-      className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1.5 text-2xs leading-4 text-muted outline-none [overflow-wrap:anywhere] [scrollbar-width:thin] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-brand-400">
+      className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain whitespace-pre-wrap px-2 pt-1.5 text-2xs leading-4 text-muted outline-none [overflow-wrap:anywhere] [scrollbar-width:thin] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-brand-400">
       {markedPrompt(text, held.change, field, before).map((m, i) => m.mark === "added"
         ? <ins key={i} className="rounded bg-brand-500/25 px-0.5 text-brand-100 no-underline">{m.text}</ins>
-        : m.mark === "removed" ? <del key={i} className="text-faint">{m.text}</del> : <span key={i}>{m.text}</span>)}
+        : m.mark === "removed" ? <del key={i} className="mx-0.5 text-faint">{m.text}</del> : <span key={i}>{m.text}</span>)}
     </div>
   );
 }
 
 /** The next change, waiting for the user's word: in the next image's place,
  * or a row of its own when compact. */
-export function HeldTile({ held, ratio, caption, before, approve, skip, off }: {
-  held: NonNullable<Run["held"]>; ratio: number; caption: string; before?: string;
+export function HeldTile({ held, ratio, caption, approve, skip, off }: {
+  held: NonNullable<Run["held"]>; ratio: number; caption: string;
   approve: () => void; skip: () => void; off: boolean;
 }) {
   const touch = useMediaQuery(TOUCH);
-  const negative = held.change.some(c => c.field === "negative");
-  const text = (negative ? held.negative : held.positive) ?? "";
   const act = (run: () => void) => () => { if (!off) run(); };
   const button = cn("flex-auto px-1", touch && "h-10");
   return (
     <li className="min-w-0 [@container_(max-width:26.9rem)]:col-span-full">
       <div data-asks style={{ "--ratio": ratio } as React.CSSProperties}
         className="flex w-full flex-col overflow-hidden rounded-lg border border-amber-400/50 bg-canvas/40 [aspect-ratio:var(--ratio)] [@container_(max-width:26.9rem)]:max-h-56 [@container_(max-width:26.9rem)]:[aspect-ratio:auto]">
-        <Marks text={text} held={held} field={negative ? "negative" : "prompt"} before={negative ? undefined : before} />
+        {(held.positive || held.change.some(c => c.field === "prompt")) &&
+          <Marks text={held.positive ?? ""} held={held} field="prompt" before={held.before_positive} />}
+        {(held.negative || held.change.some(c => c.field === "negative")) &&
+          <Marks text={held.negative ?? ""} held={held} field="negative" before={held.before_negative} />}
         <div className="flex shrink-0 flex-wrap gap-1 p-1 [@container_(max-width:26.9rem)]:p-2 [@container_(max-width:26.9rem)]:pt-1">
           <Button size="sm" variant="primary" aria-disabled={off || undefined} className={cn(button, "[@container_(max-width:26.9rem)]:max-w-32")} onClick={act(approve)}>Approve</Button>
           <Button size="sm" aria-disabled={off || undefined} className={cn(button, "[@container_(max-width:26.9rem)]:max-w-32")} onClick={act(skip)}>Skip</Button>
