@@ -43,7 +43,7 @@ function deskChanged(was: Desk | undefined, now: Desk): boolean {
 /** Whether there is anything to save of a conversation the server doesn't
  * have: an untouched new one would show up in every browser's list. */
 export const worthSaving = (t: Thread) =>
-  t.name !== NEW_THREAD_NAME || !!t.turns.length || !!t.branches?.length || !!t.compares?.length || !!t.comparisons?.length;
+  t.name !== NEW_THREAD_NAME || !!t.turns.length || !!t.branches?.length || !!t.compares?.length || !!t.comparisons?.length || !!t.runs?.length;
 
 export type Outgoing = { parts: Parts; hashes: Record<string, string> };
 

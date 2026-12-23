@@ -1,10 +1,6 @@
-import { Locations } from "@/features/llm/components/Locations";
-import { useFeedback } from "@/features/llm/lib/llmApi";
-import { Fragment, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { ChevronDown, Columns2, Equal, FlipHorizontal2, GitBranch, Minus, Plus, RotateCcw, TrendingDown, TrendingUp, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { ChevronDown, Equal, Plus, RotateCcw, TrendingDown, TrendingUp, X } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { Dialog } from "@/components/ui/Dialog";
-import { useQuietNotices } from "@/components/ui/Toasts";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { FACET_OPTIONS } from "@/features/llm/lib/memory";
@@ -15,12 +11,11 @@ import {
 import type { Effect, Side, Trial } from "../lib/trials";
 import type { CardState } from "../hooks/useComparisons";
 import { BranchBack } from "./BranchBack";
-import { useOutputUrl } from "./ConversationOutput";
 import { Popover } from "./Popover";
 import { Gone, Tag, useThumb } from "./CompareImage";
+import { ImageFrame } from "./ImageFrame";
+import { IconButton, PHONE, Segments, TOUCH, type Icon } from "./Segments";
 import { Tilde } from "./Tilde";
-
-type Icon = ComponentType<{ size?: number | string; className?: string }>;
 
 /** What a compare card and its larger view show and do: both edit the
  * same judgment. */
@@ -58,51 +53,7 @@ const EFFECTS: { value: Effect; label: string; icon: Icon; tone: string }[] = [
 const EFFECT_HOVER: Record<Effect, string> = {
   better: "hover:text-emerald-300", unchanged: "hover:text-neutral-100", worse: "hover:text-amber-300", mixed: "hover:text-sky-300",
 };
-/** Under a finger (or on a phone's width): targets at least 40px. */
-const TOUCH = "(pointer: coarse), (max-width: 767px)";
-const PHONE = "(max-width: 767px)";
-const PICKED = "bg-brand-500/20 text-brand-100";
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
-
-type SegmentOption<T extends string> = {
-  value: T; text?: ReactNode; name: string; icon?: Icon; tone?: string; hover?: string;
-  /** It opens something (which way the chevron points, if it has one). */
-  expanded?: boolean;
-};
-
-/** One row of choices, joined like the verdict buttons: the picked one
- * tinted. Each segment says its own name (icon-only ones in a bubble,
- * above: never over the row below). */
-function Segments<T extends string>({ label, lead, value, options, pick, fill, className }: {
-  label: string; value?: T; pick: (v: T) => void; fill?: boolean; className?: string;
-  /** What the choices are about, joined at their left. */
-  lead?: ReactNode;
-  options: SegmentOption<T>[];
-}) {
-  const touch = useMediaQuery(TOUCH);
-  return (
-    <div role="group" aria-label={label}
-      className={cn("flex max-w-full items-stretch overflow-hidden rounded-lg border border-line/70 bg-canvas/60 text-xs", touch ? "h-11" : "h-7", fill ? "w-full" : "w-fit", className)}>
-      {lead}
-      {options.map((o, i) => {
-        const on = value === o.value;
-        const Icon = o.icon;
-        const button = (
-          <button type="button" aria-label={o.name} aria-pressed={on} aria-expanded={o.expanded} onClick={() => pick(o.value)}
-            className={cn("flex h-full items-center justify-center gap-1 whitespace-nowrap transition-colors",
-              o.text == null ? touch ? "w-10" : "w-8" : cn(fill ? "flex-auto px-1.5" : "px-2.5", touch && "min-w-10"),
-              (i > 0 || lead != null) && "border-l border-line/60",
-              on ? (o.tone ?? PICKED) : cn("text-muted hover:bg-line/60", o.hover ?? "hover:text-neutral-100"))}>
-            {Icon && <Icon size={14} className="shrink-0" />}
-            {o.text}
-          </button>
-        );
-        return o.text != null ? <Fragment key={o.value}>{button}</Fragment>
-          : <Tooltip key={o.value} bubble side="up" content={o.name} className="shrink-0">{button}</Tooltip>;
-      })}
-    </div>
-  );
-}
 
 const CHIP_TONE: Record<Chip["tone"], string> = {
   change: "border-line/70 text-neutral-200",
@@ -224,19 +175,6 @@ function AspectRows({ judgment, judge, a, b, stacked }: { judgment: Judgment; ju
         </div>
       )}
     </div>
-  );
-}
-
-/** Small icon buttons at the card's corner. */
-function IconButton({ name, icon: Icon, onClick }: { name: string; icon: Icon; onClick: () => void }) {
-  const touch = useMediaQuery(TOUCH);
-  return (
-    <Tooltip bubble content={name}>
-      <button type="button" aria-label={name} onClick={onClick}
-        className={cn("grid shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-line/60 hover:text-neutral-100", touch ? "h-10 w-10" : "h-7 w-7")}>
-        <Icon size={14} />
-      </button>
-    </Tooltip>
   );
 }
 
@@ -369,193 +307,41 @@ export function CompareCardView(props: CompareProps & { flash?: boolean }) {
   );
 }
 
-/** The image as the larger view shows it: the original, else its thumbnail. */
-function Full({ id, known, hidden }: { id: string; known?: string; hidden?: boolean }) {
-  const original = useOutputUrl(id);
-  const { src, gone } = useThumb(id, known);
-  // The original failing (deleted, moved), its thumbnail; that failing too, the tile.
-  const [failed, setFailed] = useState<string[]>([]);
-  const url = [original, src].find(u => u && !failed.includes(u));
-  return (
-    <span className={cn("absolute inset-0", hidden && "invisible")}>
-      {!url && (gone || failed.length) ? <Gone /> : url && <img data-insight-image={hidden ? undefined : id} src={url} alt="" className="h-full w-full object-contain" draggable={false}
-        onError={() => setFailed(f => [...f, url])} />}
-    </span>
-  );
-}
-
-/** Reuse checks already read by the conversation. Comparing starts no new work. */
-function CompareLocations({ id }: { id: string }) {
-  const { data } = useFeedback(id, false);
-  return data && <Locations key={id + data.at} fb={data}>{chip => (
-    <div className="flex max-h-[20dvh] flex-wrap gap-1.5 overflow-auto p-0.5">
-      {[...data.missed, ...data.unwanted].map((f, i) => <Fragment key={i}>{chip(f.regions)}</Fragment>)}
-    </div>
-  )}</Locations>;
-}
-
-const ZOOM_MAX = 3;
-
-/** Out, the level (back to fit), in. */
-function Zoom({ zoom, set }: { zoom: number; set: (z: number) => void }) {
-  const touch = useMediaQuery(TOUCH);
-  // Kept focusable at either end: `aria-disabled`, never `disabled`.
-  const step = (name: string, Icon: Icon, to: number) => {
-    const off = to < 1 || to > ZOOM_MAX;
-    return (
-      <button type="button" aria-label={name} aria-disabled={off} onClick={() => { if (!off) set(to); }}
-        className={cn("grid h-full place-items-center", touch ? "w-10" : "w-7", off ? "text-faint/50" : "text-muted hover:bg-line/60 hover:text-neutral-100")}>
-        <Icon size={14} />
-      </button>
-    );
-  };
-  return (
-    <div role="group" aria-label="Zoom" className={cn("flex items-stretch overflow-hidden rounded-lg border border-line/70 bg-canvas/60 text-xs", touch ? "h-11" : "h-7")}>
-      {step("Zoom out", Minus, zoom - 1)}
-      <Tooltip bubble content={zoom > 1 ? "Fit" : null}>
-        <button type="button" aria-label={`Fit, now ${zoom}×`} aria-disabled={zoom === 1} onClick={() => set(1)}
-          className={cn("h-full tabular-nums", touch ? "w-10" : "w-8", zoom > 1 ? "text-neutral-100 hover:bg-line/60" : "text-muted")}>{zoom}×</button>
-      </Tooltip>
-      {step("Zoom in", Plus, zoom + 1)}
-    </div>
-  );
-}
-
-/** A press that moved further than this panned rather than tapped. */
-const TAP_SLOP = 8;
-
-/** Over the chat: the two side by side, or flipped in one place (Space, or
- * a tap) at the same zoom, with the same rows as the card, and each aspect
- * when By aspect is open. On a phone, flip only, the rows in a sheet. */
+/** Over the chat: the frame with the same rows as the card, and each aspect
+ * when By aspect is open. On a phone, the rows are in a sheet. */
 function CompareView(props: CompareProps & { shown: "first" | "second"; aspects: boolean; onClose: () => void }) {
   const { card, state, label, thumb, trial, judge, onClose } = props;
   const phone = useMediaQuery(PHONE);
   const j = state.judgment;
-  const [mode, setMode] = useState<"side" | "flip">("side");
-  const [shown, setShown] = useState(props.shown);
   // On a phone the images come first: the aspects open when asked for.
   const [aspects, setAspects] = useState(props.aspects || (!phone && j.preference === "split"));
-  const [zoom, setZoom] = useState(1);
-  const root = useRef<HTMLDivElement>(null);
-  const boxes = useRef<(HTMLDivElement | null)[]>([]);
-  const syncing = useRef(false);
-  const press = useRef<{ x: number; y: number } | null>(null);
-  useQuietNotices();
-  const flip = phone || mode === "flip";
-  /** The point at the middle of the view, as a fraction of the image: kept
-   * there as the zoom changes and between side by side and flip. */
-  const focus = useRef({ x: 0.5, y: 0.5 });
-  useLayoutEffect(() => {
-    for (const el of boxes.current) {
-      if (!el) continue;
-      el.scrollLeft = focus.current.x * el.scrollWidth - el.clientWidth / 2;
-      el.scrollTop = focus.current.y * el.scrollHeight - el.clientHeight / 2;
-    }
-  }, [zoom, flip]);
   const a = label(card.first) ?? "First", b = label(card.second) ?? "Second";
-  const isBase = (side: "first" | "second") => trial?.baseline_image === card[side];
-  const other = () => setShown(s => s === "first" ? "second" : "first");
-  // Each box scrolled the same, so a zoomed detail stays under the eye.
-  const sync = (from: number) => {
-    if (syncing.current) return;
-    const src = boxes.current[from];
-    if (!src) return;
-    focus.current = { x: (src.scrollLeft + src.clientWidth / 2) / src.scrollWidth, y: (src.scrollTop + src.clientHeight / 2) / src.scrollHeight };
-    syncing.current = true;
-    boxes.current.forEach((el, i) => { if (el && i !== from) { el.scrollLeft = src.scrollLeft; el.scrollTop = src.scrollTop; } });
-    requestAnimationFrame(() => { syncing.current = false; });
-  };
-  const box = (i: number, children: ReactNode, tap?: () => void) => (
-    <div data-insight-scope className="flex h-full min-h-0 flex-col">
-      <div ref={el => { boxes.current[i] = el; }} onScroll={() => sync(i)}
-        className="relative flex-1 min-h-0 overflow-auto rounded-lg bg-black/30 [scrollbar-width:thin]">
-        <div className="relative" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}
-          onPointerDown={e => { press.current = { x: e.clientX, y: e.clientY }; }}
-          onClick={tap && (e => {
-            const from = press.current;
-            press.current = null;
-            if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP) tap();
-          })}>{children}</div>
-      </div>
-      <CompareLocations id={flip ? card[shown] : i ? card.second : card.first} />
-    </div>
-  );
-  // Space flips, unless a control has focus: that one is pressed.
-  const space = (e: React.KeyboardEvent) => {
-    if (e.key !== " " || (e.target as HTMLElement).closest("button, a, input, textarea, select, [contenteditable], [role=listbox], [role=menu]")) return;
-    e.preventDefault();
-    if (e.repeat) return;
-    if (!flip) setMode("flip");
-    else other();
-  };
-  // A control pressed with the pointer leaves focus on the images, so the
-  // next Space flips instead of pressing it again.
-  const keepFocus = (e: React.MouseEvent) => {
-    if (!(e.target as HTMLElement).closest("button")) return;
-    e.preventDefault();
-    root.current?.focus();
-  };
-  const sideTag = (side: "first" | "second") => (
-    <Tag text={side === "first" ? a : b} baseline={isBase(side)} className="absolute left-2 top-2 text-xs" />
-  );
-  const sideText = (side: "first" | "second") => (
-    <span className="flex items-center gap-1 tabular-nums">{isBase(side) && <GitBranch size={12} />}{side === "first" ? a : b}</span>
-  );
+  const image = (id: string, text: string) => ({ id, text, known: thumb(id), baseline: trial?.baseline_image === id });
   const prefer = <PreferRow judgment={j} judge={judge} a={a} b={b} fill={phone} expanded={aspects} above={phone} byAspect={() => setAspects(v => !v)} />;
   const change = trial && <ChangeRow trial={trial} state={state} seeds={props.seeds} judge={judge} />;
   return (
-    <Dialog open onClose={onClose} ariaLabel={`Compare ${a} and ${b}`} initialFocusRef={root}
-      // The Dialog's body wrapper fills the panel, so the images take what the rows leave.
-      className={cn("flex flex-col overflow-hidden p-0 [&>div]:min-h-0 [&>div:first-child]:flex [&>div:first-child]:flex-1 [&>div:first-child]:flex-col",
-        phone ? "-m-4 h-[100dvh] max-h-none w-screen max-w-none rounded-none border-0" : "h-[94dvh] max-w-[min(96vw,1400px)]")}>
-      <div ref={root} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none" onKeyDown={space} onMouseDown={keepFocus}>
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line/60 px-2">
-          {!phone && <Segments label="View" value={mode} pick={setMode}
-            options={[{ value: "side", name: "Side by side", icon: Columns2 }, { value: "flip", name: "Flip (Space)", icon: FlipHorizontal2 }]} />}
-          {flip && <Segments label="Showing" value={shown} pick={setShown}
-            options={[{ value: "first", text: sideText("first"), name: `Show ${a}` }, { value: "second", text: sideText("second"), name: `Show ${b}` }]} />}
-          <div className="ml-auto flex items-center gap-2">
-            <Zoom zoom={zoom} set={setZoom} />
-            <IconButton name="Close" icon={X} onClick={onClose} />
+    <ImageFrame label={`Compare ${a} and ${b}`} images={[image(card.first, a), image(card.second, b)]} start={props.shown === "first" ? 0 : 1} onClose={onClose}>
+      {phone ? <>
+        {(change || aspects) && <div className="min-h-0 space-y-2 overflow-y-auto">
+          {change}
+          {aspects && <AspectRows judgment={j} judge={judge} a={a} b={b} stacked />}
+        </div>}
+        <div className="flex shrink-0 flex-wrap justify-end">
+          {prefer}
+          {state.unsent && <Retry onClick={props.retry} />}
+        </div>
+      </> : <>
+        {/* The divider sits in the gap before the preference: wrapped to
+            a line of its own, that gap is clipped, the divider with it. */}
+        <div className="overflow-hidden">
+          <div className="-ml-6 flex flex-wrap items-center gap-y-2">
+            {change && <div className="min-w-0 pl-6">{change}</div>}
+            <div className="relative pl-6 before:absolute before:left-3 before:top-1.5 before:h-4 before:w-px before:bg-line">{prefer}</div>
+            {state.unsent && <Retry onClick={props.retry} />}
           </div>
         </div>
-        <div className={cn("min-h-0 flex-1 p-2", !flip && "grid grid-cols-2 gap-2")}>
-          {flip ? box(0, <>
-            <Full id={card.first} known={thumb(card.first)} hidden={shown !== "first"} />
-            <Full id={card.second} known={thumb(card.second)} hidden={shown !== "second"} />
-          </>, other) : <>
-            {box(0, <><Full id={card.first} known={thumb(card.first)} />{sideTag("first")}</>)}
-            {box(1, <><Full id={card.second} known={thumb(card.second)} />{sideTag("second")}</>)}
-          </>}
-        </div>
-        {phone ? (
-          // The sheet grows upward: the aspects open above the row that
-          // opened them, which stays under the finger.
-          <div className="flex max-h-[50dvh] shrink-0 flex-col gap-2 rounded-t-2xl bg-raised px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 shadow-panel">
-            {(change || aspects) && <div className="min-h-0 space-y-2 overflow-y-auto">
-              {change}
-              {aspects && <AspectRows judgment={j} judge={judge} a={a} b={b} stacked />}
-            </div>}
-            <div className="flex shrink-0 flex-wrap justify-end">
-              {prefer}
-              {state.unsent && <Retry onClick={props.retry} />}
-            </div>
-          </div>
-        ) : (
-          <div className="shrink-0 space-y-2 border-t border-line/60 px-3 py-2.5">
-            {/* The divider sits in the gap before the preference: wrapped to
-                a line of its own, that gap is clipped, the divider with it. */}
-            <div className="overflow-hidden">
-              <div className="-ml-6 flex flex-wrap items-center gap-y-2">
-                {change && <div className="min-w-0 pl-6">{change}</div>}
-                <div className="relative pl-6 before:absolute before:left-3 before:top-1.5 before:h-4 before:w-px before:bg-line">{prefer}</div>
-                {state.unsent && <Retry onClick={props.retry} />}
-              </div>
-            </div>
-            {aspects && <AspectRows judgment={j} judge={judge} a={a} b={b} />}
-          </div>
-        )}
-      </div>
-    </Dialog>
+        {aspects && <AspectRows judgment={j} judge={judge} a={a} b={b} />}
+      </>}
+    </ImageFrame>
   );
 }

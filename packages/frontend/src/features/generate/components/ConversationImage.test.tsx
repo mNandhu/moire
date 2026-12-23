@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ui/Toasts";
 import { conversationServer } from "@/test/conversationServer";
-import { DEFAULT_FORM } from "../lib/generateForm";
+import { DEFAULT_FORM, toQueueBody } from "../lib/generateForm";
 import { readThreads } from "../lib/threadStore";
 import { Conversation } from "./Conversation";
 
@@ -15,7 +15,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
 function Harness() {
   const [form, setForm] = useState(DEFAULT_FORM);
   return <Conversation visible form={form} setForm={setForm} switchDraft={setForm} board={[]} layers={() => null}
-    blocked={null} queuePending={false} enqueue={vi.fn()} autoName="Demo" defaultPerRequest={1} />;
+    blocked={null} queuePending={false} enqueue={vi.fn()} queueBody={f => toQueueBody(f, "builtin", [], undefined, undefined)} autoName="Demo" defaultPerRequest={1} />;
 }
 /** What the model was sent, and `state` for how the servers behave. */
 function mount({ vision = true } = {}) {

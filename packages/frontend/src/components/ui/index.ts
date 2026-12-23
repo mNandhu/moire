@@ -7,5 +7,5 @@ export { EmptyState } from "./EmptyState";
 export { ProgressBar } from "./ProgressBar";
 export { DropdownMenu } from "./DropdownMenu";
 export type { DropdownItem } from "./DropdownMenu";
-export { Picker, type PickerOption } from "./Picker";
+export { Picker, type PickerList, type PickerOption } from "./Picker";
 export { Tooltip } from "./Tooltip";

@@ -63,6 +63,8 @@ export function share(t: Thread, foreign: Foreign): Shared {
       return !turn || turn.elsewhere || rule.turn(turn) ? undefined : x;
     }
     if (kind === "top") return x;
+    // Never started from a private turn, and only its place.
+    if (kind === "run") return x;
     if (kind === "name") return t.nameLocal ? undefined : { name: (x as { name: string }).name };
     if (kind === "desk") {
       const { active, selections, ...desk } = omit(x as Desk, "privateRecipe");

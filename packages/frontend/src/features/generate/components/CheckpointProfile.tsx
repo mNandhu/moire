@@ -22,7 +22,11 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
  * Three things apart, each with its count; one with nothing is left out.
  * The Scores lead: a long prompt's tags would push them out of view.
  * `under` its row, which has the name and the image count already. */
-export function CheckpointProfile({ row, workflow, under }: { row: CheckpointRow; workflow: string; under?: boolean }) {
+export function CheckpointProfile({ row, workflow, under, children }: {
+  row: CheckpointRow; workflow: string; under?: boolean;
+  /** Its calibration, after the Scores. */
+  children?: ReactNode;
+}) {
   const tried = useTried(row.key, workflow, row.trials.total > 0).data ?? [];
   return (
     <div className="text-xs text-neutral-200">
@@ -35,6 +39,7 @@ export function CheckpointProfile({ row, workflow, under }: { row: CheckpointRow
           {row.scores.count > 0 && <span><MeanScore scores={row.scores} /> from {row.scores.count.toLocaleString("en")} scored</span>}
         </p>
       )}
+      {children}
       {row.tags.length > 0 && (
         <Part title="This prompt">
           <ul>

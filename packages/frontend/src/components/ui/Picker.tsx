@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDismiss } from "@/hooks/useDismiss";
+import { focusables } from "@/hooks/useModalKeys";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/cn";
@@ -41,6 +42,10 @@ const ASIDE_GAP = 6;
 /** How long the pointer rests on a row before the panel follows it: on its
  * way to the panel it crosses others. */
 const ASIDE_DELAY = 100;
+
+/** The open list, for a control in `aside`: close it, back on its button, or
+ * give the focus back to it (that control went away). */
+export type PickerList = { close: () => void; focus: () => void };
 
 type AsidePlace = { at: "left" | "right" | "under"; from: "top" | "bottom"; max: number };
 
@@ -119,7 +124,7 @@ export function Picker({
   /** Called when the list opens. */
   onOpen?: () => void;
   /** More on a row, null for none: beside the list, or under the row. */
-  aside?: (o: PickerOption, under: boolean) => React.ReactNode;
+  aside?: (o: PickerOption, under: boolean, list: PickerList) => React.ReactNode;
   /** The popover's width and the list's height, in place of the usual. */
   listClassName?: { pop?: string; list?: string };
 }) {
@@ -179,6 +184,7 @@ export function Picker({
     byPointer.current = false;
     if (refocus) buttonRef.current?.focus();
   };
+  const own: PickerList = { close: () => close(), focus: () => (searchRef.current ?? listRef.current)?.focus({ preventScroll: true }) };
   const pick = (o: PickerOption) => {
     onChange(o.value);
     if (!multiple) close();
@@ -225,7 +231,7 @@ export function Picker({
   }, [open, activeValue]);
   const under = asidePlace?.at === "under";
   const asideOption = open && aside && asidePlace && !under ? shown.find((o) => o.value === asideFor) : undefined;
-  const asideBody = asideOption && aside?.(asideOption, false);
+  const asideBody = asideOption && aside?.(asideOption, false, own);
   /** Heading for the panel: the rows on the way don't take it over. */
   const onListMove = (e: React.MouseEvent) => {
     const dx = e.clientX - pointer.current.x, dy = e.clientY - pointer.current.y;
@@ -275,6 +281,19 @@ export function Picker({
     }
     // While open, keys belong to the list, not the page's shortcuts.
     e.stopPropagation();
+    // A panel's own controls are the next stop after the list, and keep
+    // their keys.
+    const more = focusables(asideRef.current ?? popRef.current?.querySelector<HTMLElement>("[data-unfolded]") ?? null);
+    const at = more.indexOf(e.target as HTMLElement);
+    if (more.length && e.key === "Tab") {
+      const to = at < 0 && e.shiftKey ? undefined : at === 0 && e.shiftKey ? searchRef.current ?? listRef.current : more[at + (e.shiftKey ? -1 : 1)];
+      if (to) {
+        e.preventDefault();
+        to.focus();
+      } else close(at >= 0);
+      return;
+    }
+    if (at >= 0 && e.key !== "Escape") return;
     byPointer.current = false;
     if (e.key === "Escape") {
       e.preventDefault();
@@ -384,7 +403,7 @@ export function Picker({
             {shown.map((o, i) => {
               // Group headings only in the unfiltered list, where order is meaningful.
               const heading = !query && o.group && o.group !== shown[i - 1]?.group ? o.group : null;
-              const more = under ? aside?.(o, true) : null;
+              const more = under ? aside?.(o, true, own) : null;
               const isUnfolded = !!more && unfolded === o.value;
               return (
                 <React.Fragment key={o.value}>

@@ -8,6 +8,7 @@ import { promptTerms } from "../lib/prompt/promptOutline";
 import { lockable, protectedBy, type Proposal, type Section, type Suggestion } from "./conversationLocks";
 import { readBranches, type Branch } from "../lib/brief";
 import { readCards, type CompareCard } from "../lib/compare";
+import { readRuns, type RunRef } from "../lib/runs";
 import { newId } from "../lib/ids";
 import type { Attachment } from "../lib/pictures";
 import { randomKey, readComparisons, readTrial, validKey, type Comparison, type Trial } from "../lib/trials";
@@ -153,6 +154,9 @@ export type Thread = {
   /** Compare cards in the log (`lib/compare`), each after the turn it
    * was opened at. */
   compares?: CompareCard[];
+  /** The runs started here (experiments, calibrations): their ids and their
+   * places in the log. The server has the rest. */
+  runs?: RunRef[];
   /** The name comes from a private turn, or may: it stays on this device. */
   nameLocal?: boolean;
   /** The desk as another device left it since: offered, never put in place.
@@ -241,7 +245,7 @@ export function readThread(t: Thread): Thread {
   return {
     ...t, turns, locks: t.locks.filter(held), draft: restore(t.draft), branches,
     branch: branches?.some(b => b.id === t.branch) ? t.branch : undefined,
-    key: validKey(t.key) ?? randomKey(), comparisons: readComparisons(t.comparisons), compares: readCards(t.compares),
+    key: validKey(t.key) ?? randomKey(), comparisons: readComparisons(t.comparisons), compares: readCards(t.compares), runs: readRuns(t.runs),
     ...(t.pending ? { pending: { ...t.pending, turn: t.pending.turn ?? turns[turns.length - 1]?.id } } : {}),
   };
 }

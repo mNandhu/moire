@@ -1,0 +1,175 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Circle, CircleCheck } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { markedPrompt, viewable, type Run, type RunStep, type RunVerdict, type Shape, type Tile } from "../lib/runs";
+import { Gone, Tag } from "./CompareImage";
+import { Segments, TOUCH } from "./Segments";
+
+/** Columns by the images' shape: four portraits, three squares, two
+ * landscapes. In a compact card (its own width, whatever the window's) two,
+ * and landscapes one a row. `dense`, for a side column: four stay four a
+ * good deal longer. */
+const COLUMNS: Record<Shape, string> = {
+  portrait: "grid-cols-4 [@container_(max-width:26.9rem)]:grid-cols-2",
+  square: "grid-cols-3 [@container_(max-width:26.9rem)]:grid-cols-2",
+  landscape: "grid-cols-2 [@container_(max-width:26.9rem)]:grid-cols-1",
+};
+const DENSE: Record<Shape, string> = {
+  portrait: "grid-cols-4 [@container_(max-width:21.9rem)]:grid-cols-2",
+  square: "grid-cols-3 [@container_(max-width:21.9rem)]:grid-cols-2",
+  landscape: "grid-cols-2 [@container_(max-width:21.9rem)]:grid-cols-1",
+};
+
+export function TileGrid({ shape, dense, label, children }: { shape: Shape; dense?: boolean; label: string; children: ReactNode }) {
+  return <ul aria-label={label} className={cn("grid items-start gap-x-2.5 gap-y-3", (dense ? DENSE : COLUMNS)[shape])}>{children}</ul>;
+}
+
+/** What stands in an image's place while there is none to see. */
+function emptyText(tile: Tile): string {
+  const s = tile.step;
+  if (tile.kind === "next") return "Choosing a change";
+  if (!s) return "";
+  switch (s.state) {
+    case "approved": return "Queued";
+    case "queued":
+      return s.progress?.max ? `Making ${Math.round(100 * s.progress.value / s.progress.max)}%` : s.elapsed != null ? "Making" : "Queued";
+    case "made": return "Importing";
+    case "hidden": return "Hidden";
+    case "missing": return "Unavailable";
+    case "failed": return "Failed";
+    case "cancelled": return "Cancelled";
+    default: return "";
+  }
+}
+
+/** A step's image in a box of the run's own shape, there before the image
+ * is, so nothing moves when it comes. */
+export function StepImage({ step, tile, ratio, name, tag, best, open }: {
+  step?: RunStep; tile?: Tile; ratio: number;
+  name: string; tag?: string; best?: boolean; open?: () => void;
+}) {
+  const [broken, setBroken] = useState<string>();
+  const box = cn("relative block w-full overflow-hidden rounded-lg",
+    best && "ring-2 ring-brand-400 ring-offset-2 ring-offset-surface");
+  if (viewable(step)) return (
+    <button type="button" aria-label={`Open ${name} larger`} onClick={open} style={{ aspectRatio: ratio }}
+      className={cn(box, "bg-canvas outline-none focus-visible:ring-2 focus-visible:ring-brand-300", best && "focus-visible:ring-4")}>
+      {!step.thumb_url || broken === step.thumb_url ? <Gone />
+        : <img src={step.thumb_url} alt="" className="h-full w-full object-cover" onError={() => setBroken(step.thumb_url!)} />}
+      {tag && <Tag text={tag} className="absolute bottom-1.5 left-1.5" />}
+    </button>
+  );
+  const text = tile ? emptyText(tile) : "Unavailable";
+  const making = step?.state === "queued" && step.elapsed != null || tile?.kind === "next";
+  const words = <span className={cn("px-2 text-center tabular-nums", making && "motion-safe:animate-pulse")}>{text}</span>;
+  return (
+    <div style={{ aspectRatio: ratio }}
+      className={cn(box, "grid place-items-center border border-dashed border-line-strong text-2xs text-muted")}>
+      {step?.error ? <Tooltip content={step.error}><span tabIndex={0} className="rounded px-1 outline-none focus-visible:ring-2 focus-visible:ring-brand-400">{words}</span></Tooltip> : words}
+    </div>
+  );
+}
+
+/** What is under an image: never cut, one line of it there from the start. */
+export function Caption({ children, end }: { children: ReactNode; end?: ReactNode }) {
+  return (
+    <div className="mt-1.5 flex min-h-4 flex-wrap items-baseline justify-between gap-x-2 text-xs leading-4 tabular-nums">
+      <span className="min-w-0 text-neutral-200 [overflow-wrap:anywhere]">{children}</span>
+      {end && <span className="ml-auto shrink-0 text-muted">{end}</span>}
+    </div>
+  );
+}
+
+/** A caption that picks its image: a radio of the row it is in. */
+export function PickCaption({ on, tabbable, pick, children, end }: { on: boolean; tabbable: boolean; pick: () => void; children: ReactNode; end?: ReactNode }) {
+  const touch = useMediaQuery(TOUCH);
+  const Icon = on ? CircleCheck : Circle;
+  return (
+    <button type="button" role="radio" aria-checked={on} tabIndex={tabbable ? 0 : -1} onClick={pick}
+      onKeyDown={e => {
+        const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        const all = [...e.currentTarget.closest("[role=radiogroup]")?.querySelectorAll<HTMLElement>("[role=radio]") ?? []];
+        const to = all[(all.indexOf(e.currentTarget) + by + all.length) % all.length];
+        to?.focus();
+        to?.click();
+      }}
+      className={cn("mt-0.5 flex w-full items-center gap-x-1.5 rounded-md py-1 text-left text-xs leading-4 tabular-nums outline-none transition-colors hover:text-neutral-50 focus-visible:ring-2 focus-visible:ring-brand-400",
+        touch && "min-h-10", on ? "text-brand-100" : "text-neutral-200")}>
+      <Icon size={13} className={cn("shrink-0", on ? "text-brand-300" : "text-faint")} />
+      <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2">
+        <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+        {end && <span className="ml-auto shrink-0 text-muted">{end}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** A prompt with what a change does to it marked, the mark brought into
+ * view. */
+function Marks({ text, held, field, before }: { text: string; held: NonNullable<Run["held"]>; field: string; before?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current, mark = el?.querySelector<HTMLElement>("ins, del");
+    if (el && mark) el.scrollTop = Math.max(0, mark.offsetTop - el.clientHeight / 2 + mark.offsetHeight / 2);
+  }, [text, held.n]);
+  return (
+    <div ref={box} tabIndex={0} role="group" aria-label={field === "negative" ? "Negative prompt" : "Prompt"}
+      className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1.5 text-2xs leading-4 text-muted outline-none [overflow-wrap:anywhere] [scrollbar-width:thin] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-brand-400">
+      {markedPrompt(text, held.change, field, before).map((m, i) => m.mark === "added"
+        ? <ins key={i} className="rounded bg-brand-500/25 px-0.5 text-brand-100 no-underline">{m.text}</ins>
+        : m.mark === "removed" ? <del key={i} className="text-faint">{m.text}</del> : <span key={i}>{m.text}</span>)}
+    </div>
+  );
+}
+
+/** The next change, waiting for the user's word: in the next image's place,
+ * or a row of its own when compact. */
+export function HeldTile({ held, ratio, caption, before, approve, skip, off }: {
+  held: NonNullable<Run["held"]>; ratio: number; caption: string; before?: string;
+  approve: () => void; skip: () => void; off: boolean;
+}) {
+  const touch = useMediaQuery(TOUCH);
+  const negative = held.change.some(c => c.field === "negative");
+  const text = (negative ? held.negative : held.positive) ?? "";
+  const act = (run: () => void) => () => { if (!off) run(); };
+  const button = cn("flex-auto px-1", touch && "h-10");
+  return (
+    <li className="min-w-0 [@container_(max-width:26.9rem)]:col-span-full">
+      <div data-asks style={{ "--ratio": ratio } as React.CSSProperties}
+        className="flex w-full flex-col overflow-hidden rounded-lg border border-amber-400/50 bg-canvas/40 [aspect-ratio:var(--ratio)] [@container_(max-width:26.9rem)]:max-h-56 [@container_(max-width:26.9rem)]:[aspect-ratio:auto]">
+        <Marks text={text} held={held} field={negative ? "negative" : "prompt"} before={negative ? undefined : before} />
+        <div className="flex shrink-0 flex-wrap gap-1 p-1 [@container_(max-width:26.9rem)]:p-2 [@container_(max-width:26.9rem)]:pt-1">
+          <Button size="sm" variant="primary" aria-disabled={off || undefined} className={cn(button, "[@container_(max-width:26.9rem)]:max-w-32")} onClick={act(approve)}>Approve</Button>
+          <Button size="sm" aria-disabled={off || undefined} className={cn(button, "[@container_(max-width:26.9rem)]:max-w-32")} onClick={act(skip)}>Skip</Button>
+        </div>
+      </div>
+      <Caption>{caption}</Caption>
+    </li>
+  );
+}
+
+const PAIR: Record<Shape, string> = { portrait: "max-w-sm", square: "max-w-md", landscape: "max-w-2xl" };
+
+/** Two images at the same size, and what goes under them. */
+export function Pair({ shape, children }: { shape: Shape; children: ReactNode }) {
+  return <div className={cn("grid grid-cols-2 items-start gap-2.5", PAIR[shape])}>{children}</div>;
+}
+
+export const VERDICTS: { value: RunVerdict; text: string; name: string }[] = [
+  { value: "closer", text: "Closer", name: "Closer" }, { value: "same", text: "Same", name: "Same" }, { value: "worse", text: "Worse", name: "Worse" },
+];
+
+/** Whether the new image is closer to the goal than the best. */
+export function VerdictAsk({ value, give, off, text = "Is the new one closer?" }: { value?: RunVerdict; give: (v: RunVerdict) => void; off?: boolean; text?: string }) {
+  return (
+    <div data-asks className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+      <span className="text-neutral-200">{text}</span>
+      <Segments label={text} value={value} pick={v => { if (!off) give(v); }} options={VERDICTS} />
+    </div>
+  );
+}

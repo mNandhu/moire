@@ -16,6 +16,10 @@ import { RemixStrip, type RemixState } from "@/features/generate/components/Remi
 import { blockedReason, countModeOf, defaultBatchSize, forWorkflow, ownCheckpoint, runBarOf } from "@/features/generate/lib/generatorRunBar";
 import { useCharacters } from "@/features/characters/lib/queries";
 import { useNextEstimate } from "@/features/generate/components/NextBatch";
+import { CalibrationHost } from "@/features/generate/components/Calibration";
+import { CalibrationHere } from "@/features/generate/components/CalibrationHere";
+import type { Picked } from "@/features/generate/components/RunCard";
+import { runHref, withPicked } from "@/features/generate/lib/runs";
 import { QueueDeck } from "@/features/generate/components/QueueDeck";
 import { OutputFeed } from "@/features/generate/components/OutputFeed";
 import { PositiveLayers, type InspectorPart } from "@/features/generate/components/PositiveLayers";
@@ -276,12 +280,12 @@ export default function GeneratePage() {
     const t = setTimeout(() => setJustQueued(false), 1500);
     return () => clearTimeout(t);
   }, [queuedTick]);
+  const queueBody = (f: GenerateForm) => {
+    const body = forWorkflow(toQueueBody(f, gen?._id ?? "builtin", characters ?? [], presets, loraPresets), bar);
+    return conversation ? { ...body, composer: { ...body.composer, conversation: true } } : body;
+  };
   const queue = useMutation({
-    mutationFn: () => {
-      const body = forWorkflow(toQueueBody(form, gen?._id ?? "builtin", characters ?? [], presets, loraPresets), bar);
-      if (conversation) body.composer = { ...body.composer, conversation: true };
-      return queueBatch(body);
-    },
+    mutationFn: () => queueBatch(queueBody(form)),
     onMutate: () => setRejected(null),
     // No toast: the button says so and the batch glows where it lands in the deck.
     onSuccess: () => {
@@ -484,6 +488,9 @@ export default function GeneratePage() {
     if (!conversation && !blocked && !queue.isPending) queue.mutate();
   };
 
+  const usePicked = (values: Picked, checkpoint: string | null) =>
+    setForm((f) => withPicked(f, values, bar.checkpoint ? checkpoint : null));
+
   const sentPreview = (
     <div className="mt-2 space-y-2 font-mono text-xs text-neutral-300 break-words">
       <p>{positive || "(empty)"}</p>
@@ -570,7 +577,7 @@ export default function GeneratePage() {
             : <span className="text-xs text-muted">Built-in</span>}
         </>}
         board={boardLayers} blocked={blocked} queuePending={queue.isPending}
-        enqueue={() => queue.mutateAsync()}
+        enqueue={() => queue.mutateAsync()} queueBody={queueBody}
         switchDraft={draft => {
           history.quietly();
           history.reset();
@@ -580,7 +587,9 @@ export default function GeneratePage() {
         }}
         visible={conversation} layers={layers} form={form} setForm={setForm}
         gen={gen} models={models} autoName={autoName} defaultPerRequest={defaultPerRequest} />
-      {!conversation && <PageBody width="wide" className="pb-0">
+      {!conversation && <CalibrationHost workflow={gen?._id ?? "builtin"} checkpoints={checkpoints} thread={null} private={false} blocked={blocked}
+        where={(thread) => (thread ? "a conversation" : undefined)} use={usePicked} started={(run) => navigate(runHref(run.id, null), { replace: true })}
+        body={(checkpoint) => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}><PageBody width="wide" className="pb-0">
         {/* The output gives way first: the settings need 24rem, more than an
             open sidebar leaves them beside a full column on a small laptop. */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(24rem,1fr)_minmax(0,30rem)] lg:items-start">
@@ -625,13 +634,14 @@ export default function GeneratePage() {
             className="space-y-4 pb-6 [scrollbar-width:none] lg:sticky lg:top-[5.5rem] lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto [&::-webkit-scrollbar]:hidden"
             aria-label="Output"
           >
+            <CalibrationHere takePicked={usePicked} />
             <QueueDeck />
             <UndoActionContext.Provider value={pushAction}>
               <OutputFeed />
             </UndoActionContext.Provider>
           </aside>
         </div>
-      </PageBody>}
+      </PageBody></CalibrationHost>}
       </div>
     </AssistantProvider>
   );

@@ -7,6 +7,8 @@ import { ShapeIcon } from "@/features/images/components/SizeFilter";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import { CheckpointList, FixedCheckpoint } from "./CheckpointList";
 import { CheckpointName } from "./CheckpointMarks";
+import { useCalibration } from "./Calibration";
+import { Popover } from "./Popover";
 import { CFG_RANGE, PER_REQUEST_MAX, STEPS_RANGE } from "../lib/generationLimits";
 import { NumberStepper, SeedControl, SizePicker, type SeedValue, type Size } from "./fields";
 
@@ -93,6 +95,26 @@ function StepperCell({ label, icon, value, onChange, step, range, reset, classNa
   );
 }
 
+/** The checkpoint a workflow loads itself, its profile dropped down from
+ * the cell: where it can be calibrated. */
+function FixedCheckpointCell({ name, prompt, workflow, className }: { name: string | null; prompt: string; workflow: string; className: string }) {
+  const [open, setOpen] = useState(false);
+  const cell = useRef<HTMLButtonElement>(null);
+  const list = { close: () => { setOpen(false); cell.current?.focus(); }, focus: () => cell.current?.focus() };
+  return (
+    <div className={className}>
+      <button ref={cell} type="button" aria-label="Checkpoint" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(v => !v)}
+        className={cn(CELL, "block h-full w-full text-left", open && "bg-raised/70")}>
+        <Label icon={<Box size={12} />}>Checkpoint</Label>
+        <span className={cn(VALUE, "text-muted")}>{name ? <CheckpointName name={name} /> : "In the workflow"}</span>
+      </button>
+      <Popover anchor={cell} open={open} onClose={list.close} label="Checkpoint" takeFocus className="p-3">
+        <FixedCheckpoint name={name} prompt={prompt} workflow={workflow} list={list} />
+      </Popover>
+    </div>
+  );
+}
+
 /** A value the workflow sets itself: shown, not changed here. */
 function FixedCell({ label, icon, value, grow, className, tip }: { label: string; icon: ReactNode; value: ReactNode; grow?: boolean; className?: string; tip?: ReactNode }) {
   return (
@@ -132,6 +154,8 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
   onSeed: (s: SeedValue) => void;
   imageSeed?: ImageSeed;
 }) {
+  const host = useCalibration();
+  const calibrates = !!host && host.workflow === checkpoint.workflow;
   const fixed = seed.mode === "fixed" && seed.value != null;
   const [seedOpen, setSeedOpen] = useState(false);
   const seedRef = useRef<HTMLDivElement>(null);
@@ -164,7 +188,8 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
                 <span className={cn(VALUE, !ckpt && "text-faint")}>{ckpt ? <CheckpointName name={ckpt} /> : "Choose a checkpoint"}</span>
               </span>
             )} />
-        ) : <FixedCell label="Checkpoint" icon={<Box size={12} />} value={ckpt ? <CheckpointName name={ckpt} /> : "In the workflow"} grow className={ckptSpan}
+        ) : calibrates ? <FixedCheckpointCell name={ckpt} prompt={checkpoint.prompt ?? ""} workflow={checkpoint.workflow!} className={ckptSpan} />
+          : <FixedCell label="Checkpoint" icon={<Box size={12} />} value={ckpt ? <CheckpointName name={ckpt} /> : "In the workflow"} grow className={ckptSpan}
           tip={checkpoint.workflow && <FixedCheckpoint name={ckpt} prompt={checkpoint.prompt ?? ""} workflow={checkpoint.workflow} />} />}
         <StepperCell label={count.label} icon={<Images size={12} />} value={count.value} onChange={count.onChange} step={1} range={[1, 500]} className={countSpan} />
         {perRequest && (

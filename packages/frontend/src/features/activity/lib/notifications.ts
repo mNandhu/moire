@@ -8,7 +8,8 @@ type Base = { seq: number; at: number; status: "done" | "error" };
 export type ActivityEvent =
   | (Base & { kind: "scan"; library_id: string; images?: number; added?: number; failed?: number })
   | (Base & { kind: "ai_job"; job_id: string; done: number; failed: number; total: number })
-  | (Base & { kind: "generate"; batch_id: number; name: string; images: number; failed: number });
+  | (Base & { kind: "generate"; batch_id: number; name: string; images: number; failed: number })
+  | (Base & { kind: "run"; run_id: string; run_kind: "sweep" | "experiment"; thread: string | null; state: string; reason: string | null });
 
 /** GET /background `events`: the newest kept, the count, and the server's run. */
 export type ActivityEvents = { boot: string; seq: number; items: ActivityEvent[] };
@@ -44,6 +45,25 @@ export type Notice = {
 };
 
 const n = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+
+/** What a run says of itself where it stopped: at its end, or when it needs
+ * the user. Never its goal: those are the user's own words. */
+const RUN_SAYS: Record<string, string> = {
+  approve: "The next change needs your OK.",
+  pick: "The images are ready to pick from.",
+  unsure: "It can't tell which image is closer.",
+  no_vision: "It needs you to judge an image.",
+  no_sharing: "It needs you to judge an image.",
+  restart: "Moiré restarted.",
+  failures: "Two images failed in a row.",
+  stalled: "The last two changes didn't help.",
+  provider: "The model or its permissions changed.",
+  comfyui: "ComfyUI can't be reached.",
+  outside: "The next change isn't allowed.",
+  budget: "Its images are used up.",
+  time: "Its time limit is up.",
+  error: "It ended with an error.",
+};
 
 /** `e` worded; `libraryName` names a library by id. Pure. */
 export function noticeOf(e: ActivityEvent, libraryName: (id: string) => string | undefined): Notice {
@@ -89,6 +109,17 @@ export function noticeOf(e: ActivityEvent, libraryName: (id: string) => string |
         body: `${e.name}: ${counts}`,
         systemBody: `Batch ${e.batch_id}: ${counts}`,
         href: `/generations/${e.batch_id}`,
+        type,
+      };
+    }
+    case "run": {
+      const what = e.run_kind === "sweep" ? "Calibration" : "Experiment";
+      const body = RUN_SAYS[e.reason ?? ""] ?? (e.state === "ended" ? "Its images are in." : "Open it to go on.");
+      return {
+        title: `${what} ${e.state === "ended" ? "finished" : e.state === "paused" ? "paused" : "needs you"}`,
+        body,
+        systemBody: body,
+        href: `/generate?${e.thread ? `mode=conversation&thread=${encodeURIComponent(e.thread)}&` : ""}run=${encodeURIComponent(e.run_id)}`,
         type,
       };
     }

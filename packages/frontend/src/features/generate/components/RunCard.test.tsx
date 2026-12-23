@@ -1,0 +1,140 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { runKey, type Run, type RunChange, type RunStep } from "../lib/runs";
+import { RunCard, type RunCardProps } from "./RunCard";
+
+const add = (tag: string): RunChange => ({ field: "prompt", before: null, after: tag, text: "" });
+const step = (n: number, over: Partial<RunStep> = {}): RunStep => ({
+  n, state: "done", parent: n ? 0 : null, baseline: n === 0, changes: [], change: n ? [add(`tag_${n}`)] : [], data: {}, images: 1, batch_id: null, image_id: `lib:${n}.png`, thumb_url: `/t/${n}`,
+  width: 832, height: 1216, seconds: 10, loading: false, error: null, progress: null, elapsed: null, created_at: 1, settled_at: 2, reading: null, ...over,
+});
+const base: Run = {
+  id: "r1", kind: "experiment", mode: "supervised", thread: "t", state: "running", reason: null, detail: "", goal: "More fog", generator: { _id: "builtin", name: null }, seed: 1,
+  image_id: null, allowed: [], locks: [], images: { used: 2, cap: 8 }, seconds: { used: 80, cap: 600 }, steps: [step(0), step(1)], stages: [], pick: null, held: null, unstopped: null,
+  best: 1, asking: null, summary: null, created_at: 1, ended_at: null,
+};
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+/** The card over the run as the cache has it; `next` is what an action answers. */
+function mount(over: Partial<Run>, props: Partial<RunCardProps> = {}, next: (path: string) => Response = () => Response.json({ ...base, ...over })) {
+  const sent: { path: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const path = url.split("/runs/")[1] ?? url;
+    if (init?.method !== "POST") return Response.json(null);
+    sent.push({ path, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    return next(path);
+  }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(runKey("r1"), { ...base, ...over });
+  function Card() {
+    const { data } = useQuery<Run>({ queryKey: runKey("r1"), queryFn: () => ({ ...base, ...over }), staleTime: Infinity });
+    return <RunCard id="r1" run={data} {...props} />;
+  }
+  render(<MemoryRouter><QueryClientProvider client={client}><Card /></QueryClientProvider></MemoryRouter>);
+  return { sent, answer: (run: Partial<Run>) => act(() => { client.setQueryData(runKey("r1"), { ...base, ...run }); }), card: screen.getByRole("region") };
+}
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+it("shows what it is for, how far it is, and the best", () => {
+  const { card } = mount({});
+  expect(within(card).getByRole("heading", { name: "More fog" })).toBeInTheDocument();
+  expect(card).toHaveTextContent("2 of 8 · 1:20");
+  expect(screen.getByRole("progressbar", { name: "Images used" })).toHaveAttribute("aria-valuenow", "2");
+  expect(screen.getAllByText("Best")).toHaveLength(1);
+  // The next one has its place already.
+  expect(screen.getAllByRole("listitem")).toHaveLength(3);
+});
+
+it("calls a lone first image no best", () => {
+  mount({ steps: [step(0)], best: 0 });
+  expect(screen.queryByText("Best")).toBeNull();
+});
+
+it("asks about the next change in its place, and keeps focus in the card after the answer", async () => {
+  const held = { n: 2, change: [add("mist")], positive: "street, mist, lamps", negative: null };
+  const { sent, card } = mount({ state: "waiting", reason: "approve", held }, {}, () => Response.json({ ...base, steps: [...base.steps, step(2, { state: "queued", image_id: null, change: [add("mist")] })] }));
+  expect(card.querySelector("ins")).toHaveTextContent("mist");
+  screen.getByRole("button", { name: "Approve" }).focus();
+  click("Approve");
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Approve" })).toBeNull());
+  expect(sent).toEqual([{ path: "r1/steps/2/approve", body: undefined }]);
+  expect(card).toHaveFocus();
+});
+
+it("sends one answer for a double click, and says why one was refused", async () => {
+  const held = { n: 2, change: [add("mist")], positive: "street, mist", negative: null };
+  const { sent } = mount({ state: "waiting", reason: "approve", held }, {}, () => Response.json({ detail: "It moved on" }, { status: 409 }));
+  click("Skip");
+  click("Skip");
+  expect(await screen.findByRole("alert")).toHaveTextContent("It moved on");
+  expect(sent.map(s => s.path)).toEqual(["r1/steps/2/skip"]);
+});
+
+it("asks for a verdict on the two, best and new", async () => {
+  const { sent } = mount({ state: "waiting", reason: "unsure", steps: [...base.steps, step(2)], asking: { step: 2, against: 1 } });
+  expect(screen.getByText("Couldn't tell which is closer")).toHaveClass("text-amber-300");
+  expect(screen.getByText("New")).toBeInTheDocument();
+  click("Worse");
+  await waitFor(() => expect(sent).toEqual([{ path: "r1/verdict", body: { step: 2, verdict: "worse" } }]));
+});
+
+it("offers Pause while it works, Resume once paused, and neither at its end", async () => {
+  const { answer } = mount({});
+  expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+  answer({ state: "paused", reason: "user" });
+  expect(await screen.findByText("Paused")).toHaveClass("text-muted");
+  expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
+  answer({ state: "ended", reason: "time" });
+  expect(await screen.findByText("Ended, the time limit is up")).toBeInTheDocument();
+  for (const name of ["Pause", "Resume", "Stop", "Mode: Supervised"]) expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+it("ends with the two side by side, and its recipe once that is here", () => {
+  const takeStep = vi.fn(), summary = { baseline: 0, candidate: 1, changes: [add("heavy_fog")], images: 4, seconds: 60, unsure: 1 };
+  const ready = vi.fn(() => false);
+  mount({ state: "ended", reason: "finished", summary }, { takeStep, ready });
+  expect(screen.getByText("+heavy fog")).toBeInTheDocument();
+  expect(screen.getByText(/couldn't tell on 1/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Use recipe" })).toBeDisabled();
+  cleanup();
+  mount({ state: "ended", reason: "finished", summary }, { takeStep });
+  click("Use recipe");
+  expect(takeStep).toHaveBeenCalledWith(expect.objectContaining({ n: 1 }));
+});
+
+it("says the start is still the best when nothing beat it", () => {
+  mount({ state: "ended", reason: "stalled", best: 0, summary: { baseline: 0, candidate: null, changes: [], images: 3, seconds: 60, unsure: 0 } }, { takeStep: vi.fn() });
+  expect(screen.getByText(/The start is still the best/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use recipe" })).toBeNull();
+});
+
+it("takes a calibration's pick by name, then goes to the next setting", async () => {
+  const cfg = (n: number, value: number) => step(n, { change: [], data: { stage: 0, setting: "cfg", value } });
+  const { sent } = mount({
+    kind: "sweep", mode: null, goal: "", state: "waiting", reason: "pick", best: undefined, steps: [step(0), cfg(1, 4), cfg(2, 8)],
+    stages: [{ setting: "cfg", start: 6, values: [4, 8], base: null, pick: null, closer: false, of: null, begun: true }],
+    pick: { stage: 0, steps: [{ n: 1, value: 4 }, { n: 0, value: 6 }, { n: 2, value: 8 }], next: "steps", closer: { 1: [5] } },
+  });
+  const which = screen.getByRole("radiogroup", { name: "Which CFG?" });
+  expect(within(which).getAllByRole("radio").map(r => r.textContent)).toEqual(["410 s", "6now10 s", "810 s"]);
+  const next = screen.getByRole("button", { name: "Next: steps" });
+  fireEvent.click(next);
+  expect(sent).toEqual([]);
+  fireEvent.click(within(which).getAllByRole("radio")[2]);
+  expect(screen.queryByRole("button", { name: /Closer to/ })).toBeNull();
+  fireEvent.click(within(which).getAllByRole("radio")[0]);
+  expect(screen.getByRole("button", { name: "Closer to 4" })).toBeInTheDocument();
+  fireEvent.click(next);
+  await waitFor(() => expect(sent).toEqual([{ path: "r1/pick", body: { stage: 0, step: 1, then: "next" } }]));
+});
+
+it("says a run the server no longer has is gone, and can be taken away", () => {
+  const close = vi.fn();
+  vi.stubGlobal("fetch", vi.fn());
+  render(<QueryClientProvider client={new QueryClient()}><RunCard id="x" gone close={close} /></QueryClientProvider>);
+  expect(screen.getByText("Run unavailable")).toBeInTheDocument();
+  click("Remove");
+  expect(close).toHaveBeenCalled();
+});

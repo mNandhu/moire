@@ -5,7 +5,7 @@ import { DEFAULT_FORM } from "./generateForm";
 import { hashOf } from "./ids";
 import { fromParts, partId, toParts } from "./threadParts";
 import { share } from "./threadShare";
-import { NOT_SYNCED, outgoing, reconcile, sent, type Change, type Sync } from "./threadSync";
+import { NOT_SYNCED, outgoing, reconcile, sent, worthSaving, type Change, type Sync } from "./threadSync";
 
 /** The rules of a merge one at a time; `threadSession.test.ts` runs whole
  * devices. */
@@ -177,5 +177,29 @@ describe("the checkpoints compared for an answer", () => {
     const t = thread({ turns: [turn(1, { advice }), turn(2)] });
     expect(outgoing({ ...t, turns: [turn(2)] }, inStep(t)).parts[at]).toBeNull();
     expect(heard(t, inStep(t), { id: "turn:1", data: null, by: "other" }, { id: at, data: null, by: "other" }).thread.turns.map(x => x.id)).toEqual([2]);
+  });
+});
+
+describe("a run started in a conversation", () => {
+  const ref = { id: "a".repeat(32), after: 1, at: 5 };
+  it("is saved as its place in the log alone, and read back", () => {
+    const t = thread({ runs: [ref] });
+    const { parts } = outgoing(t, NOT_SYNCED);
+    expect(parts[partId.run(ref.id)]).toEqual({ after: 1, at: 5 });
+    expect(fromParts(toParts(t), newThread(2, DEFAULT_FORM)).runs).toEqual([ref]);
+  });
+
+  it("is enough to save a conversation with nothing else", () => {
+    expect(worthSaving(newThread(1, DEFAULT_FORM))).toBe(false);
+    expect(worthSaving({ ...newThread(1, DEFAULT_FORM), runs: [{ id: ref.id, at: 5 }] })).toBe(true);
+  });
+
+  it("comes from another browser and goes with it, beside one started here", () => {
+    const here = { id: "b".repeat(32), at: 9 };
+    const t = thread({ runs: [here] });
+    const got = heard(t, inStep(t), { id: partId.run(ref.id), data: { after: 1, at: 5 }, by: "other" });
+    expect(got.thread.runs).toEqual([ref, here]);
+    const gone = heard(got.thread, got.sync, { id: partId.run(ref.id), data: null, by: "other" });
+    expect(gone.thread.runs).toEqual([here]);
   });
 });
