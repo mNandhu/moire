@@ -47,6 +47,10 @@ describe("misfit", () => {
     expect(misfit(prompt("(fog:1.2)", "fog"), base, now)).toBe("changed");
     expect(misfit(prompt("rain", "(rain:1.1)"), base, { ...base, prompt: "(rain:1.5)" })).toBe("changed");
     expect(misfit(prompt("smile", "grin"), base, now)).toBeNull();
+    // Of two, the one the change names.
+    const two = { ...base, prompt: "fog, (fog:1.3)" };
+    expect(misfit(prompt("(fog:1.3)", "(fog:1.4)"), two, { ...two, prompt: "(fog:1.2), (fog:1.3)" })).toBeNull();
+    expect(misfit(prompt("(fog:1.3)", "(fog:1.4)"), two, { ...two, prompt: "fog, (fog:1.5)" })).toBe("changed");
   });
 
   it("a tag the user added again meanwhile: which one was meant can't be told", () => {

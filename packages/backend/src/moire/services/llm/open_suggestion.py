@@ -37,6 +37,10 @@ class Change(BaseModel):
             change = "−" + self.before
         else:
             change = f"{self.before} → {self.after}"
+            if self.field != "Characters" and _name(self.before) == _name(self.after):
+                old, new = (weights_of(x) for x in (self.before, self.after))
+                name = _name(self.after)
+                change = f"{name} weight {old.get(name, 1):g} → {new.get(name, 1):g}"
         return change if self.field == "Prompt" else f"{self.field} {change}"
 
 
@@ -66,7 +70,7 @@ def weights_of(prompt: str) -> dict[str, float]:
     return out
 
 
-def _weighed(name: str, weight: float) -> str:
+def weighed(name: str, weight: float) -> str:
     return name if weight == 1 else f"({escape_parens(name)}:{weight:g})"
 
 
@@ -74,6 +78,8 @@ class Draft(BaseModel):
     """The user's own draft, without the suggestion."""
 
     current: str = Field(default="", max_length=4000)
+    #: The user's own negative prompt, a preset's text left out.
+    negative: str = Field(default="", max_length=16000)
     tags: list[str] = Field(default_factory=list, max_length=1000)
     negative_tags: list[str] = Field(default_factory=list, max_length=1000)
     characters: list[str] = Field(default_factory=list, max_length=8)
@@ -124,8 +130,8 @@ class OpenSuggestion(BaseModel):
         return [c for c in self.on if c.field == field]
 
     def edited_by(self, changes: Any) -> bool:
-        """Whether ``changes`` take out or swap a tag only the suggestion has:
-        an answer that does is an edit of it, whatever else it says."""
+        """Whether ``changes`` take out, swap or weigh a tag only the suggestion
+        has: an answer that does is an edit of it, whatever else it says."""
         mine = self._of("Prompt")
         theirs = {_name(c.after) for c in mine if c.after}
         theirs -= {_name(c.before) for c in mine if c.before}
@@ -158,9 +164,10 @@ class OpenSuggestion(BaseModel):
         cast: list[str],
         *,
         section: Callable[[str], str] | None = None,
+        taken_negative: str = "",
     ) -> dict[str, Any]:
         """One answer's ``variant``, an edit of the prompt with the suggestion
-        taken (``current``, and its ``cast``), as the whole suggestion for the
+        taken (``current``, its ``cast`` and ``taken_negative``), as the whole suggestion for the
         user's own draft, with its ``outcome``. One that edits nothing proposes
         nothing: a question leaves the suggestion alone. ``section``: a tag's
         part of the scene, to tell a swap taken back from one replaced by
@@ -173,8 +180,15 @@ class OpenSuggestion(BaseModel):
                 "outcome": REPLY,
             }
         wanted = {_name(c["after"]) for c in changes if c.get("after")}
+        wanted -= {_name(c["before"]) for c in changes if c.get("before")}
         out = {_name(c.before) for c in self._of("Negative") if not c.after}
-        back = {_name(c["after"]) for c in negative} & out
+        added = [c for c in negative if not c["before"]]
+        back = {_name(c["after"]) for c in added} & out
+        kept = [
+            c
+            for c in self._of("Negative")
+            if _name(c.after or c.before) not in (wanted if c.after else back)
+        ]
         return {
             **variant,
             "changes": merged(
@@ -184,15 +198,16 @@ class OpenSuggestion(BaseModel):
                 weights_of(current),
                 section,
             ),
-            # An edit only adds to the negative prompt; asking for a tag it
-            # was kept out by takes that back.
+            # An edit only adds to the negative prompt or weighs what is there;
+            # asking for a tag it was kept out by takes that back.
             "negative": [
-                *(
-                    {"before": c.before, "after": c.after}
-                    for c in self._of("Negative")
-                    if _name(c.after or c.before) not in (wanted if c.after else back)
+                *merged(
+                    kept,
+                    [c for c in negative if c["before"]],
+                    weights_of(self.draft.negative),
+                    weights_of(taken_negative),
                 ),
-                *(c for c in negative if _name(c["after"]) not in back),
+                *(c for c in added if _name(c["after"]) not in back),
             ],
             "outcome": REFINED,
         }
@@ -205,6 +220,13 @@ VAGUE = {"other", "unknown", "library"}
 _SIDES = ("before", "after")
 
 
+def _said(pair: Pair, side: str) -> float | None:
+    """The weight a change has its ``side`` at, None when it says none."""
+    if not pair[side] or not any(_WEIGHTED.fullmatch(pair[k]) for k in _SIDES):
+        return None
+    return next(iter(weights_of(pair[side]).values()), None)
+
+
 @dataclass
 class _Tag:
     """What becomes of one tag of the draft (``own``), or a new one."""
@@ -214,20 +236,23 @@ class _Tag:
     weight: float
     #: The change as it was, until an edit touches it.
     was: Pair | None = None
+    #: What the draft has ``own`` at, when a change says so: it may be there
+    #: more than once.
+    had: float | None = None
 
     def change(self, draft: dict[str, float]) -> Pair | None:
         if self.was:
             return self.was
         if not self.own:
-            after = _weighed(self.now, self.weight) if self.now else ""
+            after = weighed(self.now, self.weight) if self.now else ""
             return {"before": "", "after": after} if after else None
         if not self.now:
             return {"before": self.own, "after": ""}
-        own = draft.get(self.own, 1)
+        own = draft.get(self.own, 1) if self.had is None else self.had
         if own != self.weight:
             return {
-                "before": _weighed(self.own, own),
-                "after": _weighed(self.now, self.weight),
+                "before": weighed(self.own, own),
+                "after": weighed(self.now, self.weight),
             }
         if self.own == self.now:
             return None
@@ -246,26 +271,43 @@ def merged(
     for tag at the same weight (``draft`` and ``taken``: each prompt's). Only
     a tag of the draft that ``on`` took out and an edit wants again comes back
     as the draft has it, not as a new one. Pure."""
-    kept = [
-        _Tag(
-            _name(c.before) if c.before else None,
-            name,
-            taken.get(name, 1) if name else 1,
-            {"before": c.before, "after": c.after},
+    kept = []
+    for c in on:
+        pair = {"before": c.before, "after": c.after}
+        name, now = _name(c.after) if c.after else None, _said(pair, "after")
+        kept.append(
+            _Tag(
+                _name(c.before) if c.before else None,
+                name,
+                (taken.get(name, 1) if name else 1) if now is None else now,
+                pair,
+                _said(pair, "before"),
+            )
         )
-        for c in on
-        for name in [_name(c.after) if c.after else None]
-    ]
-    parts = {section(_name(e["after"])) for e in edits if e["after"]} if section else ()
+    # A tag that only comes out stronger takes nothing's place.
+    parts = (
+        {
+            section(_name(e["after"]))
+            for e in edits
+            if e["after"] and _name(e["after"]) != (e["before"] and _name(e["before"]))
+        }
+        if section
+        else ()
+    )
 
     for edit in edits:
         before, after = (_name(edit[k]) if edit[k] else None for k in _SIDES)
         weighted = any(_WEIGHTED.fullmatch(edit[k]) for k in _SIDES)
         # What the edit says of the weight; else a swap keeps the tag's.
         weight = weights_of(edit["after"]).get(after or "", 1) if weighted else None
-        tag = next((k for k in kept if before and k.now == before), None)
+        at = _said(edit, "before")
+        # There more than once, the one at the weight it names.
+        mine = [k for k in kept if before and k.now == before]
+        tag = next((k for k in mine if at is None or k.weight == at), None)
         if before and not tag:
-            tag = _Tag(before, before, taken.get(before, 1))
+            tag = _Tag(
+                before, before, taken.get(before, 1) if at is None else at, had=at
+            )
             kept.append(tag)
         if tag and not after and section and tag.own and tag.own != before:
             part = section(tag.own)
@@ -285,7 +327,7 @@ def merged(
                 kept.append(_Tag(after, after, weight))
             after = None
         elif tag and tag.own and after == tag.own and before != after:
-            weight = draft.get(after, 1) if weight is None else weight
+            weight = (tag.had or draft.get(after, 1)) if weight is None else weight
         if tag:
             tag.now, tag.was = after, None
             tag.weight = tag.weight if weight is None else weight

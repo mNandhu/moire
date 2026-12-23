@@ -262,6 +262,32 @@ Out: the Manual / Experiment selector, queueing by the model, sweeps and calibra
 - A chip reads `fog 1.0 → 1.1`. Apply and Queue stay the user's. A weight change alone is one change in a trial's diff.
 - An ordinary edit carries no weight operation. The refining scores from M3 must not drop.
 
+#### How weight edits work
+
+The request reaches the model unchanged unless the message is about strength (`services/llm/weights.py` `about`: words like "barely", "too strong", "back to normal", or "more" beside a tag's name). Then the answer has a `weights` field and a note on using it stands beside the request. `Strength.resolve` turns each operation into the before and after sides every other change has.
+
+- A step from outside the range comes back to its edge: 1.8 down is 1.5.
+- A plain complaint settles the way whatever the model says: "the fog dominates" is down, "barely there" is up. Turned round ("not too strong", "I want it to dominate") the model's own reading stands.
+- A number counts only when the message names it, as a value or as a difference ("by 0.2"). Any other number from the model is one step in its direction.
+- A tag there more than once is told apart by its weight. A bare name is the one at 1, and a reset is of the only one that isn't.
+- In a group the tag stays where it is with a weight of its own: `(rain, fog:1.2)` becomes `(rain, (fog:1.3):1.2)`. ComfyUI reads the inner weight in place of the outer one. Back at 1 it is written out, `(fog:1)`, since the group's would count otherwise.
+- A preset's negative tags are read-only. Only the user's own negative prompt can be weighed.
+- A tag the message doesn't name is held to the brief: an avoided one isn't raised, a kept one isn't lowered (the other way round in the negative prompt).
+- Weights are left out of the clash check, which reads what is drawn and not how strongly.
+
+#### Which workflows read weights
+
+`services/generate/prompt_weights.py` `unread(graph, slots, side, checkpoint)` gives None when weights are read, else why not. It follows the prompt from its slot to the encoder nodes, and each encoder's CLIP to its loader. What was found in ComfyUI's source (commit `908b255d`, 22 December 2026):
+
+- The tokenizer parses weights, not the node. `CLIPTextEncode` and its variants (SDXL, SD3, Flux, PixArt, Lumina 2) all call `clip.tokenize`. `(x:1.2)` replaces the weight around it, a bare `(x)` multiplies it by 1.1 (`comfy/sd1_clip.py` `token_weights`).
+- Read: CLIP-L, CLIP-G and T5-XXL, so SD 1.5, SD 2, SDXL, SD 3, Flux.1, Chroma and PixArt, and Gemma 2 2B (Lumina 2).
+- Read: Anima. Its Qwen3 0.6B weights are set to 1, but the T5 ones are kept (`comfy/text_encoders/anima.py`) and multiply the text embedding (`comfy/ldm/anima/model.py` `preprocess_text_embeds`).
+- Not read, taken as plain characters (`disable_weights=True`): Z-Image, Qwen-Image, Flux.2 and Klein, Ovis, LongCat, HiDream O1, Ideogram 4, ERNIE, Lens, PixelDiT, and every encoder built on Qwen3-VL or Gemma 3.
+- `CLIPLoader` picks the tokenizer by what is in the file, its `type` only settles the rest (`comfy/sd.py` `load_text_encoder_state_dicts`). Moiré can't open the file, so it goes by the file's name and the type. The GGUF loaders end in the same function.
+- Impact Pack's `ImpactWildcardEncode` passes its text to ComfyUI's own `CLIPTextEncode`, so it reads weights when its CLIP does.
+
+A checkpoint with its own text encoder counts as reading them unless its name says it is one of the families above. That is a guess from the name. Anything else unknown (another encoder node, a text node that isn't followed, a workflow that runs elsewhere) counts as not reading them.
+
 ### Checkpoint profile and advice
 
 - Three signals, shown apart and never added up: how often it draws a tag (`strengths.py`), the user's Scores on its images, and trial outcomes on it. Each has its count, and what isn't known is said.

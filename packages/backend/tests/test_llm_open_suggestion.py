@@ -83,6 +83,37 @@ def test_a_written_prompts_words_match_their_tags():
     ]
 
 
+def test_a_weight_of_a_tag_there_twice_stays_with_its_own():
+    draft = {"fog": 1}
+    out = merged(
+        suggestion(("(fog:1.3)", "(fog:1.4)")).on,
+        [
+            {"before": "(fog:1.4)", "after": "(fog:1.5)"},
+            {"before": "fog", "after": "(fog:1.1)"},
+        ],
+        draft,
+        draft,
+    )
+    assert [(c["before"], c["after"]) for c in out] == [
+        ("(fog:1.3)", "(fog:1.5)"),
+        ("fog", "(fog:1.1)"),
+    ]
+
+
+def test_a_stronger_tag_takes_no_place_of_a_swap_taken_back():
+    out = merged(
+        suggestion(("day", "sunset")).on,
+        [
+            {"before": "sunset", "after": ""},
+            {"before": "night", "after": "(night:1.1)"},
+        ],
+        {},
+        {},
+        section,
+    )
+    assert out == [{"before": "night", "after": "(night:1.1)"}]
+
+
 def _applied(draft: dict[str, float], changes) -> dict[str, float]:
     """``draft`` (tag -> weight) with ``changes`` taken, as the browser takes
     them (``promptChanges.applyChanges``, which the shared cases hold to this)."""

@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
+import { weightChange } from "@/features/llm/lib/promptChanges";
 import type { GenerateForm } from "../lib/generateForm";
 import { CharacterTag } from "./ConversationReply";
 import { misfits, protectedBy, type Misfit, type Suggestion } from "./conversationLocks";
@@ -47,7 +48,7 @@ export function ProposalChips({ changes, base, now, locks = [], skipped, disable
             {c.field === "Characters" ? <>
               {c.before && <s><CharacterTag tag={c.before} /></s>}{c.before && c.after && " → "}
               {!c.before && plus}{c.after && <CharacterTag tag={c.after} />}
-            </> : <>{c.before && <s>{c.before}</s>}{c.after && (c.before ? " → " : plus) + c.after}</>}
+            </> : weightChange(c) ?? <>{c.before && <s>{c.before}</s>}{c.after && (c.before ? " → " : plus) + c.after}</>}
           </span>
         </Button>
       </Tooltip>

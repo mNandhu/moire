@@ -21,6 +21,9 @@ it("sends the draft with the suggestion taken in: prompt, negative and cast", ()
   const sent = editRequest(base, [], open);
   expect(sent).toMatchObject({ current: "tree, night", tags: ["tree", "night"], characters: ["friend_(series)"] });
   expect(sent.negative_tags).toContain("fog");
+  // The user's own words apart from a preset's, for their weights.
+  expect(sent.negative).toBe("fog");
+  expect(sent.open_suggestion?.draft.negative).toBe("");
   expect(editRequest(base, [])).not.toHaveProperty("open_suggestion");
 });
 

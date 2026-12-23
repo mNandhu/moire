@@ -84,7 +84,12 @@ function misfit(change: Suggestion, base: GenerateForm, now: GenerateForm): Misf
     if (!there.length) return "gone";
     // The user's own, added beside it: it isn't this change's to take.
     if (then.length && there.length > then.length) return "more";
-    if ((old || next) && (there[0].weight ?? 1) !== (then[0]?.weight ?? 1)) return "changed";
+    if (old || next) {
+      // There more than once, the one at the weight the change names.
+      const at = (tags: typeof there) => tags.length > 1 ? tags.find(t => (t.weight ?? 1) === (old?.weight ?? 1)) : tags[0];
+      const mine = at(there);
+      if (!mine || (mine.weight ?? 1) !== (at(then)?.weight ?? 1)) return "changed";
+    }
   }
   const added = after ? promptTerms(after).filter(t => t.kind !== "noise").map(t => t.name) : [];
   if (!added.length || (before && added.every(n => n === name))) return null;

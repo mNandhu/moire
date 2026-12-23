@@ -33,7 +33,7 @@ export function editRequest(form: GenerateForm, board: BoardLayer[], open?: Open
     const { layers, ...prompt } = editContext(f.prompt, board);
     return {
       layers,
-      own: { ...prompt, characters: f.characters, negative_tags: promptTerms(fullNegative(f)).filter(t => t.kind === "tag").map(t => t.name) },
+      own: { ...prompt, characters: f.characters, negative: f.negative, negative_tags: promptTerms(fullNegative(f)).filter(t => t.kind === "tag").map(t => t.name) },
     };
   };
   const { layers, own } = recipe(open ? applyProposal(form, open.on, []) : form);

@@ -385,14 +385,18 @@ export type EditRequest = Target & {
   picture?: string;
   current: string;
   tags: string[];
+  /** The user's own negative prompt; `negative_tags` has the preset's too. */
+  negative: string;
   negative_tags: string[];
   layers: string;
   characters: string[];
+  /** What the user locked (a conversation only): a section, or `tag:name`. */
+  locks?: string[];
   variants: number;
   /** The last suggestion, not applied yet, this is sent over: what is on
    * (taken into the prompt, negative and cast sent here) and off, and the
    * `draft` without it. The answer is the whole suggestion for that draft. */
-  open_suggestion?: { on: OpenChange[]; off: OpenChange[]; draft: Pick<EditRequest, "current" | "tags" | "negative_tags" | "characters"> };
+  open_suggestion?: { on: OpenChange[]; off: OpenChange[]; draft: Pick<EditRequest, "current" | "tags" | "negative" | "negative_tags" | "characters"> };
 };
 
 /** What an answer over an open suggestion made of it: nothing ("reply", it

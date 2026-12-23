@@ -170,7 +170,7 @@ it("refines an open proposal with a message: its answer replaces it", async () =
   // Sent with the suggestion taken in, and what it is made of.
   const last = asked[asked.length - 1];
   expect(last).toMatchObject({ current: "sky, rain, smile", tags: ["sky", "rain", "smile"] });
-  expect(last.open_suggestion).toEqual({ on: ["rain", "smile"].map(after => ({ field: "Prompt", before: "", after })), off: [], draft: { current: "sky", tags: ["sky"], negative_tags: [], characters: [] } });
+  expect(last.open_suggestion).toEqual({ on: ["rain", "smile"].map(after => ({ field: "Prompt", before: "", after })), off: [], draft: { current: "sky", tags: ["sky"], negative: "", negative_tags: [], characters: [] } });
   fireEvent.click(screen.getByText("Apply changes"));
   expect(screen.getByRole("status")).toHaveTextContent("blush");
   expect(screen.getByRole("status")).not.toHaveTextContent("smile");
@@ -196,7 +196,7 @@ it.each([
     expect(body).toMatchObject({ current: "sky", tags: ["sky"] });
     expect(body.open_suggestion).toEqual({
       on: [{ field: "Prompt", before: "", after: "sky" }], off: [{ field: "Prompt", before: "", after: "red hair" }],
-      draft: { current: "", tags: [], negative_tags: [], characters: [] },
+      draft: { current: "", tags: [], negative: "", negative_tags: [], characters: [] },
     });
   } else expect(body.open_suggestion).toBe(false);
   // What the history leaves out isn't named as open either.
@@ -1319,7 +1319,7 @@ it("tells the model a suggestion is open only where it is in what is sent", asyn
   sendAs("denser");
   await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith("/edit"))).toBe(true));
   expect(JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/edit"))![1]!.body)).open_suggestion)
-    .toEqual({ on: [{ field: "Prompt", before: "", after: "rain" }], off: [], draft: { current: "sky", tags: ["sky"], negative_tags: [], characters: [] } });
+    .toEqual({ on: [{ field: "Prompt", before: "", after: "rain" }], off: [], draft: { current: "sky", tags: ["sky"], negative: "", negative_tags: [], characters: [] } });
 });
 
 it("keeps the keyboard in the phone's sheet and its row menus, and gives the focus back", async () => {

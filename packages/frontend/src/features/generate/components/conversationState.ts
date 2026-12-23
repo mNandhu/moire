@@ -1,5 +1,5 @@
 import type { Feedback, ToolCall } from "@/features/llm/lib/llmApi";
-import { castChanges, type Change } from "@/features/llm/lib/promptChanges";
+import { castChanges, weightChange, type Change } from "@/features/llm/lib/promptChanges";
 import type { GenerateForm } from "../lib/generateForm";
 import { wornTags } from "@/features/characters/lib/outfit";
 import { loadDraft } from "../lib/generateDraft";
@@ -344,7 +344,7 @@ const BLOCK = 8;
 const SUMMARY_MAX = 3000;
 
 const clip = (text: string, max: number) => text.length > max ? text.slice(0, Math.max(0, max - 1)) + "…" : text;
-const changeList = (cs?: Suggestion[]) => cs?.map(c => c.field + " " + (!c.before ? "+" + c.after : !c.after ? "−" + c.before : c.before + " → " + c.after)).join(", ");
+const changeList = (cs?: Suggestion[]) => cs?.map(c => c.field + " " + (weightChange(c) ?? (!c.before ? "+" + c.after : !c.after ? "−" + c.before : c.before + " → " + c.after))).join(", ");
 /** A library image as the model reads it: its file name (the id is the
  * library and the whole path, and the model can't use it again). */
 const imageName = (id: string) => id.split(/[\\/:]/).pop() || id;
