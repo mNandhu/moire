@@ -231,19 +231,34 @@ class ComfyClient:
 
     async def find(self, asked: str) -> str | None:
         """The prompt sent with the id ``asked``, by the name ComfyUI gave it:
-        it keeps a prompt's extra data in its queue and its history."""
+        that id, or one of its own. It keeps a prompt's extra data in its
+        queue and its history, so the mark there tells."""
+
+        def name(items: list[Any]) -> str | None:
+            for item in items:
+                if not isinstance(item, list) or len(item) < 2:
+                    continue
+                extra = item[3] if len(item) > 3 else None
+                mark = extra.get(_MARK) if isinstance(extra, dict) else None
+                if asked in (item[1], mark):
+                    return str(item[1])
+            return None
+
         queue = (await self._json("GET", "/queue")) or {}
-        # After the queue, so one that ends in between is in either.
-        past = (await self._json("GET", "/history", params={"max_items": 200})) or {}
-        for item in (
+        items = [
             *(queue.get("queue_running") or []),
             *(queue.get("queue_pending") or []),
-            *(e.get("prompt") for e in past.values() if isinstance(e, dict)),
-        ):
-            if isinstance(item, list) and len(item) > 3 and isinstance(item[3], dict):
-                if item[3].get(_MARK) == asked:
-                    return str(item[1])
-        return None
+        ]
+        if found := name(items):
+            return found
+        # After the queue, so one that ends in between is in either.
+        if await self.history(asked) is not None:
+            return asked
+        try:
+            past = await self._json("GET", "/history", params={"max_items": 200})
+        except ComfyError:  # a proxy that doesn't pass the list on
+            return None
+        return name([e.get("prompt") for e in (past or {}).values()])
 
     async def queue(self) -> tuple[list[str], list[str]]:
         """(running prompt_ids, pending prompt_ids)."""

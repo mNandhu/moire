@@ -120,6 +120,15 @@ def _gen(graph=None, slots=None):
             {"batch_size": ["1", "batch_size"]},
             False,
         ),
+        # On a number node: what it feeds is one as well.
+        (
+            {
+                "1": {"class_type": "X", "inputs": {"batch_size": ["5", 0]}},
+                "5": {"class_type": "PrimitiveInt", "inputs": {"value": 4}},
+            },
+            {"batch_size": ["5", "value"]},
+            False,
+        ),
         # From a number node.
         (
             {
@@ -302,6 +311,46 @@ async def test_an_older_comfyui_is_asked_for_our_mark(kit, monkeypatch, when):
     await kit.turn()
     assert await kit.states() == ["done"]
     assert len(kit.fake.order) == sent and (await kit.run())["images"]["used"] == 1
+
+
+@pytest.mark.parametrize("finished", [False, True])
+@pytest.mark.parametrize("proxy", ["lists no history", "drops extra data"])
+async def test_a_proxy_that_hides_one_way_leaves_another(
+    kit, monkeypatch, proxy, finished
+):
+    monkeypatch.setattr(generation_jobs, "UNSURE_SECONDS", 0)
+    await reserved(kit)
+    await _cut_after(kit, monkeypatch)
+    pid, sent = kit.fake.order[-1], len(kit.fake.order)
+    paths = kit.fake.finish(pid) if finished else None
+    if proxy == "drops extra data":
+        kit.fake.extras[pid] = None
+    else:
+        real = kit.fake._handle
+
+        def refuse(request):
+            if request.url.path == "/history":
+                return httpx.Response(403)
+            return real(request)
+
+        monkeypatch.setattr(kit.fake, "_handle", refuse)
+    await kit.restart()
+    await kit.turn()
+    await kit.turn()
+    await kit.scan(paths or kit.fake.finish(pid))
+    await kit.turn()
+    await kit.turn()
+    assert await kit.states() == ["done"] and len(kit.fake.order) == sent
+
+
+async def test_a_cancel_of_one_not_found_yet_says_so(kit, monkeypatch):
+    await reserved(kit)
+    await _cut_after(kit, monkeypatch)
+    kit.fake.pending.clear()
+    batch = (await batches())[-1]["_id"]
+    r = await kit.client.post(f"/generate/batches/{batch}/cancel")
+    assert r.status_code == 503 and "confirm" in r.json()["detail"]
+    assert await kit.states() == ["queued"]
 
 
 async def test_stop_finds_it_there_too(kit, monkeypatch):

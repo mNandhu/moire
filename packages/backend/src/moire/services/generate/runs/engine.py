@@ -282,13 +282,13 @@ class RunEngine:
             step = await self._ended(run, step, job)
             if step.state == "cancelled":
                 # Taken out of the queue by hand: the user stepped in.
-                await self._to(run, model.PAUSED, "user", quiet=True)
+                await self._to(run, model.PAUSED, "user", quiet=True, always=True)
             elif ((job or {}).get("error") or {}).get("type") == "unresolved":
                 await self._unresolved(run, step.error)
             elif step.images > 1:
                 # It can't be held to one: not again unless the user says so.
                 why = f"Its workflow made {step.images} images at once"
-                await self._to(run, model.PAUSED, "outside", why)
+                await self._to(run, model.PAUSED, "outside", why, always=True)
             if step.state != "made":
                 return None
         state = await self._arrived(run, step)
@@ -306,7 +306,7 @@ class RunEngine:
     async def _unresolved(self, run: Run, why: str) -> None:
         """ComfyUI never said whether it took a step: the user decides if it
         is made again. A run a restart paused says so now, too."""
-        await self._to(run, model.PAUSED, "comfyui", why)
+        await self._to(run, model.PAUSED, "comfyui", why, always=True)
         await store.move(
             run.id, (model.PAUSED,), model.PAUSED, "comfyui", why, why="restart"
         )
@@ -542,11 +542,13 @@ class RunEngine:
         detail: str = "",
         *,
         quiet: bool = False,
+        always: bool = False,
         notes: dict[int, dict[str, Any]] | None = None,
         progress: dict[str, Any] | None = None,
     ) -> None:
         """Takes a running run out of ``running``, and says so once, unless
-        the user did it."""
+        the user did it. What was decided on an older state of it is dropped,
+        but not what follows from something that happened (``always``)."""
 
         async def put(conn: Any) -> None:
             await store.note(conn, run.id, notes or {})
@@ -558,7 +560,7 @@ class RunEngine:
             state,
             reason,
             detail,
-            rev=run.rev,
+            rev=None if always else run.rev,
             also=put,
             **kept,
         )

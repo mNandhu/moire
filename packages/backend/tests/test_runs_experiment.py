@@ -13,7 +13,7 @@ from moire.database import schema as t
 from moire.database.db import async_tx
 from moire.services.generate.inputs import replay_body
 from moire.services.generate.jobs import get_generation_manager
-from moire.services.generate.runs import engine as run_engine, model
+from moire.services.generate.runs import engine as run_engine, model, store
 from moire.services.generate.runs.engine import get_run_engine
 from tests.runs_kit import BODY, announced, batches
 
@@ -316,3 +316,34 @@ async def test_the_time_ends_a_planner_at_work(kit, script):
     await asyncio.wait_for(get_run_engine().tick(), 5)
     await get_run_engine().tick()
     assert await kit.at() == ("ended", "time")
+
+
+@pytest.mark.parametrize("what", ["several", "unresolved", "cancelled"])
+async def test_a_mode_change_doesnt_lose_a_pause(kit, script, monkeypatch, what):
+    """What came of a step is written once, so its pause has one chance."""
+    script.moves = [RAIN, SNOW]
+    await begin(kit, mode="auto")
+    await kit.turn()
+    pid, m = kit.fake.order[-1], get_generation_manager()
+    if what == "several":
+        kit.fake.finish(pid, images=2)
+        await m.tick()
+    else:
+        r = t.generation_requests
+        error = {"type": "unresolved", "message": "?"} if what == "unresolved" else None
+        kit.fake.pending.remove(pid)
+        async with async_tx() as conn:
+            await conn.execute(
+                sa.update(r)
+                .where(r.c.prompt_id == pid)
+                .values(state="lost" if error else "cancelled", error=error)
+            )
+    real = store.settle
+
+    async def settle(*args, **kw):
+        await store.set_mode("run-00001", "supervised")
+        await real(*args, **kw)
+
+    monkeypatch.setattr(store, "settle", settle)
+    await get_run_engine().tick()
+    assert (await kit.at())[0] == "paused"

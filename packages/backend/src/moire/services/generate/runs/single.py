@@ -54,16 +54,20 @@ def _is_number(value: Any) -> bool:
 def several(gen: dict[str, Any]) -> str | None:
     """Why the graph itself makes more than one image a request, if it shows
     that: several nodes that save, or a batch or a repeat on the way to the
-    one that does. The batch size Moiré sets is set to one. Pure."""
+    one that does. The batch size Moiré sets counts as one. Pure."""
     graph = gen["graph"]
+    if slot := gen["slots"].get("batch_size"):
+        node, name = str(slot[0]), slot[1]
+        at = graph.get(node) or {}
+        one = {**at, "inputs": {**(at.get("inputs") or {}), name: 1}}
+        graph = {**graph, node: one}
     saves = [k for k, n in graph.items() if is_save_image(n.get("class_type"))]
     if len(saves) > 1:
         return "This workflow saves more than one image each time"
-    ours = [str(x) for x in gen["slots"].get("batch_size") or []]
     for node in {k for save in saves for k in upstream(graph, save)}:
         inputs = node_inputs(graph, node)
         size = _number(graph, inputs.get("batch_size"))
-        if size is not None and size > 1 and [str(node), "batch_size"] != ours:
+        if size is not None and size > 1:
             return f"This workflow makes {size:g} images each time"
         repeats = "repeat" in str(graph[node].get("class_type") or "").lower()
         amount = _number(graph, inputs.get("amount")) if repeats else None

@@ -407,10 +407,7 @@ class GenerationManager:
         of its own (kept then). None while it isn't there. It isn't sent
         again: after :data:`UNSURE_SECONDS` it is left as lost."""
         assert self.client is not None
-        try:
-            found = await self.client.find(pid)
-        except ComfyError:  # it doesn't list its history
-            found = None
+        found = await self.client.find(pid)
         if found is not None:
             self._unsure.pop(pid, None)
             await self._set_state(
@@ -1017,7 +1014,7 @@ class GenerationManager:
 
     async def _halt(self, req: Any) -> bool:
         """:meth:`halt` for one request, ``_tick_lock`` held; False when
-        ComfyUI couldn't be asked."""
+        ComfyUI couldn't be asked, or doesn't know of it (yet)."""
         pid = req.prompt_id
         if pid is None:
             await self._delete_batch(req.batch_id)
@@ -1028,7 +1025,7 @@ class GenerationManager:
             if req.queued_at is None:
                 pid = await self._look_for(req._id, pid)
                 if pid is None:
-                    return True
+                    return False
             running, pending = await self.client.queue()
             if pid in pending:
                 await self.client.delete_queued([pid])
@@ -1225,7 +1222,11 @@ class GenerationManager:
                     await self._set_state(req._id, "cancelled", finished=True)
                     await self._close_finished_batches()
                 elif not await self._halt(req):
-                    raise Unavailable("Can't reach ComfyUI")
+                    raise Unavailable(
+                        "ComfyUI didn't confirm it. Try again in a moment"
+                        if self.connected
+                        else "Can't reach ComfyUI"
+                    )
                 self._wake.set()
                 return req.prompt_id is None and request_id is None
             await self._cancel(batch_id, request_id)
