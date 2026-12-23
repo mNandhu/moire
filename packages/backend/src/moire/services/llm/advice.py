@@ -7,7 +7,8 @@ and the trials judged on it (:mod:`.trials`). Only the first ever ranks.
 :func:`advise` compares the prompt's tags, checkpoint by checkpoint, and is
 pure. The rates compared are the tagger's on both sides: the LLM checks'
 correction (``drawn``) exists only where checks ran, so the side having it
-would win by that alone.
+would win by that alone. What is shown of one checkpoint is corrected, as in
+its profile, and a gap the correction closes is no difference.
 
 **Recommending is off** (:data:`RECOMMEND`). Checked on held-out images
 (``bench/llm/strengths_eval.py``), a switch to the checkpoint that clearly
@@ -44,7 +45,7 @@ from ..images import visibility
 from ..metadata.model_names import model_stem
 from ..tags import categories as tag_categories, sensitivity_filter
 from . import client, evidence, strengths as strengths_mod
-from .strengths import DROPPED, GAP, MIN_TRIALS, RELIABLE, Strengths, ckpt_key
+from .strengths import GAP, MIN_TRIALS, Strengths, ckpt_key, state
 from .vocab import prompt_pieces
 
 log = logging.getLogger(__name__)
@@ -60,45 +61,43 @@ COVER = 0.5
 #: The most tags of a prompt compared.
 MAX_TAGS = 200
 
-State = Literal["usually", "sometimes", "rarely", "unknown"]
 #: "better": clearly draws some tags more and none less. "differs": clear
 #: differences either way. "same": none, over enough tags. "unknown": too
 #: few images to say.
 Verdict = Literal["better", "differs", "same", "unknown"]
 
 
-def state(rate: float | None, n: int) -> State:
-    """A tag's rate as the list shows it; under :data:`MIN_TRIALS` images it
-    is not known."""
-    if rate is None or n < MIN_TRIALS:
-        return "unknown"
-    return (
-        "usually" if rate >= RELIABLE else "rarely" if rate <= DROPPED else "sometimes"
-    )
-
-
 def tag_rows(
     s: Strengths, checkpoint: str, tags: Iterable[str]
 ) -> list[dict[str, Any]]:
     """What ``checkpoint`` does with each of ``tags``: ``{tag, state, rate, n,
-    seen, unsure}``. ``unsure``: rare on every checkpoint, so it may be the
-    tagger that doesn't see it. Pure."""
+    seen, unsure, tagger, checked}``. ``rate`` is the one shown, with the LLM's
+    checks in where there are enough (``checked``); ``tagger`` the tagger's
+    alone, which :func:`compare` goes by. ``unsure``: rare on every
+    checkpoint and not checked, so it may be the tagger that doesn't see it.
+    Pure."""
     key = ckpt_key(checkpoint)
     out = []
     for tag in dict.fromkeys(tags):
         r = s.rate(key, tag)
         n = r["n"] if r else 0
-        st = state(r["rate"] if r else None, n)
+        st = state(r)
+        checked = bool(r and r["drawn"] is not None)
         out.append(
             {
                 "tag": tag,
                 "state": st,
-                "rate": r["rate"] if r and st != "unknown" else None,
+                "rate": (r["drawn"] if checked else r["rate"])
+                if r and st != "unknown"
+                else None,
+                "tagger": r["rate"] if r and st != "unknown" else None,
+                "checked": checked,
                 "n": n,
                 "seen": r["seen"] if r else 0,
                 "unsure": bool(
                     r
                     and st == "rarely"
+                    and not checked
                     and (r["others"] is None or r["others"] < r["rate"] + GAP)
                 ),
             }
@@ -119,11 +118,13 @@ def compare(
     Pure."""
     more, less, known = [], [], 0
     for a, b in zip(current, other, strict=True):
-        if min(a["n"], b["n"]) < min_n or a["rate"] is None or b["rate"] is None:
+        if min(a["n"], b["n"]) < min_n or a["tagger"] is None or b["tagger"] is None:
             continue
         known += 1
-        d = b["rate"] - a["rate"]
-        if abs(d) >= clear:
+        d = b["tagger"] - a["tagger"]
+        low, high = (a, b) if d > 0 else (b, a)
+        # The checks found the lower one's misses there after all.
+        if abs(d) >= clear and high["tagger"] - low["rate"] >= clear:
             (more if d > 0 else less).append((abs(d), a["tag"]))
     verdict: Verdict
     if more or less:
@@ -294,6 +295,7 @@ async def listing(
         files.setdefault(ckpt_key(name), []).append(name)
     s = await strengths_mod.strengths()
     tags, unjudged = await _tags(prompt)
+    called = await _called([*(f[0] for f in files.values()), current or ""])
     got = advise(s, tags, current, files)
     images, ran = await _images(), await _ran(workflow)
     tried: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -312,6 +314,7 @@ async def listing(
                 "files": files.get(key, []),
                 "installed": key in files,
                 "current": key == here,
+                "called": called.get(key, []),
                 "images": im["images"],
                 "ran_here": ran.get(key, 0),
                 "scores": _scores(im["stars"]),
@@ -412,15 +415,41 @@ def _mark(row: dict[str, Any]) -> dict[str, Any]:
     return {k: row[k] for k in ("state", "rate", "n", "seen", "unsure")}
 
 
-def _beside(listed: dict[str, Any], text: str) -> dict[str, Any] | None:
-    """The checkpoint to put beside the current one: one ``text`` names,
-    else the suggested one, else the one that differs most in its favour,
-    else the most used that could be compared."""
+def _nicknamed(listed: dict[str, Any], text: str) -> tuple[str, dict] | None:
+    """The other checkpoint ``text`` calls by a part of its name, and that
+    part. A word the one in use goes by as well means that one. Of several,
+    the one that is all that name ("hazel_v2" before "mixHazel"), then the
+    most used."""
+    here = next((r for r in listed["checkpoints"] if r["current"]), None)
+    mine = set(here.get("called", [])) if here else set()
+    found = [
+        (len(r["called"]), -r["images"], r["key"], word, r)
+        for r in listed["checkpoints"]
+        if not r["current"]
+        for word in r.get("called", [])
+        if word not in mine and _names(text, word)
+    ]
+    return min(found, key=lambda x: x[:3])[3:] if found else None
+
+
+def _named(listed: dict[str, Any], text: str) -> dict[str, Any] | None:
+    """The other checkpoint ``text`` names, in full or by a part of the name."""
     others = [r for r in listed["checkpoints"] if not r["current"]]
     # The longest name first: "model_v1" is also in "model_v10".
     for r in sorted(others, key=lambda r: -len(r["key"])):
         if _names(text, r["key"]):
             return r
+    nicknamed = _nicknamed(listed, text)
+    return nicknamed[1] if nicknamed else None
+
+
+def _beside(listed: dict[str, Any], text: str) -> dict[str, Any] | None:
+    """The checkpoint to put beside the current one: the one ``text`` names,
+    else the suggested one, else the one that differs most in its favour,
+    else the most used that could be compared."""
+    if named := _named(listed, text):
+        return named
+    others = [r for r in listed["checkpoints"] if not r["current"]]
     if listed["suggest"]:
         return next(r for r in others if r["key"] == listed["suggest"])
     known = [r for r in others if r["verdict"] not in (None, "unknown")]
@@ -488,6 +517,51 @@ _ASKS = re.compile(
     r"|\b(?:switch|swap|change)\w*\s+(?:to\s+)?(?:the\s+|my\s+|a\s+)?models?\b(?!'s)",
     re.I,
 )
+#: The words of a file name that say which model it is not.
+_PLAIN = frozenset(
+    "anime base checkpoint diffusion final hyper inpaint lightning merge merged "
+    "model models pruned real realistic stable style suite turbo version vision".split()
+)
+#: A name in one of these is about the checkpoint; alone it may be anything.
+_CHOICE = re.compile(
+    r"\b(?:or|vs|versus|better|best|worse|compared?|comparison|switch|swap|use|using"
+    r"|try|instead|prefer|good at|(?:what|how) about)\b"
+    r"|^\s*(?:how|does|do|is|are|(?:should|would|will|can|could)(?!\s+(?:you|we)\b))\b",
+    re.I,
+)
+_HOW_WELL = re.compile(r"\bhow (?:well|good)\b|\bgood at\b", re.I)
+#: Model families people name without having a file called so.
+_FAMILIES = ("animagine", "illustrious", "noobai", "sdxl")
+
+
+def nicknames(name: str) -> list[str]:
+    """What a file might be called for short: the words its name is made of,
+    without versions and :data:`_PLAIN` ones. ``mixHazelXL_v21`` goes by
+    "hazel". Pure."""
+    words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", model_stem(name))
+    out = []
+    for word, after in zip(words, [*words[1:], ""]):
+        # The v of a version run into the word: "hazelv2".
+        if after.isdigit() and word.endswith("v"):
+            word = word[:-1]
+        if len(word) >= 4 and word.isalpha() and word.lower() not in _PLAIN:
+            out.append(word.lower())
+    return list(dict.fromkeys(out))
+
+
+async def _called(names: Iterable[str]) -> dict[str, list[str]]:
+    """:func:`nicknames` per checkpoint, without the ones that are tags
+    ("walnut"): in a message those are something to draw."""
+    vocab = await tag_categories.load()
+    return {
+        ckpt_key(n): [
+            w for w in nicknames(n) if w not in vocab.general and w not in vocab.names
+        ]
+        for n in names
+        if n
+    }
+
+
 #: The most the block takes, tags per line and other checkpoints in it.
 MAX_CHARS = 2400
 MAX_LISTED = 12
@@ -501,16 +575,27 @@ def _names(text: str, key: str) -> bool:
     return bool(re.search(rf"(?<![\w]){said}(?![\w])", text.lower()))
 
 
-def asks(text: str, keys: Iterable[str] = ()) -> bool:
-    """Whether a message is about the checkpoint: it says so, or names one
-    of ``keys`` (a key that is a plain word, "walnut", is no name). Pure."""
-    return bool(_ASKS.search(text)) or any(
+def asks(text: str, keys: Iterable[str] = (), called: Iterable[str] = ()) -> bool:
+    """Whether a message is about the checkpoint: it says so, names one of
+    ``keys`` (a key that is a plain word, "walnut", is no name), or weighs one
+    by a word of its name (``called``) or its family's. Pure."""
+    if _ASKS.search(text) or any(
         _names(text, k) for k in keys if re.search(r"[\d_]", k)
+    ):
+        return True
+    return bool(_CHOICE.search(text)) and any(
+        _names(text, w) for w in (*called, *_FAMILIES)
     )
 
 
 def _drew(m: dict[str, Any]) -> str:
-    return f"in {m['seen']} of {m['n']} images"
+    seen = f"in {m['seen']} of {m['n']} images"
+    if m["checked"] and m["rate"] - m["tagger"] >= CLEAR / 2:
+        return (
+            f"about {round(100 * m['rate'])}% of {m['n']} images by the image checks; "
+            f"the tagger alone misses it, seeing it {seen}"
+        )
+    return seen
 
 
 def _facts(r: dict[str, Any], locally: bool, scored: bool = True) -> str:
@@ -567,13 +652,19 @@ def advice_text(
     others.sort(
         key=lambda r: (r is not beside, -len(r["more"]), -r["images"], r["key"])
     )
+    # Asked of one, only that one is told: with others beside it, the model at
+    # times gave it their counts.
+    named = _named(listed, text)
+    if named or _of_its_own(listed, text):
+        others = [named] if named else []
     mine = {m["tag"]: m for m in here["tags"]}
     for r in others[:MAX_OTHERS]:
         theirs = {m["tag"]: m for m in r["tags"]}
 
-        def said(tags):
+        # Each tag under the one that draws it more.
+        def said(tags, side, against, where):
             shown = ", ".join(
-                f"{x} ({_drew(theirs[x])}, against {_drew(mine[x])} on the one in use)"
+                f"{x} ({_drew(side[x])}, against {_drew(against[x])} on {where})"
                 for x in tags[:MAX_DIFFERING]
             )
             more = len(tags) - MAX_DIFFERING
@@ -581,9 +672,15 @@ def advice_text(
 
         parts = []
         if r["more"]:
-            parts.append("draws more often: " + said(r["more"]))
+            parts.append(
+                "draws more often than the one in use: "
+                + said(r["more"], theirs, mine, "the one in use")
+            )
         if r["less"]:
-            parts.append("draws less often: " + said(r["less"]))
+            parts.append(
+                f'the one in use, "{here["name"]}", draws more often: '
+                + said(r["less"], mine, theirs, "this one")
+            )
         if not parts and listed["tags"]:
             parts.append(
                 "no clear difference on this prompt's tags"
@@ -601,11 +698,94 @@ def advice_text(
     while sum(len(x) + 1 for _, x in lines) > MAX_CHARS and any(p for p, _ in lines):
         last = max(range(len(lines)), key=lambda i: (lines[i][0], i))
         lines.pop(last)
-    return "\n".join([*(x for _, x in lines), _result(listed, scores)])
+    if nicknamed := _nicknamed(listed, text):
+        word, meant = nicknamed
+        if meant is beside:
+            lines.append((0, f'By "{word}" the user means "{meant["name"]}".'))
+    known = {w for r in listed["checkpoints"] for w in (r["key"], *r.get("called", []))}
+    for word in _FAMILIES:
+        if _names(text, word) and not any(word in k for k in known):
+            lines.append(
+                (0, f'No installed checkpoint is called "{word}": say so first.')
+            )
+    return "\n".join([*(x for _, x in lines), _result(listed, scores, text)])
 
 
-def _result(listed: dict[str, Any], scores: bool = True) -> str:
+def _of_its_own(listed: dict[str, Any], text: str) -> bool:
+    """Whether ``text`` asks how well the one in use does, and of no other."""
+    return bool(_HOW_WELL.search(text)) and not _named(listed, text)
+
+
+def _listed_out(items: list[str]) -> str:
+    return " and ".join(x for x in (", ".join(items[:-1]), *items[-1:]) if x)
+
+
+def _against(a: dict[str, Any], b: dict[str, Any]) -> str:
+    def of(m):
+        if m["checked"] and m["rate"] - m["tagger"] >= CLEAR / 2:
+            return f"about {round(100 * m['rate'])}% of {m['n']}"
+        return f"{m['seen']} of {m['n']}"
+
+    return f"{a['tag']} ({of(a)} against {of(b)})"
+
+
+def comparison(listed: dict[str, Any], text: str = "", scores: bool = True) -> str:
+    """The answer to which checkpoint, in the app's own words: which tags each
+    of the two draws more often and the user's Scores, or that nothing is known
+    of the one in use when only that is asked. "" where the model may word the
+    result itself: a recommendation, no difference, or how the one in use does.
+    Left to word these, it at times gave a tag to the wrong side or made up
+    counts, however it was told. Pure."""
+    here = next((r for r in listed["checkpoints"] if r["current"]), None)
+    other = _beside(listed, text)
+    if here and listed["tags"] and _of_its_own(listed, text):
+        if any(m["state"] != "unknown" for m in here["tags"]):
+            return ""
+        said = f"{here['name']} has too few images to tell how it draws this prompt."
+        if scores and here["scores"]["count"]:
+            s = here["scores"]
+            said += f" Your mean Score for it: {s['mean']:g} over {s['count']}."
+        return said
+    if (
+        here is None
+        or other is None
+        or not listed["tags"]
+        or listed["verdict"] == "better"
+    ):
+        return ""
+    if other["verdict"] == "unknown" and _named(listed, text):
+        said = [f"{other['name']} has too few images to compare on this prompt."]
+    elif other["verdict"] == "differs":
+        mine = {m["tag"]: m for m in here["tags"]}
+        theirs = {m["tag"]: m for m in other["tags"]}
+        said = []
+        for name, tags, side, against in (
+            (other["name"], other["more"], theirs, mine),
+            (f"{here['name']} (in use)", other["less"], mine, theirs),
+        ):
+            shown = [_against(side[x], against[x]) for x in tags[:MAX_DIFFERING]]
+            if len(tags) > MAX_DIFFERING:
+                shown.append(f"{len(tags) - MAX_DIFFERING} more")
+            if shown:
+                said.append(f"{name} draws {_listed_out(shown)} more often.")
+        said.append("The counts don't settle which suits the prompt.")
+    else:
+        return ""
+    rated = [r for r in (here, other) if r["scores"]["count"]]
+    if scores and rated:
+        means = [
+            f"{r['scores']['mean']:g} over {r['scores']['count']} for {r['name']}"
+            for r in rated
+        ]
+        said.append(f"Your mean Scores: {_listed_out(means)}.")
+    return " ".join(said)
+
+
+def _result(listed: dict[str, Any], scores: bool = True, text: str = "") -> str:
     v = listed["verdict"]
+    ready = comparison(listed, text, scores)
+    if v != "better" and (named := _named(listed, text)):
+        v = named["verdict"] or "unknown"
     if not listed["tags"]:
         head = (
             "Result: the prompt has no tags to compare yet, so nothing can be said of "
@@ -636,6 +816,16 @@ def _result(listed: dict[str, Any], scores: bool = True) -> str:
                 "recommend that checkpoint by name for those tags, with their counts, "
                 "and never say it is done."
             )
+    elif ready:
+        head = (
+            "Result: already worded. Copy it as it is, numbers and all, and add no other "
+            f"count, tag or Score: {ready}"
+        )
+    elif _of_its_own(listed, text):
+        head = (
+            "Result: they ask how well the one in use draws this prompt. Give the tags "
+            "it usually, sometimes and rarely draws, with their counts."
+        )
     elif v == "differs":
         head = (
             "Result: checkpoints differ on the tags listed, which is not enough to "
@@ -658,15 +848,27 @@ def _result(listed: dict[str, Any], scores: bool = True) -> str:
     scored = (
         "Scores say how the user rated its images and are apart from the tags: give "
         "both, never merge them. "
-        if scores
+        if scores and not ready
         else ""
     )
     return (
         f"{head} Word only this result for the question about the checkpoint. The app "
-        "can't tell which one looks better, so don't either. " + scored + "Each "
+        "can't tell which one looks better, so don't either, and say nothing of what a "
+        "model is known for. " + scored + "Each "
         "name is its own checkpoint, versions too: what is known of one says nothing of "
         "another. Propose no edit unless they ask for one."
     )
+
+
+def _holds(reply: str, said: str) -> bool:
+    """Whether ``reply`` is ``said``, but for its typography, and gives no
+    count beside it. Pure."""
+
+    def plain(s: str) -> str:
+        return re.sub(r"[\s_*`\"“”]+", " ", s.replace("’", "'")).strip().lower()
+
+    before, found, after = plain(reply).partition(plain(said))
+    return bool(found) and not re.search(r"\d+ ?(?:/|of) ?\d+", before + after)
 
 
 @dataclass
@@ -678,6 +880,8 @@ class Turn:
     observations: list[dict[str, Any]] = field(default_factory=list)
     #: The chat's comparison, when the message is about the checkpoint.
     card: dict[str, Any] | None = None
+    #: The comparison in the app's words, which the reply must hold.
+    said: str = ""
     #: Run before each send, whatever was passed in as ``also`` with it.
     check: Callable[[], Awaitable[None]] | None = None
 
@@ -690,7 +894,13 @@ class Turn:
         the observations' ids among ``used_memories``, so the turn stays out
         of later history and a retry can leave them out, and the comparison
         in ``advice``. What an observation said is not kept, only looked up
-        by id (:func:`.evidence.by_ids`), so it goes with its trials."""
+        by id (:func:`.evidence.by_ids`), so it goes with its trials. A reply
+        without the comparison as the app worded it (``said``) is that
+        comparison instead: its own version can have the sides mixed up."""
+        if self.said:
+            for v in result.get("variants", []):
+                if not _holds(v.get("reply") or "", self.said):
+                    v["reply"] = self.said
         if self.used:
             result["used_memories"] = [*result.get("used_memories", []), *self.used]
         if self.card:
@@ -720,7 +930,9 @@ async def turn(
     try:
         current, _ = await strengths_mod.resolve(checkpoint, workflow)
         installed = (await comfy_models.installed())["checkpoint"]
-        if asks(text, map(ckpt_key, installed)):
+        called = await _called([*installed, current or ""])
+        words = [w for ws in called.values() for w in ws]
+        if asks(text, map(ckpt_key, installed), words):
             listed = await listing(prompt, checkpoint, workflow, locked=locked)
             # What the user likes goes to a hosted provider only with taste
             # sharing on, as in the writer's taste note.
@@ -731,6 +943,7 @@ async def turn(
                 or (await auto.get_settings())["use_taste"]
             )
             blocks.append(advice_text(listed, text, bool(workflow), scores))
+            out.said = comparison(listed, text, scores)
             out.card = card(listed, text)
             if out.card:
                 # The reply may word them: it stays out of later history,

@@ -43,7 +43,7 @@ export function CheckpointProfile({ row, workflow, under }: { row: CheckpointRow
                 <StateSquare state={t.state} unsure={t.unsure} />
                 <span className="truncate">{formatTag(t.tag)}</span>
                 {t.rate == null ? <span className="text-right text-faint">{t.n ? `${imagesText(t.n)}, too few` : "no images"}</span>
-                  : t.unsure ? <Tooltip content="Rarely seen on any checkpoint" bubble className="flex min-w-0"><RateBar mark={t} className="flex-1" /></Tooltip>
+                  : t.unsure ? <Tooltip content="The tagger rarely sees it on any checkpoint" bubble className="flex min-w-0"><RateBar mark={t} className="flex-1" /></Tooltip>
                   : <RateBar mark={t} />}
               </li>
             ))}

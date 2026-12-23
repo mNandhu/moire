@@ -37,7 +37,7 @@ import os
 from collections import defaultdict
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 
@@ -56,6 +56,9 @@ MIN_TRIALS = 8
 MIN_CHECKS = 3
 RELIABLE = 0.8
 DROPPED = 0.35
+#: The share of a tag's own images, before shrinking, that settles it as well:
+#: 14 of 14 is "usually", however rarely other checkpoints draw it.
+NEARLY_ALL, HARDLY_ANY = 0.9, 0.1
 #: Facets whose "there after all" verdicts aren't counted. Planted absent
 #: framing tags (close-up, upper_body) were called present about half the
 #: time (bench/llm/feedback_eval.py, 2026-12): a judgment, not a sighting.
@@ -81,6 +84,29 @@ def ckpt_key(name: str | None) -> str:
     while ext := next((e for e in _EXTENSIONS if key.endswith(e) and key != e), None):
         key = key[: -len(ext)]
     return key
+
+
+State = Literal["usually", "sometimes", "rarely", "unknown"]
+
+
+def state(rate: dict[str, Any] | None) -> State:
+    """How often a checkpoint draws a tag, from its :meth:`Strengths.rate`:
+    the one reading of it, for the profile, the list and the chat. The LLM's
+    checks count where there are enough; under :data:`MIN_TRIALS` images it
+    is not known. Pure."""
+    if rate is None or rate["n"] < MIN_TRIALS:
+        return "unknown"
+    own = rate["seen"] / rate["n"]
+    if rate["drawn"] is not None:
+        share = rate["drawn"]
+        if share >= RELIABLE or own >= NEARLY_ALL:
+            return "usually"
+        return "rarely" if share <= DROPPED else "sometimes"
+    if rate["rate"] >= RELIABLE or own >= NEARLY_ALL:
+        return "usually"
+    if rate["rate"] <= DROPPED or own <= HARDLY_ANY:
+        return "rarely"
+    return "sometimes"
 
 
 @dataclass
@@ -144,13 +170,13 @@ class Strengths:
                 continue
             r = self.rate(key, tag)
             assert r is not None
-            drawn = r["drawn"] if r["drawn"] is not None else r["rate"]
+            how = state(r)
             row = {"tag": tag, **r}
             everywhere = self.tags[tag]
-            if drawn >= RELIABLE:
+            if how == "usually":
                 if everywhere.n < 100 or everywhere.seen / everywhere.n < TRIVIAL:
                     reliable.append(row)
-            elif drawn <= DROPPED and (
+            elif how == "rarely" and (
                 r["drawn"] is not None
                 or (r["others"] is not None and r["others"] >= r["rate"] + GAP)
             ):

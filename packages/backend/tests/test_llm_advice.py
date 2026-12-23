@@ -119,6 +119,30 @@ def test_the_checks_correction_never_decides():
     assert advice.advise(s, ["fog"], "a", ["b"], recommend=True)["verdict"] == "same"
 
 
+def test_nearly_all_or_hardly_any_of_its_own_images_settle_a_state():
+    """However the other checkpoints draw it: 14 of 14 is not "sometimes"."""
+    s = _s(a={"hat": (14, 14), "fog": (8, 0)}, b={"hat": (60, 20), "fog": (60, 60)})
+    hat, fog = advice.tag_rows(s, "a", ["hat", "fog"])
+    assert hat["rate"] < st.RELIABLE and hat["state"] == "usually"
+    assert fog["rate"] > st.DROPPED and fog["state"] == "rarely"
+    assert "hat" in [r["tag"] for r in s.profile("a")["reliable"]]
+
+
+def test_the_list_shows_what_the_profile_does_once_checked():
+    there = [("a", {"missed": [{"tag": "fog", "verdict": "tagger_missed"}]})] * 5
+    rows = [("a", "fog", 40, 4), ("b", "fog", 40, 4), ("c", "fog", 40, 30)]
+    s = st.from_rows(rows, [], there, VOCAB)
+    a, b = (advice.tag_rows(s, k, ["fog"])[0] for k in "ab")
+    assert (a["state"], a["unsure"]) == ("usually", False)
+    assert "fog" in [r["tag"] for r in s.profile("a")["reliable"]]
+    assert b["state"] == "rarely"
+    assert "about 100% of 40 images by the image checks" in advice._drew(a)
+    # The gap to one the tagger sees it on is the tagger's own misses.
+    got = advice.advise(s, ["fog"], "a", ["b", "c"])["against"]
+    assert got["b"]["verdict"] == got["c"]["verdict"] == "same"
+    assert advice.advise(s, ["fog"], "b", ["c"])["against"]["c"]["more"] == ["fog"]
+
+
 # --- The routes ----------------------------------------------------------------
 
 
@@ -309,7 +333,7 @@ async def test_the_text_words_the_counts_and_the_result(library, monkeypatch):
     assert (
         "fog (in 20 of 20 images, against in 0 of 20 images on the one in use)" in text
     )
-    assert "not enough to recommend" in text
+    assert "The counts don't settle which suits the prompt." in text
     monkeypatch.setattr(advice, "RECOMMEND", True)
     for kw, said in (
         ({}, "The app adds the switch"),
@@ -337,6 +361,95 @@ async def test_the_text_words_the_counts_and_the_result(library, monkeypatch):
 )
 def test_what_is_about_the_checkpoint(text, want):
     assert advice.asks(text, ["model_v2", "walnut"]) is want
+
+
+def test_the_short_names_of_a_file():
+    names = {
+        "fernHazelv1.safetensors": ["fern", "hazel"],
+        "sub/Hazel_v16.safetensors": ["hazel"],
+        "mixmossXLHazel_v31.safetensors": ["mixmoss", "hazel"],
+        "willowModelSuite_final.safetensors": ["willow"],
+        "oB_v20B.safetensors": [],
+    }
+    assert {n: advice.nicknames(n) for n in names} == names
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        ("Would Hazel be better for this?", True),
+        ("Fern or Hazel here?", True),
+        ("switch to fern?", True),
+        ("Does hazel draw the fog?", True),
+        ("Would NoobAI do this better?", True),
+        ("can you add a hazel tree", False),
+        ("hazel eyes please", False),
+        ("Should it rain or snow?", False),
+    ],
+)
+def test_a_short_name_counts_where_one_is_weighed(text, want):
+    assert advice.asks(text, ["fernhazelv1", "hazel_v16"], ["fern", "hazel"]) is want
+
+
+async def test_the_comparison_is_the_apps_own_words(library):
+    listed = await advice.listing(PROMPT, "weak.safetensors", "wf")
+    said = advice.comparison(listed, "Which checkpoint?")
+    assert said == (
+        "strong draws fog (20 of 20 against 0 of 20) more often. The counts don't "
+        "settle which suits the prompt. Your mean Scores: 4 over 5 for weak."
+    )
+    assert said in advice.advice_text(listed, "Which checkpoint?")
+    assert "Scores" not in advice.comparison(listed, "Which checkpoint?", scores=False)
+    # From the other side, the same tag is the one in use's.
+    back = await advice.listing(PROMPT, "strong.safetensors", "wf")
+    assert advice.comparison(back, "Is weak_v1 or weak better?").startswith(
+        "strong (in use) draws fog (20 of 20 against 0 of 20) more often."
+    )
+    # Named with nothing known: no other checkpoint's counts are told.
+    text = advice.advice_text(listed, "Is new_v2 better?")
+    assert "new_v2 has too few images to compare" in text and "strong" not in text
+    # Of the one in use alone, the model words its tags.
+    text = advice.advice_text(listed, "How well does this checkpoint draw this?")
+    assert "ask how well the one in use draws" in text and "strong" not in text
+    assert advice.comparison(listed, "How well does this checkpoint draw this?") == ""
+    # With no images of its own the app says so: left to it, the model made up counts.
+    new = await advice.listing(PROMPT, "new_v2.safetensors", "wf")
+    ask = "How well does this checkpoint draw this?"
+    assert advice.comparison(new, ask) == (
+        "new_v2 has too few images to tell how it draws this prompt."
+    )
+
+
+def test_a_reply_without_the_comparison_is_replaced_by_it():
+    said = "b draws tall_hat (9 of 9 against 1 of 9) more often. Your call."
+    kept = f"Here you go. {said.replace('tall_hat', 'tall hat')} Want a draft?"
+    wrong = "a draws tall_hat (9 of 9) more often."
+    more = said + " a draws fog (3 of 4) more often."
+    got = advice.Turn(said=said).add_to(
+        {"variants": [{"reply": kept}, {"reply": wrong}, {"reply": more}]}
+    )
+    assert [v["reply"] for v in got["variants"]] == [kept, said, said]
+    assert advice.Turn().add_to({"variants": [{"reply": wrong}]})["variants"] == [
+        {"reply": wrong}
+    ]
+
+
+async def test_the_one_called_by_a_short_name_is_compared(library, monkeypatch):
+    _install("weak.safetensors", "mixmossHazel_v3.safetensors", "Hazel_v2.safetensors")
+    listed = await advice.listing(PROMPT, "weak.safetensors", "wf")
+    ask = "Would Hazel be better?"
+    assert advice.card(listed, ask)["other"]["key"] == "hazel_v2"
+    assert 'By "hazel" the user means "Hazel_v2".' in advice.advice_text(listed, ask)
+    assert advice.card(listed, "mixmoss or this?")["other"]["key"] == "mixmosshazel_v3"
+    said = advice.advice_text(listed, "Is NoobAI better?")
+    assert 'No installed checkpoint is called "noobai"' in said
+    # A word the one in use goes by too means that one, not a sibling.
+    listed = await advice.listing(PROMPT, "Hazel_v2.safetensors", "wf")
+    assert advice._nicknamed(listed, "Is Hazel good at fog?") is None
+    # A name that is a tag is something to draw.
+    _install("weak.safetensors", "Scarf_v2.safetensors")
+    listed = await advice.listing(PROMPT, "weak.safetensors", "wf")
+    assert advice._nicknamed(listed, "Would a scarf be better?") is None
 
 
 # --- Observations from other conversations -----------------------------------------
@@ -662,7 +775,8 @@ def test_a_long_prompt_keeps_the_comparison(monkeypatch):
             "held": None,
         }
     )
-    assert "draws more often" in text and "draws less often" in text
+    assert "draws more often than the one in use" in text
+    assert 'the one in use, "a", draws more often: ' in text
     assert "Result:" in text and len(text) < advice.MAX_CHARS + 1200
 
 

@@ -40,6 +40,18 @@ A code review and a design review of the merged code, each by an agent that didn
 
 Left: a cut name can show a small gap at the cut, and the unfolded profile on a phone repeats the name under its row.
 
+## A real library, 2026-12-23
+
+Run on a copy of a real library with prompts and workflows from it, no generation. The synthetic cases had passed; these failed and are fixed:
+
+- **Weights were refused in every workflow of the user's own.** A text encoder's file name wasn't recognised, and a workflow that runs elsewhere can't be followed. What can't be told now counts as reading them, and the workflow's setup has a box to say otherwise.
+- **"Would X be better for this?"** wasn't read as a question about the checkpoint when X was only part of a file's name, and the model answered from hearsay.
+- **The list said "rarely" where the profile said "usually"**, for tags the tagger misses and the image checks had found.
+- **A tag drawn in 14 of 14 images read "sometimes"**, pulled down by the other checkpoints.
+- **The reply gave a tag to the wrong checkpoint**, now and then, however the prompt put it. The app words the comparison itself now, and a reply that doesn't keep to it is replaced.
+
+Known: images moved after they were made no longer count as made in their workflow.
+
 ## Limits
 
 - Whether a workflow reads weights is told from its nodes and file names. A checkpoint with an encoder of its own and an unusual name can be judged wrongly.

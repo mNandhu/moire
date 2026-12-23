@@ -67,7 +67,7 @@ export function RateBar({ mark, className }: { mark: Mark; className?: string })
         <span className={cn("block h-full rounded-full", low ? "bg-amber-400" : unsure ? "bg-faint" : "bg-brand-400")} style={{ width: percent(mark.rate) }} />
       </span>
       <span className={cn("w-8 shrink-0 text-right tabular-nums", low ? "text-amber-300" : unsure ? "text-muted" : "text-neutral-200")}>{percent(mark.rate)}</span>
-      <span className="min-w-8 shrink-0 text-right tabular-nums text-faint">of {mark.n.toLocaleString("en")}<span className="sr-only"> images{mark.unsure && ", rarely seen on any checkpoint"}</span></span>
+      <span className="min-w-8 shrink-0 text-right tabular-nums text-faint">of {mark.n.toLocaleString("en")}<span className="sr-only"> images{mark.unsure && ", the tagger rarely sees it on any checkpoint"}</span></span>
     </span>
   );
 }

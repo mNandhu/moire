@@ -10,7 +10,7 @@ const CELL = "py-1 pl-3 align-middle";
 function Rate({ mark }: { mark: Mark | null }) {
   if (mark?.rate == null) return <span className="block text-right text-faint">too few</span>;
   const rate = <RateBar mark={mark} className="flex-1 justify-end" />;
-  return mark.unsure ? <Tooltip content="Rarely seen on any checkpoint" bubble className="flex">{rate}</Tooltip> : <span className="flex">{rate}</span>;
+  return mark.unsure ? <Tooltip content="The tagger rarely sees it on any checkpoint" bubble className="flex">{rate}</Tooltip> : <span className="flex">{rate}</span>;
 }
 
 /** Two checkpoints compared in an answer: the prompt's tags they differ on

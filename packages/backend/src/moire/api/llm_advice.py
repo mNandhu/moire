@@ -33,7 +33,7 @@ class Tally(BaseModel):
 
 class TagMark(BaseModel):
     tag: str
-    state: advice.State
+    state: strengths.State
     #: Of the images whose prompt had the tag, unweighted; None when unknown.
     rate: float | None
     n: int
