@@ -424,6 +424,18 @@ def fill_defaults(graph: Graph, info: dict[str, Any]) -> list[list[str]]:
     return filled
 
 
+def renders_lora_text(slots: dict[str, Any]) -> bool:
+    return bool(not slots.get("lora_model") and slots.get("lora_text"))
+
+
+def render_prompt_text(slots: dict[str, Any], values: dict[str, Any]) -> tuple[str, str]:
+    """The text written into the prompt slots, with any inline LoRAs."""
+    positive = values["positive"]
+    if (loras := values.get("loras")) and renders_lora_text(slots):
+        positive = ", ".join(x for x in (positive.rstrip(", \n"), lora_tags(loras)) if x)
+    return positive, values.get("negative", "")
+
+
 def build_prompt(graph: Graph, slots: dict[str, Any], values: dict[str, Any]) -> Graph:
     """The graph for one request. ``values``: positive, negative, seed, and
     optionally width, height, batch_size, checkpoint, sampler, scheduler,
@@ -431,20 +443,15 @@ def build_prompt(graph: Graph, slots: dict[str, Any], values: dict[str, Any]) ->
     :class:`LoraPick`, already merged by precedence; with ``lora_text`` they
     go into the positive prompt as tags). Never mutates ``graph``."""
     g = copy.deepcopy(graph)
-    loras = values.get("loras") or []
-    positive = values["positive"]
-    if loras and not slots.get("lora_model") and slots.get("lora_text"):
-        positive = ", ".join(
-            x for x in (positive.rstrip(", \n"), lora_tags(loras)) if x
-        )
-        loras = []
+    loras = [] if renders_lora_text(slots) else values.get("loras") or []
+    positive, negative = render_prompt_text(slots, values)
     # A prompt built at run time (a join) is replaced only when setup said so.
     over = set(slots.get("replace_links") or [])
     _write(g, slots.get("positive"), positive, over_link="positive" in over)
     _write(
         g,
         slots.get("negative"),
-        values.get("negative", ""),
+        negative,
         over_link="negative" in over,
     )
     for path in slots.get("seeds") or []:

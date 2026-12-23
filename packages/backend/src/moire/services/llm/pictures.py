@@ -165,7 +165,7 @@ async def attach(
     async def check() -> None:
         if also:
             await also()
-        if client.config() != cfg or not await allowed():
+        if not await allowed() or client.config() != cfg:
             raise client.ContextChanged(
                 "The model or its image sharing changed. Send the turn again."
             )

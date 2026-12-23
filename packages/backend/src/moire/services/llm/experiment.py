@@ -26,6 +26,7 @@ before every send.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import logging
@@ -100,10 +101,13 @@ def _guard(cfg: client.LlmConfig, images: list[str]) -> Callable[[], Awaitable[N
     ctx = memory.Context(hosted=client.hosted(cfg.provider))
 
     async def check() -> None:
+        if images and (
+            await memory.attachable(images, ctx) != images or not await _shares(cfg)
+        ):
+            raise client.ContextChanged("An image may not be sent any more")
+        # Last, with nothing awaited after it.
         if client.config() != cfg:
             raise client.ContextChanged("The model changed")
-        if images and await memory.attachable(images, ctx) != images:
-            raise client.ContextChanged("An image may not be sent any more")
 
     return check
 
@@ -192,9 +196,9 @@ async def _which(cfg: client.LlmConfig, goal: str, first: dict, second: dict) ->
 
 async def _lost(
     cfg: client.LlmConfig, keep: list[str], old: dict, new: dict
-) -> list[str]:
+) -> list[str] | None:
     """Of what the user keeps, what was in the old image and isn't in the
-    new one."""
+    new one. None unless it said so once for each."""
     things = "\n".join(
         f"{i}. {json.dumps(k, ensure_ascii=False)}" for i, k in enumerate(keep, 1)
     )
@@ -211,13 +215,12 @@ async def _lost(
         temperature=0,
     )
     rows = out.get("things")
-    gone = {
-        x.get("n")
-        for x in (rows if isinstance(rows, list) else [])
-        if isinstance(x, dict)
-        and x.get("in_first") is True
-        and x.get("in_second") is False
-    }
+    rows = [x for x in rows if isinstance(x, dict)] if isinstance(rows, list) else []
+    if sorted(str(x.get("n")) for x in rows) != sorted(
+        str(i) for i in range(1, len(keep) + 1)
+    ) or any(type(x.get(k)) is not bool for x in rows for k in ("in_first", "in_second")):
+        return None
+    gone = {int(x["n"]) for x in rows if x["in_first"] and not x["in_second"]}
     return [k for i, k in enumerate(keep, 1) if i in gone]
 
 
@@ -250,7 +253,10 @@ async def _compare(
         return SAME, remark, ""
     keep = run.plan.get("keep") or []
     if said[0] == CLOSER and keep:
-        if gone := await _lost(cfg, keep, old, new):
+        gone = await _lost(cfg, keep, old, new)
+        if gone is None:
+            return UNSURE, remark, "The model couldn't tell if what you keep is there"
+        if gone:
             named = " and ".join(gone[:2])
             return UNSURE, remark, f"It looks closer, but this may be gone: {named}"
     return said[0], remark, ""
@@ -749,6 +755,14 @@ class ExperimentPlanner:
         async with async_conn() as conn:
             return await trial_store.image_state(conn, step.image_id) == "ok"
 
+    async def _told(self, step: Step) -> Step:
+        """``step`` without the remark on an image that isn't shown now."""
+        reading = step.data.get("reading") or {}
+        if not reading.get("remark") or await self._shown(step):
+            return step
+        data = {**step.data, "reading": {**reading, "remark": ""}}
+        return dataclasses.replace(step, data=data)
+
     # -- reading ---------------------------------------------------------------
 
     async def _read(
@@ -798,7 +812,9 @@ class ExperimentPlanner:
         gen = await load_generator(run.baseline["generator_id"])
         if gen is None:
             return Pause("outside", "Its workflow was deleted")
-        hunt = _Search(run, steps, best, gen, await _unread(gen, best.inputs))
+        unread = await _unread(gen, best.inputs)
+        steps = [await self._told(s) for s in steps]
+        hunt = _Search(run, steps, best, gen, unread)
         ideas = _ideas(run)
         own = hunt.own()
         fallback = own and hunt.fits(own)

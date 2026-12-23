@@ -66,6 +66,7 @@ from .inputs import (
     build_batch_inputs,
     characters_of,
     replay_body,
+    prompt_values,
 )
 from .outputs import fetch_missing, place_outputs
 from .recipe_diff import graph_hash
@@ -89,7 +90,6 @@ from .generator_graph import (
     drop_missing,
     family_pnginfo,
     fill_defaults,
-    merge_loras,
 )
 
 log = logging.getLogger("moire.generate")
@@ -442,6 +442,12 @@ class GenerationManager:
         s = await comfy_settings.get_settings()
         lib = s.get("output_library_id") or ""
         ids, fetch = await place_outputs(self.client, files, s)
+        # Before the request ends: one cut short by a restart is found again.
+        if fetch and lib and s.get("download_outputs", True):
+            try:
+                await fetch_missing(self.client, lib, fetch)
+            except OSError:
+                log.warning("Couldn't save an output", exc_info=True)
         node, every, by_run = await self._output_context(request_id)
         marked = False
         async with async_tx() as conn:
@@ -519,8 +525,6 @@ class GenerationManager:
         generation_estimate.forget()
         self.progress.pop(prompt_id, None)
         self.started.pop(prompt_id, None)
-        if fetch and lib and s.get("download_outputs", True):
-            await fetch_missing(self.client, lib, fetch)
         if by_run:  # a run reads its images itself, if at all
             return
         try:
@@ -718,17 +722,13 @@ class GenerationManager:
             raise GraphInvalid("Its workflow was deleted")
         inputs = batch.inputs
         values = {
-            "positive": inputs["positive_text"],
-            "negative": inputs["negative_text"],
+            **prompt_values(inputs),
             "seed": req.seed,
             "width": inputs.get("width"),
             "height": inputs.get("height"),
             "batch_size": req.images,
             "checkpoint": inputs.get("checkpoint"),
             **(inputs.get("sampling") or {}),
-            "loras": merge_loras(
-                [c.get("lora") for c in characters_of(inputs)], inputs.get("loras")
-            ),
         }
         try:
             graph = build_prompt(gen["graph"], gen["slots"], values)
@@ -1014,7 +1014,7 @@ class GenerationManager:
 
     async def _halt(self, req: Any) -> bool:
         """:meth:`halt` for one request, ``_tick_lock`` held; False when
-        ComfyUI couldn't be asked, or doesn't know of it (yet)."""
+        ComfyUI couldn't be asked, doesn't know of it (yet), or kept it queued."""
         pid = req.prompt_id
         if pid is None:
             await self._delete_batch(req.batch_id)
@@ -1033,7 +1033,9 @@ class GenerationManager:
             if pid in running:
                 await self.client.interrupt(pid)
                 return True
-            if pid in pending or await self.client.history(pid) is not None:
+            if pid in pending:
+                return False
+            if await self.client.history(pid) is not None:
                 return True
         except (ComfyUnreachable, ComfyError) as e:
             self._down(str(e))

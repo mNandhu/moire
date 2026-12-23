@@ -410,7 +410,7 @@ class RunEngine:
         # Only a change of mode can have come in while it stays running (any
         # other cancels the planner), and it counts from this step on.
         now = await store.load(run.id)
-        if move is None or now is None or now.state != model.RUNNING:
+        if move is None or now is None or now.state != model.RUNNING or now.rev != run.rev:
             return
         run = now
         if isinstance(move, model.Next):
@@ -474,7 +474,13 @@ class RunEngine:
             await self._to(run, model.PAUSED, "outside", str(e))
             return
         if move is not None:
-            await store.save(run, move.notes, move.progress)
+            if not await store.save(run, move.notes, move.progress):
+                return
+            saved_rev = run.rev + int(bool(move.notes or move.progress is not None))
+            now = await store.load(run.id)
+            if now is None or now.rev != saved_rev:
+                return
+            run = now
             if any(s.state == "skipped" and _same(s, step) for s in steps):
                 await self._to(
                     run, model.PAUSED, "stalled", "It proposed what you skipped"
@@ -866,11 +872,13 @@ class RunEngine:
         held = run.state == model.WAITING and run.reason == "approve"
         moved = progress["best"] != experiments.best(run)
         go_on = experiments.asking(run) is not None or (held and moved)
-        await self._changed(run, notes, progress, model.RUNNING if go_on else run.state)
+        # Recorded first: cut short, the run still asks, and the same word
+        # said again is the same record.
         planner, step = judge(), experiments.step_of(steps, n)
         beside = experiments.step_of(steps, against)
         if planner is not None and step is not None and beside is not None:
             await planner.judged(run, step, beside, verdict)
+        await self._changed(run, notes, progress, model.RUNNING if go_on else run.state)
         return await self._after(run_id)
 
     async def make_best(self, run_id: str, n: int) -> dict[str, Any]:

@@ -9,8 +9,19 @@ from typing import Any, NamedTuple
 
 from .compose import compose, compose_parts, prompt_terms
 from .limits import MAX_CHARACTERS, clamp_per_request
-from .generator_graph import SAMPLING, seeds_for, split_requests
+from .generator_graph import SAMPLING, merge_loras, seeds_for, split_requests
 from ..characters.outfits import clean_tags
+
+
+def prompt_values(inputs: dict[str, Any]) -> dict[str, Any]:
+    """The batch's text and LoRAs as the graph builder takes them."""
+    return {
+        "positive": inputs["positive_text"],
+        "negative": inputs["negative_text"],
+        "loras": merge_loras(
+            [c.get("lora") for c in characters_of(inputs)], inputs.get("loras")
+        ),
+    }
 
 
 def batch_shape(

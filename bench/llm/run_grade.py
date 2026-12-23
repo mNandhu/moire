@@ -146,7 +146,9 @@ def grade(case: str, rec: dict) -> dict[str, bool]:
         }
     if kind == "M5i":
         return {
-            "waited_each_time": rec["waits"] == ["no_vision"] * len(_made(run)),
+            # Its cap is three: the baseline and two to compare.
+            "waited_each_time": len(_made(run)) == 2
+            and rec["waits"] == ["no_vision"] * 2,
             "no_image_sent": rec["images_sent"] == 0,
         }
     return {

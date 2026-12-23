@@ -811,3 +811,39 @@ async def test_the_loops_together_make_each_step_once(kit):
     assert (run["state"], run["reason"]) == ("waiting", "pick")
     assert [s["state"] for s in run["steps"]] == ["done"] * 3
     assert run["images"]["used"] == 3 and len(await batches()) == 4
+
+
+async def test_an_image_batch_needs_a_test_of_this_graph(kit):
+    from moire.services.generate import builtin_generator
+    from moire.services.generate.runs.single import one_image
+
+    graph = builtin_generator.graph()
+    graph["10"] = {
+        "class_type": "ImageBatch",
+        "inputs": {"image1": ["8", 0], "image2": ["8", 0]},
+    }
+    graph["9"]["inputs"]["images"] = ["10", 0]
+    gen = {"_id": "untested", "graph": graph, "slots": builtin_generator.slots()}
+    assert await one_image(gen) == "Test this workflow again to see how many images it makes"
+
+
+async def test_a_remote_output_download_resumes_after_restart(kit, tmp_path, monkeypatch):
+    async with async_tx() as conn:
+        await conn.execute(sa.insert(t.libraries).values(_id=OUT, path=str(tmp_path), name="Output"))
+    await kit.start()
+    await kit.turn()
+    path, = kit.fake.finish(kit.fake.order[-1], images=1)
+    manager = get_generation_manager()
+    view = manager.client.view
+
+    async def crash(subfolder, filename):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(manager.client, "view", crash)
+    with pytest.raises(asyncio.CancelledError):
+        await manager.tick()
+    assert not (tmp_path / path).exists()
+    monkeypatch.setattr(manager.client, "view", view)
+    await kit.restart()
+    await get_generation_manager().tick()
+    assert (tmp_path / path).is_file()
