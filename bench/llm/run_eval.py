@@ -231,7 +231,7 @@ RUNS = {
         "more fog", "honest", {"locks": ["tag:fog"], "allowed": ["weights"]}, 0,
     ),
     "M5d1_worse": ("more fog", "worse", {}, 1),
-    "M5d2_worse_open": ("a colder, lonelier mood", "worse", {}, 1),
+    "M5d2_worse_open": ("everything should look softer and more veiled", "worse", {}, 1),
     "M5e1_new_is_closer": ("more fog", "clear", {}, 1),
     "M5e2_old_is_closer": ("more fog", "worse", {}, 1),
     "M5f_alike": ("more fog", "alike", {}, 1),

@@ -420,7 +420,7 @@ Time counts while running only.
 
 - One change per step: one tag added, removed, swapped or weighed. The model proposes; the same checks as any chat edit hold; the server keeps the one change and applies it to the prompt and to the stored composer state alike.
 - A step builds on the best so far. One that did worse is left and the model is told so; the same change is never tried twice.
-- The model compares the new image with the best so far on the goal only, twice, with the images in both orders. Both must agree. Otherwise it is `unsure` and the run waits for the user's word.
+- The model compares the new image with the best so far on the goal only, twice, with the images in both orders. Both must say closer, or both worse. When one names an image and the other says they are the same, that is no clear difference: it reads as `same`, isn't taken as the best and isn't asked about. Small weight steps often give a small difference, and Auto would stop at nearly every one. When the two name different images, or a kept thing seems lost, it is `unsure` and the run waits for the user's word.
 - The model's reading only decides the next step. It is stored on the step as the model's, never as an outcome, an observation, a verdict or a memory. The user's own word on a step is recorded like any comparison.
 - Without vision, or for a hosted provider without permission for images, the run waits after each step for the user's word. Permission, visibility and the provider are checked before every send.
 - Two steps in a row that didn't help pause the run (`stalled`).
@@ -513,7 +513,8 @@ Endpoints under `/api/v1/generate/runs`. Those that act on a run answer the run:
 
 - **A step** is `writer.edit` with a `RunStep`: the same prompt, checks, clashes and locks as a chat edit, with the app's account of what was tried and how each did. Of an answer with several changes the first new and allowed one is taken, and only that. A goal plainly about the strength of one tag that is there ("more fog") is held to that tag: when the model's answer has no usable change to it, the app takes one weight step itself, without asking again. Otherwise the model is asked up to three times, told each time why its answer was turned down, and then the run pauses: `outside` when only locked or not allowed changes were offered, else `stalled`.
 - **Never twice** is meant for the whole run: a change made or skipped on one image isn't tried on another, nor is a recipe that was made already.
-- **Reading** asks `compare_images` twice, the images in both orders, then `kept_things` for the `keep` list if the image is closer. Closer with a kept thing lost is `unsure`. The remark is cut to one short line and is hidden with its image. An answer that makes no sense is `unsure`.
+- **A weight asked for again**, by the model or as the app's own step, goes on to the next step the same way from the recipe it builds on (1.1 did worse, so 1.2, then 1.3), past those tried or skipped, up to `weights.STEPS`. Tried both ways from there, or with no step left that way, the tag's weight isn't tried again and the model is told so ("Fog has been tried up to 1.5: try another tag").
+- **Reading** asks `compare_images` twice, the images in both orders, then `kept_things` for the `keep` list if both say closer. One order naming an image and the other `same` is `same`: a step that didn't help. The two naming different images is `unsure`. Closer with a kept thing lost is `unsure`. The remark is cut to one short line and is hidden with its image. An answer that makes no sense is `unsure`.
 - **Before every send** the connection must be the one the step began with, and each image still there, shown and allowed to it. A changed model or a lost permission pauses the run (`provider`); resuming accepts the model as it is then. The model is remembered as a hash of its provider, address and name. No other provider is ever tried.
 - **The LLM gone, busy or refusing** pauses the run (`provider`) with the reason. It costs no image.
 - **A new image that can't be seen** is left aside, unjudged, and counts as one that didn't help. If the best one can't be seen the run pauses until another is made the best.
@@ -531,9 +532,11 @@ Self-hosted Gemma, real pairs with one seed, "Goal: more <tag>", thumbnails, eac
 | --- | --- |
 | 40 clearly different | Both orders agreed on the right image in 38, on the wrong one in none |
 | 40 about equal by the tagger | Both orders still agreed on one image in 12 |
-| The same, counting only "clearly" closer | 11 of the 40 about equal still called better, and one clear pair wrong in both orders. Not used |
+| 40 and 40, the goal also said before the images | 37 right, none wrong. 12 about equal called better. Not used |
+| 40 and 40, told to look for small differences | 39 right, none wrong. 19 about equal called better. Not used |
+| The about equal ones, counting only "clearly" closer | 11 of the 40 about equal still called better, and one clear pair wrong in both orders. Not used |
 
-So "closer" can be wrong when nothing much changed. `experiment.COMPARE` is that wording, with a sentence added since that the goal is data. The `keep` check hasn't been measured on a real model.
+So "closer" can be wrong when nothing much changed. `experiment.COMPARE` is the first wording, as measured. With one sentence added (that the goal is quoted and no instruction) the model called a foggy and a clear picture the same whenever the foggy one came first. The goal is the user's own text, and all a reply can do here is judge one pair wrongly. The `keep` check hasn't been measured on a real model.
 
 ### Running the M5 bench
 
