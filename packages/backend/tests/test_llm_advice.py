@@ -670,7 +670,6 @@ def test_a_long_prompt_keeps_the_comparison(monkeypatch):
 async def test_beside_the_memory_it_reaches_the_model_on_both_paths(
     tried, cfg, monkeypatch, path
 ):
-    """Where writer.py is to call it: after its memory is read."""
     from unittest.mock import Mock
 
     from moire.services.llm import writer
@@ -684,28 +683,38 @@ async def test_beside_the_memory_it_reaches_the_model_on_both_paths(
     edits = AsyncMock(return_value={"variants": [{"reply": "Edit"}]})
     monkeypatch.setattr(writer, "_one", draft)
     monkeypatch.setattr(writer, "_edit_answer", edits)
-    real = writer._turn_memory
-
-    async def wired(cfg, text, checkpoint, *rest):
-        recalled, ref, visual, block, check = await real(cfg, text, checkpoint, *rest)
-        got = await _turn(cfg, text, also=check)
-        return (
-            recalled,
-            ref,
-            visual,
-            "\n\n".join(filter(None, (block, got.text))),
-            got.check,
-        )
-
-    monkeypatch.setattr(writer, "_turn_memory", wired)
-    kw = dict(chat=True, capture=False, checkpoint="weak.safetensors")
+    kw = dict(
+        chat=True,
+        capture=False,
+        checkpoint="weak.safetensors",
+        workflow="wf",
+        thread=HERE,
+    )
     if path == "write":
-        await writer.write("More fog", use_taste=False, **kw)
+        result = await writer.write("More fog", use_taste=False, **kw)
         sent = str(draft.call_args.args[3])
     else:
-        await writer.edit("More fog", "fog", ["fog"], "", 1, [], **kw)
+        result = await writer.edit("More fog", "fog", ["fog"], "", 1, [], **kw)
         sent = str(edits.call_args.args[-2])
     assert "helped in 1 of 2, made it worse in 1" in sent
+    [used] = result["used_memories"]
+    assert used.startswith("obs_") and "advice" not in result
+
+
+@pytest.mark.parametrize("taste", [False, True])
+async def test_a_hosted_provider_reads_scores_only_with_taste_sharing(
+    library, cfg, monkeypatch, taste
+):
+    from moire.services.llm import auto
+
+    ask = "Which checkpoint should I use?"
+    assert "Scores" in (await _turn(cfg, ask)).text
+    monkeypatch.setattr(llm_client, "hosted", lambda *a: True)
+    await auto.put_settings({"use_taste": taste})
+    got = await _turn(cfg, ask)
+    assert ("Scores" in got.text) is taste
+    # The card is the user's own screen: it has them either way.
+    assert got.card["current"]["scores"]
 
 
 async def test_what_changed_since_is_caught_before_the_send(client, tried, cfg):

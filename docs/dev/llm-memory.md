@@ -278,6 +278,8 @@ Two places, one source.
 - **In the checkpoint list:** each checkpoint shows a small square per tag of the current prompt (usually, sometimes or rarely drawn, or too few to tell), its Score and its image count, with a mark on one that draws more of the prompt. Pointing at or focusing a row opens its profile beside the list: this prompt's tags with rates and counts, Scores, and what was tried on it.
 - **In the chat:** when the user asks, or the model proposes a switch, a card compares the current and the suggested checkpoint on the tags where they differ or both do badly, with Scores below. The switch is a chip like any other change, taken with Apply.
 
+**First build, 2026-12-23: no recommendation.** On held-out images a switch wasn't shown to draw more of a whole prompt, so `advice.RECOMMEND` is off. The list has no mark on a checkpoint, the model proposes no switch and the checkpoint has no lock. The card compares the one in use with the one the user names, else the one that differs most, and offers it as a plain button. A hosted provider reads Scores only with taste sharing on.
+
 ### Observations from other conversations
 
 M3 kept these out of prompts. From M4 they may be used, under all of these conditions:

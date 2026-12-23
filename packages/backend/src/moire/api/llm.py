@@ -350,6 +350,9 @@ async def _write(body: WriteBody, picture: bytes | None) -> dict:
         picture=picture,
         characters=body.characters,
         checkpoint=await _target(body.checkpoint, body.workflow),
+        workflow=body.workflow,
+        thread=body.thread,
+        checkpoint_locked=body.checkpoint_locked,
         brief=await trial_store.checked(body.brief),
         capture=body.capture,
         private=body.private,
@@ -410,16 +413,7 @@ async def edit(body: EditBody) -> dict | StreamingResponse:
 
 
 async def _edit(body: EditBody, picture: bytes | None) -> dict:
-    args = body.model_dump(
-        exclude={
-            "workflow",
-            "stream",
-            "brief",
-            "picture",
-            "thread",
-            "checkpoint_locked",
-        }
-    )
+    args = body.model_dump(exclude={"stream", "brief", "picture"})
     args["picture"] = picture
     args["open_suggestion"] = body.open_suggestion
     args["brief"] = await trial_store.checked(body.brief)

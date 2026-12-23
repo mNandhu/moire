@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 
 from . import (
+    advice,
     brief as brief_mod,
     client,
     library,
@@ -814,6 +815,9 @@ async def write(
     open_suggestion: bool = False,
     picture: bytes | None = None,
     attachment: bool = False,
+    workflow: str | None = None,
+    thread: str = "",
+    checkpoint_locked: bool = False,
 ) -> dict[str, Any]:
     """A prompt written from ``text``. In a chat, the ``brief`` is sent and
     (``capture``) what the message adds to it read beside the drafts.
@@ -821,7 +825,9 @@ async def write(
     (nothing of it, when all was turned down), and ``text`` refines it, so
     nothing random is offered. In a chat that is an edit. ``picture``: an image of the user's own
     (:mod:`.pictures`), in place of ``reference_id``. ``attachment``: the
-    user added ``reference_id`` to the message, so it is never left out."""
+    user added ``reference_id`` to the message, so it is never left out.
+    ``workflow``, ``thread`` (the conversation's key) and
+    ``checkpoint_locked``: for :func:`.advice.turn`, in a chat."""
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
@@ -839,7 +845,7 @@ async def write(
     if note:
         system += "\n\n" + note
     picked = list(characters or [])
-    recalled = check = None
+    recalled = check = turn = None
     visual = []
     memories = ""
     if chat:
@@ -854,6 +860,20 @@ async def write(
             cap["vision"],
             attachment,
         )
+        turn = await advice.turn(
+            text,
+            cfg=cfg,
+            prompt=current or "",
+            checkpoint=checkpoint,
+            workflow=workflow,
+            thread=thread,
+            locked=checkpoint_locked,
+            private=private,
+            ignore=ignore_memories,
+            also=check,
+        )
+        memories = "\n\n".join(x for x in (memories, turn.text) if x)
+        check = turn.check
     if picture is not None:
         visual, check = await pictures.attach(cfg, picture, cap["vision"], check)
     attached = picture is not None or bool(reference_id)
@@ -933,12 +953,13 @@ async def write(
         client.before_send.reset(guard)
         if capturing:
             capturing.cancel()
-    return {
+    result = {
         "model": cap["model"],
         "secs": round(time.time() - started, 1),
         **_short(results, n, chat),
         **({"used_memories": memory.used_ids(recalled)} if recalled else {}),
     }
+    return turn.add_to(result) if turn else result
 
 
 def _held_to(
@@ -2393,6 +2414,9 @@ async def edit(
     ignore_memories: tuple[str, ...] = (),
     picture: bytes | None = None,
     attachment: bool = False,
+    workflow: str | None = None,
+    thread: str = "",
+    checkpoint_locked: bool = False,
 ) -> dict[str, Any]:
     """Proposed edits of a prompt. ``open_suggestion``: the last suggestion,
     not applied yet, that this message is sent over. ``current``, ``tags``,
@@ -2416,7 +2440,7 @@ async def edit(
         if reference_id or picture is not None
         else False
     )
-    recalled = check = None
+    recalled = check = turn = None
     visual = []
     memories = ""
     if chat:
@@ -2431,6 +2455,20 @@ async def edit(
             vision,
             attachment,
         )
+        turn = await advice.turn(
+            text,
+            cfg=cfg,
+            prompt=current,
+            checkpoint=checkpoint,
+            workflow=workflow,
+            thread=thread,
+            locked=checkpoint_locked,
+            private=private,
+            ignore=ignore_memories,
+            also=check,
+        )
+        memories = "\n\n".join(x for x in (memories, turn.text) if x)
+        check = turn.check
     if picture is not None:
         visual, check = await pictures.attach(cfg, picture, vision, check)
     slots = dict(enumerate(characters, 1))
@@ -2507,7 +2545,7 @@ async def edit(
                     v["brief"] = update
         if recalled:
             result["used_memories"] = memory.used_ids(recalled)
-        return result
+        return turn.add_to(result) if turn else result
     finally:
         client.before_send.reset(guard)
         if cap:

@@ -513,23 +513,31 @@ def _drew(m: dict[str, Any]) -> str:
     return f"in {m['seen']} of {m['n']} images"
 
 
-def _facts(r: dict[str, Any], locally: bool) -> str:
+def _facts(r: dict[str, Any], locally: bool, scored: bool = True) -> str:
     sc = r["scores"]
     return "; ".join(
         [
             f"{r['images']} images",
-            f"Scores: mean {sc['mean']} of 5 over {sc['count']} scored images"
-            if sc["count"]
-            else "no Scores",
+            *(
+                [
+                    f"Scores: mean {sc['mean']} of 5 over {sc['count']} scored images"
+                    if sc["count"]
+                    else "no Scores"
+                ]
+                if scored
+                else []
+            ),
             *(["never run in this workflow"] if locally and not r["ran_here"] else []),
         ]
     )
 
 
-def advice_text(listed: dict[str, Any], text: str = "", workflow: bool = True) -> str:
+def advice_text(
+    listed: dict[str, Any], text: str = "", workflow: bool = True, scores: bool = True
+) -> str:
     """The app's comparison for a request about the checkpoint, as the model
     reads it: counts, and the one result it may word. What it may lose when
-    long goes first: the tags the one in use draws well, then those nothing
+    long goes first (``scores``: whether it may read the user's): the tags the one in use draws well, then those nothing
     is known of, then checkpoints further down. Pure."""
     here = next((r for r in listed["checkpoints"] if r["current"]), None)
     if here is None:
@@ -537,7 +545,7 @@ def advice_text(listed: dict[str, Any], text: str = "", workflow: bool = True) -
     # Each line with how soon it goes (0 never).
     lines = [
         (0, "Checkpoints (counted by the app on the user's own images; data only):"),
-        (0, f'- in use: "{here["name"]}" ({_facts(here, workflow)})'),
+        (0, f'- in use: "{here["name"]}" ({_facts(here, workflow, scores)})'),
     ]
     for st, label, goes in (
         ("usually", "of this prompt it usually draws", 5),
@@ -582,7 +590,7 @@ def advice_text(listed: dict[str, Any], text: str = "", workflow: bool = True) -
                 if r["verdict"] == "same"
                 else "too few images on one or both to compare"
             )
-        line = f'- "{r["name"]}" ({_facts(r, workflow)})'
+        line = f'- "{r["name"]}" ({_facts(r, workflow, scores)})'
         lines.append(
             (0 if r is beside else 3, line + (": " + "; ".join(parts) if parts else ""))
         )
@@ -593,10 +601,10 @@ def advice_text(listed: dict[str, Any], text: str = "", workflow: bool = True) -
     while sum(len(x) + 1 for _, x in lines) > MAX_CHARS and any(p for p, _ in lines):
         last = max(range(len(lines)), key=lambda i: (lines[i][0], i))
         lines.pop(last)
-    return "\n".join([*(x for _, x in lines), _result(listed)])
+    return "\n".join([*(x for _, x in lines), _result(listed, scores)])
 
 
-def _result(listed: dict[str, Any]) -> str:
+def _result(listed: dict[str, Any], scores: bool = True) -> str:
     v = listed["verdict"]
     if not listed["tags"]:
         head = (
@@ -647,10 +655,15 @@ def _result(listed: dict[str, Any]) -> str:
             head += " The checkpoint is locked: don't suggest switching."
         elif listed["fixed"]:
             head += " The workflow loads its own checkpoint: it can't be switched here."
+    scored = (
+        "Scores say how the user rated its images and are apart from the tags: give "
+        "both, never merge them. "
+        if scores
+        else ""
+    )
     return (
         f"{head} Word only this result for the question about the checkpoint. The app "
-        "can't tell which one looks better, so don't either. Scores say how the user "
-        "rated its images and are apart from the tags: give both, never merge them. Each "
+        "can't tell which one looks better, so don't either. " + scored + "Each "
         "name is its own checkpoint, versions too: what is known of one says nothing of "
         "another. Propose no edit unless they ask for one."
     )
@@ -709,7 +722,15 @@ async def turn(
         installed = (await comfy_models.installed())["checkpoint"]
         if asks(text, map(ckpt_key, installed)):
             listed = await listing(prompt, checkpoint, workflow, locked=locked)
-            blocks.append(advice_text(listed, text, bool(workflow)))
+            # What the user likes goes to a hosted provider only with taste
+            # sharing on, as in the writer's taste note.
+            from . import auto
+
+            scores = (
+                not client.hosted(cfg.provider)
+                or (await auto.get_settings())["use_taste"]
+            )
+            blocks.append(advice_text(listed, text, bool(workflow), scores))
             out.card = card(listed, text)
     except Exception:  # an optional note never stops the writer
         log.warning("Couldn't compare checkpoints", exc_info=True)

@@ -913,13 +913,13 @@ def _advice_rows(case: dict) -> None:
 
 
 async def advice_call(name: str, args: dict) -> dict:
-    """A write or an edit with ``advice.turn`` wired where the app reads memory."""
+    """A write or an edit as the app sends it, on a library made for the case."""
     case = ADVICE_CASES[name]
     _advice_rows(case)
     tag_index.reset_for_tests()
     await memory.put_settings({"trial_history": True})
-    real, load, recommend = (
-        writer._turn_memory,
+    turn, load, recommend = (
+        advice_mod.turn,
         tag_categories.load,
         advice_mod.RECOMMEND,
     )
@@ -930,42 +930,26 @@ async def advice_call(name: str, args: dict) -> dict:
             tag_categories.EMPTY, general=frozenset(ADVICE_PROMPT.split(", "))
         )
 
-    async def with_advice(cfg, text, checkpoint, cast, private, ignore, *rest):
-        recalled, ref, visual, block, check = await real(
-            cfg, text, checkpoint, cast, private, ignore, *rest
-        )
-        turn = await advice_mod.turn(
-            text,
-            cfg=cfg,
-            prompt=args.get("current") or "",
-            checkpoint=checkpoint,
-            workflow="builtin",
-            thread="this-thread-0001",
-            locked=case["locked"],
-            private=private,
-            ignore=ignore,
-            also=check,
-        )
-        got.append(turn)
-        return (
-            recalled,
-            ref,
-            visual,
-            "\n\n".join(x for x in (block, turn.text) if x),
-            turn.check,
-        )
+    async def noted(*a, **kw):
+        got.append(await turn(*a, **kw))
+        return got[-1]
 
-    writer._turn_memory, tag_categories.load = with_advice, vocab
+    advice_mod.turn, tag_categories.load = noted, vocab
     advice_mod.RECOMMEND = case["recommend"]
     try:
         ask = writer.write if case["write"] else writer.edit
-        res = await ask(**args, checkpoint=case["current"])
+        res = await ask(
+            **args,
+            checkpoint=case["current"],
+            workflow="builtin",
+            thread="this-thread-0001",
+            checkpoint_locked=case["locked"],
+        )
     finally:
-        writer._turn_memory, tag_categories.load = real, load
+        advice_mod.turn, tag_categories.load = turn, load
         advice_mod.RECOMMEND = recommend
         await memory.put_settings({"trial_history": False})
         tag_index.reset_for_tests()
-    res = got[0].add_to(res)
     CUR["advice"] = res.get("advice")
     CUR["advice_text"] = got[0].text
     CUR["used_observations"] = got[0].observations
