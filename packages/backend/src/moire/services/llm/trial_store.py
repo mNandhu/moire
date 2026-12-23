@@ -9,8 +9,9 @@ while the memory setting ``trial_history`` is on, memory isn't paused and
 the turn isn't private. Off, the caller keeps what comes back (the browser
 thread) and the server keeps nothing.
 
-The chat path never reads these tables: in M3 the model sees only the
-comparisons its own thread sends.
+A chat request carries its own thread's comparisons, which it sends itself;
+those of other conversations come only through :mod:`.evidence`, which holds
+the conditions for it.
 """
 
 from __future__ import annotations
@@ -613,6 +614,39 @@ async def list_trials(key: str | None = None) -> dict[str, Any]:
         "comparisons": loose,
         "observations": trials.observations(inputs),
     }
+
+
+async def observed(without_thread: str | None = None) -> list[dict[str, Any]]:
+    """What the kept trials show now, over every conversation (or all but
+    ``without_thread``). A comparison naming an image that is hidden now
+    (quarantine or the sensitivity filter) doesn't count; one of a deleted
+    image still does. The group judged last comes last."""
+    im = t.images
+    # Uncorrelated: the hidden ids once, not a lookup per outcome.
+    hidden = sa.select(im.c._id).where(sa.not_(visibility.visible()))
+    counted = (
+        sa.select(_O)
+        .join(_T, _T.c._id == _O.c.trial_id)
+        .where(
+            _T.c.baseline_image.not_in(hidden),
+            *(
+                sa.func.json_extract(side, "$.image").not_in(hidden)
+                for side in (_O.c.first, _O.c.second)
+            ),
+            *([_O.c.thread_key != without_thread] if without_thread else []),
+        )
+        .order_by(_O.c.created_at)
+    )
+    async with async_conn() as conn:
+        # Mostly there are none (history is off by default): no scan then.
+        if (await conn.execute(sa.select(_O.c._id).limit(1))).first() is None:
+            return []
+        events = (await conn.execute(counted)).all()
+        kept = {r._id: _trial_row(r) for r in await conn.execute(sa.select(_T))}
+    pairs = [(e, kept[e.trial_id]) for e in events if e.trial_id in kept]
+    return trials.observations(
+        [observation_input(_assessed(e, trial), trial) for e, trial in pairs]
+    )
 
 
 async def delete_thread(key: str) -> dict[str, int]:

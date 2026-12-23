@@ -309,3 +309,15 @@ Weights: up, down, reset, number, both limits, a tag in a group, a tag there twi
 | M4j contradicting trials | fog 1.0 → 1.2 helped once, hurt once | Both counts kept. No rule claimed |
 
 Rerun the M1 to M3 and refining cases alongside.
+
+### Implementation notes (checkpoint advice and observations, backend)
+
+**Recommending is off** (`advice.RECOMMEND`). On held-out images a switch to the checkpoint that clearly draws some of the prompt's tags more often did better on those tags, but over the whole prompt it wasn't shown to beat staying: the gains there were small, and near zero or below when each pair of checkpoints counts once, at the limits tried on the validation split. So the list, the card and the reply give counts and differences and name no better checkpoint. With the switch on, a checkpoint is suggested when it clearly draws one of the prompt's tags more often and clearly draws none less. `bench/llm/strengths_eval.py` prints the check for all checkpoints and for those ComfyUI lists.
+
+- **Limits.** A tag has a state from 8 images on (`strengths.MIN_TRIALS`): usually from 0.8, rarely up to 0.35. Two rates differ clearly from 0.3 apart (`strengths.GAP`). "No clear difference" needs half of the prompt's tags known on both. The validation split couldn't tell other values apart, so these are the profile's own.
+- **Rates compared are the tagger's on both sides.** The LLM checks' correction (`drawn`) is shown in the profile only, since it exists only where checks ran.
+- **Endpoints.** `POST /llm/advice` (`prompt`, `checkpoint`, `workflow`, `locked`) answers every listed checkpoint and the one in use, with a state per tag. `GET /llm/advice/profile` (`checkpoint`, `workflow`) answers all that is known of one, and what isn't. They replace `/llm/strengths`.
+- **A workflow that loads its own checkpoint** is one without a checkpoint slot. `strengths.resolve` then reads the loader's file, so the profile is that checkpoint's whatever the draft picked.
+- **In a chat request** `advice.turn` gives the text that goes beside the saved notes, the check to run before each send, and (`Turn.add_to`) what the answer carries: `used_memories` with the observations' ids, and `advice`, the card. The turn keeps no copy of an observation or a trial count: `GET /llm/advice/observations?ids=&thread=` says what the ids stand for now, so they go with their trials. The comparison goes only with a message about the checkpoint. Other messages carry observations or nothing.
+- **Observations** come from `evidence.retrieve`, which holds every condition above and needs the conversation's key (without it nothing is read). "About a tag or an aspect in the request" is read from the message's own words, not from the whole prompt. An id names what was tried, not its counts, so leaving one out still holds after another trial.
+- **Bench.** M4f to M4j seed real rows and wrap `writer._turn_memory` with `advice.turn`. M4f runs with recommending off and on, both ways round; M4f5 and M4j2 go through a write.

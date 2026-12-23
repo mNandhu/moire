@@ -17,6 +17,8 @@ def test_ckpt_key_ignores_folder_extension_and_case():
     assert st.ckpt_key("C:\\models\\model_v1.ckpt") == "model_v1"
     assert st.ckpt_key("model_v1") == "model_v1"
     assert st.ckpt_key("model.v1") == "model.v1"
+    # As a trial's snapshot names it (model_stem).
+    assert st.ckpt_key("dir/model_v1.pth") == "model_v1"
     # Keying a key changes nothing.
     assert (
         st.ckpt_key("foo.ckpt.safetensors")
@@ -202,44 +204,40 @@ async def test_a_check_goes_stale_when_the_image_changes(seed):
 
 
 @pytest.mark.asyncio
-async def test_target_falls_back_to_the_generator_default(monkeypatch):
-    from moire.services.generate import batches, generators_store
+async def test_target_is_the_pick_the_default_or_the_workflows_own(monkeypatch):
+    from moire.services.generate import generators_store
 
-    assert await st.target("mine.safetensors", "g1") == "mine.safetensors"
-    assert await st.target(None, None) is None
-    monkeypatch.setattr(
-        generators_store,
-        "load_generator",
-        AsyncMock(return_value={"graph": {}, "slots": {}}),
-    )
-    monkeypatch.setattr(
-        batches, "checkpoint_default", lambda gen: "default.safetensors"
-    )
-    assert await st.target(None, "g1") == "default.safetensors"
-    monkeypatch.setattr(
-        generators_store, "load_generator", AsyncMock(return_value=None)
-    )
-    assert await st.target(None, "gone") is None
+    graph = {
+        "1": {
+            "class_type": "CheckpointLoaderSimple",
+            "inputs": {"ckpt_name": "own.ckpt"},
+        },
+        "2": {
+            "class_type": "KSampler",
+            "inputs": {
+                "model": ["1", 0],
+                "positive": ["3", 0],
+                "latent_image": ["4", 0],
+                "seed": 1,
+            },
+        },
+    }
 
+    def workflow(gen):
+        monkeypatch.setattr(
+            generators_store, "load_generator", AsyncMock(return_value=gen)
+        )
 
-@pytest.mark.asyncio
-async def test_strengths_route(client, seed, monkeypatch):
-    monkeypatch.setattr(
-        st.tag_categories,
-        "load",
-        AsyncMock(
-            return_value=SimpleNamespace(general=frozenset(VOCAB), names=frozenset())
-        ),
-    )
-    gen = {"model": "ck.safetensors", "prompt": "tag_a", "prompt_terms": ["tag_a"]}
-    for i in range(st.MIN_TRIALS + 2):
-        seed(f"L1:img{i}.png", tags=("prompt:tag_a", "tag_a"), gen=gen)
-    r = await client.get("/llm/strengths", params={"checkpoint": "ck.safetensors"})
-    assert r.status_code == 200
-    body = r.json()
-    assert body["checkpoint"] == "ck" and body["images"] == st.MIN_TRIALS + 2
-    assert [x["tag"] for x in body["reliable"]] == ["tag_a"]
-    assert (await client.get("/llm/strengths")).status_code == 404
+    assert await st.resolve(None, None) == (None, False)
+    assert await st.target("mine.safetensors", None) == "mine.safetensors"
+    workflow({"graph": graph, "slots": {"checkpoint": ["1", "ckpt_name"]}})
+    assert await st.resolve("mine.safetensors", "g1") == ("mine.safetensors", False)
+    assert await st.resolve(None, "g1") == ("own.ckpt", False)
+    # Without a slot the workflow loads its own, whatever the draft picked.
+    workflow({"graph": graph, "slots": {}})
+    assert await st.resolve("mine.safetensors", "g1") == ("own.ckpt", True)
+    workflow(None)
+    assert await st.resolve(None, "gone") == (None, False)
 
 
 async def test_a_check_keeps_what_it_found_drawn_for_search(seed, monkeypatch):

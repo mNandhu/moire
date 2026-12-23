@@ -1,5 +1,5 @@
 """LLM features: the connection, image checks (by hand and in the
-background), prompt writing and editing, checkpoint strengths."""
+background), prompt writing and editing."""
 
 from __future__ import annotations
 
@@ -297,6 +297,10 @@ class WriteBody(BaseModel):
     #: The draft's checkpoint, else its Generator (whose default it runs).
     checkpoint: str | None = Field(default=None, max_length=400)
     workflow: str | None = Field(default=None, max_length=200)
+    #: The conversation's key and whether its checkpoint is locked: what
+    #: the turn may read of other conversations and propose (advice.turn).
+    thread: str = Field(default="", max_length=100)
+    checkpoint_locked: bool = False
 
 
 async def _picture(text: str | None) -> bytes | None:
@@ -379,6 +383,10 @@ class EditBody(BaseModel):
     variants: int = Field(default=1, ge=1, le=3)
     checkpoint: str | None = Field(default=None, max_length=400)
     workflow: str | None = Field(default=None, max_length=200)
+    #: The conversation's key and whether its checkpoint is locked: what
+    #: the turn may read of other conversations and propose (advice.turn).
+    thread: str = Field(default="", max_length=100)
+    checkpoint_locked: bool = False
     #: The last suggestion, still open, that this message is sent over: the
     #: prompt fields here are then as it would make them.
     open_suggestion: OpenSuggestion | None = None
@@ -402,20 +410,18 @@ async def edit(body: EditBody) -> dict | StreamingResponse:
 
 
 async def _edit(body: EditBody, picture: bytes | None) -> dict:
-    args = body.model_dump(exclude={"workflow", "stream", "brief", "picture"})
+    args = body.model_dump(
+        exclude={
+            "workflow",
+            "stream",
+            "brief",
+            "picture",
+            "thread",
+            "checkpoint_locked",
+        }
+    )
     args["picture"] = picture
     args["open_suggestion"] = body.open_suggestion
     args["brief"] = await trial_store.checked(body.brief)
     args["checkpoint"] = await _target(body.checkpoint, body.workflow)
     return await writer.edit(**args)
-
-
-@router.get("/strengths")
-async def checkpoint_strengths(
-    checkpoint: str | None = None, workflow: str | None = None
-) -> dict:
-    """What a checkpoint is known to draw: the profile the writer gets."""
-    name = await strengths.target(checkpoint, workflow)
-    if not name:
-        raise HTTPException(404, "No checkpoint")
-    return (await strengths.strengths()).profile(name)

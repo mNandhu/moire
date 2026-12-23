@@ -323,6 +323,12 @@ belongs in this file.
   prompted tag of a generated image the tagger read). (`services/llm/trials.py`
   pure, `services/llm/trial_store.py` storage, `api/llm_trials.py`,
   `features/generate/lib/trials.ts`)
+- **Checkpoint advice**: the current prompt's tags compared across the
+  checkpoints ComfyUI lists: how often each draws them, with the user's Scores
+  and trial results beside, never added up. It names no better checkpoint
+  while `advice.RECOMMEND` is off. Checkpoints are told apart by
+  `strengths.ckpt_key`; each version is its own. (`services/llm/advice.py`,
+  `api/llm_advice.py`)
 - **Comparison**: the user's judgment of two images: a preference (first,
   second, both, neither, or split by aspect) kept apart from the trial's
   intended effect (better, worse, unchanged, mixed). A preferred image can
