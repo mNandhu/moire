@@ -10,8 +10,11 @@ const STATE: Record<TestState, { tone: "success" | "warning" | "danger" | "brand
   failed: { tone: "danger", label: "Test failed" },
 };
 
-/** A workflow's test-run state as a badge. */
-export function TestBadge({ gen }: { gen: Generator }) {
+const TEXT = { success: "text-emerald-300", warning: "text-amber-200", danger: "text-red-300", brand: "text-brand-300" };
+
+/** A workflow's test-run state as a badge, or as `plain` text. */
+export function TestBadge({ gen, plain }: { gen: Generator; plain?: boolean }) {
   const s = STATE[testState(gen)];
+  if (plain) return <span className={`text-sm font-medium ${TEXT[s.tone]}`}>{s.label}</span>;
   return <Badge tone={s.tone}>{s.label}</Badge>;
 }

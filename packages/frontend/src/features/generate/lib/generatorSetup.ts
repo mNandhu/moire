@@ -57,6 +57,18 @@ export function leaveOut(slots: GeneratorSlots, node: string, out: boolean): Gen
   return { ...slots, drop_loras: out ? [...rest, node] : rest };
 }
 
+/** Whether the workflow counts as reading tag weights: the user's word, else
+ * what its graph tells. */
+export const readsWeights = (setup: GeneratorSetup, slots: GeneratorSlots) =>
+  slots.reads_weights ?? setup.found.reads_weights ?? true;
+
+/** Slots with tag weights switched on or off; what the graph tells by itself is left to it. */
+export function setReadsWeights(setup: GeneratorSetup, slots: GeneratorSlots, on: boolean): GeneratorSlots {
+  const next = { ...slots };
+  delete next.reads_weights;
+  return on === readsWeights(setup, next) ? next : { ...next, reads_weights: on };
+}
+
 /** Whether every input of a seed group is ticked (Moiré writes it). */
 export function groupTicked(slots: GeneratorSlots, group: SeedGroup): boolean {
   const on = new Set((slots.seeds ?? []).map(pathKey));
@@ -106,7 +118,7 @@ export function checklist(setup: GeneratorSetup, slots: GeneratorSlots): CheckIt
   }
   if (!slots.seeds?.length) items.push({ label: "No seed is randomized: every image repeats", ok: true, note: true });
   for (const img of setup.input_images) {
-    items.push({ label: `Uses an input image: ${img.title} #${img.node}`, ok: true, note: true });
+    items.push({ label: `Always uses its own input image: ${img.title} #${img.node}`, ok: true, note: true });
   }
   return items;
 }

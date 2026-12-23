@@ -2,7 +2,8 @@
 
 :func:`unread` follows the prompt from its slot to the nodes that encode it,
 and each of those back to the text encoder it uses. Pure, no I/O. What it
-can't follow or doesn't know counts as not reading them.
+can't follow or doesn't know counts as reading them; the workflow's setup has
+a switch for one that doesn't.
 
 ComfyUI parses weights in the tokenizer, not in the node: every
 ``CLIPTextEncode`` variant passes its text to the CLIP it is given, and some
@@ -22,8 +23,10 @@ from .generator_graph import Graph, is_link, node_inputs, upstream
 
 #: Why weights would do nothing, as a reply says it.
 MISSING = "this workflow has no {side} prompt"
-UNREAD = "this workflow's text encoder does not read tag weights"
-UNKNOWN = "I can't tell whether this workflow reads tag weights"
+UNUSED = "this workflow does not use its {side} prompt"
+UNREAD = "this workflow does not read tag weights"
+#: The graph doesn't say (:func:`told`); taken as read.
+UNKNOWN = "unknown"
 
 #: Nodes that hand their text to the CLIP they are given, as it is.
 _ENCODERS = {
@@ -51,8 +54,9 @@ _UNKNOWN_MODELS = re.compile(
 _READ_FILES: list[tuple[re.Pattern[str], set[str] | None]] = [
     (re.compile(r"(?:^|_)clip_?[lg](?:_|$)"), {"stable_diffusion", "sd3"}),
     (re.compile(r"(?:^|_)t5_?xxl(?:_|$)"), {"sd3", "pixart", "chroma"}),
-    # Anima: its T5 half carries the weights.
-    (re.compile(r"(?:^|_)qwen_?3_?0_?6b(?:_|$)"), None),
+    # Anima: its T5 half carries the weights. Whatever follows the size:
+    # "qwen306BBaseAnima" is one too.
+    (re.compile(r"(?:^|_)qwen_?3_?0_?6b"), None),
     (re.compile(r"(?:^|_)gemma_?2_?2b(?:_|$)"), {"lumina2"}),
 ]
 #: Files known not to read them, whatever the type.
@@ -114,8 +118,23 @@ def unread(
     checkpoint: str | None = None,
 ) -> str | None:
     """Why a weight in the ``side`` prompt would do nothing, to say to the
-    user; None when it is read. ``checkpoint``: the one picked, when the
-    workflow lets the user."""
+    user; None when it is read, or when that can't be told.
+    ``slots["reads_weights"]``, when set, is the user's own word for it and
+    settles it."""
+    if slots.get(side) and isinstance(slots.get("reads_weights"), bool):
+        return None if slots["reads_weights"] else UNREAD
+    why = told(graph, slots, side, checkpoint)
+    return None if why == UNKNOWN else why
+
+
+def told(
+    graph: Graph,
+    slots: dict[str, Any],
+    side: str = "positive",
+    checkpoint: str | None = None,
+) -> str | None:
+    """What the graph itself says of :func:`unread`, :data:`UNKNOWN` when it
+    doesn't. ``checkpoint``: the one picked, when the workflow lets the user."""
     slot = slots.get(side)
     if not slot:
         return MISSING.format(side=side)
@@ -128,7 +147,10 @@ def unread(
         n: v for n, v in graph.items() if v.get("class_type") != "ConditioningZeroOut"
     }
     ref = node_inputs(graph, sampler).get(side)
-    reaching = upstream(live, ref if is_link(ref) else sampler)
+    way = ref if is_link(ref) else sampler
+    reaching = upstream(live, way)
+    if start not in reaching and start in upstream(graph, way):
+        return UNUSED.format(side=side)
     # The graph with a weighted tag as the prompt and any other text empty:
     # whether a joining or replacing node passes it on is then computed.
     after = {n for n in graph if start in upstream(graph, n)}

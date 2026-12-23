@@ -58,3 +58,42 @@ test("a workflow's test run starts on its own checkpoint and takes a picked one"
     await request.delete(`${API}/generate/generators/${_id}`);
   }
 });
+
+// A workflow that runs elsewhere can't be followed: it counts as reading tag
+// weights until the user says otherwise.
+test("tag weights are on for a workflow that can't be followed, and can be switched off", async ({ page, request }) => {
+  const node = (class_type: string, inputs: Record<string, unknown>) => ({ class_type, inputs });
+  const created = await request.post(`${API}/generate/generators`, {
+    data: {
+      name: "Runs elsewhere",
+      source: {
+        filename: "remote.json",
+        graph: {
+          "1": node("PrimitiveString", { value: "1girl" }),
+          "2": node("PrimitiveString", { value: "lowres" }),
+          "3": node("RemoteRun", { prompt: ["1", 0], negative: ["2", 0], seed: 1 }),
+          "4": node("SaveImage", { images: ["3", 0], filename_prefix: "remote" }),
+        },
+      },
+      slots: { positive: ["1", "value"], negative: ["2", "value"], seeds: [["3", "seed"]] },
+      defaults: { base: "1girl", negative: "lowres" },
+    },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { _id } = (await created.json()) as { _id: string };
+  const saved = async () =>
+    ((await (await request.get(`${API}/generate/generators/${_id}`)).json()) as { slots: { reads_weights?: boolean } }).slots.reads_weights;
+  try {
+    await page.goto(`/generate/workflows/${_id}`);
+    const weights = page.getByRole("checkbox", { name: "Reads (tag:1.2)" });
+    await expect(weights).toBeChecked();
+    await page.getByText("Reads (tag:1.2)").click();
+    await expect(weights).not.toBeChecked();
+    await page.getByRole("button", { name: /^Save/ }).click();
+    await expect.poll(saved).toBe(false);
+    await page.reload();
+    await expect(weights).not.toBeChecked();
+  } finally {
+    await request.delete(`${API}/generate/generators/${_id}`);
+  }
+});

@@ -9,6 +9,8 @@ import {
   leaveOut,
   pickPrompt,
   pickerOptions,
+  readsWeights,
+  setReadsWeights,
   tickGroup,
   workflowOrigin,
 } from "./generatorSetup";
@@ -100,7 +102,7 @@ describe("checklist", () => {
       ["No Save Image node: add one in ComfyUI", false],
       ["No LoRA insertion point: LoRAs are off", true],
       ["No seed is randomized: every image repeats", true],
-      ["Uses an input image: Load Image #72", true],
+      ["Always uses its own input image: Load Image #72", true],
     ]);
     expect(canSave(items)).toBe(false);
   });
@@ -201,4 +203,15 @@ it("workflowOrigin names the family, the matched file or the upload", () => {
   expect(workflowOrigin({ kind: "upload", filename: "flow.json" })).toBe("flow.json");
   expect(workflowOrigin({ kind: "upload", filename: null })).toBe("Uploaded file");
   expect(workflowOrigin(undefined)).toBeUndefined();
+});
+
+it("the weights switch follows the graph until the user says otherwise", () => {
+  const told = (reads_weights?: boolean) => setup({ found: { sampler: null, reads_weights } });
+  expect([true, false, undefined].map(r => readsWeights(told(r), {}))).toEqual([true, false, true]);
+  const off = setReadsWeights(told(true), {}, false);
+  expect(off).toEqual({ reads_weights: false });
+  expect(readsWeights(told(true), off)).toBe(false);
+  // Back to what the graph tells: nothing of the user's is kept.
+  expect(setReadsWeights(told(true), off, true)).toEqual({});
+  expect(setReadsWeights(told(false), {}, true)).toEqual({ reads_weights: true });
 });

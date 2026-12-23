@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Loader2, Trash2 } from "lucide-react";
-import { Button, Card, EmptyState, Tooltip } from "@/components/ui";
+import { CircleAlert, Loader2, Trash2, Wand2 } from "lucide-react";
+import { Button, ButtonLink, Card, EmptyState, Tooltip } from "@/components/ui";
 import { PageBody, PageHeader } from "@/app/components/PageHeader";
 import { SetupForm } from "@/features/generate/components/workflow-setup/SetupForm";
 import { SourceStep } from "@/features/generate/components/workflow-setup/SourceStep";
@@ -24,6 +24,7 @@ import {
   type GeneratorSourceIn,
 } from "@/features/generate/lib/generate";
 import { defaultName, workflowOrigin } from "@/features/generate/lib/generatorSetup";
+import { testState } from "@/features/generate/lib/generatorRunBar";
 import { errorText } from "@/lib/api";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
@@ -128,22 +129,29 @@ export default function WorkflowSetupPage() {
         width="wide"
         actions={
           id && (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={remove.isPending}
-              onClick={async () => {
-                const ok = await confirm({
-                  title: `Delete ${saved?.name ?? "this workflow"}?`,
-                  message: "Its setup and test run go. Batches made with it stay, and so do their images.",
-                  confirmLabel: "Delete workflow",
-                  tone: "danger",
-                });
-                if (ok) remove.mutate();
-              }}
-            >
-              <Trash2 size={14} /> Delete
-            </Button>
+            <>
+              {saved && testState(saved) === "ready" && !updateTo && (
+                <ButtonLink size="sm" to={`/generate?workflow=${encodeURIComponent(id)}`}>
+                  <Wand2 size={14} /> <span>Use<span className="max-sm:sr-only"> this workflow</span></span>
+                </ButtonLink>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={remove.isPending}
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: `Delete ${saved?.name ?? "this workflow"}?`,
+                    message: "Its setup and test run go. Batches made with it stay, and so do their images.",
+                    confirmLabel: "Delete workflow",
+                    tone: "danger",
+                  });
+                  if (ok) remove.mutate();
+                }}
+              >
+                <Trash2 size={14} /> Delete
+              </Button>
+            </>
           )
         }
       />
@@ -175,7 +183,7 @@ export default function WorkflowSetupPage() {
             </Button>
           </Card>
         )}
-        {id && !updateTo && <div className="mb-4"><TestStep id={id} /></div>}
+        {id && !updateTo && <TestStep id={id} />}
         {!id && !source ? (
           <SourceStep onSource={setSource} error={null} />
         ) : loadError ? (

@@ -127,13 +127,13 @@ async def support(
     workflow: str | None, checkpoint: str | None
 ) -> dict[str, str | None]:
     """Why a weight on each side would do nothing in the ``workflow``, None
-    where it is read."""
+    where it is read or that can't be told."""
     # Imported here: generate imports this package's auto-check.
     from ..generate import generators_store, prompt_weights
 
     gen = await generators_store.load_generator(workflow) if workflow else None
     if gen is None:
-        return dict.fromkeys(SIDES, prompt_weights.UNKNOWN)
+        return dict.fromkeys(SIDES)
     return {
         side: prompt_weights.unread(gen["graph"], gen["slots"], slot, checkpoint)
         for side, slot in zip(SIDES, ("positive", "negative"))

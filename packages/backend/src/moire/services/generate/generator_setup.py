@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
 from ..characters import attire
-from . import comfy_models
+from . import comfy_models, prompt_weights
 from ..metadata import gen_metadata, rulesets
 from ..tags import categories as tag_categories
 from ..metadata import workflow_family
@@ -211,6 +211,7 @@ async def setup_view(
     drop = {canonical_name(x) for x in offer}
     return {
         **d,
+        "found": {**d["found"], "reads_weights": reads_weights(graph, chosen)},
         "proposed": proposed,
         "slots": chosen,
         "source": public_source(source),
@@ -299,7 +300,19 @@ def clean_slots(raw: Any) -> dict[str, Any]:
                 "LoRAs go either at the insertion point or into the prompt"
             )
         out["lora_text"] = True
+    # The user's word over what the graph tells (prompt_weights.unread).
+    if raw.get("reads_weights") is not None:
+        if not isinstance(raw["reads_weights"], bool):
+            raise SetupError("Tag weights are either on or off")
+        out["reads_weights"] = raw["reads_weights"]
     return out
+
+
+def reads_weights(graph: dict[str, Any], slots: dict[str, Any]) -> bool:
+    """Whether the prompt's tag weights count as read when the user hasn't
+    said (prompt_weights.unread). Pure."""
+    bare = {k: v for k, v in slots.items() if k != "reads_weights"}
+    return prompt_weights.unread(graph, bare) != prompt_weights.UNREAD
 
 
 def clean_defaults(raw: Any) -> dict[str, str]:
@@ -492,7 +505,13 @@ async def update(gen: dict[str, Any], patch: dict[str, Any]) -> None:
         problems = check_slots(graph, slots)
         if problems:
             raise SetupError(problems[0])
-        if slots != gen["slots"] or "graph" in values:
+
+        def sent(s: dict[str, Any]) -> dict[str, Any]:
+            # What goes to ComfyUI: this one only tells the assistant.
+            return {k: v for k, v in s.items() if k != "reads_weights"}
+
+        values["slots"] = slots
+        if sent(slots) != sent(gen["slots"]) or "graph" in values:
             if await has_work(gen["_id"]):
                 raise SetupError("Wait for its batches to finish or cancel them first")
             values.update(slots=slots, ready=False, test=None)

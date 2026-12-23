@@ -136,6 +136,8 @@ export type GeneratorSlots = Partial<{
   lora_text: boolean;
   /** The workflow's own LoRA loaders left out (not on the connected ComfyUI). */
   drop_loras: string[];
+  /** The user's word on whether the prompt's tag weights are read; unset, the graph tells. */
+  reads_weights: boolean;
 }>;
 
 type GeneratorOrigin =
@@ -190,6 +192,8 @@ export type GeneratorSetup = {
       model: { ref: OutputRef; title: string };
       clip: { ref: OutputRef; title: string } | null;
     };
+    /** Whether tag weights count as read when the user hasn't said. */
+    reads_weights?: boolean;
   };
   text_inputs: TextInput[];
   seeds: SeedGroup[];

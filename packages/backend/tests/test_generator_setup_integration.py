@@ -243,6 +243,38 @@ async def test_slot_edit_resets_the_gate_rename_does_not(client, comfy, seed):  
     assert r.status_code == 400
 
 
+async def test_the_weights_switch_keeps_the_gate_and_follows_a_new_version(
+    client,
+    comfy,  # noqa: F811
+    seed,
+):
+    gen = await _create(client, seed)
+    gid = gen["_id"]
+    with db.sync_tx() as conn:
+        conn.execute(
+            sa.update(t.generators).where(t.generators.c._id == gid).values(ready=True)
+        )
+    url = f"/generate/generators/{gid}"
+    view = (await client.get(f"{url}/setup")).json()
+    assert view["found"]["reads_weights"] is True
+    assert "reads_weights" not in view["slots"]
+    slots = {**gen["slots"], "reads_weights": False}
+    r = await client.put(url, json={"slots": slots})
+    # It changes nothing that is sent: no new test run.
+    assert r.status_code == 200 and r.json()["ready"] is True
+    view = (await client.get(f"{url}/setup")).json()
+    assert view["slots"]["reads_weights"] is False
+    # What the graph tells is still shown apart.
+    assert view["found"]["reads_weights"] is True
+    r = await client.put(url, json={"slots": {**slots, "reads_weights": "yes"}})
+    assert r.status_code == 400
+    graph = _graph("graph_hires_detailer.json")
+    carried = generator_setup.carry_slots(slots, graph, graph, gen["slots"])
+    assert carried["reads_weights"] is False
+    r = await client.put(url, json={"slots": gen["slots"]})
+    assert "reads_weights" not in r.json()["slots"]
+
+
 async def test_builtin_cannot_be_edited_custom_can_be_deleted(client, comfy, seed):  # noqa: F811
     assert (
         await client.put("/generate/generators/builtin", json={"name": "x"})

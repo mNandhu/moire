@@ -1,18 +1,16 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Wand2 } from "lucide-react";
-import { Button, Card, Tooltip } from "@/components/ui";
-import { CheckpointPicker } from "@/features/generate/components/fields";
+import { Loader2 } from "lucide-react";
+import { Button, Tooltip } from "@/components/ui";
+import { CheckpointList } from "@/features/generate/components/CheckpointList";
 import { TestBadge } from "@/features/generate/components/TestBadge";
 import { GENERATORS_KEY, RejectedError, startTest, useComfyModels, useComfyStatus, useGenerators } from "@/features/generate/lib/generate";
 import { canRunTest, ownCheckpoint, testState } from "@/features/generate/lib/generatorRunBar";
 
-/** A saved workflow's test run: start it (again), follow it, and once it
- * passed, open Generate on it. */
+/** A saved workflow's test run: start it (again), follow it. Gone once
+ * it passed. */
 export function TestStep({ id }: { id: string }) {
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const { data: generators } = useGenerators();
   const { data: status } = useComfyStatus();
   const { data: models } = useComfyModels();
@@ -28,50 +26,38 @@ export function TestStep({ id }: { id: string }) {
   if (!gen) return null;
   const t = gen.test;
   const state = testState(gen);
+  if (state === "ready") return null;
   const connected = !!status?.connected;
   const rejected = run.error instanceof RejectedError ? run.error.nodeErrors : null;
   return (
-    <Card className="space-y-3 p-4">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <h3 className="text-sm font-semibold text-neutral-50">Test run</h3>
-        <TestBadge gen={gen} />
-        <div className="ml-auto flex gap-2">
-          {state === "ready" ? (
-            <Button variant="primary" size="sm" onClick={() => navigate(`/generate?workflow=${encodeURIComponent(id)}`)}>
-              <Wand2 size={14} /> Use this workflow
-            </Button>
-          ) : (
-            <Tooltip
-              content={
-                connected
-                  ? "One image with the default prompt and, where it can, one LoRA at strength 0: proves the prompts, the output folder and the insertion point."
-                  : "Waiting for ComfyUI"
-              }
-            >
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={!connected || run.isPending || !canRunTest(state)}
-                onClick={() => run.mutate()}
-              >
-                {(run.isPending || state === "running") && <Loader2 size={14} className="animate-spin" />}
-                {state === "running" ? "Running" : state === "untested" ? "Run test image" : "Run again"}
-              </Button>
-            </Tooltip>
+    <div className="mb-6 space-y-2 border-b border-line pb-5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <TestBadge gen={gen} plain />
+        <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:w-full">
+          {gen.slots.checkpoint && (
+            <CheckpointList
+              value={checkpoint}
+              options={checkpoints}
+              onChange={setPicked}
+              disabled={state === "running" || run.isPending}
+              className="w-72 min-w-0 max-sm:w-auto max-sm:flex-1"
+              side="down"
+            />
           )}
+          <Tooltip
+            content={
+              connected
+                ? "One image with the default prompt and, where it can, one LoRA at strength 0: proves the prompts, the output folder and the insertion point."
+                : "Waiting for ComfyUI"
+            }
+          >
+            <Button variant="primary" disabled={!connected || run.isPending || !canRunTest(state)} onClick={() => run.mutate()}>
+              {(run.isPending || state === "running") && <Loader2 size={14} className="animate-spin" />}
+              {state === "running" ? "Running" : state === "untested" ? "Run test image" : "Run again"}
+            </Button>
+          </Tooltip>
         </div>
       </div>
-      {state !== "ready" && gen.slots.checkpoint && (
-        <div className="max-w-sm">
-          <CheckpointPicker
-            value={checkpoint}
-            options={checkpoints}
-            onChange={setPicked}
-            disabled={state === "running" || run.isPending}
-            side="down"
-          />
-        </div>
-      )}
       {state === "failed" && t?.error && (
         <p className="font-mono text-xs text-red-300">
           {t.error.class_type} {t.error.node && `node ${t.error.node}`}: {t.error.message}
@@ -96,6 +82,6 @@ export function TestStep({ id }: { id: string }) {
       ) : (
         run.error && <p className="text-xs text-red-300">{run.error.message}</p>
       )}
-    </Card>
+    </div>
   );
 }
