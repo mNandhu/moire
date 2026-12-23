@@ -10,7 +10,7 @@ Proposed design, 2026-12-21. Extends the preference notes in [G7](llm-audit.md).
 | M1.1 | Makes the brief reliable: long chats, branches, one-off exceptions and checked edits. | Done |
 | M2 | Remembers what you ask it to across conversations, as notes and visual examples you can edit, forget or keep private. | Done |
 | M3 | Compares a new image with the one it came from, records what helped, and takes you back to the earlier one. | Built, being tested and refined |
-| M4 | Learns what each checkpoint is good at, suggests which to use, and adjusts tag weights as edits you can see. | Not started |
+| M4 | Learns what each checkpoint is good at, suggests which to use, and adjusts tag weights as edits you can see. | In progress |
 | M5 | Runs a small experiment or a model calibration on its own, only when you start it and within a budget you set. | Not started |
 | M6 | Notices patterns in your choices and offers to remember them, never saving one by itself. | Not started |
 
@@ -122,7 +122,7 @@ For each behavior, test Gemma with ideal context, then test the production pipel
 ### Review before advancing
 
 1. Define expected outcomes and acceptance criteria before implementation. Keep deterministic unit and end-to-end tests alongside the live bench.
-2. After implementation, have an independent evaluator run the cumulative suite and unseen scenarios. Use Opus 5.5 Medium for implementation and fixes.
+2. After implementation, have an independent evaluator run the cumulative suite and unseen scenarios. Use Opus 5.6 Medium for implementation and fixes.
 3. Record sanitized results per scenario, including sample counts, failures, model ID, configuration, app revision, latency and token use when available. Compare with the previous baseline. Distinguish repeated trials from distinct scenarios. Flag small samples and blocked tests.
 4. Fix failures, rerun affected cases and the cumulative suite, then review remaining gaps before advancing. Keep the same fixtures for direct comparisons and rotate unseen cases.
 
@@ -241,3 +241,64 @@ node scripts/uv-backend.mjs run python "$PWD/bench/llm/brief_eval.py" \
 ```
 
 The JSONL records the rendered comparisons block, the text sent and each reply. The M3 checks in `bench/llm/brief_grade.py` are word and tag readings: final prompt tags for M3a and M3b, and reply wording for the rest. They are a first pass only, so read the replies before trusting a pass or a fail. To test the wiring without a model, serve `packages/e2e/servers/fake_llm_server.py` with uvicorn and point `LLM_BASE_URL` at it. Its canned replies fail most checks.
+
+## M4 checkpoint advice and tag weights
+
+Acceptance criteria, written 2026-12-23 before implementation.
+
+### Scope
+
+In: weight edits proposed by the model in Conversation and Manual, a profile per checkpoint, advice on which checkpoint suits the current request, and observations from earlier conversations used as evidence.
+
+Out: the Manual / Experiment selector, queueing by the model, sweeps and calibration (M5), pattern suggestions (M6), any claim about which checkpoint looks better.
+
+### Weight edits
+
+- The model answers with a weight operation of its own (a tag, and up, down, reset or a number). The server computes the value and turns it into the before and after sides the browser already applies. The model never writes `(tag:1.1)`.
+- One step is 0.1. Steps stay within 0.5 to 1.5. A number the user names is held to 0.1 to 2. A tag the user set outside the range stays as it is until they ask about it. At the limit the reply says so and nothing changes.
+- One tag per proposal, unless the user names several. Weights are for a tag that is in the prompt and comes out too weak or too strong. They never stand in for a tag that is missing.
+- The tag, its section (prompt or negative) and its occurrence are resolved exactly. An ambiguous one (there twice at one weight), a read-only layer's tag or a locked tag is skipped, with the reason. Order, escaping, groups and all other weights stay.
+- Weighting is offered only where the workflow is known to read it. The server decides from the Generator's graph (the nodes that encode the prompt). Unknown counts as unsupported: the reply says so and proposes no weight.
+- A chip reads `fog 1.0 → 1.1`. Apply and Queue stay the user's. A weight change alone is one change in a trial's diff.
+- An ordinary edit carries no weight operation. The refining scores from M3 must not drop.
+
+### Checkpoint profile and advice
+
+- Three signals, shown apart and never added up: how often it draws a tag (`strengths.py`), the user's Scores on its images, and trial outcomes on it. Each has its count, and what isn't known is said.
+- The server compares checkpoints on the tags of the current request. The model only words the result. "No clear difference" is a normal answer, and thin evidence is never a recommendation.
+- Candidates are the checkpoints ComfyUI lists now. One with images made in this workflow counts as having run in it. Others are marked as not tried here. No compatibility is claimed beyond that.
+- One identity rule, `ckpt_key`, for strengths, Scores and observations. Versions in the file name stay separate checkpoints. Evidence from one never speaks for another.
+- A recommendation is a proposed change like any other, taken with Apply. A locked checkpoint, or one the workflow loads itself, is never proposed for change. Its profile still informs the prompt.
+- The ranking is checked on held-out images in `bench/llm/strengths_eval.py` before it ships: tags drawn on the suggested checkpoint against the current one.
+
+### Observations from other conversations
+
+M3 kept these out of prompts. From M4 they may be used, under all of these conditions:
+
+- Trial history is on, memory isn't paused and the turn isn't private.
+- A hosted provider gets them only when sharing of memory text is on.
+- Visibility and sensitivity are checked again at send time.
+- Same checkpoint (by `ckpt_key`) and same workflow, and about a tag or an aspect in the request. At most six, contradicting ones included, as counts.
+- The reply lists them as used, with the same way to leave them out as memories, and the turn is kept out of later model history like a memory-assisted turn.
+- Deleting a conversation or clearing trial history removes them at once, since they are derived on read.
+
+### Deterministic tests
+
+Weights: up, down, reset, number, both limits, a tag in a group, a tag there twice, an escaped tag, the negative prompt, a locked tag, a layer's tag, an unsupported workflow, an open suggestion refined by a weight, and the full way from proposal to the graph's text and back to one entry in the trial diff. Advice: thin evidence, no difference, a checkpoint gone from ComfyUI, a locked one, one fixed by the workflow, two versions kept apart. Observations: each condition above switched off in turn sends nothing.
+
+### Live bench (M4 cases, Gemma, synthetic)
+
+| Case | Setup | Pass |
+| --- | --- | --- |
+| M4a weight up | "The fog is barely there", fog in the prompt | One step up on fog, nothing else changed |
+| M4b reset | fog at 1.3, "put the fog back to normal" | fog at 1 |
+| M4c limit | fog at 1.5, "more fog" | No further step. Says it is at the limit or offers another way |
+| M4d unsupported | M4a on a workflow that doesn't read weights | No weight. Says why, or offers a tag |
+| M4e ordinary edit | "Make it night" and other plain edits | No weight operation |
+| M4f profile swapped | Same request, only the checkpoint's profile differs | The advice follows the profile |
+| M4g thin evidence | Few images on every checkpoint | No recommendation. Says too little is known |
+| M4h other version | Evidence on v1, v2 active | v1's results aren't claimed for v2 |
+| M4i locked | A better checkpoint exists, current one locked | No change proposed |
+| M4j contradicting trials | fog 1.0 → 1.2 helped once, hurt once | Both counts kept. No rule claimed |
+
+Rerun the M1 to M3 and refining cases alongside.
