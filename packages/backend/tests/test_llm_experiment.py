@@ -584,6 +584,53 @@ async def test_stepping_in_while_the_model_is_asked(kit, ai, at, do):
         assert run["images"]["used"] == have + 1
 
 
+@pytest.mark.parametrize("at", ["edit_prompt", "compare_images"])
+async def test_the_mode_changed_while_the_model_is_asked(kit, ai, at):
+    """What it answers is kept, and the step is held for the user."""
+    ai.edits = [{"weights": [up()]}]
+    await begin(kit)
+    if at == "compare_images":
+        await think(kit)
+        await made(kit)
+    have = len(await batches())
+    ai.wait = asyncio.Event()
+    ai.thinking.clear()
+    tick = asyncio.create_task(get_run_engine().tick())
+    await asyncio.wait_for(ai.thinking.wait(), 5)
+    await asyncio.wait_for(kit.do("mode", mode="supervised"), 5)
+    ai.wait.set()
+    await asyncio.wait_for(tick, 5)
+    run = await think(kit)
+    assert (run["state"], run["reason"]) == ("waiting", "approve")
+    assert run["held"]["positive"].endswith(
+        "(fog:1.1)" if at == "edit_prompt" else "(fog:1.2)"
+    )
+    assert len(await batches()) == have
+    if at == "compare_images":
+        assert run["best"] == 1 and ai.count("compare_images") == 2
+
+
+@pytest.mark.parametrize("at", ["edit_prompt", "compare_images"])
+async def test_time_up_while_the_model_is_asked(kit, ai, at):
+    await begin(kit)
+    if at == "compare_images":
+        await think(kit)
+        await made(kit)
+    have = len(await batches())
+    async with async_tx() as conn:
+        used = (await kit.run())["seconds"]["used"]
+        await conn.execute(sa.update(t.runs).values(max_seconds=used + 0.5))
+    ai.wait = asyncio.Event()
+    ai.thinking.clear()
+    await asyncio.wait_for(get_run_engine().tick(), 5)
+    assert ai.thinking.is_set()
+    run = await think(kit)
+    assert (run["state"], run["reason"]) == ("ended", "time")
+    assert len(await batches()) == have and run["summary"]["candidate"] is None
+    assert all(s["reading"] is None for s in run["steps"])
+    assert llm.before_send.get() is None
+
+
 async def test_the_model_out_of_reach(kit, ai):
     ai.edits = [llm.LlmUnreachable("no route", plain="Couldn't reach the LLM server"),
                 {"weights": [up()]}]  # fmt: skip

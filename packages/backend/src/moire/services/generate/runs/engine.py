@@ -201,6 +201,8 @@ class RunEngine:
         assert step.batch_id is not None
         if run.state == model.RUNNING:
             await self._clock(run)
+            if step.state == "queued" and await self._late(run, step):
+                return self.interval
             await self._reachable(run)
             return self.interval
         if step.state == "made":
@@ -235,6 +237,30 @@ class RunEngine:
             return self.interval
         return self.idle_interval
 
+    async def _late(self, run: Run, step: Step) -> bool:
+        """A step not sent yet that can't be any more: the time is up, or the
+        workflow isn't the one approved. It is taken back and the run ends or
+        pauses. What ComfyUI already has may finish."""
+        job = await store.job(run.id, step)
+        if job is None or job["prompt_id"] is not None:
+            return False
+        why = None
+        if not run.time_up():
+            gen = await load_generator(run.baseline["generator_id"])
+            if store.fits(run, gen):
+                return False
+            why = _unfit(gen)
+        assert step.batch_id is not None
+        if not await self.manager.withdraw(step.batch_id, run.id, step.n):
+            return False
+        now = time.time()
+        await store.settle(run.id, step, state="cancelled", images=0, settled_at=now)
+        if why is None:
+            await self._to(run, model.ENDED, "time")
+        else:
+            await self._to(run, model.PAUSED, "outside", why)
+        return True
+
     async def _clock(self, run: Run) -> None:
         if self._due(CLOCK_EVERY, run.id, "clock"):
             await store.tick_clock(run.id)
@@ -259,10 +285,16 @@ class RunEngine:
             if job is not None and job["state"] in UNFINISHED:
                 return step
             step = await self._ended(run, step, job)
+            if step.state == "cancelled":
+                # Taken out of the queue by hand: the user stepped in.
+                await self._to(run, model.PAUSED, "user", quiet=True, always=True)
+            elif ((job or {}).get("error") or {}).get("type") == "unresolved":
+                await self._unresolved(run, step.error)
+            elif step.images > 1:
+                # It can't be held to one: not again unless the user says so.
+                why = f"Its workflow made {step.images} images at once"
+                await self._to(run, model.PAUSED, "outside", why, always=True)
             if step.state != "made":
-                if step.state == "cancelled":
-                    # Taken out of the queue by hand: the user stepped in.
-                    await self._to(run, model.PAUSED, "user", quiet=True)
                 return None
         state = await self._arrived(run, step)
         if state is None:
@@ -275,6 +307,14 @@ class RunEngine:
             run.id, step, state=state, error=error, settled_at=time.time()
         )
         return None
+
+    async def _unresolved(self, run: Run, why: str) -> None:
+        """ComfyUI never said whether it took a step: the user decides if it
+        is made again. A run a restart paused says so now, too."""
+        await self._to(run, model.PAUSED, "comfyui", why, always=True)
+        await store.move(
+            run.id, (model.PAUSED,), model.PAUSED, "comfyui", why, why="restart"
+        )
 
     async def _ended(self, run: Run, step: Step, job: dict[str, Any] | None) -> Step:
         """The step after its request ended (or went with its batch): what it
@@ -296,7 +336,7 @@ class RunEngine:
         else:
             said = (job["error"] or {}).get("message")
             if job["state"] == "lost":
-                said = "ComfyUI lost it"
+                said = said or "ComfyUI lost it"
             elif job["state"] == "done":
                 said = "ComfyUI returned no image"
             values = {
@@ -345,6 +385,9 @@ class RunEngine:
         """A running run with nothing open: its next step, or why there is
         none."""
         await self._clock(run)
+        if run.time_up():
+            await self._to(run, model.ENDED, "time")
+            return
         if model.failing(steps, run):
             last = steps[-1].error
             await self._to(run, model.PAUSED, "failures", last)
@@ -364,8 +407,12 @@ class RunEngine:
             log.exception("Planning run %s failed", run.id)
             await self._to(run, model.ENDED, "error", "Something went wrong")
             return
-        if move is None:
+        # Only a change of mode can have come in while it stays running (any
+        # other cancels the planner), and it counts from this step on.
+        now = await store.load(run.id)
+        if move is None or now is None or now.state != model.RUNNING:
             return
+        run = now
         if isinstance(move, model.Next):
             await self._propose(run, steps, move)
             return
@@ -388,7 +435,8 @@ class RunEngine:
         )
 
     async def _ask(self, run: Run, steps: list[Step]) -> model.Move | None:
-        """The planner's answer; None when the user stepped in meanwhile."""
+        """The planner's answer; None when the user stepped in meanwhile, or
+        the time ran out."""
         task = asyncio.create_task(_PLANNERS[run.kind].next(run, steps))
         self._planning[run.id] = task
         try:
@@ -396,7 +444,10 @@ class RunEngine:
             now = await store.load(run.id)
             if now is None or now.rev != run.rev:
                 task.cancel()
-            await asyncio.wait({task})
+            left = run.max_seconds - run.seconds()
+            if not (await asyncio.wait({task}, timeout=max(0, left)))[0]:
+                task.cancel()
+                await asyncio.wait({task})
         except asyncio.CancelledError:
             task.cancel()
             raise
@@ -429,9 +480,7 @@ class RunEngine:
                     run, model.PAUSED, "stalled", "It proposed what you skipped"
                 )
                 return
-            # Read now: it can change while the planner thinks.
-            now = await store.load(run.id)
-            if now is not None and now.mode == model.SUPERVISED:
+            if run.mode == model.SUPERVISED:
                 if await store.hold(run, replace(step, state="proposed")):
                     self._announce(run, model.WAITING, "approve")
                 return
@@ -443,10 +492,8 @@ class RunEngine:
         """The step with the inputs ``body`` makes and how they differ, held
         against what was approved. Raises :class:`permit.Refused`."""
         gen = await load_generator(run.baseline["generator_id"])
-        if gen is None:
-            raise permit.Refused("Its workflow was deleted")
-        if not gen["ready"] or graph_hash(gen) != run.baseline["graph"]:
-            raise permit.Refused("Its workflow was edited")
+        if gen is None or not store.fits(run, gen):
+            raise permit.Refused(_unfit(gen))
         try:
             plan = one_plan(gen, body, run.baseline["seed"], (run.id, step.n))
         except Invalid as e:
@@ -461,6 +508,7 @@ class RunEngine:
         step = replace(
             step,
             inputs=inputs,
+            recipe=calibration.effective(gen, inputs),
             changes=_changes(base, mine, _said(steps, step)),
             change=_changes(_snapshot(run, gen, parent.inputs), mine, _said([], step))
             if parent
@@ -500,11 +548,13 @@ class RunEngine:
         detail: str = "",
         *,
         quiet: bool = False,
+        always: bool = False,
         notes: dict[int, dict[str, Any]] | None = None,
         progress: dict[str, Any] | None = None,
     ) -> None:
         """Takes a running run out of ``running``, and says so once, unless
-        the user did it."""
+        the user did it. What was decided on an older state of it is dropped,
+        but not what follows from something that happened (``always``)."""
 
         async def put(conn: Any) -> None:
             await store.note(conn, run.id, notes or {})
@@ -516,7 +566,7 @@ class RunEngine:
             state,
             reason,
             detail,
-            rev=run.rev,
+            rev=None if always else run.rev,
             also=put,
             **kept,
         )
@@ -612,7 +662,7 @@ class RunEngine:
             max_seconds=float(limit),
             progress=approved.progress,
             seconds_used=0.0,
-            clock_at=now,
+            clock_at=time.monotonic(),
             retry_from=-1,
             created_at=now,
         )
@@ -653,7 +703,7 @@ class RunEngine:
             and not await _edited_since(gen, source["id"])
             and _recipe(gen, source["inputs"]) == _recipe(gen, inputs)
         ):
-            first = await self._first(image, inputs)
+            first = await self._first(image, inputs, calibration.effective(gen, inputs))
         return {
             "generator_id": gen["_id"],
             "graph": graph_hash(gen),
@@ -662,7 +712,9 @@ class RunEngine:
             "image": image,
         }, first
 
-    async def _first(self, image: str, inputs: dict[str, Any]) -> Step | None:
+    async def _first(
+        self, image: str, inputs: dict[str, Any], recipe: dict[str, Any]
+    ) -> Step | None:
         """Step 0 as an image that is there already, if it can be shown."""
         r, o = t.generation_requests, t.generation_outputs
         rt, rl = t.generation_run_times, t.generation_run_loads
@@ -699,11 +751,14 @@ class RunEngine:
             cold=took.cold if took else None,
             created_at=now,
             settled_at=now,
+            recipe=recipe,
         )
 
     async def pause(self, run_id: str) -> dict[str, Any]:
         run = await store.get(run_id)
-        if not await store.move(run_id, (model.RUNNING,), model.PAUSED, "user"):
+        async with self.manager.sending:
+            paused = await store.move(run_id, (model.RUNNING,), model.PAUSED, "user")
+        if not paused:
             run = await store.get(run_id)
             if run.state != model.PAUSED:
                 raise Invalid("Only a running run can be paused")
@@ -724,9 +779,10 @@ class RunEngine:
 
     async def stop_run(self, run_id: str) -> dict[str, Any]:
         await store.get(run_id)
-        await store.move(
-            run_id, (model.RUNNING, model.WAITING, model.PAUSED), model.STOPPING
-        )
+        async with self.manager.sending:
+            await store.move(
+                run_id, (model.RUNNING, model.WAITING, model.PAUSED), model.STOPPING
+            )
         self.wake()
         # Now, not at the next pass: the answer says whether it is stopped.
         await self.tick()
@@ -847,14 +903,13 @@ class RunEngine:
         if not 0 <= stage < len(stages):
             raise Invalid("No such stage")
         choices = sweeps.tried(run, steps, stage)
-        if not choices:
-            raise Invalid("There is nothing to pick yet")
-        chosen = next(iter(choices)) if step is None else step
+        chosen = next(iter(choices), None) if step is None else step
         if stages[stage]["pick"] is not None:
             if stages[stage]["pick"] == chosen:
                 return await self.view(run_id)
             raise Invalid("You already picked one")
-        if stage != len(stages) - 1 or not views.pickable(run):
+        # What the run's answer asks, and nothing else.
+        if stage != len(stages) - 1 or views.offered(run, steps) is None:
             raise Invalid("There is nothing to pick yet")
         if chosen not in choices:
             raise Invalid("That image isn't one of these")
@@ -891,10 +946,16 @@ class RunEngine:
         else:
             raise Invalid("Unknown answer")
         progress = {"stages": [*picked, *([following] if following else [])]}
-        found = await calibration.finding(run, steps, stage, chosen)
+        # The baseline alone, every other value having failed, tells nothing.
+        found = (
+            await calibration.finding(run, steps, stage, chosen)
+            if len(choices) > 1
+            else None
+        )
 
         async def keep(conn: Any) -> None:
-            await calibration.keep(conn, found)
+            if found is not None:
+                await calibration.keep(conn, found)
 
         to, reason = (model.RUNNING, None) if following else (model.ENDED, "finished")
         if run.state == model.ENDED:
@@ -927,6 +988,10 @@ def one_plan(
         {},
         run={"id": stamp[0], "step": stamp[1]} if stamp else None,
     )
+
+
+def _unfit(gen: dict[str, Any] | None) -> str:
+    return "Its workflow was deleted" if gen is None else "Its workflow was edited"
 
 
 def _snapshot(run: Run, gen: dict[str, Any], inputs: dict[str, Any]) -> dict[str, Any]:

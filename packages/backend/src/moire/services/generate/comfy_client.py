@@ -27,6 +27,9 @@ logging.getLogger("websockets.client").setLevel(logging.WARNING)
 # the client_id the prompt was queued with.
 CLIENT_ID = uuid.uuid4().hex
 
+# In a prompt's extra data: the id it was asked to have.
+_MARK = "moire_prompt"
+
 # Generous: a tunnelled or proxied ComfyUI can take several seconds just for
 # the TLS handshake. Connections are pooled, so later calls are fast.
 _TIMEOUT = httpx.Timeout(60.0, connect=15.0)
@@ -185,21 +188,26 @@ class ComfyClient:
         prompt_id: str | None = None,
     ) -> str:
         """Queue a prompt; returns its prompt_id: the one asked for, or
-        ComfyUI's own (an older one names every prompt itself). ``pnginfo`` keys are saved
+        ComfyUI's own (an older one names every prompt itself; :meth:`find`
+        then knows it by the one asked for). ``pnginfo`` keys are saved
         into the images as text chunks (``extra_pnginfo``). Raises
         :class:`ComfyRejected` when ComfyUI's validation fails."""
         body: dict[str, Any] = {"prompt": graph, "client_id": CLIENT_ID}
+        extra: dict[str, Any] = {}
         if pnginfo:
-            body["extra_data"] = {"extra_pnginfo": pnginfo}
+            extra["extra_pnginfo"] = pnginfo
         if prompt_id:
-            body["prompt_id"] = prompt_id
+            body["prompt_id"] = extra[_MARK] = prompt_id
+        if extra:
+            body["extra_data"] = extra
         r = await self._request("POST", "/prompt", json=body)
         try:
             body = r.json()
         except ValueError:
             body = {}
         if r.status_code >= 400 or body.get("node_errors") or "error" in body:
-            if r.status_code >= 500 and not body:
+            # With an id of ours, a 5xx (a proxy's too) says nothing sure.
+            if r.status_code >= 500 and (prompt_id or not body):
                 raise ComfyError(f"POST /prompt: HTTP {r.status_code}", r.status_code)
             err = body.get("error")
             message = (
@@ -220,6 +228,37 @@ class ComfyClient:
     async def history(self, prompt_id: str) -> dict[str, Any] | None:
         body = (await self._json("GET", f"/history/{prompt_id}")) or {}
         return body.get(prompt_id)
+
+    async def find(self, asked: str) -> str | None:
+        """The prompt sent with the id ``asked``, by the name ComfyUI gave it:
+        that id, or one of its own. It keeps a prompt's extra data in its
+        queue and its history, so the mark there tells."""
+
+        def name(items: list[Any]) -> str | None:
+            for item in items:
+                if not isinstance(item, list) or len(item) < 2:
+                    continue
+                extra = item[3] if len(item) > 3 else None
+                mark = extra.get(_MARK) if isinstance(extra, dict) else None
+                if asked in (item[1], mark):
+                    return str(item[1])
+            return None
+
+        queue = (await self._json("GET", "/queue")) or {}
+        items = [
+            *(queue.get("queue_running") or []),
+            *(queue.get("queue_pending") or []),
+        ]
+        if found := name(items):
+            return found
+        # After the queue, so one that ends in between is in either.
+        if await self.history(asked) is not None:
+            return asked
+        try:
+            past = await self._json("GET", "/history", params={"max_items": 200})
+        except ComfyError:  # a proxy that doesn't pass the list on
+            return None
+        return name([e.get("prompt") for e in (past or {}).values()])
 
     async def queue(self) -> tuple[list[str], list[str]]:
         """(running prompt_ids, pending prompt_ids)."""

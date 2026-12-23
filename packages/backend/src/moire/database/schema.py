@@ -541,8 +541,12 @@ generation_requests = sa.Table(
     sa.Column("state", sa.Text, nullable=False),
     sa.Column("error", sa.JSON),
     sa.Column("progress", sa.JSON),
+    # When ComfyUI answered it has it. NULL on a sent one: it never answered,
+    # so whether it has it isn't known (only a run's step is kept like that).
     sa.Column("queued_at", sa.Float),
     sa.Column("finished_at", sa.Float),
+    # recipe_diff.graph_hash of the workflow as sent; NULL on older rows.
+    sa.Column("graph", sa.Text),
 )
 
 # How long ComfyUI spent on a request, from its history's execution
@@ -820,7 +824,8 @@ runs = sa.Table(
     sa.Column("max_seconds", sa.Float, nullable=False),
     # Where the planner is (a sweep's stages and picks).
     sa.Column("progress", sa.JSON, nullable=False),
-    # Seconds spent running up to `clock_at`; the clock is NULL when it isn't.
+    # Seconds spent running up to `clock_at`, which is this process's
+    # monotonic clock: NULL when the run isn't running, and after a restart.
     sa.Column("seconds_used", sa.Float, nullable=False, server_default="0"),
     sa.Column("clock_at", sa.Float, nullable=True),
     # Failures up to this step were seen by the user, who resumed.
@@ -852,6 +857,9 @@ run_steps = sa.Table(
     # NULL for the output the run started from.
     sa.Column("batch_id", sa.Integer, nullable=True),
     sa.Column("inputs", sa.JSON, nullable=False),
+    # The checkpoint, size and settings those came to, with what they leave
+    # to the workflow filled in as it was then.
+    sa.Column("recipe", sa.JSON, nullable=False, server_default="{}"),
     # recipe_diff.diff from the run's baseline, and from its parent.
     sa.Column("changes", sa.JSON, nullable=False),
     sa.Column("change", sa.JSON, nullable=False),
@@ -876,6 +884,9 @@ run_images = sa.Table(
     "run_images",
     metadata,
     sa.Column("image_id", _BINARY, primary_key=True),
+    # When it was made: a file much newer than that at the same path is
+    # another image (image_batch.not_run_image).
+    sa.Column("at", sa.Float, nullable=False, server_default="0"),
 )
 
 # What the user picked in a calibration (services/generate/runs/
@@ -915,6 +926,7 @@ calibration_dismissals = sa.Table(
 # --- Indexes ------------------------------------------------------------------
 sa.Index("ix_runs_state", runs.c.state)
 sa.Index("ix_runs_thread", runs.c.thread_key)
+sa.Index("ix_run_steps_state", run_steps.c.state)
 sa.Index(
     "ix_calibration_findings_model",
     calibration_findings.c.checkpoint,

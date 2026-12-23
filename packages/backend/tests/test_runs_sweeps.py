@@ -3,13 +3,16 @@ offer (services/generate/runs/sweeps.py, planning.py, calibration.py)."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import sqlalchemy as sa
 
 from moire.database import schema as t
-from moire.database.db import async_tx
+from moire.database.db import async_conn, async_tx
+from moire.services.generate import generator_graph
 from moire.services.generate.jobs import get_generation_manager
-from moire.services.generate.runs import sweeps
+from moire.services.generate.runs import calibration, sweeps
 from moire.services.generate.runs.engine import get_run_engine
 from tests.runs_kit import BODY, CKPT, announced, batches
 from tests.test_generator_setup_integration import _create
@@ -291,3 +294,65 @@ async def test_a_value_outside_the_approved_ones_isnt_queued(kit):
     run = await kit.run()
     assert (run["state"], run["reason"]) == ("paused", "outside")
     assert run["detail"] == "That CFG wasn't approved" and len(await batches()) == 1
+
+
+async def test_a_finding_holds_what_the_workflow_filled_in(kit, monkeypatch):
+    """As it was when the images were made, not as the workflow is now."""
+    from moire.services.generate import builtin_generator
+
+    body = {"base": "1girl", "seed": {"mode": "fixed", "value": 5}}
+    await first_stage(kit, body=body)
+    gen = await calibration.load_generator("builtin")
+    graph = json.loads(json.dumps(gen["graph"]))
+    was = {
+        k: generator_graph.slot_value(graph, gen["slots"][k])
+        for k in ("steps", "width", "height", "checkpoint")
+    }
+    for node in graph.values():
+        for key, value in (("steps", 99), ("width", 64), ("ckpt_name", "other")):
+            if key in node["inputs"]:
+                node["inputs"][key] = value
+
+    async def edited(_id):
+        return {**gen, "graph": graph}
+
+    monkeypatch.setattr(calibration, "load_generator", edited)
+    await kit.do("pick", stage=0, step=2, then="finish")
+    async with async_conn() as conn:
+        f = (await conn.execute(sa.select(t.calibration_findings))).one()
+    assert f.conditions["sampling"] == {
+        "cfg": 8,
+        "steps": was["steps"],
+        "sampler": "euler_ancestral",
+        "scheduler": "normal",
+    }
+    assert (f.conditions["width"], f.conditions["height"]) == (
+        was["width"],
+        was["height"],
+    )
+    assert f.checkpoint_name == (was["checkpoint"] or None)
+    assert builtin_generator.BUILTIN_ID == f.workflow
+
+
+async def test_only_what_is_offered_can_be_picked(kit):
+    """A run stopped with only its baseline found nothing."""
+    await kit.start()
+    await kit.make()
+    await kit.do("stop")
+    assert (await kit.run())["pick"] is None
+    for step in (0, None):
+        await kit.do("pick", expect=400, stage=0, step=step, then="finish")
+    assert (await findings(kit))["findings"] == []
+
+
+async def test_a_stage_whose_values_all_failed_finds_nothing(kit):
+    await kit.start(plan={"stages": [{"setting": "cfg", "values": [4]}]})
+    await kit.make()
+    await kit.turn()
+    kit.fake.fail(kit.fake.order[-1])
+    await get_generation_manager().tick()
+    await kit.turn()
+    await kit.turn()
+    assert await kit.at() == ("waiting", "pick")
+    await kit.do("pick", stage=0, step=None, then="finish")
+    assert (await findings(kit))["findings"] == []

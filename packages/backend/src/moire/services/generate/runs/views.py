@@ -140,7 +140,7 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
         "seconds": {"used": round(run.seconds(), 1), "cap": run.max_seconds},
         "steps": out,
         "stages": _stages(run),
-        "pick": _pick(run, steps),
+        "pick": offered(run, steps),
         # An experiment's: the step built on, the one asked about, and what
         # it came to.
         "best": experiments.best(run) if experiment else None,
@@ -179,7 +179,7 @@ def _stages(run: Run) -> list[dict[str, Any]]:
     ]
 
 
-def pickable(run: Run) -> bool:
+def _pickable(run: Run) -> bool:
     """The last stage can be picked: it waits for it, or the run ended before
     it was (then the pick only records what the user found)."""
     return run.kind == model.SWEEP and (
@@ -188,10 +188,10 @@ def pickable(run: Run) -> bool:
     )
 
 
-def _pick(run: Run, steps: list[Step]) -> dict[str, Any] | None:
+def offered(run: Run, steps: list[Step]) -> dict[str, Any] | None:
     """What the user is asked after a stage: the steps to pick among, and
     what can follow (``closer`` per step, as it depends on the pick)."""
-    if not pickable(run):
+    if not _pickable(run):
         return None
     index = len(run.progress["stages"]) - 1
     choices = sweeps.tried(run, steps, index)

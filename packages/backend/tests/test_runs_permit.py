@@ -202,3 +202,30 @@ def test_locks_as_the_composer_names_them(lock, text, why):
     # Others hold nothing here.
     others = ["tag:street", "Negative", "Settings"]
     permit.check(run(locks=others), built(), prompt(text))
+
+
+def test_the_composer_says_what_the_prompt_does():
+    """It is what Generate opens again: a step can't leave it behind."""
+    parts = [*BODY["positive"][:2], {**BODY["positive"][2], "text": NIGHT + ", rain"}]
+    for composer in ({}, {"prompt": NIGHT + ", snow"}):
+        with pytest.raises(permit.Refused, match="composer"):
+            permit.check(
+                run(),
+                built(),
+                built(positive=parts, composer={**BODY["composer"], **composer}),
+            )
+
+
+def test_so_does_its_negative():
+    negative = [{"kind": "text", "role": "prompt", "text": "blurry"}]
+    composer = {**BODY["composer"], "negative": "blurry"}
+    r = run(baseline={"inputs": built(negative=negative, composer=composer)})
+    base = r.baseline["inputs"]
+    more = [{**negative[0], "text": "blurry, grain"}]
+    permit.check(
+        r,
+        base,
+        built(negative=more, composer={**composer, "negative": "blurry,  grain"}),
+    )
+    with pytest.raises(permit.Refused, match="composer"):
+        permit.check(r, base, built(negative=more, composer=composer))

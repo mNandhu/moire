@@ -23,10 +23,21 @@ NOT_TEST = sa.func.coalesce(sa.func.json_extract(_b.c.inputs, "$.test"), 0) == 0
 NOT_RUN = sa.func.json_extract(_b.c.inputs, "$.run.id").is_(None)
 
 
+# How much newer than its mark a run's image file can be: a download that took
+# a while, or a ComfyUI whose clock is off.
+RUN_IMAGE_SLACK = 600
+
+
 def not_run_image(image_id: Any) -> sa.ColumnElement[bool]:
     """``image_id`` (a column) isn't an image a run made: :data:`NOT_RUN` for
-    a reader of images, true still once the batch is deleted."""
-    return image_id.not_in(sa.select(t.run_images.c.image_id))
+    a reader of images, true still once the batch is deleted. A file written
+    long after the run's at the same path is another image."""
+    m, im = t.run_images.c, t.images.alias("run_image")
+    return image_id.not_in(
+        sa.select(m.image_id)
+        .select_from(t.run_images.join(im, im.c._id == m.image_id))
+        .where(sa.func.coalesce(im.c.mtime, 0) <= m.at + RUN_IMAGE_SLACK)
+    )
 
 
 def image_batch(image_id: Any, *cols: Any) -> sa.Select:

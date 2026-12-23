@@ -10,6 +10,7 @@ import sqlalchemy as sa
 
 from moire.database import schema as t
 from moire.database.db import async_conn, async_tx
+from moire.services.generate import jobs as generation_jobs
 from moire.services.generate.jobs import get_generation_manager
 from moire.services.generate.runs import engine as run_engine, model, store
 from moire.services.generate.runs.engine import get_run_engine
@@ -140,11 +141,10 @@ async def test_the_cap_on_the_last_image_still_asks_for_the_pick(kit):
 async def test_time_up_queues_nothing_more(kit):
     await kit.start(max_seconds=100)
     await kit.make()
-    await get_run_engine().tick()
+    await kit.turn()
     async with async_tx() as conn:
         await conn.execute(sa.update(t.runs).values(seconds_used=100))
     n = len(await batches())
-    await get_generation_manager().tick()
     await kit.scan(kit.fake.finish(kit.fake.order[-1]))
     await get_generation_manager().tick()
     await kit.turn()
@@ -442,13 +442,15 @@ async def test_restart_between_the_send_and_its_answer(kit, monkeypatch):
     sent = len(kit.fake.order)
     await kit.restart()
     await kit.scan(kit.fake.finish(kit.fake.order[-1]))
+    await kit.turn()  # found
     await kit.turn()
     await get_run_engine().tick()
     assert await kit.states() == ["done"] and len(kit.fake.order) == sent
 
 
-async def test_restart_before_the_send_calls_it_lost(kit, monkeypatch):
-    """Marked as sent, never sent: counted, not made twice."""
+async def test_restart_before_the_send_leaves_it_unresolved(kit, monkeypatch):
+    """Marked as sent, never sent: counted, and not made again unasked."""
+    monkeypatch.setattr(generation_jobs, "UNSURE_SECONDS", 0)
     await kit.start()
     await get_run_engine().tick()
     m = get_generation_manager()
@@ -464,7 +466,9 @@ async def test_restart_before_the_send_calls_it_lost(kit, monkeypatch):
         await kit.turn()
     run = await kit.run()
     assert (run["steps"][0]["state"], run["images"]["used"]) == ("failed", 1)
-    assert run["steps"][0]["error"] == "ComfyUI lost it"
+    assert run["steps"][0]["error"] == generation_jobs.UNRESOLVED
+    assert (run["state"], run["reason"]) == ("paused", "comfyui")
+    assert run["detail"] == generation_jobs.UNRESOLVED
 
 
 async def test_restart_with_the_image_made_but_not_in_the_library(kit):
@@ -571,13 +575,17 @@ async def test_an_image_hidden_later_says_so_when_looked_at(kit):
 async def test_several_images_from_one_request_all_count(kit):
     await kit.start()
     await kit.make(images=3)
-    assert (await kit.run())["images"]["used"] == 3
+    await kit.turn()
+    run = await kit.run()
+    assert run["images"]["used"] == 3 and len(run["steps"]) == 1
+    assert (run["state"], run["reason"]) == ("paused", "outside")
+    assert run["detail"] == "Its workflow made 3 images at once"
 
 
 async def test_a_workflow_edited_mid_run_pauses(kit, monkeypatch):
     await kit.start()
     await kit.make()
-    monkeypatch.setattr(run_engine, "graph_hash", lambda gen: "another")
+    monkeypatch.setattr(store, "graph_hash", lambda gen: "another")
     await kit.turn()
     assert await kit.at() == ("paused", "outside")
 

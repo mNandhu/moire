@@ -13,7 +13,7 @@ from ...services.generate import (
     estimate as generation_estimate,
 )
 from ...services.characters import outfits
-from ...services.generate.errors import Invalid
+from ...services.generate.errors import Invalid, Unavailable
 from ...services.generate.jobs import get_generation_manager
 from ...services.generate.limits import (
     CFG_RANGE,
@@ -205,12 +205,18 @@ async def cancel_batch(batch_id: int):
     if not await generation_batches.batch_exists(batch_id):
         raise HTTPException(status_code=404, detail="Batch not found")
     # Null when it never ran and so was deleted.
-    if await get_generation_manager().cancel(batch_id):
-        return None
+    try:
+        if await get_generation_manager().cancel(batch_id):
+            return None
+    except Unavailable as e:
+        return queue_error(e)
     return await _batch_or_404(batch_id)
 
 
 @router.post("/batches/{batch_id}/requests/{request_id}/cancel")
 async def cancel_request(batch_id: int, request_id: int):
-    await get_generation_manager().cancel(batch_id, request_id)
+    try:
+        await get_generation_manager().cancel(batch_id, request_id)
+    except Unavailable as e:
+        return queue_error(e)
     return await _batch_or_404(batch_id)
