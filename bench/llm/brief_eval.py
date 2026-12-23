@@ -21,7 +21,8 @@ Usage (repo root):
         --danbooru <danbooru-tags.csv> [--reps 3] [--cases E5,W1] [--tag after]
 
 The R, F, U and P cases (``refine_cases.py``) send a message over an open suggestion
-as Manual does, CR, CF, CU and CP as Conversation does.
+as Manual does, CR, CF, CU and CP as Conversation does. The M4 cases
+(``weight_cases.py``) are about how strongly a tag comes out.
 
 Writes ``results/brief-<tag>.jsonl`` (one line per call, raw and validated)
 and ``results/brief-<tag>.summary.json`` (per case: each check's pass count
@@ -32,6 +33,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
+import inspect
 import io
 import json
 import shutil
@@ -44,6 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import benvcore  # noqa: E402
 import refine_cases  # noqa: E402
+import weight_cases  # noqa: E402
 from brief_grade import brief_of, grade  # noqa: E402
 
 BENCH = benvcore.work("llm-brief")
@@ -70,6 +74,7 @@ import sqlalchemy as sa  # noqa: E402
 
 from moire.api.llm_memory import ChatSave, save_from_chat  # noqa: E402
 from moire.database import db, schema as t  # noqa: E402
+from moire.services.generate import builtin_generator  # noqa: E402
 from moire.services.library import storage_fs  # noqa: E402
 from moire.services.llm import (  # noqa: E402
     brief as brief_mod,
@@ -78,6 +83,7 @@ from moire.services.llm import (  # noqa: E402
     trials as trials_mod,
     writer,
 )
+from moire.services.llm.vocab import prompt_pieces  # noqa: E402
 from moire.services.tags import (  # noqa: E402
     image_tags,
     kinds as tag_kinds,
@@ -106,7 +112,7 @@ _chat_json = client.chat_json
 def _sent(messages):
     """Text only. Synthetic visual fixtures are represented by a marker."""
     if not CUR.get("case", "").startswith(
-        ("M2", "M3", "R", "F", "U", "P", "CR", "CF", "CU", "CP")
+        ("M2", "M3", "M4", "R", "F", "U", "P", "CR", "CF", "CU", "CP")
     ):
         return
     text = []
@@ -260,6 +266,22 @@ async def setup() -> None:
                 sa.insert(t.image_gen_terms),
                 [{"image_id": iid, "term": x, "weight": 1.0} for x in base],
             )
+        graph = builtin_generator.graph()
+        graph["20"] = weight_cases.CLIP
+        for node in ("6", "7"):
+            graph[node]["inputs"]["clip"] = ["20", 0]
+        conn.execute(
+            sa.insert(t.generators).values(
+                _id=weight_cases.NO_WEIGHTS,
+                name="Synthetic",
+                kind="custom",
+                graph=graph,
+                slots=builtin_generator.slots(),
+                ready=True,
+                created_at=time.time(),
+                updated_at=time.time(),
+            )
+        )
     client.use(None)  # the LLM_* environment
 
 
@@ -844,6 +866,31 @@ for _name, _case in refine_cases.CASES.items():
         CASES["C" * _chat + _name] = r_case(_case, _chat)
 
 
+# ---- M4: tag weights ----------------------------------------------------------
+
+#: Source from before weights were edits takes no workflow.
+WEIGHS = "workflow" in inspect.signature(writer.edit).parameters
+
+
+def w_case(case: weight_cases.Case, chat: bool):
+    kind, args = edit_case(case.texts[0], prompt=case.prompt)
+    words = [n for n, _, _ in prompt_pieces(case.prompt)]
+    args |= dict(tags=words, chat=chat, conversation="")
+    if chat:
+        # A prompt the user wrote: nothing is said of it yet.
+        args |= dict(
+            capture=False, conversation=conv("", prompt=case.prompt, insights=False)
+        )
+    if WEIGHS:
+        args |= dict(workflow=case.workflow, negative=", ".join(NEG))
+    return kind, args
+
+
+for _name, _case in weight_cases.CASES.items():
+    CASES[_name] = w_case(_case, True)
+    CASES[_name + "_manual"] = w_case(_case, False)
+
+
 async def memory_case(name: str, args: dict) -> tuple[dict, bool, str | None]:
     note, expected_tag = MEMORY_CASES[name]
     await memory.clear()
@@ -922,6 +969,16 @@ async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
         CUR["refine"] = REFINES[name].spec()
         texts = REFINES[name].texts
         CUR["text"] = args["text"] = texts[(rep - 1) % len(texts)]
+    if case := weight_cases.CASES.get(name.removesuffix("_manual")):
+        CUR["weights"] = dataclasses.asdict(case)
+        text = case.texts[(rep - 1) % len(case.texts)]
+        CUR["text"] = args["text"] = text
+        # Texts about different tags: each asks for its own.
+        CUR["weights"]["want"] = {
+            t: w
+            for t, w in case.want.items()
+            if len(case.want) == 1 or t in text.lower()
+        }
     t0 = time.time()
     checks = None
     try:
@@ -955,6 +1012,7 @@ async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
                 k: v.get(k)
                 for k in (
                     "reply",
+                    "reason",
                     "changes",
                     "negative",
                     "outcome",
