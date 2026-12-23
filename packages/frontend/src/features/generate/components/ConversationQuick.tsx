@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Box, Copy, Dices, Gauge, Images, Layers, Pin, RotateCcw, SquareStack } from "lucide-react";
-import { Picker, Tooltip } from "@/components/ui";
+import { Tooltip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useDismiss } from "@/hooks/useDismiss";
 import { ShapeIcon } from "@/features/images/components/SizeFilter";
 import { stemOf } from "@/features/metadata/lib/modelNames";
+import { CheckpointList, FixedCheckpoint } from "./CheckpointList";
+import { CheckpointName } from "./CheckpointMarks";
 import { CFG_RANGE, PER_REQUEST_MAX, STEPS_RANGE } from "../lib/generationLimits";
 import { NumberStepper, SeedControl, SizePicker, type SeedValue, type Size } from "./fields";
 
@@ -92,9 +94,9 @@ function StepperCell({ label, icon, value, onChange, step, range, reset, classNa
 }
 
 /** A value the workflow sets itself: shown, not changed here. */
-function FixedCell({ label, icon, value, grow, className }: { label: string; icon: ReactNode; value: string; grow?: boolean; className?: string }) {
+function FixedCell({ label, icon, value, grow, className, tip }: { label: string; icon: ReactNode; value: ReactNode; grow?: boolean; className?: string; tip?: ReactNode }) {
   return (
-    <Tooltip content="Set by this workflow" className={className ?? (grow ? "flex min-w-[11rem] flex-1" : "flex")}>
+    <Tooltip content={tip ?? "Set by this workflow"} className={className ?? (grow ? "flex min-w-[11rem] flex-1" : "flex")}>
       <div className={cn(CELL, "w-full", "hover:bg-transparent")}>
         <Label icon={icon}>{label}</Label>
         <span className={cn(VALUE, "text-muted")}>{value}</span>
@@ -116,7 +118,7 @@ type Sampled = { value: number; workflow?: number };
  */
 export function ConversationQuick({ checkpoint, count, perRequest, size, steps, cfg, onSampling, seed, onSeed, imageSeed }: {
   /** `options` absent: the workflow sets it (`value` shown, if known). */
-  checkpoint: { value: string | null; options?: readonly string[]; onChange: (v: string) => void };
+  checkpoint: { value: string | null; options?: readonly string[]; onChange: (v: string) => void; prompt?: string; workflow?: string };
   count: { label: string; value: number; onChange: (n: number) => void };
   /** Absent: the workflow makes one image a request. */
   perRequest?: { value: number; onChange: (n: number) => void };
@@ -154,16 +156,16 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
     <div ref={group} aria-label="Quick settings" role="group" className="divide-y divide-line/60 [container-type:inline-size]">
       <div className={row}>
         {checkpoint.options ? (
-          <Picker aria-label="Checkpoint" value={checkpoint.value ?? ""} searchable portal fill className={ckptSpan}
-            options={checkpoint.options.map((n) => ({ value: n, label: stemOf(n), detail: n.includes("/") ? n : undefined }))}
-            onChange={checkpoint.onChange}
-            trigger={({ open }) => (
+          <CheckpointList value={checkpoint.value} options={checkpoint.options} onChange={checkpoint.onChange}
+            prompt={checkpoint.prompt} workflow={checkpoint.workflow} className={ckptSpan}
+            trigger={open => (
               <span className={cn(CELL, "block w-full text-left", open && "bg-raised/70")}>
                 <Label icon={<Box size={12} />}>Checkpoint</Label>
-                <span className={cn(VALUE, !ckpt && "text-faint")}>{ckpt ?? "Choose a checkpoint"}</span>
+                <span className={cn(VALUE, !ckpt && "text-faint")}>{ckpt ? <CheckpointName name={ckpt} /> : "Choose a checkpoint"}</span>
               </span>
             )} />
-        ) : <FixedCell label="Checkpoint" icon={<Box size={12} />} value={ckpt ?? "In the workflow"} grow className={ckptSpan} />}
+        ) : <FixedCell label="Checkpoint" icon={<Box size={12} />} value={ckpt ? <CheckpointName name={ckpt} /> : "In the workflow"} grow className={ckptSpan}
+          tip={checkpoint.workflow && <FixedCheckpoint name={ckpt} prompt={checkpoint.prompt ?? ""} workflow={checkpoint.workflow} />} />}
         <StepperCell label={count.label} icon={<Images size={12} />} value={count.value} onChange={count.onChange} step={1} range={[1, 500]} className={countSpan} />
         {perRequest && (
           <StepperCell label="Per request" icon={<SquareStack size={12} />} value={perRequest.value} onChange={perRequest.onChange} step={1} range={[1, PER_REQUEST_MAX]} className={countSpan} />

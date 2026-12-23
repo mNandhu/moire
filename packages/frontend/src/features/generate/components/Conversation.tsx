@@ -23,6 +23,9 @@ import { useConversationRuns, type Shot } from "../hooks/useConversationRuns";
 import { useConversationAsk } from "../hooks/useConversationAsk";
 import { useAutoReview } from "../hooks/useAutoReview";
 import { remixTarget } from "./Remix";
+import { CheckpointCompare } from "./CheckpointCompare";
+import { ckptKey } from "@/features/metadata/lib/modelNames";
+import { runBarOf } from "../lib/generatorRunBar";
 import { ConversationReply, EditsNote, ToolCalls } from "./ConversationReply";
 import { ConversationLibrary } from "./ConversationLibrary";
 import { ConversationRecipe, type RecipeProps } from "./ConversationRecipe";
@@ -536,6 +539,24 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const interrupted = !shown && thread.sending;
   const fix = (message: string) => { update({ text: message.slice(0, 1000) }); input.current?.focus(); };
 
+  /** The checkpoints an answer compared. Use sets the recipe's, and that is
+   * all: off a private turn, the recipe is private from then on too. */
+  function adviceOf(turn: Turn | undefined) {
+    if (!turn?.advice) return undefined;
+    const { other } = turn.advice;
+    const own = runBarOf(recipe.gen).checkpoint;
+    const files = other && own ? (recipe.models?.checkpoints ?? []).filter(f => ckptKey(f) === other.key) : [];
+    // Two files under one name: which is meant is the user's to say, in the list.
+    const file = files.length === 1 ? files[0] : undefined;
+    return <CheckpointCompare advice={turn.advice} inUse={ckptKey(own ? form.checkpoint : recipe.gen?.fixed.checkpoint)} use={file ? {
+      disabled: busy,
+      run: () => {
+        setForm(f => ({ ...f, checkpoint: file }));
+        if (turn.private) update({ privateRecipe: true });
+      },
+    } : undefined} />;
+  }
+
   /** One turn of the log, as shown: none before the page shown, nor the
    * one a resend is replacing. */
   function timelineTurn(turn: Turn, i: number) {
@@ -573,7 +594,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             onClick={() => void editLast(retakable)}><Pencil size={13} /></Button>}
           <SentMessage message={turn.message} attachment={turn.attachment} thread={thread.key!} mine={turn.private || !!turn.kept} />
         </div>}
-        {!!turn.usedMemories?.length && <UsedMemories ids={turn.usedMemories}
+        {!!turn.usedMemories?.length && <UsedMemories ids={turn.usedMemories} thread={thread.key!}
           ignoreNext={id => {
             if (!ignoreMemories.includes(id) && ignoreMemories.length < 100) {
               setIgnoreMemories([...ignoreMemories, id]);
@@ -581,7 +602,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           }}
           ignore={!busy && model && (!pending || turn === openTurn || turn === lastTurn)
             ? () => retry(turn, turn.usedMemories) : undefined} />}
-        <ConversationReply turn={turn}
+        <ConversationReply turn={turn} advice={pending && turn === openTurn ? undefined : adviceOf(turn)}
           retry={turn.message && !turn.recipe && (!pending || (turn === lastTurn && turn !== openTurn)) && !busy && model ? () => retry(turn) : undefined}
           library={turn.images?.length ? <ConversationLibrary ids={turn.images} take={busy ? undefined : takeLibrary} /> : undefined}
           action={last && (
@@ -724,7 +745,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                   </div>
                 )}
                 {pending && !(shown?.replaces != null && shown.replaces === openTurn?.id) && (
-                  <ConversationProposal pending={pending} locks={locks} selected={selected} form={form} busy={busy}
+                  <ConversationProposal pending={pending} locks={locks} selected={selected} form={form} busy={busy} advice={adviceOf(openTurn)}
                     setPending={next => { if (!busy) update({ pending: next }); }} takeLibrary={takeLibrary}
                     retry={() => { if (openTurn) retry(openTurn); }} finish={finish} />
                 )}
@@ -759,7 +780,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             privateTurn={privateTurn} setPrivateTurn={setPrivateTurn}
             memoryPreview={model ? () => previewTurnMemory({
               text, characters: form.characters, checkpoint: form.checkpoint ?? "", workflow: form.workflow,
-              private: privateTurn, ignore_memories: ignoreMemories, attach: staged ? "library" in staged ? [staged.library] : [] : include && reference && model.vision ? [reference] : [],
+              private: privateTurn, ignore_memories: ignoreMemories, thread: thread.key, attach: staged ? "library" in staged ? [staged.library] : [] : include && reference && model.vision ? [reference] : [],
               // One of the user's own goes with the message, whatever memory shares.
             }).then(got => staged && ("picture" in staged || privateTurn) && !block ? { ...got, attach: ["own"] } : got) : undefined}
             memoryPreviewKey={JSON.stringify([thread.id, text, form.characters, form.checkpoint, form.workflow, privateTurn, ignoreMemories, include, reference, staged, block, model?.model])}

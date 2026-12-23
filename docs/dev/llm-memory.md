@@ -306,6 +306,8 @@ Two places, one source.
 
 **First build, 2026-12-23: no recommendation.** On held-out images a switch wasn't shown to draw more of a whole prompt, so `advice.RECOMMEND` is off. The list has no mark on a checkpoint, the model proposes no switch and the checkpoint has no lock. The card compares the one in use with the one the user names, else the one that differs most, and offers it as a plain button. A hosted provider reads Scores only with taste sharing on.
 
+Built as `CheckpointList` (quick settings and Manual's run bar), `CheckpointProfile` and `CheckpointCompare` in `features/generate/components`. The list and profile are counted on the Prompt section alone, asked for when the list opens. "Tried here" is the trials on that checkpoint in the current workflow. The card is a thread part of its own (`advice:<turn>`), withheld with a private turn. Its button is left out when two installed files share the name: the user picks in the list.
+
 ### Observations from other conversations
 
 M3 kept these out of prompts. From M4 they may be used, under all of these conditions:

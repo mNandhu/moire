@@ -239,6 +239,8 @@ export function RunBar({
                 value={form.checkpoint}
                 options={checkpoints}
                 onChange={(v) => set("checkpoint", v)}
+                prompt={form.prompt}
+                workflow={form.workflow}
                 invalid={flagged.checkpoint ? "Not in ComfyUI's checkpoint list" : null}
               />
             ) : (

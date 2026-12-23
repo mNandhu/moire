@@ -7,6 +7,7 @@
 import { NEW_THREAD_NAME, readTurnTrial, restore, withTurnIds, type Desk, type Pending, type Thread, type Turn } from "../components/conversationState";
 import { pendingTurn } from "../components/conversationTurns";
 import { BRIEF_LISTS, distinct, prunedBriefs, readBranches, type Branch, type Brief, type BriefItem, type BriefList, type Verdict } from "./brief";
+import { readAdvice } from "@/features/llm/lib/advice";
 import { readCards } from "./compare";
 import { canonical, hashOf, omit } from "./ids";
 import type { GenerateForm } from "./generateForm";
@@ -22,6 +23,8 @@ const pair = (c: { branch: number; first: string; second: string }) => `${c.bran
 
 export const partId = {
   turn: (id: number) => `turn:${id}`,
+  /** The checkpoints compared for turn `id`'s answer. */
+  advice: (id: number) => `advice:${id}`,
   number: (n: number) => `number:${n}`,
   branch: (id: number) => `branch:${id}`,
   left: (branch: number) => `left:${branch}`,
@@ -39,7 +42,7 @@ export const partId = {
   /** Never sent: the brief before the user's last edit, for one Undo. */
   undo: (branch: number) => `undo:${branch}`,
 };
-/** A part's kind, and the branch of a brief's part. */
+/** A part's kind, and the branch of a brief's part (the turn of an `advice`). */
 export const kindOf = (id: string) => id.split(":")[0];
 export const branchOf = (id: string) => Number(id.split(":")[1]);
 
@@ -64,7 +67,8 @@ export function toParts(t: Thread): Parts {
   if (top) parts.top = { n: top };
   for (const [image, n] of Object.entries(t.numbers ?? {})) parts[partId.number(n)] = { image };
   const open = pendingTurn(t);
-  for (const { id, ...turn } of withTurnIds(t.turns)) {
+  for (const { id, advice, ...turn } of withTurnIds(t.turns)) {
+    if (advice) parts[partId.advice(id!)] = advice;
     parts[partId.turn(id!)] = open?.id === id && t.pending ? { ...turn, open: t.pending } : turn;
   }
   for (const b of t.branches ?? []) {
@@ -123,7 +127,11 @@ export function readDesk(raw: unknown): Desk | undefined {
  * (the message box, what is on its way) and the order lists had. */
 export function fromParts(parts: Parts, was: Thread): Thread {
   const of = (kind: string) => Object.entries(parts).filter(([id, x]) => kindOf(id) === kind && isRaw(x)) as [string, Raw][];
-  const turns = withTurnIds(of("turn").map(([id, x]) => readTurn(Number(id.slice(5)), x))
+  const turns = withTurnIds(of("turn").map(([id, x]) => {
+    const turn = readTurn(Number(id.slice(5)), x);
+    const advice = turn.elsewhere ? undefined : readAdvice(parts[partId.advice(turn.id!)]);
+    return advice ? { ...turn, advice } : turn;
+  })
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id! - b.id!));
 
   // One proposal at a time is worked on: the one that was, else the latest.

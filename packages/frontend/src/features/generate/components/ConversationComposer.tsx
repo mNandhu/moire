@@ -9,6 +9,8 @@ import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import { useLlmConnection, useLlmStatus } from "@/features/llm/lib/llmApi";
+import { changesLine } from "@/features/llm/lib/advice";
+import type { MemoryPreview } from "@/features/llm/lib/memoryApi";
 import { modelState, sendBlock } from "@/features/llm/lib/llmState";
 import { AddImage, StagedImage } from "./ConversationAttachment";
 import { pastedImage, type Attachment, type Given } from "../lib/pictures";
@@ -43,7 +45,7 @@ export function ConversationComposer({
   };
   privateTurn?: boolean;
   setPrivateTurn?: (value: boolean) => void;
-  memoryPreview?: () => Promise<{ text: string; attach: string[]; hosted: boolean; withheld?: string }>;
+  memoryPreview?: () => Promise<MemoryPreview>;
   memoryPreviewKey?: string;
   variants: number;
   setVariants: (n: number) => void;
@@ -91,8 +93,9 @@ export function ConversationComposer({
               ...(memoryPreview ? [{ label: "Preview memory sharing",
                 onClick: () => void memoryPreview().then(result => setPreview({
                   key: memoryPreviewKey,
-                  text: [result.hosted ? "Hosted provider" : "Local provider", result.text || "No memory text",
-                    result.attach.length ? "Selected image pixels" : "No reference pixels"].join("\n"),
+                  text: [result.hosted ? "Hosted provider" : "Local provider", result.text || (result.observations?.length ? "" : "No memory text"),
+                    ...(result.observations?.length ? ["Earlier trials:", ...result.observations.map(o => `${changesLine(o)}: ${o.summary}`)] : []),
+                    result.attach.length ? "Selected image pixels" : "No reference pixels"].filter(Boolean).join("\n"),
                 }), () => setPreview({ key: memoryPreviewKey, text: "Couldn’t load the memory preview." })) }] : []),
             ]} />
         </div>}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -27,7 +28,7 @@ function describeSelection(selected: Suggestion[]) {
  * drafts, a chip per change (untick to leave one out; one that is locked or
  * no longer fits the recipe is held), then Retry, Dismiss and Apply.
  * `busy`: a turn is on its way (a message refining it), so it holds still. */
-export function ConversationProposal({ pending, locks, selected, form, busy, setPending, takeLibrary, retry, finish }: {
+export function ConversationProposal({ pending, locks, selected, form, busy, advice, setPending, takeLibrary, retry, finish }: {
   pending: Pending;
   locks: string[];
   /** The changes Apply takes. */
@@ -35,6 +36,8 @@ export function ConversationProposal({ pending, locks, selected, form, busy, set
   /** The recipe as it is now. */
   form: GenerateForm;
   busy: boolean;
+  /** The checkpoints compared for the answer, under its words. */
+  advice?: ReactNode;
   setPending: (pending: Pending) => void;
   takeLibrary: (id: string, withPrompt: boolean) => void;
   retry: () => void;
@@ -51,6 +54,7 @@ export function ConversationProposal({ pending, locks, selected, form, busy, set
       {/* The server already took out of the reply what didn't survive its
           checks (writer.py `reconciled`); the chips say what Apply takes. */}
       <ModelSays calls={proposal.calls} reply={proposal.reply || describeSelection(selected)} />
+      {advice}
       {stale && <p className="pl-6 text-xs text-amber-200">The recipe changed. This suggestion is out of date.</p>}
       <EditDiagnostics lines={proposal.diagnostics} />
       {proposal.images.length > 0 && <ConversationLibrary ids={proposal.images} take={busy ? undefined : takeLibrary} />}

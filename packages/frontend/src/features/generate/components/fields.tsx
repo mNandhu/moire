@@ -7,9 +7,9 @@ import { ShapeIcon, SIZE_GROUP } from "@/features/images/components/SizeFilter";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { useSizePresets } from "@/features/images/hooks/useSizePresets";
 import { Picker, Tooltip, type PickerOption } from "@/components/ui";
+import { CheckpointList } from "./CheckpointList";
 import { PER_REQUEST_MAX } from "@/features/generate/lib/generationLimits";
 import { COUNT_MAX } from "@/features/generate/lib/generateForm";
-import { stemOf } from "@/features/metadata/lib/modelNames";
 
 export function FieldLabel({ children, htmlFor }: { children: React.ReactNode; htmlFor?: string }) {
   return (
@@ -26,6 +26,8 @@ export function CheckpointPicker({
   invalid,
   disabled,
   side = "up",
+  prompt,
+  workflow,
 }: {
   value: string | null;
   options: readonly string[];
@@ -33,20 +35,22 @@ export function CheckpointPicker({
   invalid?: string | null;
   disabled?: boolean;
   side?: "up" | "down";
+  /** What the list is to say of each checkpoint: how it does with this
+   * prompt, in this workflow. Without a workflow, it is a plain list. */
+  prompt?: string;
+  workflow?: string;
 }) {
-  const opts: PickerOption[] = options.map((n) => ({ value: n, label: stemOf(n), detail: n.includes("/") ? n : undefined }));
   return (
     <div>
       <FieldLabel>Checkpoint</FieldLabel>
       <Tooltip content={invalid} className="flex w-full">
         <div className={cn("w-full", invalid && "rounded-lg ring-1 ring-red-700")}>
-          <Picker
-            aria-label="Checkpoint"
-            value={value ?? ""}
-            options={opts}
+          <CheckpointList
+            value={value}
+            options={options}
             onChange={onChange}
-            placeholder="Choose a checkpoint"
-            searchable
+            prompt={prompt}
+            workflow={workflow}
             disabled={disabled}
             className="w-full"
             side={side}

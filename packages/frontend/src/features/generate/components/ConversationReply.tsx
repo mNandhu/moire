@@ -82,8 +82,10 @@ export function EditDiagnostics({ lines }: { lines?: string[] }) {
   );
 }
 
-export function ConversationReply({ turn, action, library, retry }: {
+export function ConversationReply({ turn, action, library, advice, retry }: {
   turn: Turn;
+  /** The checkpoints compared for the answer, under its words. */
+  advice?: ReactNode;
   action?: ReactNode;
   library?: ReactNode;
   /** Ask the turn's message again. */
@@ -103,9 +105,10 @@ export function ConversationReply({ turn, action, library, retry }: {
       </Button>
     </div>
   );
-  if (!changes?.length) return said || action || library ? (
+  if (!changes?.length) return said || action || library || advice ? (
     <div className="space-y-2">
       {(said || action) && <div className="flex items-center gap-3">{said}{action}</div>}
+      {advice}
       {library}
       <EditDiagnostics lines={turn.diagnostics} />
       {again}
@@ -119,6 +122,7 @@ export function ConversationReply({ turn, action, library, retry }: {
   return (
     <div className="space-y-1">
       {said}
+      {advice && <div className="py-1">{advice}</div>}
       {library}
       <div className="flex items-start gap-3 pl-6">
         <details className="group min-w-0 flex-1 text-sm">

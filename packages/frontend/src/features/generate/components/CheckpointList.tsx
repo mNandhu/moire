@@ -1,0 +1,96 @@
+import { useState, type ReactNode } from "react";
+import { Picker, type PickerOption } from "@/components/ui";
+import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
+import { drawsText, imagesText, meanText, type CheckpointRow } from "@/features/llm/lib/advice";
+import { useAdvice } from "@/features/llm/lib/adviceApi";
+import { CheckpointName, MeanScore, TagStrip } from "./CheckpointMarks";
+import { CheckpointProfile } from "./CheckpointProfile";
+
+/** A row of the list; `folder`, for one of two files of the same name. Its
+ * height is the same with nothing known of it yet, or at all, so nothing moves under the pointer. */
+function Row({ name, folder, inUse, row, loading }: { name: string; folder?: string; inUse: boolean; row?: CheckpointRow; loading: boolean }) {
+  return (
+    <span className="flex h-9 min-w-0 flex-1 items-center gap-2 sm:gap-3">
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-1.5 leading-5 sm:gap-2 text-neutral-100">
+          <CheckpointName name={name} />
+          {inUse && <span className="shrink-0 text-2xs text-faint">in use</span>}
+        </span>
+        {row ? (
+          <span className="flex items-center gap-1 truncate text-2xs tabular-nums text-faint">
+            {row.scores.count > 0 && <><MeanScore scores={row.scores} /><span aria-hidden>·</span></>}
+            <span className="truncate">{imagesText(row.images)}{folder && ` · ${folder}`}</span>
+          </span>
+        ) : loading ? <span className="flex h-3.5 items-center"><span className="h-1.5 w-20 rounded-full bg-white/[0.06]" /></span>
+          : folder && <span className="block truncate text-2xs text-faint">{folder}</span>}
+      </span>
+      {!!row?.tags.length && <TagStrip tags={row.tags} />}
+    </span>
+  );
+}
+
+const rowText = (name: string, folder: string | undefined, inUse: boolean, row?: CheckpointRow) => [
+  name, folder, inUse && "in use",
+  row && drawsText(row.tags), row?.scores.mean != null && `Score ${meanText(row.scores.mean)}`, row && imagesText(row.images),
+].filter(Boolean).join(", ");
+
+/** The checkpoints to choose from, each with how it did on the current
+ * prompt, and the profile of the one pointed at beside the list. Asked for
+ * when the list opens; a plain list until that is here, or without it. */
+export function CheckpointList({ value, options, onChange, prompt = "", workflow, trigger, className, side, disabled }: {
+  value: string | null;
+  options: readonly string[];
+  onChange: (v: string) => void;
+  prompt?: string;
+  /** Without one, a plain list: nothing is asked. */
+  workflow?: string;
+  /** In place of the field-styled button, as wide as the picker. */
+  trigger?: (open: boolean) => ReactNode;
+  className?: string;
+  side?: "up" | "down";
+  disabled?: boolean;
+}) {
+  const [asked, setAsked] = useState<{ prompt: string; workflow: string } | null>(null);
+  const { data, isPending } = useAdvice(asked);
+  const rows = new Map(data?.checkpoints.map(c => [c.key, c]));
+  const opts: PickerOption[] = options.map(n => {
+    const name = stemOf(n);
+    if (!workflow) return { value: n, label: name, detail: n.includes("/") ? n : undefined };
+    const key = ckptKey(n);
+    const folder = options.some(x => x !== n && ckptKey(x) === key) ? n.split(/[\\/]/).slice(0, -1).join("/") : undefined;
+    const row = rows.get(key);
+    const inUse = n === value;
+    return { value: n, label: name, name: rowText(name, folder, inUse, row),
+      content: <Row name={name} folder={folder} inUse={inUse} row={row} loading={!!asked && isPending} /> };
+  });
+  return (
+    <Picker aria-label="Checkpoint" value={value ?? ""} options={opts} onChange={onChange}
+      placeholder="Choose a checkpoint" searchable portal disabled={disabled} className={className} side={side}
+      trigger={trigger && (({ open }) => trigger(open))} fill={!!trigger}
+      {...(workflow ? {
+        checks: false,
+        onOpen: () => setAsked({ prompt, workflow }),
+        onClose: () => setAsked(null),
+        listClassName: { pop: "w-[min(24rem,calc(100vw-16px))]", list: "max-h-[min(22rem,60vh)]" },
+        aside: (o: PickerOption, under: boolean) => {
+          const row = rows.get(ckptKey(o.value));
+          if (!row || (under && !row.tags.length && !row.scores.count && !row.trials.total)) return null;
+          return <CheckpointProfile row={row} workflow={workflow} under={under} />;
+        },
+      } : {})} />
+  );
+}
+
+/** The profile of the checkpoint a workflow loads itself, for its cell's tip. */
+export function FixedCheckpoint({ name, prompt, workflow }: { name: string | null; prompt: string; workflow: string }) {
+  // As it was when the tip opened: not again for each key typed meanwhile.
+  const [asked] = useState({ prompt, workflow });
+  const { data } = useAdvice(asked);
+  const row = name ? data?.checkpoints.find(c => c.key === ckptKey(name)) : undefined;
+  return (
+    <div className="w-[17rem] max-w-full">
+      <p className="text-muted">Set by this workflow</p>
+      {row && <div className="mt-2 border-t border-line pt-2"><CheckpointProfile row={row} workflow={workflow} /></div>}
+    </div>
+  );
+}

@@ -1,6 +1,7 @@
 import { type QueryClient, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, apiJson, apiRaw, isNotFound, jsonInit } from "@/lib/api";
 import { escapeParens, formatTag, formatWeight } from "@/features/tags/lib/tags";
+import type { Advice } from "./advice";
 import type { Change } from "./promptChanges";
 import type { BriefPayload, BriefUpdate } from "@/features/generate/lib/brief";
 
@@ -97,7 +98,7 @@ export interface Written {
   hidden: number;
 }
 /** `failed`: how many of the drafts asked for failed (left out). */
-export interface WriteResult { model: string; secs: number; variants: Written[]; failed?: number; used_memories?: string[] }
+export interface WriteResult { model: string; secs: number; variants: Written[]; failed?: number; used_memories?: string[]; advice?: Advice }
 
 const enc = (id: string) => id.split("/").map(encodeURIComponent).join("/");
 
@@ -335,6 +336,9 @@ type Target = {
   capture?: boolean;
   private?: boolean;
   ignore_memories?: string[];
+  /** The conversation's key: its own trials are left out of what earlier
+   * ones showed. */
+  thread?: string;
   checkpoint?: string | null; workflow?: string;
 };
 
@@ -419,7 +423,7 @@ export interface EditVariant {
   dropped?: string[];
   brief?: BriefUpdate;
 }
-export interface EditResult { variants: EditVariant[]; failed?: number; used_memories?: string[] }
+export interface EditResult { variants: EditVariant[]; failed?: number; used_memories?: string[]; advice?: Advice }
 
 /** `onCall`: the answer streams, each lookup heard as it happens. */
 export function useEditPrompt() {
