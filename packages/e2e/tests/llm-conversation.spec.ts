@@ -4,7 +4,8 @@ import { FAKE_LLM, connectFakeLlm, resetLlm } from "./helpers";
 // Generate's Conversation against the fake LLM server
 // (servers/fake_llm_server.py): a first message writes "garden, smile",
 // "Make it outdoors" adds snow and lake (the first draft) or scenery (the
-// others), and "Remove the smile" takes the smile out. Nothing is queued.
+// others), and "Remove the smile" takes the smile out; "The fog is barely
+// there" turns fog up a step. Nothing is queued.
 
 test.beforeEach(async ({ request }) => {
   await connectFakeLlm(request);
@@ -143,6 +144,39 @@ test("Conversation: a message over an open proposal refines it, a question leave
   await expect(page.getByText(/· not applied/)).toHaveCount(0);
   await apply.click();
   await expect(prompt).toHaveValue(/frost/);
+});
+
+test("Conversation: a tag that comes out too weak is weighed in place, refined over the open change and put back", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/generate?mode=conversation");
+  const { message, send, apply, prompt, recipe } = conversation(page);
+  await writeFirst(page);
+  await prompt.fill("garden, (smile, fog:1.2), hat");
+  await message.fill("The fog is barely there");
+  await send.click();
+  await expect(page.getByRole("button", { name: "fog 1.2 → 1.3", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
+  await expect(page.getByText("I'll turn the fog up.")).toBeVisible();
+  // Asked again over the open change: one change, a step further.
+  await message.fill("The fog is barely there still");
+  await send.click();
+  await expect(page.getByRole("button", { name: "fog 1.2 → 1.4", exact: true })).toBeVisible({ timeout: 30_000 });
+  await apply.click();
+  await expect(prompt).toHaveValue("garden, (smile, (fog:1.4):1.2), hat");
+  // In the applied turn it reads the same.
+  await page.getByText("1 updated").last().click();
+  await expect(page.getByText("fog 1.2 → 1.4", { exact: true })).toBeVisible();
+  // A locked tag stays, and the reply says why.
+  await recipe.getByRole("button", { name: "Lock tags" }).click();
+  await recipe.getByRole("button", { name: "Lock hat" }).click();
+  await message.fill("The hat is barely there");
+  await send.click();
+  await expect(page.getByText("I left the weight of hat: it is locked.")).toBeVisible({ timeout: 30_000 });
+  await expect(apply).toHaveCount(0);
+  await message.fill("Put the fog back to normal");
+  await send.click();
+  await expect(page.getByRole("button", { name: "fog 1.4 → 1.0", exact: true })).toBeVisible({ timeout: 30_000 });
+  await apply.click();
+  await expect(prompt).toHaveValue("garden, (smile, (fog:1):1.2), hat");
 });
 
 test("Conversation: a message over the first draft, nothing applied yet, refines it", async ({ page }) => {

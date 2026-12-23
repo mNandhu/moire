@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ChevronRight, CircleAlert, Loader2, PencilLine, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type { LiveCall } from "@/features/llm/lib/llmApi";
+import { weightChange } from "@/features/llm/lib/promptChanges";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
 import { displayName } from "@/features/characters/lib/character";
 import { useCharacterLookup } from "@/features/characters/lib/queries";
@@ -134,8 +135,10 @@ export function ConversationReply({ turn, action, library, retry }: {
                   <span className="mr-1 text-muted">{field}</span>
                   {items.map((c, i) => (
                     <span key={i} className="rounded-md bg-raised px-2 py-1">
-                      {c.before && <s className="text-muted">{field === "Characters" ? <CharacterTag tag={c.before} /> : c.before}</s>}
-                      {c.before && c.after && " → "}{c.after && (field === "Characters" ? <CharacterTag tag={c.after} /> : c.after)}
+                      {(field !== "Characters" && weightChange(c)) || <>
+                        {c.before && <s className="text-muted">{field === "Characters" ? <CharacterTag tag={c.before} /> : c.before}</s>}
+                        {c.before && c.after && " → "}{c.after && (field === "Characters" ? <CharacterTag tag={c.after} /> : c.after)}
+                      </>}
                     </span>
                   ))}
                 </div>

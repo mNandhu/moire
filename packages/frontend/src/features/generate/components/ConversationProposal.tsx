@@ -2,6 +2,7 @@ import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { EditDiagnostics, ModelSays } from "./ConversationReply";
+import { weightChange } from "@/features/llm/lib/promptChanges";
 import { ConversationLibrary } from "./ConversationLibrary";
 import { ProposalChips } from "./ProposalChips";
 import { misfits, type Suggestion } from "./conversationLocks";
@@ -12,13 +13,14 @@ function describeSelection(selected: Suggestion[]) {
   if (!selected.length) return "No changes selected.";
   if (selected.length === 1) {
     const { field, before, after } = selected[0];
-    const action = !before ? `Add “${after}”` : !after ? `Remove “${before}”` : `Replace “${before}” with “${after}”`;
+    const action = weightChange(selected[0]) ?? (!before ? `Add “${after}”` : !after ? `Remove “${before}”` : `Replace “${before}” with “${after}”`);
     return `${field} · ${action}`;
   }
   const add = selected.filter(c => !c.before).length;
   const remove = selected.filter(c => !c.after).length;
-  const replace = selected.length - add - remove;
-  return [add && `Add ${add}`, remove && `Remove ${remove}`, replace && `Replace ${replace}`].filter(Boolean).join(" · ");
+  const weigh = selected.filter(weightChange).length;
+  const replace = selected.length - add - remove - weigh;
+  return [add && `Add ${add}`, remove && `Remove ${remove}`, replace && `Replace ${replace}`, weigh && `Reweigh ${weigh}`].filter(Boolean).join(" · ");
 }
 
 /** The model's proposal waiting on the user: its words, Option N between

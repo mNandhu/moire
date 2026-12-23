@@ -170,7 +170,7 @@ it("refines an edit: the whole suggestion again, told what was turned off", asyn
   const { body } = page.asked[1];
   expect(body).toMatchObject({ text: "paper ones", current: "smile, lantern", tags: ["smile", "lantern"] });
   expect(body.open_suggestion).toEqual({ on: [{ field: "Prompt", before: "", after: "lantern" }], off: [{ field: "Prompt", before: "", after: "crowd" }],
-    draft: { current: "smile", tags: ["smile"], negative_tags: [], characters: [] } });
+    draft: { current: "smile", tags: ["smile"], negative: "", negative_tags: [], characters: [] } });
   expect(body).not.toHaveProperty("chat");
   expect(body.conversation).toMatch(/lanterns[\s\S]*still open \(not applied\).*\+lantern/);
   expect(body.conversation).toMatch(/User turned down.*\+crowd/);

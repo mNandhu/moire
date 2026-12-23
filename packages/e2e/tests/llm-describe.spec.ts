@@ -195,3 +195,15 @@ test("The prompt assistant fits its card, with the model switch in it", async ({
   await editMode.locator("xpath=..").hover();
   await expect(tip).toHaveText("The prompt is empty");
 });
+
+test("The prompt assistant weighs a tag that comes out too weak", async ({ page }) => {
+  await page.goto("/generate");
+  const { prompt, message, send, open, editMode } = parts(page);
+  await prompt.fill("garden, fog");
+  await editMode.click();
+  await message.fill("The fog is barely there");
+  await send.click();
+  await expect(open.getByRole("button", { name: "fog 1.0 → 1.1", exact: true })).toBeVisible({ timeout: 30_000 });
+  await open.getByRole("button", { name: "Apply" }).click();
+  await expect(prompt).toHaveValue("garden, (fog:1.1)");
+});

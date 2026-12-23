@@ -20,7 +20,17 @@ export function weighted(side: string) {
   const [term, more] = /^\(.+:-?\d*\.?\d+\)$/.test(side) ? promptTerms(side) : [];
   return term?.kind === "tag" && !more ? { name: term.name, weight: term.weight ?? 1 } : undefined;
 }
-const pieceOf = (name: string, weight: number) => weight === 1 ? promptWord(name) : `(${promptWord(name)}:${weight})`;
+/** In a group (`grouped`) a weight of 1 is written out: the group's would count. */
+const pieceOf = (name: string, weight: number, grouped = false) => weight === 1 && !grouped ? promptWord(name) : `(${promptWord(name)}:${weight})`;
+
+/** A change of one tag's weight alone, as a chip says it: `fog 1.0 → 1.1`. */
+export function weightChange({ before, after }: Change) {
+  const old = weighted(before), now = weighted(after);
+  const name = old?.name ?? before;
+  if (!(old || now) || !before || !after || name !== (now?.name ?? after)) return undefined;
+  const say = (w = 1) => Number.isInteger(w) ? w.toFixed(1) : String(w);
+  return `${name} ${say(old?.weight)} → ${say(now?.weight)}`;
+}
 
 export function applyChanges(current: string, changes: Change[]) {
   let result = current;
@@ -43,10 +53,8 @@ export function applyChanges(current: string, changes: Change[]) {
       result = replaceName(result, term, after);
       continue;
     }
-    const piece = pieceOf(now?.name ?? after, now?.weight ?? 1);
-    // In a group, the group's weight would come on top: it leaves it.
-    result = term.grouped ? appendPiece(removeTerms(result, [term]), piece)
-      : result.slice(0, term.start) + piece + result.slice(term.end);
+    // In a group too: ComfyUI reads a tag's own weight in place of the group's.
+    result = result.slice(0, term.start) + pieceOf(now?.name ?? after, now?.weight ?? 1, term.grouped) + result.slice(term.end);
   }
   if (removals.size) {
     result = removeTerms(result, promptTerms(result).filter((t) => t.kind === "tag" && !t.inEdit && removals.has(t.name)));

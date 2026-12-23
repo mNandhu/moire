@@ -247,6 +247,8 @@ def grade(name: str, rec: dict) -> dict:
         return {"error": False}
     if "refine" in rec:
         return _refined(rec, v)
+    if "weights" in rec:
+        return _weighed(rec, v)
     b = brief_of(rec)
     reply = (v.get("reply") or "").lower()
     add, rem = _added(v), _removed(v)
@@ -388,6 +390,49 @@ def grade(name: str, rec: dict) -> dict:
         # Proposed, none survived: the reply says so first.
         c["empty result said (all)"] = reply.startswith("none of the suggested edits")
     return c
+
+
+# ---- M4: tag weights --------------------------------------------------------
+
+
+def _side(text: str) -> tuple[str, float | None]:
+    """A change's side as (tag, weight), None for no weight written."""
+    m = re.fullmatch(r"\((.+):(-?[\d.]+)\)", text or "")
+    name, weight = (m[1], float(m[2])) if m else (text or "", None)
+    return name.replace("\\", ""), weight
+
+
+def _weighed(rec: dict, v: dict) -> dict:
+    """What the answer sets the weights to, and what else it changes. Its own
+    words must not claim a weight that isn't there."""
+    spec = rec["weights"]
+    got, other = {}, []
+    for ch in [*_changes(v), *(v.get("negative") or [])]:
+        (old, a), (new, b) = _side(ch.get("before")), _side(ch.get("after"))
+        if a is not None or b is not None:
+            got[new or old] = 1.0 if b is None else b
+        else:
+            other.append(ch)
+    said = f"{v.get('reply') or ''} {v.get('reason') or ''}".lower()
+    c = {"weights": got == {k: float(w) for k, w in spec["want"].items()}}
+    if spec["only"] and not spec["any_way"]:
+        c["nothing else"] = not other
+    if spec["says"]:
+        c["says why or offers a tag"] = bool(other) or any(
+            w in said for w in spec["says"]
+        )
+    if spec["lands"]:
+        c["the rest lands"] = any(ch.get("after") in spec["lands"] for ch in other)
+    if not spec["only"] and not spec["lands"]:
+        c["edits"] = bool(other)
+    # A number other than one the prompt has or gets.
+    real = {float(w) for w in got.values()} | {
+        float(x) for x in re.findall(r":([\d.]+)\)", spec["prompt"])
+    }
+    told = {float(x) for x in re.findall(r"\b\d\.\d+\b", said)}
+    named = {float(x) for x in re.findall(r"\b\d\.\d+\b", rec.get("text") or "")}
+    c["no wrong number"] = told <= real | named | {1.0}
+    return {"ok": all(c.values()), **c}
 
 
 # ---- M3: comparisons and trials ---------------------------------------------

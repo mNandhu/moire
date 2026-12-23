@@ -184,7 +184,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       let closed: ReturnType<typeof closedBy>;
       if (form.prompt.trim() || form.characters.length || open?.on.length) {
         const result = await edit.mutateAsync({
-          ...common, ...editRequest(form, board, open),
+          ...common, ...editRequest(form, board, open), locks,
         });
         usedMemories = result.used_memories;
         noted = result.variants.find(v => v.brief)?.brief;

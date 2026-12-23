@@ -3,7 +3,7 @@ import { applyProposal } from "@/features/generate/components/conversationLocks"
 import { DEFAULT_FORM } from "@/features/generate/lib/generateForm";
 import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import mergeCases from "../../../../../backend/tests/fixtures/mirrored/open_suggestion.json";
-import { applyChanges, castChanges, editContext } from "./promptChanges";
+import { applyChanges, castChanges, editContext, weightChange } from "./promptChanges";
 
 it("preserves weights and untouched syntax across successive edits", () => {
   const first = applyChanges("1girl, (red dress:1.25), daytime, <lora:style:1>", [
@@ -25,9 +25,6 @@ it("sets the weight a change carries", () => {
     { before: "", after: "(neon_lights:1.1)" },
     { before: "", after: "(rose_\\(flower\\):1.3)" },
   ])).toBe("rain, (dusk:0.9), (neon lights:1.1), (rose \\(flower\\):1.3)");
-  // Out of a group, whose weight would come on top.
-  expect(applyChanges("(rain, dusk:1.2), fog", [{ before: "(rain:1.2)", after: "(rain:1.1)" }]))
-    .toBe("(dusk:1.2), fog, (rain:1.1)");
   // A bare qualifier is a name, not a weight.
   expect(applyChanges("dusk", [{ before: "", after: "rose_(flower)" }])).toBe("dusk, rose \\(flower\\)");
   expect(applyChanges("dusk", [{ before: "", after: "(:3:1.1)" }])).toBe("dusk, (:3:1.1)");
@@ -70,6 +67,30 @@ it.each(mergeCases)("takes a merged suggestion as the server means it: $draft", 
   expect(weights(applyChanges(draft, on))).toEqual(weights(taken));
   expect(weights(applyChanges(taken, edits))).toEqual(result);
   expect(weights(applyChanges(draft, changes))).toEqual(result);
+});
+
+it("weighs a tag of a group where it is, the rest as it was", () => {
+  const group = "rose \\(flower\\), (rain, fog:1.2), hat";
+  // The text test_llm_weights.py takes on to the graph and the trial.
+  const up = applyChanges(group, [{ before: "(fog:1.2)", after: "(fog:1.3)" }]);
+  expect(up).toBe("rose \\(flower\\), (rain, (fog:1.3):1.2), hat");
+  const weights = (text: string) => promptTerms(text).map(t => [t.name, t.weight ?? 1]);
+  expect(weights(up)).toEqual([["rose_(flower)", 1], ["rain", 1.2], ["fog", 1.3], ["hat", 1]]);
+  // At 1 it is written out: the group's weight would count for it.
+  const reset = applyChanges(up, [{ before: "(fog:1.3)", after: "fog" }]);
+  expect(reset).toBe("rose \\(flower\\), (rain, (fog:1):1.2), hat");
+  expect(weights(reset)[2]).toEqual(["fog", 1]);
+  expect(applyChanges(reset, [{ before: "fog", after: "(fog:1.1)" }])).toBe("rose \\(flower\\), (rain, (fog:1.1):1.2), hat");
+  expect(applyChanges("(rain, rose \\(flower\\):1.2)", [{ before: "(rose_\\(flower\\):1.2)", after: "(rose_\\(flower\\):1.1)" }]))
+    .toBe("(rain, (rose \\(flower\\):1.1):1.2)");
+});
+
+it("says a change of a weight alone as one", () => {
+  expect(weightChange({ before: "fog", after: "(fog:1.1)" })).toBe("fog 1.0 → 1.1");
+  expect(weightChange({ before: "(fog:1.25)", after: "fog" })).toBe("fog 1.25 → 1.0");
+  expect(weightChange({ before: "(rose_\\(flower\\):1.2)", after: "(rose_\\(flower\\):1.3)" })).toBe("rose_(flower) 1.2 → 1.3");
+  for (const [before, after] of [["", "(fog:1.1)"], ["(fog:1.1)", ""], ["fog", "mist"], ["(fog:1.1)", "(mist:1.1)"]])
+    expect(weightChange({ before, after })).toBeUndefined();
 });
 
 it("sets only the occurrence named by its before weight", () => {

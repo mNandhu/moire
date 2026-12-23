@@ -13,7 +13,8 @@ fields).
   first answer and scenery on the next two (so three drafts are Option 1
   and two alike); "frozen" adds snow and lake too. With a suggestion still
   open, "instead" refines it to frost alone. "what do we keep" says whether
-  the request's brief keeps film grain.
+  the request's brief keeps film grain. Where it is asked for weights, "the
+  fog is barely there" turns fog up and "the fog back to normal" resets it.
 - ``prompt`` (a written one): "garden, smile"; refining an open one gives
   the prompt it was sent back with rain added.
 - ``brief_capture`` (the working brief's own call): "keep the grain" adds
@@ -284,6 +285,21 @@ async def chat(request: Request):
                     else "Nothing is kept yet.",
                 },
             )
+        named = re.search(r"the (\w+) (is barely there|back to normal)", asked)
+        if named and "weights" in props:
+            up = named[2] == "is barely there"
+            weight = {
+                "tag": named[1],
+                "in": "prompt",
+                "to": "up" if up else "reset",
+                "number": 0,
+            }
+            said = (
+                f"I'll turn the {named[1]} up."
+                if up
+                else f"The {named[1]} is back to normal."
+            )
+            return _answer(body, {**_EMPTY_EDIT, "weights": [weight], "reply": said})
         added = _added(asked)
         if added:
             reply = {

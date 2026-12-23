@@ -370,6 +370,10 @@ class EditBody(BaseModel):
     private: bool = False
     ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
     negative_tags: list[str] = Field(default_factory=list, max_length=2000)
+    #: The user's own negative prompt; ``negative_tags`` has a preset's too.
+    negative: str = Field(default="", max_length=16000)
+    #: What the user locked: a section ("Prompt") or a tag ("tag:blue eyes").
+    locks: tuple[str, ...] = Field(default=(), max_length=1000)
     reference_id: str | None = None
     #: The user added ``reference_id`` to the message (a chat only): when it
     #: can't be shown, that is said and nothing is sent.
