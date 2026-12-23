@@ -31,6 +31,7 @@ from .update_check import checker as update_checker
 from .llm import (
     auto as llm_auto,
     connection as llm_connection,
+    experiment as llm_experiment,
     pictures as llm_pictures,
 )
 
@@ -84,6 +85,7 @@ async def start() -> None:
     # ComfyUI generation: reconnects and reconciles unfinished requests in the
     # background, so a ComfyUI that is down never delays startup.
     # The runs first: one that was going is paused before anything is sent.
+    llm_experiment.register()
     await get_run_engine().recover()
     get_generation_manager().start()
     get_run_engine().start()

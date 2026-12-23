@@ -123,6 +123,10 @@ class _Group:
     # ``[from:to:0.5]``, ``[x:0.5]`` or ``[a|b]``: A1111 prompt editing or
     # alternation, not emphasis.
     edit: bool = False
+    # The first of those, whose two sides are pieces of their own.
+    swaps: bool = False
+    # Where its closer is, once closed.
+    close: int = -1
     # Where the last emoticon read in it starts (``(a, :3)``: not a weight).
     emoticon: int = -1
 
@@ -289,6 +293,7 @@ def _close(text: str, g: _Group, i: int) -> None:
     ``[...]`` is A1111 prompt editing. A last member that is an emoticon
     (``(a, :3)``) is a member, not a weight."""
     g.closed = True
+    g.close = i
     m = _GROUP_WEIGHT.search(text, g.open + 1, i)
     if not m or m.start() == g.open + 1:
         return
@@ -400,7 +405,7 @@ def _scan(text: str, comfy: bool = False) -> list[RawPiece]:
         if ch == ":" and has_text and stack and stack[-1].kind == "[":
             # A weight colon is left for _clean to strip.
             if _is_edit_colon(text, i):
-                stack[-1].edit = True
+                stack[-1].edit = stack[-1].swaps = True
                 flush()
                 i += 1
                 continue

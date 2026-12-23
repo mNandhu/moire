@@ -335,11 +335,20 @@ _WANTS = re.compile(
 )
 
 
+def nothing_else(sentence: str) -> bool:
+    """Whether a sentence beside a question asks for nothing itself."""
+    return bool(_NOTHING_ELSE.match(sentence))
+
+
+def wants_edit(text: str) -> bool:
+    """Whether what is left of a sentence asks for an edit too."""
+    return bool(_WANTS.search(text))
+
+
 def only_asks(message: str) -> bool:
     """Whether ``message`` asks what the comparisons show and nothing more."""
     return all(
-        (_ASKS.search(s) and not _WANTS.search(_ASKS.sub(" ", s)))
-        or _NOTHING_ELSE.match(s)
+        (_ASKS.search(s) and not wants_edit(_ASKS.sub(" ", s))) or nothing_else(s)
         for s in re.findall(r"[^.!?\n]+[.!?]*", message)
         if s.strip()
     )

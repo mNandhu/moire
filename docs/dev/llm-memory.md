@@ -430,8 +430,8 @@ Time counts while running only.
 ### UI (chosen 2026-12-23)
 
 - An experiment starts from a menu on the Queue button in Conversation. It opens a panel of plain rows: From, May change, Mode (Auto / Supervised), Images, Time limit, then the button with the cap in it. Nothing is added to the message box while it is closed. The goal is the message.
-- A run is a card in the log: goal, images used, time, Pause and Stop, a thin progress line, then a strip of its images in the order made, each with its change under it and the best one outlined. The tiles follow the images' shape: about four across for portrait, three for square, two for landscape, fewer where it is narrow. The model's remark on an image shows when the image is opened.
-- Waiting for the user replaces the strip's last place with what is asked: the two images with Closer, Same, Worse, or the proposed change with Approve and Skip.
+- A run is a card in the log: goal, images used, time, Pause and Stop, a thin progress line, then a strip of its images in the order made, each with its change under it and the best one outlined. The tiles follow the images' shape: about four across for portrait, three for square, two for landscape. Where the card is compact (a phone, or a narrow conversation column, by the card's own width and not the window's) landscape images stack one per row at full width, square and portrait go two across. Never a sideways scroll. The model's remark on an image shows when the image is opened.
+- The user can make another image the best one. Waiting for the user replaces the strip's last place with what is asked: the two images with Closer, Same, Worse, or the proposed change with Approve and Skip.
 - Calibration has the same rows and the same strip, from the checkpoint's profile, with the values as chips that can be taken off.
 - "Manual" is Generate's other mode, so it is not used here.
 
@@ -458,7 +458,7 @@ Rerun the M1 to M4 cases alongside.
 
 ### Implementation notes (run engine and sweeps)
 
-Everything but the experiment's own planner and the UI. The engine is `services/generate/runs/`, and nothing in it imports `services/llm`. `recipe_diff.py`, the snapshot and diff that trials use too, moved to `services/generate/` for that.
+Everything but the experiment's own planner, which has its notes below, and the UI. The engine is `services/generate/runs/`, and nothing in it imports `services/llm`. `recipe_diff.py`, the snapshot and diff that trials use too, moved to `services/generate/` for that.
 
 | Module | Holds |
 | --- | --- |
@@ -467,18 +467,21 @@ Everything but the experiment's own planner and the UI. The engine is `services/
 | `store.py` | The rows. Every change of state is one conditional write. |
 | `engine.py` | Start, the user's answers, and the loop. |
 | `sweeps.py` | A calibration's proposals, stages and planner. |
+| `experiments.py` | An experiment's best image and the verdicts on the others. Pure. |
 | `planning.py`, `calibration.py`, `views.py`, `single.py` | The plan before Start, findings and the offer, a run as the API answers it, and whether a workflow makes one image. |
 
 Endpoints under `/api/v1/generate/runs`. Those that act on a run answer the run:
 
 | Route | Does |
 | --- | --- |
-| `POST /plan` | What a calibration could try (`body`, `image`, `checkpoints`, `stages` as narrowed): each setting with its own value, the proposed ones or `why` not, the images with the baseline's, the seconds from past runs, why Start would refuse the workflow, and the active run. Queues and keeps nothing. |
-| `POST /` | Start (`id`, `kind`, `thread`, `private`, `body`, `image`, `plan`, `goal`, `mode`, `allowed`, `locks`, `max_images`, `max_seconds`). 409 with `active` when another isn't ended. |
+| `POST /plan` | What a calibration could try (`body`, `image`, `checkpoints`, `stages` as narrowed): each setting with its own value, the proposed ones or `why` not, the images with the baseline's, the seconds from past runs, why Start would refuse the workflow, and the active run. With `kind: experiment` (`body`, `image`): whether one is `available` and `why` not, the seconds per image, and `vision` (`ok`, `no_vision`, `no_sharing`). Queues and keeps nothing, and asks no model. |
+| `POST /` | Start (`id`, `kind`, `thread`, `private`, `body`, `image`, `plan`, `goal`, `keep`, `mode`, `allowed`, `locks`, `max_images`, `max_seconds`). 409 with `active` when another isn't ended. |
 | `GET /?thread=`, `GET /active`, `GET /{id}` | A conversation's runs, the one not ended (or null), one run. |
 | `POST /{id}/pause`, `/resume`, `/stop` | Stop answers `stopping` or, when nothing is left in ComfyUI, `ended`. |
 | `POST /{id}/pick` | `stage`, `step` (null keeps the setting as it was before the run tried it), `then`: `next`, `closer` or `finish`. |
 | `POST /{id}/steps/{n}/approve`, `/skip` | The word on a held step. Said again, it does nothing more. |
+| `POST /{id}/verdict` | The user's word on a step of an experiment: `step`, `verdict` (`closer`, `same`, `worse`). It answers what is asked, or overrules the reading of the newest step while waiting or paused. |
+| `POST /{id}/best` | `step`: the one to build on, 0 for the baseline. After the end it only changes which is shown. |
 | `POST /{id}/mode` | `supervised` or `auto`. |
 | `GET /findings?workflow=&checkpoint=` | What was picked, whether the offer was turned down, and whether to `offer`. |
 | `POST /findings/dismiss`, `DELETE /findings`, `DELETE /findings/{id}` | Turn the offer down. Clear every finding and dismissal, or one finding. |
@@ -501,4 +504,45 @@ Endpoints under `/api/v1/generate/runs`. Those that act on a run answer the run:
 - **Marks.** A batch has `inputs.run` (`id`, `step`), which Queue again drops. Its images are in `run_images`, so `usual.py` and `strengths.py` still know them once the batch is gone.
 - **Announcements** have kind `run`, with `run_id`, `run_kind`, `thread`, `state` and `reason`. What the user did themselves isn't announced.
 
-**A planner** (`model.Planner`) is registered per kind with `engine.register(kind, planner)`. `approve(asked)` checks the plan at Start. `next(run, steps)` is asked when the run is running, its baseline is made and no step is open, and answers `Next` (a queue body, changed from a step), `Wait`, `Pause` or `End`. Any of them can carry `notes` for steps and the run's new `progress`. It may take its time: whatever the user does cancels it. The engine holds the budget, the permitted changes, approval, failures and stopping. Until the experiment's planner is registered, starting one is refused. Three things are the planner's own: `notes` and `progress` sent with a `Next` are kept even if the step isn't queued after all; the engine only refuses a change the user skipped, so not trying a made one twice is up to the planner; and the prompt and the composer's copy of it must be changed alike, which `permit` doesn't check.
+**A planner** (`model.Planner`) is registered per kind with `engine.register(kind, planner)`. `approve(asked)` checks the plan at Start. `next(run, steps)` is asked when the run is running, its baseline is made and no step is open, and answers `Next` (a queue body, changed from a step), `Again` (ask once more, the notes are kept), `Wait`, `Pause` or `End`. Any of them can carry `notes` for steps and the run's new `progress`. It may take its time: whatever the user does cancels it. The engine holds the budget, the permitted changes, approval, failures and stopping. A kind with no planner registered is refused at Start. A planner that judges images (`model.Judge`) also says whether it is `ready()` and is told of the user's verdicts (`judged()`). Three things are the planner's own: `notes` and `progress` sent with a `Next` are kept even if the step isn't queued after all; the engine only refuses a change the user skipped, so not trying a made one twice is up to the planner; and the prompt and the composer's copy of it must be changed alike, which `permit` doesn't check.
+
+### Implementation notes (experiment planner)
+
+`services/llm/experiment.py`, registered by `services/startup.py` before the engine recovers its runs. `services/generate/prompt_edit.py` changes a prompt and the composer's copy of it the way the browser does. Both sides read `tests/fixtures/mirrored/prompt_edits.json`: change one with the other.
+
+- **A step** is `writer.edit` with a `RunStep`: the same prompt, checks, clashes and locks as a chat edit, with the app's account of what was tried and how each did. Of an answer with several changes the first new and allowed one is taken, and only that. A goal plainly about the strength of one tag that is there ("more fog") is held to that tag: when the model's answer has no usable change to it, the app takes one weight step itself, without asking again. Otherwise the model is asked up to three times, told each time why its answer was turned down, and then the run pauses: `outside` when only locked or not allowed changes were offered, else `stalled`.
+- **Never twice** is meant for the whole run: a change made or skipped on one image isn't tried on another, nor is a recipe that was made already.
+- **Reading** asks `compare_images` twice, the images in both orders, then `kept_things` for the `keep` list if the image is closer. Closer with a kept thing lost is `unsure`. The remark is cut to one short line and is hidden with its image. An answer that makes no sense is `unsure`.
+- **Before every send** the connection must be the one the step began with, and each image still there, shown and allowed to it. A changed model or a lost permission pauses the run (`provider`); resuming accepts the model as it is then. The model is remembered as a hash of its provider, address and name. No other provider is ever tried.
+- **The LLM gone, busy or refusing** pauses the run (`provider`) with the reason. It costs no image.
+- **A new image that can't be seen** is left aside, unjudged, and counts as one that didn't help. If the best one can't be seen the run pauses until another is made the best.
+- **Two in a row** counts from the last resume or change of the best.
+- **Another best** takes back a step held or approved and not yet queued. A step already in ComfyUI finishes and is compared with the new best.
+- **The user's verdict** goes to `trial_store` on the terms any comparison has. The model's goes nowhere but the step.
+- **The end** is the budget, the time or Stop. A planner that has nothing more to try pauses instead, so an experiment never ends as `finished`.
+- **In a chat** (`run_words.py`) a message that only asks for tests or a calibration is answered by the app with where to start one. With an edit beside it the edit is made and the same is said. No module of the chat but the planner can start a run.
+
+#### Judging, measured
+
+Self-hosted Gemma, real pairs with one seed, "Goal: more <tag>", thumbnails, each pair in both orders:
+
+| Pairs | Result |
+| --- | --- |
+| 40 clearly different | Both orders agreed on the right image in 38, on the wrong one in none |
+| 40 about equal by the tagger | Both orders still agreed on one image in 12 |
+| The same, counting only "clearly" closer | 11 of the 40 about equal still called better, and one clear pair wrong in both orders. Not used |
+
+So "closer" can be wrong when nothing much changed. `experiment.COMPARE` is that wording, with a sentence added since that the goal is data. The `keep` check hasn't been measured on a real model.
+
+### Running the M5 bench
+
+`bench/llm/run_eval.py` runs the app's own engine and planner over the tests' fake ComfyUI. The images are drawn from each step's prompt, so nothing is generated and nothing comes from the library. Four parts, side by side:
+
+```bash
+export LLM_BASE_URL=... LLM_MODEL=...
+for part in M5a,M5b M5c,M5d M5e,M5f M5g,M5h,M5i,M5j; do
+  node scripts/uv-backend.mjs run python $PWD/bench/llm/run_eval.py --cases $part --tag $part &
+done; wait
+```
+
+`--danbooru <csv>` gives it the real tag list, `--reps` (2) how often each case runs. Results are under `$BENCH_WORK/llm-runs/results`. It has run against the e2e suite's fake LLM only, which checks the wiring and says nothing of a model. The fake always finds the new image closer, so M5d and M5e2 need its `POST /fake/mode` set to `{"compare": "old"}`, M5f `{"compare": "same"}` and M5g `{"lost": true}`. It never adds rain, so M5a4's `edit_still_made` fails on it.

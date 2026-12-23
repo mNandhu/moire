@@ -3,7 +3,7 @@ what calibrations found. ``GET /runs/{id}`` is polled like a batch."""
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
@@ -37,6 +37,7 @@ class StageIn(BaseModel):
 
 
 class PlanIn(BaseModel):
+    kind: Literal["sweep", "experiment"] = "sweep"
     body: BatchIn
     #: The output it would start from.
     image: str | None = None
@@ -59,11 +60,16 @@ class StartIn(BaseModel):
     image: str | None = None
     #: A sweep's: {stages: [{setting, values}]}.
     plan: dict[str, Any] = Field(default_factory=dict)
-    goal: str = Field("", max_length=4000)
+    #: An experiment's: what it works towards, and what stays as it is.
+    goal: str = Field("", max_length=1000)
+    keep: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list, max_length=12
+    )
     mode: Literal["supervised", "auto"] | None = None
     #: An experiment's: "prompt" and/or "weights".
     allowed: list[str] = Field(default_factory=list, max_length=10)
-    #: Tags, and settings, that stay as they are.
+    #: What stays as it is, as the composer names it: ``tag:blue eyes``,
+    #: ``Prompt``, ``Negative``.
     locks: list[str] = Field(default_factory=list, max_length=200)
     max_images: int
     max_seconds: float
@@ -74,6 +80,16 @@ class PickIn(BaseModel):
     #: None keeps the setting as it was before the run tried it.
     step: int | None = None
     then: Literal["next", "closer", "finish"]
+
+
+class VerdictIn(BaseModel):
+    step: int
+    verdict: Literal["closer", "same", "worse"]
+
+
+class BestIn(BaseModel):
+    #: 0 is the baseline.
+    step: int
 
 
 class ModeIn(BaseModel):
@@ -87,9 +103,11 @@ class DismissIn(BaseModel):
 
 @router.post("/plan")
 async def plan(body: PlanIn):
-    """What a calibration could try, how many images and how long. Queues and
-    keeps nothing."""
+    """What a calibration could try, how many images and how long; or whether
+    an experiment can be had. Queues and keeps nothing, and asks no model."""
     try:
+        if body.kind == "experiment":
+            return await planning.experiment(body.model_dump())
         return await planning.plan(body.model_dump())
     except _ERRORS as e:
         return _error(e)
@@ -211,5 +229,23 @@ async def pick(run_id: str, body: PickIn):
     """Pick a stage's image, and what follows."""
     try:
         return await get_run_engine().pick(run_id, body.stage, body.step, body.then)
+    except _ERRORS as e:
+        return _error(e)
+
+
+@router.post("/{run_id}/verdict")
+async def verdict(run_id: str, body: VerdictIn):
+    """How a step's image compares with the best before it, on the goal."""
+    try:
+        return await get_run_engine().verdict(run_id, body.step, body.verdict)
+    except _ERRORS as e:
+        return _error(e)
+
+
+@router.post("/{run_id}/best")
+async def make_best(run_id: str, body: BestIn):
+    """Make another step the one to build on."""
+    try:
+        return await get_run_engine().make_best(run_id, body.step)
     except _ERRORS as e:
         return _error(e)

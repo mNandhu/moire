@@ -33,6 +33,7 @@ from . import (
     pictures,
     progress,
     results,
+    run_words,
     strengths,
     weights,
 )
@@ -843,6 +844,24 @@ async def write(
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
+    shown = run_words.said(text) if chat else ""
+    if shown and run_words.only_asks(text):
+        return {
+            "model": cfg.model,
+            "secs": 0,
+            "variants": [
+                {
+                    "reply": shown,
+                    "images": [],
+                    "calls": [],
+                    "title": "",
+                    "terms": [],
+                    "dropped": [],
+                    "hidden": 0,
+                    "characters": [],
+                }
+            ],
+        }
     g = await grounding()
     cap = await client.probe(cfg)
     # What stays across turns first, so a provider can reuse the prefix:
@@ -965,6 +984,10 @@ async def write(
         client.before_send.reset(guard)
         if capturing:
             capturing.cancel()
+    if shown:
+        # A model asked for tests says it ran them: the app's words instead.
+        for v in results:
+            v["reply"] = shown
     result = {
         "model": cap["model"],
         "secs": round(time.time() - started, 1),
@@ -2495,6 +2518,21 @@ async def _gone_back(
     return {"variants": [v]}
 
 
+@dataclass(frozen=True)
+class RunStep:
+    """An edit the app asks for itself, as one step of a run towards a goal
+    (:mod:`.experiment`): the goal is the request, nobody said a message. So
+    it is never answered in the app's words, reads no memory and no other
+    conversation's trials, and gets no ready-made alternatives."""
+
+    #: Checked before every send.
+    check: Callable[[], Awaitable[None]]
+    #: Whether the step may set a tag's weight.
+    weigh: bool
+    #: Whether it may do anything but that.
+    words: bool
+
+
 async def edit(
     text: str,
     current: str,
@@ -2519,6 +2557,7 @@ async def edit(
     checkpoint_locked: bool = False,
     negative: str = "",
     locks: tuple[str, ...] = (),
+    step: RunStep | None = None,
 ) -> dict[str, Any]:
     """Proposed edits of a prompt. ``open_suggestion``: the last suggestion,
     not applied yet, that this message is sent over. ``current``, ``tags``,
@@ -2537,7 +2576,7 @@ async def edit(
     negative_tags = negative_tags or []
     lists = await grounding()
     restore = shown = None
-    if chat:
+    if chat and not step:
         # Over an open suggestion, from the user's own draft: nothing of the
         # suggestion is left once gone back.
         own = open_suggestion.draft if open_suggestion else None
@@ -2557,9 +2596,13 @@ async def edit(
     if restore and not restore.rest:
         noted = capture and not private
         return await _gone_back(cfg, text, brief, restore, open_suggestion, noted)
-    if chat and not restore:
+    if chat and not restore and not step:
         shown = results.said(brief, text, conversation)
-        if shown and results.only_asks(text):
+        only = bool(shown) and results.only_asks(text)
+        if not shown:
+            shown = run_words.said(text)
+            only = bool(shown) and run_words.only_asks(text)
+        if only:
             v = _by_app(shown, characters)
             if open_suggestion:
                 v |= {"characters": own.characters, "outcome": REPLY}
@@ -2590,7 +2633,9 @@ async def edit(
     recalled = check = turn = None
     visual = []
     memories = ""
-    if chat:
+    if step:
+        check = step.check
+    elif chat:
         recalled, reference_id, visual, memories, check = await _turn_memory(
             cfg,
             text,
@@ -2646,8 +2691,17 @@ async def edit(
         locks,
         None if restore else open_suggestion,
     )
+    if step and step.weigh and not step.words:
+        # Nothing but a weight can answer it, however the goal is put.
+        strength = strength or weights.Strength(
+            text, current, tags, negative, negative_tags, layers, locks
+        )
     if strength:
-        unread = await weights.support(workflow, checkpoint)
+        unread = (
+            await weights.support(workflow, checkpoint)
+            if step is None or step.weigh
+            else dict.fromkeys(weights.SIDES, "this experiment leaves weights alone")
+        )
         strength = replace(strength, unread=unread)
         asked.append(strength.note(chat))
     missing = missing_parts(g, tags, layers)
@@ -2690,6 +2744,7 @@ async def edit(
             messages,
             cap,
             strength=strength,
+            ready_made=step is None,
         )
         for v in result["variants"]:
             scratch = v.pop(START_OVER, None)
@@ -2743,8 +2798,10 @@ async def _edit_answer(
     cap: brief_mod.Capture | None,
     *,
     strength: weights.Strength | None = None,
+    ready_made: bool = True,
 ) -> dict[str, Any]:
-    """:func:`edit`'s variants, once its request is built."""
+    """:func:`edit`'s variants, once its request is built. ``ready_made``:
+    a request for one facet can be answered with alternatives for it."""
     base_rules = brief_mod.Rules(brief, None, text) if chat else None
 
     async def existing_rules() -> brief_mod.Rules | None:
@@ -2763,7 +2820,7 @@ async def _edit_answer(
     )
     # Over an open suggestion the model reads what is wanted of it, never a
     # facet-only edit built from the prompt alone.
-    if facet and not open_suggestion and not strength:
+    if ready_made and facet and not open_suggestion and not strength:
         options = await alternatives(
             cfg,
             g,

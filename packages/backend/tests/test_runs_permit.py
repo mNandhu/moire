@@ -183,3 +183,22 @@ def test_the_baseline_is_queued_as_it_is():
     permit.check(run(), None, built())
     with pytest.raises(permit.Refused):
         permit.check(run(), None, cfg(7))
+
+
+@pytest.mark.parametrize(
+    "lock, text, why",
+    [
+        ("tag:fog", "night, (fog:1.4), blue eyes", "fog is locked"),
+        ("tag:blue eyes", "night, (fog:1.2)", "blue eyes is locked"),
+        ("blue_eyes", "night, (fog:1.2)", "blue eyes is locked"),
+        # A locked tag isn't brought in either.
+        ("tag:rain", "night, (fog:1.2), blue eyes, rain", "rain is locked"),
+        ("Prompt", "night, (fog:1.2), blue eyes, rain", "prompt is locked"),
+    ],
+)
+def test_locks_as_the_composer_names_them(lock, text, why):
+    with pytest.raises(permit.Refused, match=why):
+        permit.check(run(locks=[lock]), built(), prompt(text))
+    # Others hold nothing here.
+    others = ["tag:street", "Negative", "Settings"]
+    permit.check(run(locks=others), built(), prompt(text))

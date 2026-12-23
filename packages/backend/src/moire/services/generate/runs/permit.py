@@ -10,6 +10,7 @@ this: it leaves out what one side doesn't record.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from typing import Any
 
 from ...metadata.prompt_parse import parse_prompt
@@ -48,8 +49,30 @@ _COMPOSER = ("prefix", "blocks", "prompt", "negativePreset", "negative")
 _STAMP = "run"
 
 
+#: The parts of the composer a lock can hold, by the text each writes.
+_SECTIONS = {"Prompt": "positive_text", "Negative": "negative_text"}
+
+
 class Refused(Exception):
     """The recipe has a change that wasn't approved; says which."""
+
+
+class Unfit(Refused):
+    """The recipe isn't one change of the step's: allowed or not, it was
+    never what a step is."""
+
+
+def locked(locks: Collection[str]) -> tuple[set[str], set[str]]:
+    """What ``locks`` hold, as the composer names them: the tags (``tag:blue
+    eyes``, or the bare name) by their canonical name, and the sides of the
+    prompt held whole (``Prompt``, ``Negative``), by the text each writes."""
+    sides = {_SECTIONS[x] for x in locks if x in _SECTIONS}
+    names = {
+        canonical_name(x.removeprefix("tag:")).lower()
+        for x in locks
+        if x not in _SECTIONS
+    }
+    return names, sides
 
 
 def value_of(inputs: dict[str, Any], setting: str) -> Any:
@@ -188,19 +211,21 @@ def _edits(before: str | None, after: str | None) -> list[tuple[str, str, bool]]
         return [p for p in pieces if p[0] == "network" or p[1] not in touched]
 
     if rest(was) != rest(now):
-        raise Refused("More of the prompt changed than its tags")
+        raise Unfit("More of the prompt changed than its tags")
     return edits
 
 
 def _within(
     run: model.Run, before: dict[str, Any], after: dict[str, Any]
 ) -> list[tuple[str, str, bool]]:
-    locks = {canonical_name(x).lower() for x in run.locks}
+    names, sides = locked(run.locks)
     out = []
     for side in ("positive_text", "negative_text"):
         for kind, name, weighted in _edits(before.get(side), after.get(side)):
             shown = name.replace("_", " ")
-            if name in locks:
+            if side in sides:
+                raise Refused(f"The {_plain(side)} is locked")
+            if name in names:
                 raise Refused(f"{shown} is locked")
             if kind != "weigh" and "prompt" not in run.allowed:
                 raise Refused("Only weights may change")
@@ -242,7 +267,7 @@ def _experiment(
     kinds = sorted(kind for _, _, kind in edits)
     one_side = len({side for side, _, _ in edits}) == 1
     if not (len(edits) == 1 or (kinds == ["add", "remove"] and one_side)):
-        raise Refused("A step changes one tag" if edits else "The step changes nothing")
+        raise Unfit("A step changes one tag" if edits else "The step changes nothing")
 
 
 _NAMES = {

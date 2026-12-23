@@ -13,8 +13,9 @@ from ...images import visibility
 from ...library import thumb_version
 from .. import estimate
 from ..generators_store import load_generator
+from ...tags import sensitivity_filter
 from ..recipe_diff import describe
-from . import model, store, sweeps
+from . import experiments, model, store, sweeps
 from .model import Run, Step
 
 if TYPE_CHECKING:
@@ -61,6 +62,14 @@ def _worded(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**c, "text": describe(c)} for c in changes]
 
 
+def _reading(step: Step) -> dict[str, Any] | None:
+    """How the image compares, without a remark the filter hides now."""
+    reading = step.data.get("reading")
+    if reading and not sensitivity_filter.text_allowed(reading["remark"]):
+        return {**reading, "remark": ""}
+    return reading
+
+
 def _state(step: Step, image: dict[str, Any] | None) -> str:
     """A made image is shown, hidden or missing as the library has it now."""
     if step.state not in model.MADE:
@@ -89,7 +98,8 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
                 # From the baseline, and from the step it builds on.
                 "changes": _worded(s.changes),
                 "change": _worded(s.change),
-                "data": s.data,
+                "data": {k: v for k, v in s.data.items() if k != "reading"},
+                "reading": _reading(s),
                 "images": s.images,
                 "batch_id": s.batch_id,
                 "image_id": s.image_id,
@@ -107,6 +117,7 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
         )
     held = next((s for s in steps if s.state == "proposed"), None)
     left = next((s for s in steps if s.state == "queued"), None)
+    experiment = run.kind == model.EXPERIMENT
     return {
         "id": run.id,
         "kind": run.kind,
@@ -130,6 +141,11 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
         "steps": out,
         "stages": _stages(run),
         "pick": _pick(run, steps),
+        # An experiment's: the step built on, the one asked about, and what
+        # it came to.
+        "best": experiments.best(run) if experiment else None,
+        "asking": experiments.asking(run) if experiment else None,
+        "summary": experiments.summary(run, steps, _worded) if experiment else None,
         "held": {
             "n": held.n,
             "change": _worded(held.change),

@@ -365,17 +365,28 @@ async def note(conn: AsyncConnection, run_id: str, notes: dict[int, dict]) -> No
 
 
 async def save(run: Run, notes: dict[int, dict], progress: dict | None) -> None:
-    """What the planner keeps with a move that queues."""
+    """What the planner keeps while the run goes on. Nothing once the run
+    changed: it was worked out from what was there before."""
     if not notes and progress is None:
         return
     async with async_tx() as conn:
-        await note(conn, run.id, notes)
-        if progress is not None:
-            await conn.execute(
-                sa.update(_R)
-                .where(_R.c._id == run.id, _R.c.rev == run.rev)
-                .values(progress=progress)
-            )
+        same = await conn.execute(
+            sa.update(_R)
+            .where(_R.c._id == run.id, _R.c.rev == run.rev)
+            .values(progress=_R.c.progress if progress is None else progress)
+        )
+        if same.rowcount:
+            await note(conn, run.id, notes)
+
+
+async def withdraw(conn: AsyncConnection, run_id: str) -> None:
+    """The steps held for the user or just approved, taken back: what they
+    were to build on isn't the best any more. They cost nothing."""
+    await conn.execute(
+        sa.update(_S)
+        .where(_S.c.run_id == run_id, _S.c.state.in_(model.HELD))
+        .values(state="cancelled", settled_at=time.time())
+    )
 
 
 async def hold(run: Run, step: Step) -> bool:

@@ -10,6 +10,8 @@ changes a prompt towards a goal.
 - :mod:`.store`: the rows and every change of state, each one transaction.
 - :mod:`.engine`: Start, and the loop that queues, settles and stops.
 - :mod:`.sweeps`: the values to try, and the sweep's planner.
+- :mod:`.experiments`: an experiment's best image, and the verdicts on the
+  others. Pure.
 - :mod:`.calibration`: what was picked, and the offer to calibrate.
 - :mod:`.views`: a run as the API answers it.
 

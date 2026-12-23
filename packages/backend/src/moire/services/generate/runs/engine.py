@@ -38,7 +38,7 @@ from ..jobs import GenerationManager, get_generation_manager
 from ..limits import SEED_MAX
 from ..recipe_diff import diff, from_batch, graph_hash
 from ..states import UNFINISHED
-from . import calibration, model, permit, store, sweeps, views
+from . import calibration, experiments, model, permit, store, sweeps, views
 from .model import Run, Step
 from .single import one_image
 
@@ -67,6 +67,11 @@ _PLANNERS: dict[str, model.Planner] = {model.SWEEP: sweeps.SweepPlanner()}
 def register(kind: str, planner: model.Planner) -> None:
     """The planner of a kind of run, from the package that has it."""
     _PLANNERS[kind] = planner
+
+
+def judge() -> model.Judge | None:
+    """The planner of experiments, None when nothing registered one."""
+    return _PLANNERS.get(model.EXPERIMENT)  # type: ignore[return-value]
 
 
 class RunEngine:
@@ -364,6 +369,10 @@ class RunEngine:
         if isinstance(move, model.Next):
             await self._propose(run, steps, move)
             return
+        if isinstance(move, model.Again):
+            await store.save(run, move.notes, move.progress)
+            self._wake.set()
+            return
         state = {
             model.Wait: model.WAITING,
             model.Pause: model.PAUSED,
@@ -400,7 +409,7 @@ class RunEngine:
     ) -> None:
         """The step ``move`` asks for (None: the baseline's own), queued, or
         in a Supervised experiment held for the user."""
-        if why := self._over(run, steps):
+        if why := model.over(run, steps):
             await self._to(run, model.ENDED, why)
             return
         parent = None if move is None else move.parent
@@ -428,11 +437,6 @@ class RunEngine:
                 return
         await self._queue(run, steps, step)
 
-    def _over(self, run: Run, steps: list[Step]) -> str | None:
-        if model.used(steps) >= run.max_images:
-            return "budget"
-        return "time" if run.seconds() >= run.max_seconds else None
-
     async def _built(
         self, run: Run, steps: list[Step], step: Step, body: dict[str, Any]
     ) -> tuple[Step, BatchPlan, dict[str, Any]]:
@@ -444,7 +448,7 @@ class RunEngine:
         if not gen["ready"] or graph_hash(gen) != run.baseline["graph"]:
             raise permit.Refused("Its workflow was edited")
         try:
-            plan = _plan(gen, body, run.baseline["seed"], (run.id, step.n))
+            plan = one_plan(gen, body, run.baseline["seed"], (run.id, step.n))
         except Invalid as e:
             raise permit.Refused(str(e)) from e
         inputs = plan.inputs
@@ -457,8 +461,10 @@ class RunEngine:
         step = replace(
             step,
             inputs=inputs,
-            changes=diff(base, mine),
-            change=diff(_snapshot(run, gen, parent.inputs), mine) if parent else [],
+            changes=_changes(base, mine, _said(steps, step)),
+            change=_changes(_snapshot(run, gen, parent.inputs), mine, _said([], step))
+            if parent
+            else [],
         )
         return step, plan, gen
 
@@ -584,6 +590,7 @@ class RunEngine:
                 goal=asked.get("goal") or "",
                 inputs=baseline["inputs"],
                 generator=gen,
+                keep=list(asked.get("keep") or []),
             )
         )
         now = time.time()
@@ -636,7 +643,7 @@ class RunEngine:
         seed = fixed % SEED_MAX if fixed is not None else None
         if seed is None:
             seed = source["seed"] if source and alone else seeds_for(1)[0]
-        inputs = _plan(gen, body, seed, None).inputs
+        inputs = one_plan(gen, body, seed).inputs
         first = None
         if (
             source is not None
@@ -754,6 +761,77 @@ class RunEngine:
             )
         return await self.view(run_id)
 
+    async def _experiment(self, run_id: str) -> tuple[Run, list[Step]]:
+        run = await store.get(run_id)
+        if run.kind != model.EXPERIMENT:
+            raise Invalid("Only an experiment has a best image")
+        return run, await store.steps_of(run_id)
+
+    async def _shown(self, run_id: str, n: int) -> None:
+        view = await self.view(run_id)
+        if any(s["n"] == n and s["state"] != "done" for s in view["steps"]):
+            raise Invalid("That image can't be seen any more")
+
+    async def _changed(
+        self, run: Run, notes: experiments.Notes, progress: dict[str, Any], to: str
+    ) -> None:
+        """Keeps what the user said of the images, the run going on to
+        ``to``. A step still held for them goes when the best did."""
+        moved = progress.get("best", 0) != experiments.best(run)
+
+        async def put(conn: Any) -> None:
+            await store.note(conn, run.id, notes)
+            if moved:
+                await store.withdraw(conn, run.id)
+
+        stays = to == run.state
+        if not await store.move(
+            run.id,
+            (run.state,),
+            to,
+            run.reason if stays else None,
+            run.detail if stays else "",
+            rev=run.rev,
+            also=put,
+            progress=progress,
+        ):
+            raise Invalid("This run changed meanwhile")
+
+    async def verdict(self, run_id: str, n: int, verdict: str) -> dict[str, Any]:
+        """The user's word on step ``n`` against the best it was held to:
+        what the run waits for, or in place of the model's reading. Said
+        again, it does nothing more."""
+        run, steps = await self._experiment(run_id)
+        said = experiments.judge(run, steps, n, verdict)
+        if said is None:
+            return await self.view(run_id)
+        notes, progress, against = said
+        await self._shown(run_id, n)
+        held = run.state == model.WAITING and run.reason == "approve"
+        moved = progress["best"] != experiments.best(run)
+        go_on = experiments.asking(run) is not None or (held and moved)
+        await self._changed(run, notes, progress, model.RUNNING if go_on else run.state)
+        planner, step = judge(), experiments.step_of(steps, n)
+        beside = experiments.step_of(steps, against)
+        if planner is not None and step is not None and beside is not None:
+            await planner.judged(run, step, beside, verdict)
+        return await self._after(run_id)
+
+    async def make_best(self, run_id: str, n: int) -> dict[str, Any]:
+        """The user makes step ``n`` the one to build on. After the end it
+        only changes which is shown as the best."""
+        run, steps = await self._experiment(run_id)
+        if run.state == model.STOPPING:
+            raise Invalid("This run is stopping")
+        chosen = experiments.choose(run, steps, n)
+        if chosen is None:
+            return await self.view(run_id)
+        await self._shown(run_id, n)
+        # What it waited for was about the images as they were.
+        to = model.RUNNING if run.state == model.WAITING else run.state
+        await self._changed(run, *chosen, to)
+        return await self._after(run_id)
+
     async def pick(
         self, run_id: str, stage: int, step: int | None, then: str
     ) -> dict[str, Any]:
@@ -831,8 +909,11 @@ class RunEngine:
 # --- Recipes ------------------------------------------------------------------
 
 
-def _plan(
-    gen: dict[str, Any], body: dict[str, Any], seed: int, stamp: tuple[str, int] | None
+def one_plan(
+    gen: dict[str, Any],
+    body: dict[str, Any],
+    seed: int,
+    stamp: tuple[str, int] | None = None,
 ) -> BatchPlan:
     """A queue body as one image with the run's seed."""
     return build_batch_inputs(
@@ -857,6 +938,21 @@ def _snapshot(run: Run, gen: dict[str, Any], inputs: dict[str, Any]) -> dict[str
         images=1,
         generator_id=run.baseline["generator_id"],
     )
+
+
+def _said(steps: list[Step], step: Step) -> list[dict[str, Any]]:
+    """The changes the planner named for ``step`` and the ones it builds on,
+    in order: a swap is one change, not a removal and an addition."""
+    parent = experiments.step_of(steps, step.parent) if step.parent else None
+    before = _said(steps, parent) if parent else []
+    return [*before, *(step.data.get("proposed") or [])]
+
+
+def _changes(
+    base: dict[str, Any], mine: dict[str, Any], said: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    found = diff(base, mine, said) if said else diff(base, mine)
+    return [{k: v for k, v in c.items() if k != "by"} for c in found]
 
 
 def _same(a: Step, b: Step) -> bool:

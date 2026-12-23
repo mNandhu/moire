@@ -125,6 +125,13 @@ def spent(step: Step, run: Run) -> bool:
     return step.state in ("failed", "cancelled") and step.n > run.retry_from
 
 
+def over(run: Run, steps: list[Step]) -> str | None:
+    """Which part of the budget is used up, if any."""
+    if used(steps) >= run.max_images:
+        return "budget"
+    return "time" if run.seconds() >= run.max_seconds else None
+
+
 def failing(steps: list[Step], run: Run) -> bool:
     """The last steps since the user resumed all failed."""
     ended = [s for s in steps if s.n > run.retry_from and s.state in (*MADE, "failed")]
@@ -157,6 +164,12 @@ class Next(_Move):
 
 
 @dataclass(frozen=True)
+class Again(_Move):
+    """Nothing to do yet: keep the notes and the progress, and ask again.
+    What a planner found out is safe before it goes on."""
+
+
+@dataclass(frozen=True)
 class Wait(_Move):
     reason: str
     detail: str = ""
@@ -174,7 +187,7 @@ class End(_Move):
     detail: str = ""
 
 
-Move = Next | Wait | Pause | End
+Move = Next | Again | Wait | Pause | End
 
 
 @dataclass(frozen=True)
@@ -188,6 +201,8 @@ class Asked:
     #: The baseline's batch inputs and its workflow.
     inputs: dict[str, Any]
     generator: dict[str, Any]
+    #: An experiment's: what the user wants to stay as it is, in their words.
+    keep: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -213,4 +228,19 @@ class Planner(Protocol):
         and no step is open: ``steps`` are all it has, oldest first. It may
         take its time: a pause, a stop or a change by the user cancels it,
         and what it answers after one is dropped."""
+        ...
+
+
+class Judge(Planner, Protocol):
+    """An experiment's planner."""
+
+    async def ready(self) -> dict[str, Any]:
+        """Before Start: ``why`` a run can't be had now ("" when it can), and
+        whether the model may compare its images (``vision``). Asks no
+        model."""
+        ...
+
+    async def judged(self, run: Run, step: Step, against: Step, verdict: str) -> None:
+        """The user said how ``step`` compares with ``against``. Told once
+        for each word of theirs, after it is kept."""
         ...

@@ -1,4 +1,4 @@
-"""What a calibration could be, before Start: read only."""
+"""What a run could be, before Start: read only."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 from .. import estimate
 from ..inputs import replay_body
 from . import permit, store, sweeps
-from .engine import get_run_engine
+from .engine import get_run_engine, judge
 from .single import one_image
 
 
@@ -46,4 +46,25 @@ async def plan(asked: dict[str, Any]) -> dict[str, Any]:
         "seconds": None if None in seconds else round(sum(seconds), 1),
         "refused": await one_image(gen),
         "active": other.id if other else None,
+    }
+
+
+async def experiment(asked: dict[str, Any]) -> dict[str, Any]:
+    """Whether an experiment can be had on this recipe and why not, an
+    image's seconds from past runs (None with none to go by), and whether
+    the model may compare the images."""
+    engine, planner = get_run_engine(), judge()
+    gen = await engine.workflow(asked["body"])
+    baseline, _ = await engine.baseline(gen, asked["body"], asked.get("image"))
+    body = replay_body(baseline["inputs"])
+    # The second of two: the first may load the checkpoint.
+    seconds = await estimate.for_inputs(gen["_id"], [body, body])
+    able = await planner.ready() if planner else {"why": "No model is set up"}
+    why = able["why"] or await one_image(gen) or ""
+    return {
+        "kind": "experiment",
+        "available": not why,
+        "why": why,
+        "seconds_per_image": seconds[-1],
+        "vision": able.get("vision", "no_vision"),
     }

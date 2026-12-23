@@ -675,6 +675,22 @@ async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
             _background.reset(token)
 
 
+def sees(cfg: LlmConfig) -> bool | None:
+    """Whether the model reads images, as far as is known without asking it:
+    the last :func:`probe`'s answer, else LangChain's profile, else None."""
+    for (asked, model), got in _probe_cache.items():
+        if asked == cfg and time.time() < _probe_until.get((asked, model), 0):
+            return got["vision"]
+    if not cfg.model:
+        return None
+    try:
+        model = chat_model(cfg, cfg.model, temperature=0, max_tokens=60)
+    except LlmError:
+        return None
+    vision = (getattr(model, "profile", None) or {}).get("image_inputs")
+    return vision if isinstance(vision, bool) else None
+
+
 async def _probe(cfg: LlmConfig, model: str, key: tuple) -> dict[str, Any]:
     until = float("inf")
     profile = (
