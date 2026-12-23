@@ -239,7 +239,9 @@ async def delete(key: str) -> dict[str, int]:
     outcomes, and its runs, a running one stopped. The key stays taken, known here or not, so a browser that was
     away can't bring it back."""
     key = thread_key(key)
-    async with async_tx() as conn:
+    engine = run_engine.get_run_engine()
+    # A step of its run on its way to ComfyUI gets there first, to be stopped.
+    async with engine.manager.sending, async_tx() as conn:
         now = time.time()
         ins = sqlite_insert(_C).values(_id=key, deleted_at=now)
         await conn.execute(
@@ -252,6 +254,6 @@ async def delete(key: str) -> dict[str, int]:
         gone = await trial_store.delete_thread_tx(conn, key)
         runs = await run_store.delete_thread_tx(conn, key)
     if runs:
-        run_engine.get_run_engine().wake()
+        engine.wake()
     await pictures.settle(key)
     return gone

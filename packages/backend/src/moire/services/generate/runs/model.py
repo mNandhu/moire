@@ -72,6 +72,9 @@ class Step:
     error: str = ""
     created_at: float = 0
     settled_at: float | None = None
+    #: The checkpoint, size and settings ``inputs`` came to, the workflow's
+    #: own filled in.
+    recipe: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -93,17 +96,21 @@ class Run:
     max_seconds: float
     progress: dict[str, Any]
     seconds_used: float
+    #: On the monotonic clock, so setting the computer's changes no time.
     clock_at: float | None
     retry_from: int
     created_at: float
     ended_at: float | None = None
     deleted_at: float | None = None
 
-    def seconds(self, now: float | None = None) -> float:
+    def seconds(self) -> float:
         """Seconds spent running so far."""
         if self.clock_at is None:
             return self.seconds_used
-        return self.seconds_used + max(0.0, (now or time.time()) - self.clock_at)
+        return self.seconds_used + max(0.0, time.monotonic() - self.clock_at)
+
+    def time_up(self) -> bool:
+        return self.seconds() >= self.max_seconds
 
 
 def used(steps: list[Step]) -> int:

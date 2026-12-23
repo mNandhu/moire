@@ -20,6 +20,7 @@ from ....database.db import async_conn, async_tx
 from ...metadata.model_names import ckpt_key
 from ..errors import Invalid
 from ..generator_discovery import base_settings
+from ..generator_graph import SAMPLING, slot_value
 from ..generators_store import load_generator
 from ..recipe_diff import graph_hash
 from . import sweeps, views
@@ -37,16 +38,33 @@ def checkpoint_of(gen: dict[str, Any], inputs: dict[str, Any]) -> str | None:
     return base_settings(gen["graph"])["checkpoint"]
 
 
+def effective(gen: dict[str, Any], inputs: dict[str, Any]) -> dict[str, Any]:
+    """What a recipe comes to on this workflow as it is now: its checkpoint,
+    size and settings, the workflow's own where it says nothing."""
+    graph, slots = gen["graph"], gen["slots"]
+
+    def of(key: str, given: Any) -> Any:
+        return slot_value(graph, slots.get(key)) if given is None else given
+
+    sampling = inputs.get("sampling") or {}
+    settings = {k: of(k, sampling.get(k)) for k in SAMPLING}
+    return {
+        "checkpoint": checkpoint_of(gen, inputs),
+        "width": of("width", inputs.get("width")),
+        "height": of("height", inputs.get("height")),
+        "sampling": {k: v for k, v in settings.items() if v is not None},
+    }
+
+
 async def finding(run: Run, steps: list[Step], index: int, pick: int) -> dict[str, Any]:
     """The row to keep for the pick of stage ``index``. A closer look at a
     setting replaces what its first stage kept."""
-    gen = await load_generator(run.baseline["generator_id"])
     stages = run.progress["stages"]
     root = stages[index]["of"] if stages[index]["closer"] else index
     values = sweeps.tried(run, steps, index)
     by_n = {s.n: s for s in steps}
-    inputs = by_n[pick].inputs
-    checkpoint = checkpoint_of(gen, inputs) if gen else inputs.get("checkpoint")
+    inputs, recipe = by_n[pick].inputs, by_n[pick].recipe
+    checkpoint = recipe["checkpoint"]
     seconds = await views.seconds_of([by_n[n] for n in values])
     return {
         "_id": f"{run.id}:{root}",
@@ -60,9 +78,9 @@ async def finding(run: Run, steps: list[Step], index: int, pick: int) -> dict[st
             "prompt": inputs.get("positive_text"),
             "negative": inputs.get("negative_text"),
             "seed": run.baseline["seed"],
-            "width": inputs.get("width"),
-            "height": inputs.get("height"),
-            "sampling": inputs.get("sampling") or {},
+            "width": recipe["width"],
+            "height": recipe["height"],
+            "sampling": recipe["sampling"],
         },
         "tried": [
             {"value": v, "image_id": by_n[n].image_id, **seconds[n]}

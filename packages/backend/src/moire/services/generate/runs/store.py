@@ -16,6 +16,7 @@ from ....database import schema as t
 from ....database.db import async_conn, async_tx
 from .. import states
 from ..errors import Invalid
+from ..recipe_diff import graph_hash
 from . import model
 from .model import Run, Step
 
@@ -104,30 +105,37 @@ async def of_thread(thread: str) -> list[Run]:
         return [_run(r) for r in await conn.execute(q.order_by(_R.c.created_at))]
 
 
+#: Named one by one, for the index: runs only add up.
+_GOING = (model.RUNNING, model.WAITING, model.PAUSED, model.STOPPING)
+
+
 def _going() -> sa.ColumnElement[bool]:
-    return sa.and_(_R.c.state != model.ENDED, _R.c.deleted_at.is_(None))
+    return sa.and_(_R.c.state.in_(_GOING), _R.c.deleted_at.is_(None))
+
+
+def active_query() -> sa.Select:
+    return sa.select(_R).where(_going()).limit(1)
 
 
 async def active() -> Run | None:
     """The run that isn't ended: there is one at most."""
     async with async_conn() as conn:
-        row = (await conn.execute(sa.select(_R).where(_going()).limit(1))).first()
+        row = (await conn.execute(active_query())).first()
     return _run(row) if row else None
+
+
+def unfinished_query() -> sa.Select:
+    open_ = sa.select(_S.c.run_id).where(_S.c.state.in_(model.OPEN))
+    # One deleted is `stopping` until it goes.
+    return sa.select(_R).where(sa.or_(_R.c.state.in_(_GOING), _R.c._id.in_(open_)))
 
 
 async def unfinished() -> list[Run]:
     """The runs with something left to do: not ended, deleted, or ended with
     a job that couldn't be stopped."""
-    open_ = (
-        sa.select(_S.c.n)
-        .where(_S.c.run_id == _R.c._id, _S.c.state.in_(model.OPEN))
-        .exists()
-    )
-    q = sa.select(_R).where(
-        sa.or_(_R.c.state != model.ENDED, _R.c.deleted_at.is_not(None), open_)
-    )
     async with async_conn() as conn:
-        return [_run(r) for r in await conn.execute(q.order_by(_R.c.created_at))]
+        runs = [_run(r) for r in await conn.execute(unfinished_query())]
+    return sorted(runs, key=lambda run: run.created_at)
 
 
 # --- A batch and its run ------------------------------------------------------
@@ -149,6 +157,44 @@ def held(inputs: Any) -> sa.ColumnElement[bool]:
         )
         .exists()
     )
+
+
+async def may_send(
+    conn: AsyncConnection, stamp: dict[str, Any], gen: dict[str, Any]
+) -> bool:
+    """Whether the step a batch names (``inputs.run``) may go to ComfyUI now,
+    on the workflow ``gen``: its run is running, with time left, and that is
+    the workflow it was approved on. A run that ended has no say in a retry,
+    but its own step, not taken back yet, doesn't go."""
+    row = (await conn.execute(sa.select(_R).where(_R.c._id == stamp["id"]))).first()
+    if row is None:
+        return True
+    run = _run(row)
+    if run.state == model.ENDED:
+        own = sa.select(_S.c.state).where(
+            _S.c.run_id == run.id, _S.c.n == stamp["step"]
+        )
+        return (await conn.execute(own)).scalar() not in model.OPEN
+    return run.state == model.RUNNING and not run.time_up() and fits(run, gen)
+
+
+def fits(run: Run, gen: dict[str, Any] | None) -> bool:
+    """``gen`` is the workflow the run was approved on, ready to use."""
+    return bool(
+        gen and gen.get("ready") and graph_hash(gen) == run.baseline.get("graph")
+    )
+
+
+async def going_step(conn: AsyncConnection, batch_id: int) -> tuple[str, int] | None:
+    """The run and step a batch is, while that run isn't ended."""
+    row = (
+        await conn.execute(
+            sa.select(_R.c._id, sa.func.json_extract(_b.c.inputs, "$.run.step"))
+            .join(_b, _run_of(_b.c.inputs) == _R.c._id)
+            .where(_b.c._id == batch_id, _R.c.state.in_(_GOING))
+        )
+    ).first()
+    return (row[0], row[1]) if row else None
 
 
 async def refuse_going(conn: AsyncConnection, batch_id: int) -> None:
@@ -272,7 +318,7 @@ async def move(
     and revision ``rev``, when given) to ``to``; False when it wasn't there.
     The clock runs in ``running`` alone. ``also`` writes in the same
     transaction. A run that ends queues none of the steps still held."""
-    now = time.time()
+    now, clock = time.time(), time.monotonic()
     where = [_R.c._id == run_id, _R.c.state.in_(frm)]
     if rev is not None:
         where.append(_R.c.rev == rev)
@@ -288,8 +334,8 @@ async def move(
                 detail=detail,
                 rev=_R.c.rev + 1,
                 seconds_used=_R.c.seconds_used
-                + sa.func.coalesce(sa.func.max(0, now - _R.c.clock_at), 0),
-                clock_at=now if to == model.RUNNING else None,
+                + sa.func.coalesce(sa.func.max(0, clock - _R.c.clock_at), 0),
+                clock_at=clock if to == model.RUNNING else None,
                 **(
                     {"ended_at": sa.func.coalesce(_R.c.ended_at, now)}
                     if to == model.ENDED
@@ -313,7 +359,7 @@ async def move(
 
 async def tick_clock(run_id: str) -> None:
     """Counts the time so far, so what a crash loses of it is small."""
-    now = time.time()
+    now = time.monotonic()
     async with async_tx() as conn:
         await conn.execute(
             sa.update(_R)
@@ -326,9 +372,14 @@ async def tick_clock(run_id: str) -> None:
 
 
 async def set_mode(run_id: str, mode: str) -> None:
+    """A change of the run like any other: a step decided in the old mode
+    isn't reserved in the new one. (An approved one keeps its approval, which
+    is the step's.)"""
     async with async_tx() as conn:
         await conn.execute(
-            sa.update(_R).where(_R.c._id == run_id, _going()).values(mode=mode)
+            sa.update(_R)
+            .where(_R.c._id == run_id, _going(), _R.c.mode != mode)
+            .values(mode=mode, rev=_R.c.rev + 1)
         )
 
 
@@ -425,7 +476,7 @@ async def reserve(conn: AsyncConnection, run: Run, step: Step, batch_id: int) ->
     """Counts the step in the transaction that inserts its batch, only while
     the run is as it was when the step was decided, running, with an image
     and time left. Raises :class:`NotReserved`, which undoes the batch."""
-    now = time.time()
+    now = time.monotonic()
     left = await conn.execute(
         # A write first: from here on no other change of the run gets in.
         sa.update(_R)
@@ -506,7 +557,7 @@ async def delete_thread_tx(conn: AsyncConnection, thread: str) -> int:
     await conn.execute(
         sa.update(_S)
         .where(_S.c.run_id.in_(ids))
-        .values(inputs={}, changes=[], change=[], data={})
+        .values(inputs={}, recipe={}, changes=[], change=[], data={})
     )
     await conn.execute(
         sa.update(_R)

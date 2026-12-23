@@ -220,6 +220,22 @@ def _others(inputs: dict[str, Any]) -> list[Any]:
     ]
 
 
+def _composed(side: str, inputs: dict[str, Any], base: dict[str, Any]) -> bool:
+    """The composer's own ``prompt`` (or ``negative``) is the text that goes
+    out under that role; one that isn't in use is as it was."""
+
+    def said(text: Any) -> str:
+        return " ".join(str(text or "").split())
+
+    mine = (inputs.get("composer") or {}).get(side)
+    parts = inputs.get("positive" if side == "prompt" else "negative") or []
+    texts = [p["text"] for p in parts if p.get("role") == "prompt"]
+    if mine is None or not texts:
+        return mine == (base.get("composer") or {}).get(side)
+    # Cut as a part is (inputs._parts).
+    return all(said(text) == said(mine[:8000]) for text in texts)
+
+
 def _experiment(
     run: model.Run,
     base: dict[str, Any],
@@ -236,6 +252,9 @@ def _experiment(
         for c in characters_of(base)
         for x in [*(c.get("tags") or []), *((c.get("outfit") or {}).get("tags") or [])]
     }
+    for side in ("prompt", "negative"):
+        if not _composed(side, inputs, base):
+            raise Refused("The composer doesn't say what the prompt does")
     if any(name in worn for _, name, _ in _within(run, base, inputs)):
         raise Refused("An experiment doesn't change a character")
     edits = _within(run, parent, inputs)

@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from moire.database import schema as t
 from moire.database.db import async_tx
 from moire.services.generate.inputs import replay_body
+from moire.services.generate.jobs import get_generation_manager
 from moire.services.generate.runs import engine as run_engine, model
 from moire.services.generate.runs.engine import get_run_engine
 from tests.runs_kit import BODY, announced, batches
@@ -276,3 +277,42 @@ async def test_a_sweep_has_no_mode(kit):
     await kit.start()
     assert (await kit.run())["mode"] is None
     await kit.do("mode", expect=400, mode="auto")
+
+
+async def test_supervised_chosen_just_before_the_reservation_holds_it(
+    kit, script, monkeypatch
+):
+    script.moves = [RAIN]
+    await begin(kit, mode="auto")
+    m = get_generation_manager()
+    real = m.queue_step
+
+    async def late(*args):
+        await kit.do("mode", mode="supervised")
+        return await real(*args)
+
+    monkeypatch.setattr(m, "queue_step", late)
+    await get_run_engine().tick()
+    assert len(await batches()) == 1
+    script.moves = [RAIN]
+    await get_run_engine().tick()
+    assert await kit.at() == ("waiting", "approve")
+
+
+async def test_a_mode_change_keeps_an_approval(kit, script):
+    await held(kit, script)
+    await kit.do("steps/1/approve")
+    await kit.do("mode", mode="auto")
+    await kit.do("mode", mode="supervised")
+    await kit.make()
+    assert await kit.states() == ["done", "done"]
+
+
+async def test_the_time_ends_a_planner_at_work(kit, script):
+    script.moves, script.wait = [RAIN], asyncio.Event()
+    await begin(kit, mode="auto")
+    async with async_tx() as conn:
+        await conn.execute(sa.update(t.runs).values(seconds_used=599.9))
+    await asyncio.wait_for(get_run_engine().tick(), 5)
+    await get_run_engine().tick()
+    assert await kit.at() == ("ended", "time")

@@ -110,17 +110,19 @@ class FakeComfy:
             return httpx.Response(
                 200, json={"prompt_id": pid, "number": self._n, "node_errors": {}}
             )
+        if path == "/history":
+            return httpx.Response(200, json={p: self._past(p) for p in self.history})
         if path.startswith("/history/"):
             pid = path.rsplit("/", 1)[-1]
             return httpx.Response(
-                200, json={pid: self.history[pid]} if pid in self.history else {}
+                200, json={pid: self._past(pid)} if pid in self.history else {}
             )
         if path == "/queue" and request.method == "GET":
             return httpx.Response(
                 200,
                 json={
-                    "queue_running": [[0, p, {}, {}, []] for p in self.running],
-                    "queue_pending": [[0, p, {}, {}, []] for p in self.pending],
+                    "queue_running": [self._item(p) for p in self.running],
+                    "queue_pending": [self._item(p) for p in self.pending],
                 },
             )
         if path == "/queue" and request.method == "POST":
@@ -137,6 +139,13 @@ class FakeComfy:
             )
             return httpx.Response(200)
         return httpx.Response(404)
+
+    def _item(self, pid: str) -> list[Any]:
+        """A prompt as ComfyUI's queue holds it, and its history after."""
+        return [0, pid, {}, self.extras.get(pid) or {}, []]
+
+    def _past(self, pid: str) -> dict[str, Any]:
+        return {"prompt": self._item(pid), **self.history[pid]}
 
     # -- scripted prompt lifecycle --------------------------------------------
 
