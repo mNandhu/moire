@@ -216,6 +216,7 @@ node scripts/uv-backend.mjs run python $PWD/bench/llm/feedback_eval.py --images 
 node scripts/uv-backend.mjs run python $PWD/bench/llm/writer_eval.py --checkpoints 3 --runs 3
 node scripts/uv-backend.mjs run python $PWD/bench/llm/look_eval.py --pairs 80            # --no-llm for adherence only
 node scripts/uv-backend.mjs run python $PWD/bench/llm/brief_eval.py --danbooru <danbooru-tags.csv> --reps 3   # no snapshot needed
+node scripts/uv-backend.mjs run python $PWD/bench/llm/run_eval.py --cases M5b,M5c --reps 2   # no snapshot needed
 ```
 
 - The scripts read the `LLM_*` environment, not the connection saved in Settings (the snapshot has its own settings rows). `LLM_PROVIDER` is one of `client.PROVIDERS` (`openai`, `anthropic`, `ollama`, `openai_compatible`); with only `LLM_BASE_URL` set it is `openai_compatible`.
@@ -225,6 +226,7 @@ node scripts/uv-backend.mjs run python $PWD/bench/llm/brief_eval.py --danbooru <
 - **`look_eval.py`** sets both possible quality judges against the user's ratings: the tagger's adherence (rank correlation, no LLM), and the LLM picking the better of two rated images from one checkpoint, asked in both orders.
 - **`writer_eval.py`** runs the prompt writer with and without the target checkpoint's strengths note: an A/B test of whether the LLM uses what Moiré learned.
 - **`brief_eval.py`** runs Conversation's working brief (capture, the brief check, reply reconciliation, branch steering) through the app's own chat write and edit paths on synthetic fixtures only: its own scratch DB under `$W/llm-brief`, a drawn test image, no library data, no generation. It grades each answer raw (the model's output) and validated (what the app returns), with the checks in `brief_grade.py`, which also regrades a stored run. Findings are in `docs/dev/llm-brief-eval.md`. The R, F, U and P cases (`refine_cases.py`) send a message over an open suggestion as Manual's prompt assistant does; CR, CF, CU and CP are the same cases as Conversation sends them. The M4 cases (`weight_cases.py`) ask for a tag to come out stronger, weaker or as normal, also over a workflow that reads no weights, and check that a plain edit carries no weight; with `_manual` they go through the prompt assistant. To compare with an older writer, point `PYTHONPATH` at its source.
+- **`run_eval.py`** runs experiments (M5) through the app's own engine and planner over the tests' fake ComfyUI, with drawn images: its own scratch DB per process under `$W/llm-runs`, so parts run side by side. `run_grade.py` holds the checks. The cases and how to run them in four parts are in `docs/dev/llm-memory.md` (M5).
 - Each script runs from the repo root through `uv-backend.mjs`, so pass it an absolute path. The LLM server must be one you may send library images to: results and calls hold tag names and thumbnails.
 - Results (JSONL as they come, then a summary) hold tag and checkpoint names. They stay under `$W/llm/results`.
 

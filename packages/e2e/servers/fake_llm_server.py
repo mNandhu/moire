@@ -22,12 +22,20 @@ fields).
   it); any other message adds nothing.
 - ``read_back`` (the clash check): with "frozen" in the request, lake
   clashes and goes, and so does garden, a tag already in the prompt.
+- A step of an experiment (an ``edit_prompt`` whose request says so): with
+  "more <tag>" as the goal and weights on offer, that tag turned up; else
+  the first of snow, lake, frost and scenery not in the prompt nor tried.
+- ``compare_images`` (its image against the best so far, asked in both
+  orders): the new one is closer, unless ``compare`` says otherwise.
+  ``kept_things``: all still there, unless ``lost``.
 - Any other schema gets the smallest reply that fits it.
 
 ``POST /fake/mode`` switches behaviour for the specs that need it:
 ``vision`` (bool), ``fail`` (an HTTP status the next ``fail_count``
-requests get), ``delay`` (seconds each answer takes). ``POST /fake/reset`` puts it back. ``GET /fake/calls``
-lists the schema names asked for, newest last, and ``GET /fake/images`` the
+requests get), ``delay`` (seconds each answer takes), ``compare`` (``new``,
+``old`` or ``same``; ``unsure`` answers the two orders differently), ``lost``
+(bool: what the user keeps is gone from the new image). ``POST /fake/reset``
+puts it back. ``GET /fake/calls`` lists the schema names asked for, newest last, and ``GET /fake/images`` the
 images each of those requests carried but the probe's (data URLs).
 """
 
@@ -44,12 +52,24 @@ from fastapi.responses import JSONResponse
 
 MODEL = "fake-vision"
 app = FastAPI()
-DEFAULT = {"vision": True, "fail": 0, "fail_count": 0, "delay": 0}
+DEFAULT = {
+    "vision": True,
+    "fail": 0,
+    "fail_count": 0,
+    "delay": 0,
+    "compare": "new",
+    "lost": False,
+}
 MODE: dict[str, Any] = dict(DEFAULT)
 CALLS: list[str] = []
 IMAGES: list[list[str]] = []
 # "outdoors" edits answered so far: the first of each three differs.
 OUTDOORS = [0]
+# The pairs of images compared, by the two, with the older one's data: it is
+# the first the first time a pair is asked about.
+PAIRS: dict[frozenset[str], str] = {}
+# Asked so often of two images that are the same file.
+ALIKE = [0]
 
 
 @app.post("/fake/mode")
@@ -65,6 +85,8 @@ def reset():
     CALLS.clear()
     IMAGES.clear()
     OUTDOORS[0] = 0
+    PAIRS.clear()
+    ALIKE[0] = 0
     return MODE
 
 
@@ -168,6 +190,57 @@ def _feedback(text: str) -> dict:
     }
 
 
+def _compared(images: list[str]) -> dict:
+    """Which of two images is closer to the goal, as ``compare`` has it."""
+    first, second = (images + ["", ""])[:2]
+    if first == second:
+        old_first = ALIKE[0] % 2 == 0
+        ALIKE[0] += 1
+    else:
+        old_first = PAIRS.setdefault(frozenset((first, second)), first) == first
+    closer = {
+        "new": "second" if old_first else "first",
+        "old": "first" if old_first else "second",
+        "unsure": "first",
+    }.get(MODE["compare"], "same")
+    old, new = "A plain street.", "A street in thick fog."
+    return {
+        "first": old if old_first else new,
+        "second": new if old_first else old,
+        "closer": closer,
+    }
+
+
+def _kept(text: str) -> dict:
+    things = re.findall(r"^(\d+)\. ", text, re.M)
+    return {
+        "things": [
+            {"n": int(n), "in_first": True, "in_second": not MODE["lost"]}
+            for n in things
+        ]
+    }
+
+
+def _experiment(text: str, asked: str, weights: bool) -> dict:
+    """One change towards an experiment's goal, none left when all of them
+    were tried."""
+    goal = re.search(r"more (\w+)", asked)
+    current = (re.search(r"^Prompt: (.*)$", text, re.M) or ["", ""])[1]
+    told = text.split("Request:")[0]
+    # Turned down just now: asked again, it has another idea.
+    again = "You just returned" in told
+    if goal and weights and goal[1] in current and not again:
+        up = {"tag": goal[1], "in": "prompt", "to": "up", "number": 0}
+        return {**_EMPTY_EDIT, "weights": [up], "reply": "Turn it up a little."}
+    left = [
+        x
+        for x in ("snow", "lake", "frost", "scenery")
+        if x not in current and f"+{x}" not in told
+    ]
+    changes = [{"before": "", "after": x} for x in left[:1]]
+    return {**_EMPTY_EDIT, "changes": changes, "reply": "This may bring it closer."}
+
+
 def _schema(body: dict) -> tuple[str, dict]:
     rf = body.get("response_format") or {}
     js = rf.get("json_schema") or {}
@@ -233,6 +306,8 @@ async def chat(request: Request):
     elif name == "edit_prompt":
         # Conversation asks for a reply too; a question is just answered.
         asked = text.lower().rsplit("request:", 1)[-1]
+        if "This is one step of an experiment" in text:
+            return _answer(body, _experiment(text, asked, "weights" in props))
         # A library request: search first, then show the first image found.
         if "my best" in asked and "find_images" in props:
             found = re.findall(
@@ -332,6 +407,10 @@ async def chat(request: Request):
             )
     elif name == "feedback":
         reply = _feedback(text)
+    elif name == "compare_images":
+        reply = _compared(_images(messages))
+    elif name == "kept_things":
+        reply = _kept(text)
     else:
         reply = _minimal(schema) if schema else {}
     return _answer(body, reply)
