@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import re
 
+from ..generate import recipe_diff
 from ..tags.names import canonical_name, display_tag
 from . import brief as brief_mod
-from . import trials
 from .brief import Comparison, TrialChange
 
 _THIS = (
@@ -56,7 +56,7 @@ def _sentence(message: str) -> str | None:
 
 def _name(term: str) -> str:
     """A term as a sentence says it: its weight in words."""
-    name = trials.term_name(term)
+    name = recipe_diff.term_name(term)
     weight = term[len(name) + 1 :]
     return display_tag(name) + (f" at {weight}" if weight else "")
 
@@ -65,9 +65,9 @@ def change_text(c: TrialChange) -> str:
     """``adding rim light``, ``motion blur swapped for speed lines``."""
     if c.after == "(withheld)":
         return "a change the sensitivity filter hides"
-    label = trials.LABELS.get(c.field, c.field)
+    label = recipe_diff.LABELS.get(c.field, c.field)
     where = "" if c.field == "prompt" else f" ({label.lower()})"
-    if c.field in trials.SCALARS:
+    if c.field in recipe_diff.SCALARS:
         named = label if c.field == "cfg" else label.lower()
         if c.field == "workflow":
             return "a different workflow"
@@ -87,9 +87,9 @@ def change_text(c: TrialChange) -> str:
         return f"adding {_name(c.after or '')}{where}"
     if c.after is None:
         return f"removing {_name(c.before)}{where}"
-    if trials.term_name(c.before) == trials.term_name(c.after):
-        weight = c.after[len(trials.term_name(c.after)) + 1 :] or "1"
-        return f"{display_tag(trials.term_name(c.after))} set to {weight}{where}"
+    if recipe_diff.term_name(c.before) == recipe_diff.term_name(c.after):
+        weight = c.after[len(recipe_diff.term_name(c.after)) + 1 :] or "1"
+        return f"{display_tag(recipe_diff.term_name(c.after))} set to {weight}{where}"
     return f"{_name(c.before)} swapped for {_name(c.after)}{where}"
 
 
@@ -368,7 +368,7 @@ def said(brief: brief_mod.Brief | None, message: str, conversation: str = "") ->
         c
         for c in cs
         if any(
-            (w := brief_mod.tag_words(canonical_name(trials.term_name(x))))
+            (w := brief_mod.tag_words(canonical_name(recipe_diff.term_name(x))))
             and w <= words
             for ch in c.changes
             for x in (ch.before, ch.after)

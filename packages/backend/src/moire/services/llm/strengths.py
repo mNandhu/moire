@@ -7,7 +7,8 @@ Every generated image the tagger has read is a trial. Each prompted tag the
 tagger knows either shows up in the image's AI tags or doesn't; counted per
 checkpoint (``images.gen_model``), that is how often the checkpoint draws
 the tag. Weighted occurrences (``(tag:1.3)``) are left out: a weight is the
-user already pushing a tag the checkpoint resists.
+user already pushing a tag the checkpoint resists. So are the images of a run
+(``services/generate/runs``), made off-setting on purpose.
 
 A tag seen rarely everywhere is ambiguous: the checkpoint may leave it out,
 or the tagger may just not see it (soft light, a mood). The LLM's checks
@@ -33,7 +34,6 @@ and where a checkpoint's prompts changed over time its lists hold up least.
 
 from __future__ import annotations
 
-import os
 from collections import defaultdict
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
@@ -44,7 +44,9 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.db import async_conn
 from ..characters import attire
+from ..generate.image_batch import not_run_image
 from ..images import visibility
+from ..metadata.model_names import ckpt_key
 from ..tags import categories as tag_categories, index as tag_index, sensitivity_filter
 
 #: Pseudo-trials pulling a checkpoint's rate toward :meth:`Strengths.prior`,
@@ -69,21 +71,6 @@ TRIVIAL = 0.97
 #: How much lower than on other checkpoints a rate must be to blame the
 #: checkpoint rather than the tagger, when no LLM checks say which.
 GAP = 0.3
-
-
-_EXTENSIONS = (".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft")
-
-
-def ckpt_key(name: str | None) -> str:
-    """``SDXL/anima_v1.safetensors`` and ``anima_v1`` are one checkpoint.
-    Keying a key changes nothing."""
-    if not name:
-        return ""
-    key = os.path.basename(name.replace("\\", "/")).strip().lower()
-    # A name that is only an extension stays as it is.
-    while ext := next((e for e in _EXTENSIONS if key.endswith(e) and key != e), None):
-        key = key[: -len(ext)]
-    return key
 
 
 State = Literal["usually", "sometimes", "rarely", "unknown"]
@@ -237,6 +224,7 @@ async def build() -> Strengths:
             im.c.gen_model.is_not(None),
             im.c.has_ai_tags,
             visibility.visible(),
+            not_run_image(im.c._id),
             ~weighted,
         )
         .group_by(im.c.gen_model, p.c.base)
@@ -248,6 +236,7 @@ async def build() -> Strengths:
             im.c.has_ai_tags,
             im.c.has_prompt_tags,
             visibility.visible(),
+            not_run_image(im.c._id),
         )
         .group_by(im.c.gen_model)
     )
@@ -255,7 +244,12 @@ async def build() -> Strengths:
     checks = (
         sa.select(fb.c.image_id, im.c.gen_model, fb.c.result)
         .select_from(fb.join(im, im.c._id == fb.c.image_id))
-        .where(im.c.gen_model.is_not(None), im.c.has_ai_tags, visibility.visible())
+        .where(
+            im.c.gen_model.is_not(None),
+            im.c.has_ai_tags,
+            visibility.visible(),
+            not_run_image(im.c._id),
+        )
     )
     pushed = sa.select(gt.c.image_id, gt.c.term).where(
         gt.c.weight != 1, gt.c.image_id.in_(sa.select(fb.c.image_id))

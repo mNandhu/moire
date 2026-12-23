@@ -178,7 +178,10 @@ async def retry_request(batch_id: int, request_id: int, body: RetryIn):
 async def retry_failed(batch_id: int):
     if not await generation_batches.batch_exists(batch_id):
         raise HTTPException(status_code=404, detail="Batch not found")
-    await get_generation_manager().retry_failed(batch_id)
+    try:
+        await get_generation_manager().retry_failed(batch_id)
+    except Invalid as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return await _batch_or_404(batch_id)
 
 
@@ -188,7 +191,11 @@ async def clear_failed(batch_id: int):
     it was deleted."""
     if not await generation_batches.batch_exists(batch_id):
         raise HTTPException(status_code=404, detail="Batch not found")
-    if await get_generation_manager().clear_failed(batch_id):
+    try:
+        gone = await get_generation_manager().clear_failed(batch_id)
+    except Invalid as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if gone:
         return None
     return await _batch_or_404(batch_id)
 

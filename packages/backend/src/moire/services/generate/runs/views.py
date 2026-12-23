@@ -1,0 +1,194 @@
+"""A run as the API answers it: all a card needs to draw it, read now, so an
+image hidden or deleted since says so."""
+
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
+import sqlalchemy as sa
+
+from ....database import schema as t
+from ....database.db import async_conn
+from ...images import visibility
+from ...library import thumb_version
+from .. import estimate
+from ..generators_store import load_generator
+from ..recipe_diff import describe
+from . import model, store, sweeps
+from .model import Run, Step
+
+if TYPE_CHECKING:
+    from ..jobs import GenerationManager
+
+
+async def seconds_of(steps: list[Step]) -> dict[int, dict[str, Any]]:
+    """ComfyUI's seconds for each step's image, by step. One that loaded its
+    checkpoint has that taken off when earlier runs tell how long it takes;
+    ``loading`` says it is still in there."""
+    cost = await estimate.load_costs() if any(s.cold for s in steps) else None
+    out = {}
+    for s in steps:
+        seconds, loading = s.seconds, bool(s.cold)
+        if seconds is not None and s.cold and cost is not None:
+            load = cost(s.inputs.get("checkpoint"))
+            if load is not None and load < seconds:
+                seconds, loading = round(seconds - load, 2), False
+        out[s.n] = {"seconds": seconds, "loading": loading and seconds is not None}
+    return out
+
+
+async def _images(ids: list[str]) -> dict[str, dict[str, Any]]:
+    """The library's view of these images, by id: only those it has."""
+    im = t.images
+    q = sa.select(
+        im.c._id, im.c.width, im.c.height, visibility.visible().label("shown")
+    ).where(im.c._id.in_(ids))
+    async with async_conn() as conn:
+        rows = (await conn.execute(q)).all()
+    thumbs = await thumb_version.urls(r._id for r in rows if r.shown)
+    return {
+        r._id: {
+            "width": r.width,
+            "height": r.height,
+            "shown": bool(r.shown),
+            "thumb_url": thumbs.get(r._id),
+        }
+        for r in rows
+    }
+
+
+def _worded(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{**c, "text": describe(c)} for c in changes]
+
+
+def _state(step: Step, image: dict[str, Any] | None) -> str:
+    """A made image is shown, hidden or missing as the library has it now."""
+    if step.state not in model.MADE:
+        return step.state
+    if image is None:
+        return "missing"
+    return "done" if image["shown"] else "hidden"
+
+
+async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
+    steps = await store.steps_of(run.id)
+    images = await _images([s.image_id for s in steps if s.image_id])
+    seconds = await seconds_of(steps)
+    gen = await load_generator(run.baseline["generator_id"])
+    out = []
+    for s in steps:
+        image = images.get(s.image_id) if s.image_id else None
+        job = await store.job(run.id, s) if s.state == "queued" else None
+        pid = job["prompt_id"] if job else None
+        out.append(
+            {
+                "n": s.n,
+                "state": _state(s, image),
+                "parent": s.parent,
+                "baseline": s.parent is None,
+                # From the baseline, and from the step it builds on.
+                "changes": _worded(s.changes),
+                "change": _worded(s.change),
+                "data": s.data,
+                "images": s.images,
+                "batch_id": s.batch_id,
+                "image_id": s.image_id,
+                "thumb_url": image["thumb_url"] if image else None,
+                # The image's own, else what was asked for.
+                "width": (image or {}).get("width") or s.inputs.get("width"),
+                "height": (image or {}).get("height") or s.inputs.get("height"),
+                **seconds[s.n],
+                "error": s.error,
+                "progress": manager.progress.get(pid) if pid else None,
+                "elapsed": manager.running_for(pid),
+                "created_at": s.created_at,
+                "settled_at": s.settled_at,
+            }
+        )
+    held = next((s for s in steps if s.state == "proposed"), None)
+    left = next((s for s in steps if s.state == "queued"), None)
+    return {
+        "id": run.id,
+        "kind": run.kind,
+        "mode": run.mode,
+        "thread": run.thread,
+        "state": run.state,
+        "reason": run.reason,
+        "detail": run.detail,
+        "goal": run.goal,
+        "generator": {
+            "_id": run.baseline["generator_id"],
+            "name": gen["name"] if gen else None,
+        },
+        "seed": run.baseline["seed"],
+        # The output it started from, if any.
+        "image_id": run.baseline["image"],
+        "allowed": run.allowed,
+        "locks": run.locks,
+        "images": {"used": model.used(steps), "cap": run.max_images},
+        "seconds": {"used": round(run.seconds(), 1), "cap": run.max_seconds},
+        "steps": out,
+        "stages": _stages(run),
+        "pick": _pick(run, steps),
+        "held": {
+            "n": held.n,
+            "change": _worded(held.change),
+            "positive": held.inputs.get("positive_text"),
+            "negative": held.inputs.get("negative_text"),
+        }
+        if held
+        else None,
+        # Ended with a job ComfyUI wouldn't confirm it stopped.
+        "unstopped": {"n": left.n, "batch_id": left.batch_id}
+        if left and run.state == model.ENDED
+        else None,
+        "created_at": run.created_at,
+        "ended_at": run.ended_at,
+    }
+
+
+def _stages(run: Run) -> list[dict[str, Any]]:
+    """A sweep's stages: those begun, then those still to come."""
+    if run.kind != model.SWEEP:
+        return []
+    begun = run.progress["stages"]
+    have = {s["setting"] for s in begun}
+    return [
+        *({**s, "begun": True} for s in begun),
+        *(
+            {**sweeps.begin(s, None), "begun": False}
+            for s in run.plan["stages"]
+            if s["setting"] not in have
+        ),
+    ]
+
+
+def pickable(run: Run) -> bool:
+    """The last stage can be picked: it waits for it, or the run ended before
+    it was (then the pick only records what the user found)."""
+    return run.kind == model.SWEEP and (
+        (run.state == model.WAITING and run.reason == "pick")
+        or (run.state == model.ENDED and run.reason in ("budget", "time", "stopped"))
+    )
+
+
+def _pick(run: Run, steps: list[Step]) -> dict[str, Any] | None:
+    """What the user is asked after a stage: the steps to pick among, and
+    what can follow (``closer`` per step, as it depends on the pick)."""
+    if not pickable(run):
+        return None
+    index = len(run.progress["stages"]) - 1
+    choices = sweeps.tried(run, steps, index)
+    picked = run.progress["stages"][index]["pick"] is not None
+    if picked or (run.state == model.ENDED and len(choices) < 2):
+        return None
+    room = run.state == model.WAITING and model.used(steps) < run.max_images
+    upcoming = sweeps.upcoming(run) if room else None
+    return {
+        "stage": index,
+        "steps": [{"n": n, "value": v} for n, v in choices.items()],
+        "next": upcoming["setting"] if upcoming else None,
+        "closer": {str(n): sweeps.closer(run, steps, n) for n in choices}
+        if room
+        else {},
+    }

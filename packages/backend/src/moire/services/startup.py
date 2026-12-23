@@ -24,6 +24,7 @@ from .ai.settings import get_ai_settings
 from .ai.tagger import get_tagger_manager
 from .ai.face_worker import get_face_worker
 from .generate.jobs import get_generation_manager
+from .generate.runs.engine import get_run_engine
 from .metadata import derive_worker
 from .library.storage_fs import ensure_thumb_root
 from .update_check import checker as update_checker
@@ -82,7 +83,10 @@ async def start() -> None:
     await _start_watchers()
     # ComfyUI generation: reconnects and reconciles unfinished requests in the
     # background, so a ComfyUI that is down never delays startup.
+    # The runs first: one that was going is paused before anything is sent.
+    await get_run_engine().recover()
     get_generation_manager().start()
+    get_run_engine().start()
     # Asks PyPI for a newer release at most once a day, in the background.
     update_checker.start()
     global _warm_task
@@ -154,6 +158,7 @@ async def stop() -> None:
     await anyio.to_thread.run_sync(library_watch.stop_all)  # type: ignore[attr-defined]
     await update_checker.stop()
     # Generate first: a request it finalizes queues a check.
+    await get_run_engine().stop()
     await get_generation_manager().stop()
     await llm_auto.stop()
     await get_ai_job_manager().stop()

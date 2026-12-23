@@ -161,6 +161,15 @@ async def client(temp_db):
         yield c
 
 
+@pytest_asyncio.fixture
+async def kit(client, seed):
+    """Runs driven by hand against a fake ComfyUI (tests/runs_kit.py)."""
+    from tests.runs_kit import ready_kit
+
+    async with ready_kit(client, seed) as k:
+        yield k
+
+
 def _gen_cols(gen: dict | None) -> dict:
     g = gen or {}
     return {

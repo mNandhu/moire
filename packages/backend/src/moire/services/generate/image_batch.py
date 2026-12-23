@@ -17,6 +17,17 @@ _b, _r, _o = t.generation_batches, t.generation_requests, t.generation_outputs
 # Test runs are the gate's business, not history: no list, no strip, no group.
 NOT_TEST = sa.func.coalesce(sa.func.json_extract(_b.c.inputs, "$.test"), 0) == 0
 
+# Batches of a run (services/generate/runs) are off-setting on purpose: they
+# are shown like any other, but never announced, checked or counted as what
+# the user usually does.
+NOT_RUN = sa.func.json_extract(_b.c.inputs, "$.run.id").is_(None)
+
+
+def not_run_image(image_id: Any) -> sa.ColumnElement[bool]:
+    """``image_id`` (a column) isn't an image a run made: :data:`NOT_RUN` for
+    a reader of images, true still once the batch is deleted."""
+    return image_id.not_in(sa.select(t.run_images.c.image_id))
+
 
 def image_batch(image_id: Any, *cols: Any) -> sa.Select:
     """``cols`` of the batch and request an image came from: the newest

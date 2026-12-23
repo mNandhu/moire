@@ -4,7 +4,8 @@ checkpoint: offered to fill an empty one, never filled unasked.
 From Moiré's own batches first (the composer state each one stored), then,
 for the negative only, the library's images made with that checkpoint (a
 prefix there is part of the prompt, so it can't be told apart). Only a
-clear habit counts: a few uses, the most common one."""
+clear habit counts: a few uses, the most common one. A run's batches and
+images are no habit: the run chose their settings."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.schema import SORT_RECENT
 from ...database.db import async_conn
+from .image_batch import NOT_RUN, not_run_image
 
 #: Newest batches and library images looked at.
 BATCHES = 300
@@ -104,7 +106,7 @@ async def usual(checkpoint: str | None) -> dict[str, Any]:
     async with async_conn() as conn:
         batches = (
             await conn.execute(
-                sa.select(b.inputs).order_by(b._id.desc()).limit(BATCHES)
+                sa.select(b.inputs).where(NOT_RUN).order_by(b._id.desc()).limit(BATCHES)
             )
         ).all()
         presets = {
@@ -131,7 +133,7 @@ async def usual(checkpoint: str | None) -> dict[str, Any]:
                     for (n,) in (
                         await conn.execute(
                             sa.select(sa.func.json_extract(im.gen, "$.negative"))
-                            .where(im.gen_model.in_(models))
+                            .where(im.gen_model.in_(models), not_run_image(im._id))
                             .order_by(SORT_RECENT.desc(), im._id.desc())
                             .limit(IMAGES)
                         )

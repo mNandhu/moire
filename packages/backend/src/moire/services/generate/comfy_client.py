@@ -179,14 +179,20 @@ class ComfyClient:
         return list((await self._json("GET", "/embeddings")) or [])
 
     async def queue_prompt(
-        self, graph: dict[str, Any], pnginfo: dict[str, Any] | None = None
+        self,
+        graph: dict[str, Any],
+        pnginfo: dict[str, Any] | None = None,
+        prompt_id: str | None = None,
     ) -> str:
-        """Queue a prompt; returns its prompt_id. ``pnginfo`` keys are saved
+        """Queue a prompt; returns its prompt_id: the one asked for, or
+        ComfyUI's own (an older one names every prompt itself). ``pnginfo`` keys are saved
         into the images as text chunks (``extra_pnginfo``). Raises
         :class:`ComfyRejected` when ComfyUI's validation fails."""
         body: dict[str, Any] = {"prompt": graph, "client_id": CLIENT_ID}
         if pnginfo:
             body["extra_data"] = {"extra_pnginfo": pnginfo}
+        if prompt_id:
+            body["prompt_id"] = prompt_id
         r = await self._request("POST", "/prompt", json=body)
         try:
             body = r.json()

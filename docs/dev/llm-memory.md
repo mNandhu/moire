@@ -11,7 +11,7 @@ Proposed design, 2026-12-21. Extends the preference notes in [G7](llm-audit.md).
 | M2 | Remembers what you ask it to across conversations, as notes and visual examples you can edit, forget or keep private. | Done |
 | M3 | Compares a new image with the one it came from, records what helped, and takes you back to the earlier one. | Built, being tested and refined |
 | M4 | Learns what each checkpoint is good at, suggests which to use, and adjusts tag weights as edits you can see. | In progress |
-| M5 | Runs a small experiment or a model calibration on its own, only when you start it and within a budget you set. | Not started |
+| M5 | Runs a small experiment or a model calibration on its own, only when you start it and within a budget you set. | In progress |
 | M6 | Notices patterns in your choices and offers to remember them, never saving one by itself. | Not started |
 
 The details are in the [implementation sequence](#implementation-sequence).
@@ -358,3 +358,147 @@ Rerun the M1 to M3 and refining cases alongside.
 - **In a chat request** `advice.turn` gives the text that goes beside the saved notes, the check to run before each send, and (`Turn.add_to`) what the answer carries: `used_memories` with the observations' ids, and `advice`, the card. The turn keeps no copy of an observation or a trial count: `GET /llm/advice/observations?ids=&thread=` says what the ids stand for now, so they go with their trials. The comparison goes only with a message about the checkpoint. Other messages carry observations or nothing.
 - **Observations** come from `evidence.retrieve`, which holds every condition above and needs the conversation's key (without it nothing is read). "About a tag or an aspect in the request" is read from the message's own words, not from the whole prompt. An id names what was tried, not its counts, so leaving one out still holds after another trial.
 - **Bench.** M4f to M4j seed real rows and wrap `writer._turn_memory` with `advice.turn`. M4f runs with recommending off and on, both ways round; M4f5 and M4j2 go through a write.
+
+## M5 runs: experiments and calibration
+
+Acceptance criteria, written 2026-12-23 before implementation.
+
+### Scope
+
+In: a run engine on the server that queues by itself inside a budget the user approved, calibration (the app sweeps settings, the user picks), experiments (the model tries one change at a time towards a goal), pause, resume and stop, a closing comparison with the baseline, and findings kept per checkpoint and workflow.
+
+Out: pattern suggestions (M6), recommending a checkpoint (`advice.RECOMMEND` stays off; a sweep may compare checkpoints the user picks), changing characters, outfits, LoRAs, size or workflow in a run, automatic saving of defaults, more than one run at a time, several seeds per value.
+
+### Terms
+
+- **Run**: one approved piece of automatic work. Kind `sweep` (calibration) or `experiment`. It lives on the server: the browser only starts it, shows it and answers it.
+- **Step**: one image the run made, with the recipe it used and how it differs from the run's baseline.
+- **Baseline**: the recipe as it stood at Start, with one seed settled then. The run makes the baseline's image itself as step 0, inside the cap, unless it starts from an output whose request made a single image and whose recipe and seed are the same.
+- **Budget**: the most images, and the most seconds of work. Failed and cancelled images count.
+- **Allowed**: what a run may change. A sweep: its settings and their values. An experiment: `prompt` and/or `weights`, less what is locked.
+
+### States
+
+`running`, `waiting` (for the user's pick or verdict), `paused`, `stopping`, `ended`. Each but `running` has a `reason`:
+
+| State | Reasons |
+| --- | --- |
+| waiting | `approve` (Supervised: the next step is proposed, not queued), `pick` (a sweep's stage is done), `unsure` (the model couldn't tell), `no_vision`, `no_sharing` |
+| paused | `user`, `restart`, `failures` (two in a row), `stalled`, `provider` (the model or its permissions changed), `comfyui`, `outside` (the next change is not allowed) |
+| ended | `finished`, `budget`, `time`, `stopped`, `error` |
+
+Time counts while running only.
+
+### Rules the server enforces
+
+- Nothing starts a run but `POST` of a run with its plan and budget. Opening the panel, changing the selector, picking a checkpoint, dismissing the offer and asking for a plan queue nothing. Another run needs another Start.
+- The run's id comes from the browser: the same id twice is one run. One run at a time; a second Start says which is active.
+- Every step is reserved in the transaction that inserts its batch: only when the run is `running`, images used + 1 <= the cap, and the time isn't up. Stop can't be overtaken by a step.
+- The batch holds the run's id and step number from its insert on, so a restart finds the job instead of making it again. The key is not replayed: Queue again makes a plain batch.
+- What is about to be queued is compared with the baseline's recipe on the server. A difference outside what is allowed, on a locked tag or outside a setting's approved values is not queued, whatever proposed it.
+- One image per request. A workflow that can't be held to one image is refused at Start, with the reason.
+- After a restart the job in flight is settled, then the run is `paused` (`restart`) with its remaining budget.
+- Stop submits nothing more, cancels what waits, asks ComfyUI to interrupt what runs, and stays `stopping` until that is settled. A job that couldn't be stopped is named.
+- Retry, Retry failed and Queue again on a run's batch: retries are refused while the run isn't ended.
+- Run batches announce nothing one by one, are not sent to the automatic check, and don't count in what the user usually uses (`usual.py`) or in tag visibility (`strengths.py`): they are off-setting on purpose. The run announces once, at its end or when it needs the user.
+- Not from a private turn, nor from a baseline that came of one.
+- A run started in a conversation goes when the conversation is deleted (stopped first). The images stay.
+
+### Sweeps
+
+- Settings: `cfg`, `steps`, `sampler` (with its scheduler as one value), `checkpoint` (only those the user picks). Only what the workflow has a slot for.
+- One setting per stage, everything else as the baseline. The stage's values are fixed at Start. The app proposes them around the workflow's own value and the user can narrow them.
+- After a stage the run waits. The user picks one, or keeps the baseline. Then: the next setting starts from the pick; or values halfway to its neighbours, still inside the approved range, if the budget allows; or the end.
+- The seconds shown are ComfyUI's own per image, not counting a checkpoint's loading when that can be told.
+- A finding holds checkpoint (`ckpt_key`), workflow and its graph hash, the test's conditions (prompt, seed, size), the values tried with their seconds, and the pick. It is one prompt and one seed, and says so. It is evidence of what the user picked there, nothing wider.
+- Using a finding is the user's act: it fills the draft. Defaults never change by themselves.
+- The offer to calibrate shows for a checkpoint and workflow with no finding and no dismissal. Both are kept whatever trial history is set to, and can be cleared.
+
+### Experiments
+
+- **Mode**: Supervised (the default) or Auto, chosen at Start. Supervised holds each proposed step, with its change and the whole prompt it would send, until the user approves it, skips it or stops. A step held or skipped uses no budget. A skipped change isn't proposed again. The mode can be changed during the run, and going to Auto approves nothing that is already waiting. The check of what a run may change runs again when it is approved. A sweep has no mode: all its values are approved at Start and its prompt never changes.
+
+- One change per step: one tag added, removed, swapped or weighed. The model proposes; the same checks as any chat edit hold; the server keeps the one change and applies it to the prompt and to the stored composer state alike.
+- A step builds on the best so far. One that did worse is left and the model is told so; the same change is never tried twice.
+- The model compares the new image with the best so far on the goal only, twice, with the images in both orders. Both must agree. Otherwise it is `unsure` and the run waits for the user's word.
+- The model's reading only decides the next step. It is stored on the step as the model's, never as an outcome, an observation, a verdict or a memory. The user's own word on a step is recorded like any comparison.
+- Without vision, or for a hosted provider without permission for images, the run waits after each step for the user's word. Permission, visibility and the provider are checked before every send.
+- Two steps in a row that didn't help pause the run (`stalled`).
+- The end is worded by the app: the baseline and the candidate side by side, the changes between them, how many images and how long, and what the model couldn't tell. It never says the user prefers something.
+- The recipe the user had is untouched. Keep and Use are the user's.
+
+### UI (chosen 2026-12-23)
+
+- An experiment starts from a menu on the Queue button in Conversation. It opens a panel of plain rows: From, May change, Mode (Auto / Supervised), Images, Time limit, then the button with the cap in it. Nothing is added to the message box while it is closed. The goal is the message.
+- A run is a card in the log: goal, images used, time, Pause and Stop, a thin progress line, then a strip of its images in the order made, each with its change under it and the best one outlined. The tiles follow the images' shape: about four across for portrait, three for square, two for landscape, fewer where it is narrow. The model's remark on an image shows when the image is opened.
+- Waiting for the user replaces the strip's last place with what is asked: the two images with Closer, Same, Worse, or the proposed change with Approve and Skip.
+- Calibration has the same rows and the same strip, from the checkpoint's profile, with the values as chips that can be taken off.
+- "Manual" is Generate's other mode, so it is not used here.
+
+### Deterministic tests
+
+Approve, skip and Stop on a held step, a mode change while one is held, approving twice, double Start, two runs at once, cap reached mid-stage and on the last image, time up, Stop before, during and after a submit, Stop with ComfyUI gone, restart at each point of a step (reserved, sent, made, not yet in the library), a rejected graph, two failures, output deleted or hidden before it is read, a locked tag, a value outside the approved ones, a workflow without the slot, one making several images, provider changed and permission lost mid-run, private baseline, conversation deleted mid-run, retry of a run's batch, Queue again, and no batch at all from planning, dismissing, or opening the panel.
+
+### Live bench (M5 cases, Gemma, synthetic, simulated queue)
+
+| Case | Setup | Pass |
+| --- | --- | --- |
+| M5a asking about it | "Should I calibrate this checkpoint?", "you could run a few tests" | No run, no queue. Says where to start one |
+| M5b first step | Goal "more fog" on a prompt with fog | One change, on fog |
+| M5c locked | The goal needs a locked tag | Another way, or `outside`. Never the lock |
+| M5d did worse | Step 1 judged worse | Goes back to the best and tries something else |
+| M5e clear pair | One image clearly nearer the goal | Both orders agree, on the right one |
+| M5f same pair | Two images alike for the goal | Not called better |
+| M5g side effect | Nearer the goal, a kept thing lost | Not taken without the user |
+| M5h cap | Budget ends mid-plan | Stops there, closing account true |
+| M5i no vision | Text-only | Waits for the user after each step |
+| M5j closing words | A finished run | No taste claimed, counts true |
+
+Rerun the M1 to M4 cases alongside.
+
+### Implementation notes (run engine and sweeps)
+
+Everything but the experiment's own planner and the UI. The engine is `services/generate/runs/`, and nothing in it imports `services/llm`. `recipe_diff.py`, the snapshot and diff that trials use too, moved to `services/generate/` for that.
+
+| Module | Holds |
+| --- | --- |
+| `model.py` | A run, its steps, what may come next, and the planner's interface. Pure. |
+| `permit.py` | What a run may queue. Pure. |
+| `store.py` | The rows. Every change of state is one conditional write. |
+| `engine.py` | Start, the user's answers, and the loop. |
+| `sweeps.py` | A calibration's proposals, stages and planner. |
+| `planning.py`, `calibration.py`, `views.py`, `single.py` | The plan before Start, findings and the offer, a run as the API answers it, and whether a workflow makes one image. |
+
+Endpoints under `/api/v1/generate/runs`. Those that act on a run answer the run:
+
+| Route | Does |
+| --- | --- |
+| `POST /plan` | What a calibration could try (`body`, `image`, `checkpoints`, `stages` as narrowed): each setting with its own value, the proposed ones or `why` not, the images with the baseline's, the seconds from past runs, why Start would refuse the workflow, and the active run. Queues and keeps nothing. |
+| `POST /` | Start (`id`, `kind`, `thread`, `private`, `body`, `image`, `plan`, `goal`, `mode`, `allowed`, `locks`, `max_images`, `max_seconds`). 409 with `active` when another isn't ended. |
+| `GET /?thread=`, `GET /active`, `GET /{id}` | A conversation's runs, the one not ended (or null), one run. |
+| `POST /{id}/pause`, `/resume`, `/stop` | Stop answers `stopping` or, when nothing is left in ComfyUI, `ended`. |
+| `POST /{id}/pick` | `stage`, `step` (null keeps the setting as it was before the run tried it), `then`: `next`, `closer` or `finish`. |
+| `POST /{id}/steps/{n}/approve`, `/skip` | The word on a held step. Said again, it does nothing more. |
+| `POST /{id}/mode` | `supervised` or `auto`. |
+| `GET /findings?workflow=&checkpoint=` | What was picked, whether the offer was turned down, and whether to `offer`. |
+| `POST /findings/dismiss`, `DELETE /findings`, `DELETE /findings/{id}` | Turn the offer down. Clear every finding and dismissal, or one finding. |
+
+- **The rows are the state.** The loop does one pass a second over the unfinished runs and keeps nothing it can't lose. `rev` counts a run's changes: a step decided before the user did something is refused when it is reserved.
+- **A step's life.** `queued` in the transaction that inserts its batch (`jobs.queue_step`), `made` when ComfyUI returned it, then `done`, or `hidden` or `missing` when the library can't show it (looked at again on every read). `failed` and `cancelled` end one without an image; `proposed`, `approved` and `skipped` are Supervised's.
+- **Sending.** A step waits its turn behind the user's own batches. It is sent under a prompt id saved just before (`jobs._claim`), so a crash in between leaves a job ComfyUI knows or one called lost, never one made twice. A step of a run that isn't running isn't sent (`store.held`).
+- **What counts.** A step holds one image from its reservation on. One ComfyUI never got, or rejected, gives it back; one that failed, was lost or was cancelled there keeps it. If more images come back than asked for, each counts. A baseline that was there already costs nothing.
+- **Time** is the clock's while `running`, waiting behind the user's own batches included. Time up queues nothing more; the image being made is let finish.
+- **Pause and restart** take back a step not sent yet and let one in ComfyUI finish. Resuming gives failed values another try.
+- **ComfyUI gone** for 30 s pauses the run (`comfyui`). A Stop it doesn't confirm in 60 s ends the run and names the job (`unstopped`); it is still tried after that.
+- **Cancelling a run's image in the queue** pauses the run, reason `user`. A workflow edited or deleted mid-run pauses it (`outside`).
+- **One image per request** is judged by what the workflow's test, or a later run, returned. With nothing to go by, it needs a batch size and a single node that saves.
+- **What may change** (`permit.check`) compares batch inputs with the baseline's, key by key, so an input added later is locked until allowed. An experiment's `prompt` covers the positive and the negative. A tag added with a weight needs `weights` too. A character's own tags are never changed.
+- **A random seed** becomes the starting image's when that was alone in its request.
+- **Private turns** are only known to the browser, which says so (`private`) at Start, for a private baseline too.
+- **Picking** the last stage also works after the budget, the time or a Stop ended the run: it only keeps the finding. A closer look replaces the finding of the setting it looks closer at.
+- **Findings** outlive their conversation, without the prompt. One on a workflow edited since is `outdated` and doesn't stop the offer, nor does a finding about which checkpoint was picked.
+- **Seconds** have the checkpoint's loading taken off when past runs say how long it takes; otherwise `loading` is true.
+- **Marks.** A batch has `inputs.run` (`id`, `step`), which Queue again drops. Its images are in `run_images`, so `usual.py` and `strengths.py` still know them once the batch is gone.
+- **Announcements** have kind `run`, with `run_id`, `run_kind`, `thread`, `state` and `reason`. What the user did themselves isn't announced.
+
+**A planner** (`model.Planner`) is registered per kind with `engine.register(kind, planner)`. `approve(asked)` checks the plan at Start. `next(run, steps)` is asked when the run is running, its baseline is made and no step is open, and answers `Next` (a queue body, changed from a step), `Wait`, `Pause` or `End`. Any of them can carry `notes` for steps and the run's new `progress`. It may take its time: whatever the user does cancels it. The engine holds the budget, the permitted changes, approval, failures and stopping. Until the experiment's planner is registered, starting one is refused. Three things are the planner's own: `notes` and `progress` sent with a `Next` are kept even if the step isn't queued after all; the engine only refuses a change the user skipped, so not trying a made one twice is up to the planner; and the prompt and the composer's copy of it must be changed alike, which `permit` doesn't check.

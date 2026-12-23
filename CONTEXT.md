@@ -320,14 +320,29 @@ belongs in this file.
   trial's recipe at queue time; the **diff** between them is computed on the
   server from the snapshots, never from the model's proposal, and marks the
   user's own edits. Not the "trials" of `services/llm/strengths.py` (each
-  prompted tag of a generated image the tagger read). (`services/llm/trials.py`
-  pure, `services/llm/trial_store.py` storage, `api/llm_trials.py`,
+  prompted tag of a generated image the tagger read).
+  (`services/generate/recipe_diff.py` snapshots and diff,
+  `services/llm/trials.py` what they teach,
+  `services/llm/trial_store.py` storage, `api/llm_trials.py`,
   `features/generate/lib/trials.ts`)
+- **Run**: one approved piece of automatic work on the server: a **sweep**
+  (calibration: the app tries settings, the user picks) or an **experiment**
+  (one prompt change at a time towards a goal; Supervised holds each for
+  approval, Auto doesn't). It has a budget of images and seconds, and one that
+  isn't ended is the only one. (`services/generate/runs/`,
+  `api/generate/runs.py`; the design is in `docs/dev/llm-memory.md`, M5)
+- **Step**: one image a run made, or proposes, with its recipe and how that
+  differs from the run's **baseline** (step 0). A step has its own Generation
+  batch, which announces nothing and doesn't count in what the user usually
+  uses.
+- **Finding**: what the user picked in a calibration for one setting, on one
+  checkpoint and workflow, prompt and seed. Not trial history, and never a
+  default by itself. (`services/generate/runs/calibration.py`)
 - **Checkpoint advice**: the current prompt's tags compared across the
   checkpoints ComfyUI lists: how often each draws them, with the user's Scores
   and trial results beside, never added up. It names no better checkpoint
   while `advice.RECOMMEND` is off. Checkpoints are told apart by
-  `strengths.ckpt_key`; each version is its own. (`services/llm/advice.py`,
+  `model_names.ckpt_key`; each version is its own. (`services/llm/advice.py`,
   `api/llm_advice.py`)
 - **Comparison**: the user's judgment of two images: a preference (first,
   second, both, neither, or split by aspect) kept apart from the trial's

@@ -54,7 +54,7 @@ The backend's import package is `moire` (`packages/backend/src/moire`, PyPI name
 - `images/`: the image feed, search, visibility, delete, size shapes.
 - `metadata/`: reading generation metadata out of files: `gen_metadata.py`, `prompt_parse.py`, `reproject.py` (prompt-tag extraction), extraction rulesets, workflow identity/signatures, ComfyUI graph text.
 - `ai/`: the tagger (`tagger.py`: WD ONNX model lifecycle vs pure `select_tags` inference), `jobs.py` (queued cancellable batch tagging worker, started in lifespan), `settings.py`, face detection.
-- `generate/`: Generate and ComfyUI: batches, jobs, compose, limits, Generators, `comfy_*` client/settings, presets, recipes, remix, prompt board.
+- `generate/`: Generate and ComfyUI: batches, jobs, compose, limits, Generators, `comfy_*` client/settings, presets, recipes, remix, prompt board, `runs/` (the run engine: calibration sweeps and experiments).
 - `characters/`: character pages, look, attire, outfits.
 - top level: cross-domain pieces (`activity.py`, `app_settings.py`, `onboarding.py`, `startup.py`).
 

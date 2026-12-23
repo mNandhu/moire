@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import statistics
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -458,3 +459,20 @@ async def for_new(
         "basis": warm.basis if warm else None,
         "samples": warm.samples if warm else 0,
     }
+
+
+async def for_inputs(
+    generator_id: str, each: list[dict[str, Any]]
+) -> list[float | None]:
+    """Seconds for one image with each of these inputs, made in this order:
+    a run's plan. ``None`` where there's no history to go on."""
+    gens, runs = await _history()
+    gen = await gens.get(generator_id)
+    jobs = [_job(gen, generator_id, inputs, 1) for inputs in each]
+    return plan(runs, jobs, await _last_checkpoint(gens))
+
+
+async def load_costs() -> Callable[[str | None], float | None]:
+    """Seconds loading a checkpoint adds, by its file name (None: not known
+    yet)."""
+    return _Memo((await _history())[1]).load

@@ -17,9 +17,11 @@ from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..generate import recipe_diff
+from ..metadata.model_names import ckpt_key
 from ..tags import sensitivity_filter
-from . import brief, client, memory, trial_store, trials
-from .strengths import ckpt_key
+from . import brief, client, memory, trial_store
+
 
 #: The most observations one request carries.
 MAX_ITEMS = 6
@@ -84,7 +86,7 @@ def public(o: dict[str, Any]) -> dict[str, Any]:
     """An observation as the browser shows it."""
     return {
         "id": observation_id(o),
-        "changes": [trials.describe(c) for c in o["changes"]],
+        "changes": [recipe_diff.describe(c) for c in o["changes"]],
         "summary": o["summary"],
         "aspect": o["aspect"],
         "workflow": o["workflow"],
@@ -105,7 +107,8 @@ def _tags(o: dict[str, Any]) -> list[set[str]]:
         for c in o["changes"]
         if c.get("field") in ("prompt", "negative")
         for side in ("before", "after")
-        if c.get(side) and (words := brief.tag_words(trials.term_name(str(c[side]))))
+        if c.get(side)
+        and (words := brief.tag_words(recipe_diff.term_name(str(c[side]))))
     ]
 
 
@@ -155,7 +158,7 @@ async def observed(without_thread: str | None = None) -> list[dict[str, Any]]:
         o
         for o in await trial_store.observed(without_thread)
         if sensitivity_filter.text_allowed(
-            " ".join(trials.describe(c) for c in o["changes"])
+            " ".join(recipe_diff.describe(c) for c in o["changes"])
         )
     ]
 

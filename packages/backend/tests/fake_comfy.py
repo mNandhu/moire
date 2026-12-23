@@ -27,6 +27,8 @@ class FakeComfy:
         self.history: dict[str, dict[str, Any]] = {}
         self.pending: list[str] = []
         self.running: list[str] = []
+        # An older ComfyUI names every prompt itself.
+        self.old = False
         self.reject_next: dict[str, Any] | None = None
         self.interrupted: list[Any] = []
         self.deleted: list[str] = []
@@ -99,6 +101,8 @@ class FakeComfy:
             graph = sent["prompt"]
             self._n += 1
             pid = f"p{self._n}"
+            if not self.old:
+                pid = sent.get("prompt_id") or pid
             self.prompts[pid] = graph
             self.extras[pid] = sent.get("extra_data")
             self.order.append(pid)

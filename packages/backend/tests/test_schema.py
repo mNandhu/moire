@@ -53,6 +53,11 @@ def test_expected_tables_exist():
         "llm_outcomes",
         "conversations",
         "conversation_parts",
+        "runs",
+        "run_steps",
+        "run_images",
+        "calibration_findings",
+        "calibration_dismissals",
     }
 
 

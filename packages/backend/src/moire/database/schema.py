@@ -713,7 +713,7 @@ llm_trials = sa.Table(
     sa.Column("batch_id", sa.Integer, nullable=False),
     sa.Column("batch_created", sa.Float, nullable=True),
     sa.Column("baseline_image", _BINARY, nullable=False),
-    # trials.from_batch / from_metadata: the recipes as values.
+    # recipe_diff.from_batch / from_metadata: the recipes as values.
     sa.Column("baseline", sa.JSON, nullable=False),
     sa.Column("trial", sa.JSON, nullable=False),
     # The applied proposal's changes at queue time (None: unknown), for
@@ -789,8 +789,137 @@ conversation_parts = sa.Table(
     sa.Column("by", sa.Text, nullable=False, server_default=""),
 )
 
+# Runs (services/generate/runs): approved work the server queues by itself, a
+# calibration sweep or an experiment, inside a budget. `_id` is the browser's,
+# so a Start sent twice is one run. What it may do is copied in at Start:
+# nothing here points at a batch or an image, which the user may delete.
+runs = sa.Table(
+    "runs",
+    metadata,
+    sa.Column("_id", sa.Text, primary_key=True),
+    # "sweep" or "experiment".
+    sa.Column("kind", sa.Text, nullable=False),
+    # An experiment's: "supervised" (each step waits for approval) or "auto".
+    sa.Column("mode", sa.Text, nullable=True),
+    # The conversation it was started in, if any: deleting that deletes it.
+    sa.Column("thread_key", sa.Text, nullable=True),
+    # running / waiting / paused / stopping / ended, and why (runs/model.py).
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("reason", sa.Text, nullable=True),
+    sa.Column("detail", sa.Text, nullable=False, server_default=""),
+    # Counts the changes of state: what was decided on an older one is void.
+    sa.Column("rev", sa.Integer, nullable=False, server_default="0"),
+    sa.Column("goal", sa.Text, nullable=False, server_default=""),
+    # As approved: never changed after Start.
+    sa.Column("plan", sa.JSON, nullable=False),
+    sa.Column("allowed", sa.JSON, nullable=False),
+    sa.Column("locks", sa.JSON, nullable=False),
+    # {generator_id, graph, inputs, seed, image}.
+    sa.Column("baseline", sa.JSON, nullable=False),
+    sa.Column("max_images", sa.Integer, nullable=False),
+    sa.Column("max_seconds", sa.Float, nullable=False),
+    # Where the planner is (a sweep's stages and picks).
+    sa.Column("progress", sa.JSON, nullable=False),
+    # Seconds spent running up to `clock_at`; the clock is NULL when it isn't.
+    sa.Column("seconds_used", sa.Float, nullable=False, server_default="0"),
+    sa.Column("clock_at", sa.Float, nullable=True),
+    # Failures up to this step were seen by the user, who resumed.
+    sa.Column("retry_from", sa.Integer, nullable=False, server_default="-1"),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("ended_at", sa.Float, nullable=True),
+    # Its conversation was deleted with a job still in ComfyUI: emptied, and
+    # kept only until that job is settled.
+    sa.Column("deleted_at", sa.Float, nullable=True),
+)
+
+# One image a run made or tried to. It outlives its batch, so all that is
+# shown of it is copied; the batch holds the run id and step number.
+run_steps = sa.Table(
+    "run_steps",
+    metadata,
+    sa.Column(
+        "run_id",
+        sa.Text,
+        sa.ForeignKey("runs._id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("n", sa.Integer, primary_key=True),
+    # proposed (waits for approval) / approved / skipped, queued / made (not
+    # in the library yet) / done / hidden / missing / failed / cancelled.
+    sa.Column("state", sa.Text, nullable=False),
+    # The step whose recipe it changes; NULL for the baseline.
+    sa.Column("parent", sa.Integer, nullable=True),
+    # NULL for the output the run started from.
+    sa.Column("batch_id", sa.Integer, nullable=True),
+    sa.Column("inputs", sa.JSON, nullable=False),
+    # recipe_diff.diff from the run's baseline, and from its parent.
+    sa.Column("changes", sa.JSON, nullable=False),
+    sa.Column("change", sa.JSON, nullable=False),
+    # The planner's own: a sweep's stage and value.
+    sa.Column("data", sa.JSON, nullable=False),
+    # What it counts against the budget: 0 until it is queued, 1 from then
+    # on, then the images really made, 0 again when ComfyUI never took it.
+    sa.Column("images", sa.Integer, nullable=False),
+    sa.Column("image_id", _BINARY, nullable=True),
+    # As generation_run_times / generation_run_loads have them.
+    sa.Column("seconds", sa.Float, nullable=True),
+    sa.Column("cold", sa.Boolean, nullable=True),
+    sa.Column("error", sa.Text, nullable=False, server_default=""),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("settled_at", sa.Float, nullable=True),
+)
+
+# Every image a run made, kept when its run and batch are both gone: such
+# images are off-setting on purpose and never count as the user's habits or
+# as what a checkpoint draws.
+run_images = sa.Table(
+    "run_images",
+    metadata,
+    sa.Column("image_id", _BINARY, primary_key=True),
+)
+
+# What the user picked in a calibration (services/generate/runs/
+# calibration.py): one row per setting tested in a run. Values, not links, so
+# it outlives the run. Evidence of one prompt and one seed.
+calibration_findings = sa.Table(
+    "calibration_findings",
+    metadata,
+    sa.Column("_id", sa.Text, primary_key=True),
+    sa.Column("run_id", sa.Text, nullable=False),
+    # model_names.ckpt_key, and the file name as it was sent.
+    sa.Column("checkpoint", sa.Text, nullable=False),
+    sa.Column("checkpoint_name", sa.Text, nullable=True),
+    sa.Column("workflow", sa.Text, nullable=False),
+    # recipe_diff.graph_hash of the workflow as tested.
+    sa.Column("graph", sa.Text, nullable=False),
+    sa.Column("setting", sa.Text, nullable=False),
+    # {prompt, negative, seed, width, height}, and the other settings.
+    sa.Column("conditions", sa.JSON, nullable=False),
+    # [{value, seconds, loading, image}], the starting value among them.
+    sa.Column("tried", sa.JSON, nullable=False),
+    # {value}: wrapped, so a NULL is never a pick.
+    sa.Column("pick", sa.JSON, nullable=False),
+    sa.Column("created_at", sa.Float, nullable=False),
+)
+
+# Offers to calibrate the user turned down.
+calibration_dismissals = sa.Table(
+    "calibration_dismissals",
+    metadata,
+    sa.Column("checkpoint", sa.Text, primary_key=True),
+    sa.Column("workflow", sa.Text, primary_key=True),
+    sa.Column("at", sa.Float, nullable=False),
+)
+
 
 # --- Indexes ------------------------------------------------------------------
+sa.Index("ix_runs_state", runs.c.state)
+sa.Index("ix_runs_thread", runs.c.thread_key)
+sa.Index(
+    "ix_calibration_findings_model",
+    calibration_findings.c.checkpoint,
+    calibration_findings.c.workflow,
+)
 sa.Index(
     "ix_conversation_parts_rev",
     conversation_parts.c.conversation_id,

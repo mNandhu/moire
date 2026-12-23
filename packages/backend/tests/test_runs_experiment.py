@@ -1,0 +1,278 @@
+"""An experiment's side of the engine, with a planner that says what the test
+tells it: Supervised and Auto, approval, skipping and what it may change."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+import pytest_asyncio
+import sqlalchemy as sa
+
+from moire.database import schema as t
+from moire.database.db import async_tx
+from moire.services.generate.inputs import replay_body
+from moire.services.generate.runs import engine as run_engine, model
+from moire.services.generate.runs.engine import get_run_engine
+from tests.runs_kit import BODY, announced, batches
+
+
+class Script:
+    """Proposes prompts in turn; anything else in ``moves`` is the move."""
+
+    def __init__(self) -> None:
+        self.moves: list = []
+        self.asked: list[list[model.Step]] = []
+        self.wait: asyncio.Event | None = None
+        self.thinking = asyncio.Event()
+
+    async def approve(self, asked):
+        return model.Approved(plan={}, allowed=asked.allowed)
+
+    async def next(self, run, steps):
+        self.asked.append(steps)
+        self.thinking.set()
+        if self.wait is not None:
+            await self.wait.wait()
+        move = self.moves.pop(0) if self.moves else model.End()
+        if isinstance(move, str):
+            base = replay_body(steps[0].inputs)
+            return model.Next(body={**base, "base": move}, parent=0, label=move)
+        return move
+
+
+@pytest_asyncio.fixture
+async def script(kit, monkeypatch):
+    planner = Script()
+    monkeypatch.setitem(run_engine._PLANNERS, model.EXPERIMENT, planner)
+    return planner
+
+
+RAIN = "1girl, solo, night, rain"
+SNOW = "1girl, solo, night, snow"
+
+
+async def begin(kit, **kw):
+    """Started, with the baseline's image made: that needs no approval."""
+    run = await kit.start(
+        **{
+            "kind": "experiment",
+            "plan": {},
+            "goal": "more weather",
+            "allowed": ["prompt", "weights"],
+            **kw,
+        }
+    )
+    await kit.make()
+    return run
+
+
+async def held(kit, script, **kw):
+    script.moves = [RAIN, SNOW]
+    await begin(kit, **kw)
+    await get_run_engine().tick()
+    assert await kit.at() == ("waiting", "approve")
+
+
+async def test_supervised_holds_each_step_and_queues_nothing(kit, script):
+    await held(kit, script)
+    run = await kit.run()
+    assert run["mode"] == "supervised"
+    assert (run["images"]["used"], len(await batches())) == (1, 1)
+    assert run["held"]["n"] == 1 and run["held"]["positive"] == RAIN
+    assert [c["text"] for c in run["held"]["change"]]
+    assert run["steps"][1]["state"] == "proposed"
+    assert announced() == [("waiting", "approve")]
+    for _ in range(3):
+        await kit.turn()
+    assert len(await batches()) == 1
+
+
+async def test_approved_it_is_queued_once(kit, script):
+    await held(kit, script)
+    for r in await asyncio.gather(kit.do("steps/1/approve"), kit.do("steps/1/approve")):
+        assert r["state"] == "running"
+    await kit.make()
+    await kit.do("steps/1/approve")
+    assert await kit.states() == ["done", "done"]
+    assert kit.fake.prompts[kit.fake.order[-1]]["6"]["inputs"]["text"] == RAIN
+    assert (await kit.run())["images"]["used"] == 2
+    await get_run_engine().tick()
+    # The next one is held again: the old approval isn't for it.
+    await kit.do("steps/1/approve")
+    assert await kit.at() == ("waiting", "approve")
+    assert (await kit.run())["held"]["n"] == 2
+
+
+async def test_skipped_the_planner_is_told_and_asked_again(kit, script):
+    await held(kit, script)
+    await kit.do("steps/1/skip")
+    await kit.do("steps/1/skip")
+    await kit.do("steps/1/approve", expect=400)
+    await get_run_engine().tick()
+    assert [s.state for s in script.asked[-1]] == ["done", "skipped"]
+    run = await kit.run()
+    assert run["held"]["positive"] == SNOW and run["images"]["used"] == 1
+
+
+async def test_a_skipped_change_isnt_held_again(kit, script):
+    await held(kit, script)
+    script.moves = [RAIN]
+    await kit.do("steps/1/skip")
+    await get_run_engine().tick()
+    assert await kit.at() == ("paused", "stalled")
+    assert await kit.states() == ["done", "skipped"]
+
+
+async def test_stop_on_a_held_step(kit, script):
+    await held(kit, script)
+    run = await kit.do("stop")
+    assert (run["state"], run["reason"], run["held"]) == ("ended", "stopped", None)
+    await kit.turn()
+    assert await kit.states() == ["done", "cancelled"]
+    assert len(await batches()) == 1
+
+
+async def test_going_auto_approves_nothing_held(kit, script):
+    await held(kit, script)
+    assert (await kit.do("mode", mode="auto"))["mode"] == "auto"
+    await kit.turn()
+    assert await kit.at() == ("waiting", "approve") and len(await batches()) == 1
+    await kit.do("steps/1/approve")
+    await kit.make()
+    await kit.make()  # the next isn't held
+    assert await kit.states() == ["done"] * 3
+
+
+async def test_auto_and_back_to_supervised(kit, script):
+    script.moves = [RAIN, SNOW]
+    await begin(kit, mode="auto")
+    await kit.make()
+    await kit.do("mode", mode="supervised")
+    await get_run_engine().tick()
+    assert await kit.at() == ("waiting", "approve")
+
+
+async def test_the_mode_changed_while_it_plans_holds_the_step(kit, script):
+    script.moves, script.wait = [RAIN], asyncio.Event()
+    await begin(kit, mode="auto")
+    script.thinking.clear()
+    pass_ = asyncio.create_task(get_run_engine().tick())
+    await script.thinking.wait()
+    await kit.do("mode", mode="supervised")
+    script.wait.set()
+    await pass_
+    assert await kit.at() == ("waiting", "approve")
+
+
+async def test_a_held_step_survives_a_restart(kit, script):
+    await held(kit, script)
+    await kit.restart()
+    await kit.turn()  # connected again
+    assert await kit.at() == ("waiting", "approve")
+    await kit.do("steps/1/approve")
+    await kit.make()
+    assert await kit.states() == ["done", "done"]
+
+
+async def test_the_check_runs_again_when_approved(kit, script):
+    await held(kit, script)
+    async with async_tx() as conn:
+        await conn.execute(sa.update(t.runs).values(locks=["rain"]))
+    await kit.do("steps/1/approve")
+    await get_run_engine().tick()
+    run = await kit.run()
+    assert (run["state"], run["reason"], run["detail"]) == (
+        "paused",
+        "outside",
+        "rain is locked",
+    )
+    assert run["steps"][1]["state"] == "cancelled" and len(await batches()) == 1
+
+
+async def test_the_budget_is_checked_again_when_approved(kit, script):
+    await held(kit, script)
+    async with async_tx() as conn:
+        await conn.execute(sa.update(t.runs).values(max_images=1))
+    await kit.do("steps/1/approve")
+    await get_run_engine().tick()
+    assert await kit.at() == ("ended", "budget") and len(await batches()) == 1
+
+
+@pytest.mark.parametrize(
+    "text, kw",
+    [
+        ("1girl, solo, night", {"locks": ["fog"]}),
+        ("1girl, solo, night, (fog:1.3)", {"allowed": ["prompt"]}),
+        ("1girl, solo, day, rain", {}),
+    ],
+)
+async def test_what_isnt_allowed_isnt_even_shown(kit, script, text, kw):
+    script.moves = [text]
+    await begin(kit, **kw)
+    await get_run_engine().tick()
+    assert await kit.at() == ("paused", "outside")
+    assert await kit.states() == ["done"] and len(await batches()) == 1
+
+
+async def test_a_body_with_anything_else_changed_is_refused(kit, script):
+    script.moves = [model.Next(body={**BODY, "base": RAIN, "width": 1024}, parent=0)]
+    await begin(kit, mode="auto")
+    await get_run_engine().tick()
+    assert await kit.at() == ("paused", "outside")
+
+
+async def test_the_seed_and_the_count_are_the_runs(kit, script):
+    body = {**BODY, "base": RAIN, "count": 8, "seed": {"mode": "random"}}
+    script.moves = [model.Next(body=body, parent=0)]
+    await begin(kit, mode="auto")
+    await kit.make()
+    sent = kit.fake.prompts[kit.fake.order[-1]]
+    assert sent["3"]["inputs"]["seed"] == 100
+    assert sent["5"]["inputs"]["batch_size"] == 1
+
+
+async def test_a_stop_cancels_a_planner_at_work(kit, script):
+    script.moves, script.wait = [RAIN], asyncio.Event()
+    await begin(kit, mode="auto")
+    script.thinking.clear()
+    pass_ = asyncio.create_task(get_run_engine().tick())
+    await script.thinking.wait()
+    run = await asyncio.wait_for(kit.do("stop"), 5)
+    await pass_
+    assert (run["state"], run["reason"]) == ("ended", "stopped")
+    assert len(await batches()) == 1
+
+
+async def test_waits_pauses_and_ends_are_the_planners_to_ask(kit, script):
+    script.moves = [
+        model.Wait("unsure", "Which is foggier?", notes={0: {"read": 1}}),
+    ]
+    await begin(kit)
+    await get_run_engine().tick()
+    run = await kit.run()
+    assert (run["state"], run["reason"], run["detail"]) == (
+        "waiting",
+        "unsure",
+        "Which is foggier?",
+    )
+    assert run["steps"][0]["data"]["read"] == 1
+
+
+async def test_a_planner_that_breaks_ends_the_run(kit, script):
+    script.moves = [model.Next(body={}, parent=0)]
+
+    async def broken(run, steps):
+        raise RuntimeError("no")
+
+    script.next = broken
+    await begin(kit)
+    await get_run_engine().tick()
+    assert await kit.at() == ("ended", "error")
+    assert announced() == [("ended", "error")]
+
+
+async def test_a_sweep_has_no_mode(kit):
+    await kit.start()
+    assert (await kit.run())["mode"] is None
+    await kit.do("mode", expect=400, mode="auto")

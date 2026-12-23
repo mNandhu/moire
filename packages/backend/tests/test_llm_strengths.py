@@ -149,6 +149,12 @@ async def test_build_counts_unweighted_trials_and_saved_checks(seed, monkeypatch
     assert (ck["tag_x"].n, ck["tag_x"].seen) == (3, 1)
     assert "tag_b" not in ck  # weighted: the user already pushing it
     assert s.images == {"ck": 3}
+    # A run's image was made off its usual settings on purpose.
+    seed("L1:run.png", tags=("prompt:tag_a", "tag_a"), gen=gen)
+    async with st.async_conn() as conn:
+        await conn.execute(st.sa.insert(st.t.run_images).values(image_id="L1:run.png"))
+        await conn.commit()
+    assert (await st.build()).images == {"ck": 3}
 
     doc = await feedback.find_image("L1:img1.png", feedback._FIELDS)
     result = {

@@ -193,8 +193,8 @@ REPLAY_KEYS = (
     "seed",
 )
 # The other keys: made again from the replayed ones (the prompt text, the
-# images per request), or not replayed at all (a test run requeued is a
-# plain batch). ``per_request_asked`` is replayed as the body's
+# images per request), or not replayed at all (a test run or a run's step
+# requeued is a plain batch). ``per_request_asked`` is replayed as the body's
 # ``per_request``, so only a size the user chose comes back.
 DERIVED_KEYS = (
     "positive_text",
@@ -202,6 +202,7 @@ DERIVED_KEYS = (
     "per_request",
     "per_request_asked",
     "test",
+    "run",
 )
 
 
@@ -221,10 +222,12 @@ def build_batch_inputs(
     settings: dict[str, Any],
     *,
     test: bool = False,
+    run: dict[str, Any] | None = None,
 ) -> BatchPlan:
     """The batch a queue body asks for, as it is kept: every key of its
     ``inputs`` is in :data:`REPLAY_KEYS` or :data:`DERIVED_KEYS`. Pure but
-    for random seeds."""
+    for random seeds. ``run``: ``{id, step}`` when a run queues it, never
+    read from the body."""
     shape = batch_shape(gen, body, settings)
     count = shape["count"]
     sizes = split_requests(count, shape["per_request"])
@@ -263,6 +266,7 @@ def build_batch_inputs(
         # What the user set, apart from the setting it resolved to.
         "per_request_asked": shape["per_request_asked"],
         "test": test,
+        "run": run,
     }
     positive = _parts(body.get("positive"))
     if positive is not None:

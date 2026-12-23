@@ -11,6 +11,7 @@ import pytest
 import sqlalchemy as sa
 
 from moire.database import db, schema as t
+from moire.services.generate import recipe_diff
 from moire.services.llm.open_suggestion import OpenSuggestion
 from moire.services.llm import (
     baseline,
@@ -128,7 +129,11 @@ def scene(seed):
 
 
 def test_terms_keep_weights_and_drop_duplicates():
-    assert trials.terms("1girl, (fog:1.1), Fog, rain") == ["1girl", "fog:1.1", "rain"]
+    assert recipe_diff.terms("1girl, (fog:1.1), Fog, rain") == [
+        "1girl",
+        "fog:1.1",
+        "rain",
+    ]
 
 
 #: A Generator as load_generator reads it: no slot left to fill.
@@ -136,7 +141,7 @@ GEN = {"kind": "builtin", "graph": {}, "slots": {}}
 
 
 def _snap(prompt: str, **kw) -> dict:
-    return trials.from_batch(
+    return recipe_diff.from_batch(
         _inputs(prompt, **kw), GEN, seed=7, index=0, images=1, generator_id="builtin"
     )
 
@@ -144,7 +149,7 @@ def _snap(prompt: str, **kw) -> dict:
 def test_a_proposal_swap_is_one_change_and_an_extra_edit_is_the_users():
     base, run = _snap("rain, soft_lighting"), _snap("rain, rim_lighting, fog")
     proposed = [{"field": "Prompt", "before": "soft lighting", "after": "rim lighting"}]
-    got = trials.diff(base, run, proposed)
+    got = recipe_diff.diff(base, run, proposed)
     assert [(e["before"], e["after"], e["by"]) for e in got] == [
         ("soft_lighting", "rim_lighting", "proposal"),
         (None, "fog", "user"),
@@ -152,7 +157,7 @@ def test_a_proposal_swap_is_one_change_and_an_extra_edit_is_the_users():
 
 
 def test_without_the_proposal_each_term_counts_and_none_is_attributed():
-    got = trials.diff(_snap("rain, soft_lighting"), _snap("rain, rim_lighting"))
+    got = recipe_diff.diff(_snap("rain, soft_lighting"), _snap("rain, rim_lighting"))
     assert len(got) == 2 and all("by" not in e for e in got)
 
 
@@ -160,7 +165,7 @@ def test_a_stale_proposal_never_writes_the_diff():
     # Proposed against an older recipe (umbrella), applied after it moved:
     # the diff is what actually ran, and nothing it changed is explained.
     proposed = [{"field": "Prompt", "before": "umbrella", "after": "lantern"}]
-    got = trials.diff(
+    got = recipe_diff.diff(
         _snap("rain, soft_lighting"), _snap("rain, soft_lighting, fog"), proposed
     )
     assert [(e["after"], e["by"]) for e in got] == [("fog", "user")]
@@ -168,7 +173,7 @@ def test_a_stale_proposal_never_writes_the_diff():
 
 def test_weights_and_settings_are_changes_seed_is_not():
     base = _snap("rain, fog")
-    run = trials.from_batch(
+    run = recipe_diff.from_batch(
         _inputs("rain, (fog:1.2)", sampling={"steps": 28, "cfg": 7}),
         GEN,
         seed=99,
@@ -177,15 +182,18 @@ def test_weights_and_settings_are_changes_seed_is_not():
         generator_id="builtin",
     )
     got = {
-        (e["field"], str(e["before"]), str(e["after"])) for e in trials.diff(base, run)
+        (e["field"], str(e["before"]), str(e["after"]))
+        for e in recipe_diff.diff(base, run)
     }
     assert got == {("prompt", "fog", "fog:1.2"), ("cfg", "5", "7")}
 
 
 def test_a_metadata_baseline_leaves_unknown_fields_out():
-    base = trials.from_metadata({"prompt": "rain, soft_lighting", "model": "modelA"})
+    base = recipe_diff.from_metadata(
+        {"prompt": "rain, soft_lighting", "model": "modelA"}
+    )
     assert {"seed", "steps", "cfg"} <= set(base["missing"])
-    got = trials.diff(base, _snap("rain, rim_lighting"))
+    got = recipe_diff.diff(base, _snap("rain, rim_lighting"))
     assert {e["field"] for e in got} == {"prompt"}
 
 
@@ -197,11 +205,11 @@ def test_generator_defaults_fill_in_unless_the_workflow_changed_since():
         "updated_at": 50.0,
     }
     inputs = _inputs("rain", sampling={})
-    fresh = trials.from_batch(
+    fresh = recipe_diff.from_batch(
         inputs, gen, seed=1, index=0, images=1, generator_id="g", created_at=100.0
     )
     assert (fresh["steps"], fresh["cfg"]) == (20, 6) and not fresh["missing"]
-    stale = trials.from_batch(
+    stale = recipe_diff.from_batch(
         inputs,
         {**gen, "updated_at": 150.0},
         seed=1,
@@ -220,7 +228,7 @@ def _trial(
     base_prompt="rain, soft_lighting", run_prompt="rain, rim_lighting", base=None
 ):
     b = base or _snap(base_prompt)
-    r = trials.from_batch(
+    r = recipe_diff.from_batch(
         _inputs(run_prompt),
         GEN,
         seed=None,
@@ -233,7 +241,7 @@ def _trial(
         "baseline_image": "B",
         "baseline": b,
         "trial": r,
-        "diff": trials.diff(
+        "diff": recipe_diff.diff(
             b,
             r,
             [{"field": "prompt", "before": "soft_lighting", "after": "rim_lighting"}],
@@ -245,7 +253,7 @@ BASE = {"image": "B", "batch": 1, "seed": 7, "index": 0}
 
 
 def test_a_deleted_workflow_lowers_confidence():
-    base = trials.from_batch(
+    base = recipe_diff.from_batch(
         _inputs("rain"), None, seed=7, index=0, images=1, generator_id="gone"
     )
     assert "workflow gone" in base["missing"]
@@ -281,7 +289,7 @@ def test_several_changes_are_recipe_level_only():
 
 
 def test_missing_baseline_metadata_says_so():
-    base = trials.from_metadata({"prompt": "rain, soft_lighting"})
+    base = recipe_diff.from_metadata({"prompt": "rain, soft_lighting"})
     got = trials.assess(
         _trial(base=base),
         {"image": "B"},
@@ -621,7 +629,7 @@ async def test_a_private_trial_keeps_its_judgments_private(client, scene, histor
 
 def _worn(text, tags, **kw):
     one = {"tag": "alice", "tags": tags, **kw}
-    return trials.from_batch(
+    return recipe_diff.from_batch(
         _inputs(text, characters=[one] if tags is not None else []),
         GEN,
         seed=7,
@@ -635,22 +643,22 @@ def test_a_tag_moved_between_the_prompt_and_a_character_is_no_change():
     text = "alice_(x), red_hair, rain"
     typed = _worn(text, ["alice_(x)"])
     worn = _worn(text, ["alice_(x)", "red_hair"])
-    assert trials.diff(typed, worn) == trials.diff(worn, typed) == []
+    assert recipe_diff.diff(typed, worn) == recipe_diff.diff(worn, typed) == []
     # The same character with another look is a change.
     blue = _worn("alice_(x), blue_hair, rain", ["alice_(x)", "blue_hair"])
-    assert [trials.describe(e) for e in trials.diff(worn, blue)] == [
+    assert [recipe_diff.describe(e) for e in recipe_diff.diff(worn, blue)] == [
         "Prompt -red_hair",
         "Prompt +blue_hair",
     ]
     # A character added who has what the prompt said before.
     bare = _worn("red_hair, rain", None)
-    assert [e["field"] for e in trials.diff(bare, worn)] == ["character"]
+    assert [e["field"] for e in recipe_diff.diff(bare, worn)] == ["character"]
 
 
 def test_a_character_swap_is_not_term_by_term():
     a = {"tag": "alice", "tags": ["alice_(x)", "red_hair"]}
     b = {"tag": "bea", "tags": ["bea_(y)", "blue_hair"]}
-    base = trials.from_batch(
+    base = recipe_diff.from_batch(
         _inputs("alice_(x), red_hair, rain", characters=[a]),
         GEN,
         seed=7,
@@ -658,7 +666,7 @@ def test_a_character_swap_is_not_term_by_term():
         images=1,
         generator_id="builtin",
     )
-    run = trials.from_batch(
+    run = recipe_diff.from_batch(
         _inputs("bea_(y), blue_hair, rain", characters=[b]),
         GEN,
         seed=7,
@@ -666,7 +674,7 @@ def test_a_character_swap_is_not_term_by_term():
         images=1,
         generator_id="builtin",
     )
-    got = trials.diff(
+    got = recipe_diff.diff(
         base, run, [{"field": "Characters", "before": "alice", "after": "bea"}]
     )
     assert [(e["field"], e["by"]) for e in got] == [
@@ -766,19 +774,19 @@ async def test_a_kept_judgment_is_cleared_with_history_off_and_memory_paused(
 def test_a_baseline_naming_no_character_compares_the_characters_tags():
     hero = {"tag": "alice", "tags": ["alice_(x)", "red_hair"]}
     inputs = _inputs("alice_\\(x\\), (red_hair:1.2), rain, fog", characters=[hero])
-    run = trials.from_batch(
+    run = recipe_diff.from_batch(
         inputs, GEN, seed=7, index=0, images=1, generator_id="builtin"
     )
     assert run["prompt"] == ["rain", "fog"]
     # The original batch deleted: only its file's prompt is left.
-    base = trials.from_metadata(
+    base = recipe_diff.from_metadata(
         {"prompt": "alice_\\(x\\), (red_hair:1.2), rain", "model": "modelA"}
     )
-    got = trials.diff(base, run, [])
+    got = recipe_diff.diff(base, run, [])
     assert [(e["before"], e["after"], e["by"]) for e in got] == [(None, "fog", "user")]
     # A snapshot kept before those tags were still reads.
     old = {k: v for k, v in run.items() if k != "worn"}
-    assert {e["before"] or e["after"] for e in trials.diff(base, old)} == {
+    assert {e["before"] or e["after"] for e in recipe_diff.diff(base, old)} == {
         "alice_(x)",
         "red_hair:1.2",
         "fog",

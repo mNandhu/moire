@@ -26,7 +26,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
-from ..generate import batches as generation_batches
+from ..generate import batches as generation_batches, recipe_diff
 from ..generate.generators_store import load_generator
 from ..images import visibility
 from ..tags import sensitivity_filter
@@ -111,7 +111,7 @@ async def baseline_recipe(image_id: str) -> tuple[dict[str, Any], str]:
         created = await _batch_created(conn, b["id"]) if b else None
     if b:
         gen = await load_generator(b["generator_id"])
-        snap = trials.from_batch(
+        snap = recipe_diff.from_batch(
             b["inputs"],
             gen,
             seed=b["seed"],
@@ -123,7 +123,7 @@ async def baseline_recipe(image_id: str) -> tuple[dict[str, Any], str]:
         return snap, state
     img = await find_image(image_id, ["gen", "width", "height"], within_filter=False)
     if img and isinstance(img.get("gen"), dict):
-        return trials.from_metadata(
+        return recipe_diff.from_metadata(
             img["gen"], width=img.get("width"), height=img.get("height")
         ), state
     return {"source": "none", "missing": ["recipe"], "seed": None, "index": None}, state
@@ -157,7 +157,7 @@ async def trial_recipe(batch_id: int, created: float | None) -> dict[str, Any]:
             )
         ]
     gen = await load_generator(row.generator_id)
-    snap = trials.from_batch(
+    snap = recipe_diff.from_batch(
         row.inputs,
         gen,
         seed=None,
@@ -180,7 +180,7 @@ MAX_VALUE = 4000
 def clean_proposed(raw: Any) -> list[dict[str, Any]] | None:
     """The applied proposal's changes as sent: None when not said. Read
     whole, so the diff attributes every change; what is kept of them is
-    :func:`trials.explaining`."""
+    :func:`recipe_diff.explaining`."""
     if raw is None:
         return None
     if not isinstance(raw, list):
@@ -210,7 +210,7 @@ async def snapshot(
     run = await trial_recipe(batch_id, created)
     base, state = await baseline_recipe(baseline_image)
     proposed = clean_proposed(proposed)
-    diff = trials.diff(base, run, proposed)
+    diff = recipe_diff.diff(base, run, proposed)
     return {
         "batch": batch_id,
         "batch_created": run.get("created"),
@@ -218,7 +218,7 @@ async def snapshot(
         "baseline_state": state,
         "baseline": base,
         "trial": run,
-        "proposed": trials.explaining(diff, proposed),
+        "proposed": recipe_diff.explaining(diff, proposed),
         "diff": diff,
     }
 
@@ -409,7 +409,7 @@ def _clean_copy(raw: Any) -> dict[str, Any] | None:
         "baseline": base,
         "trial": run,
         "proposed": proposed,
-        "diff": trials.diff(base, run, proposed),
+        "diff": recipe_diff.diff(base, run, proposed),
     }
 
 

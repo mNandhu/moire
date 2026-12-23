@@ -18,7 +18,7 @@ counted and how checkpoints differ, and names none as the better one. With
 it on, one is suggested when it clearly draws a tag of the prompt more often
 than the current one and clearly draws none less.
 
-A checkpoint is one :func:`~.strengths.ckpt_key` everywhere: a version in
+A checkpoint is one :func:`~moire.services.metadata.model_names.ckpt_key` everywhere: a version in
 the file name is another checkpoint, and nothing known of one speaks for it.
 
 :func:`listing` is what the checkpoint list shows for a prompt,
@@ -42,10 +42,10 @@ from ...database import schema as t
 from ...database.db import async_conn
 from ..generate import comfy_models
 from ..images import visibility
-from ..metadata.model_names import model_stem
+from ..metadata.model_names import ckpt_key, model_stem
 from ..tags import categories as tag_categories, sensitivity_filter
 from . import client, evidence, strengths as strengths_mod
-from .strengths import GAP, MIN_TRIALS, Strengths, ckpt_key, state
+from .strengths import GAP, MIN_TRIALS, Strengths, state
 from .vocab import prompt_pieces
 
 log = logging.getLogger(__name__)

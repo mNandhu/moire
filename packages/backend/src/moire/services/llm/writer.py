@@ -50,6 +50,7 @@ from .creative import alternatives, open_facet, open_request, scene_request
 from .tools import SPECS as TOOL_SPECS, Session
 from ..characters import attire, pages
 from ..library import storage_fs
+from ..metadata.model_names import ckpt_key
 from ..metadata.prompt_parse import without_terms
 from ..tags.image_tags import find_image
 from ..tags.kinds import is_manual, is_prompt
@@ -505,7 +506,7 @@ async def checkpoint_note(checkpoint: str | None):
     except Exception:  # an optional note never stops the writer
         log.warning("Couldn't read checkpoint strengths", exc_info=True)
         return "", None
-    key = strengths.ckpt_key(checkpoint)
+    key = ckpt_key(checkpoint)
     note = strengths.profile_text(s.profile(key), key)
     return note, (lambda tag: s.rate(key, tag))
 

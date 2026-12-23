@@ -10,9 +10,9 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..generate import recipe_diff
 from ..tags.names import canonical_name, display_tag
 from . import brief as brief_mod
-from . import trials
 from .open_suggestion import Change, merged, weighed, weights_of
 from .vocab import prompt_pieces
 
@@ -117,7 +117,7 @@ def _one_trial_away(brief: brief_mod.Brief, draft: Draft) -> bool:
         return False
 
     def names(terms: Iterable[str | None]) -> set[str]:
-        return {canonical_name(trials.term_name(x)) for x in terms if x}
+        return {canonical_name(recipe_diff.term_name(x)) for x in terms if x}
 
     def within(field: str, apart: Iterable[str]) -> bool:
         changed = [
@@ -126,7 +126,7 @@ def _one_trial_away(brief: brief_mod.Brief, draft: Draft) -> bool:
         return names(apart) <= names(changed)
 
     def apart(a: str | None, b: str) -> set[str]:
-        return set(trials.terms(a)) ^ set(trials.terms(b))
+        return set(recipe_diff.terms(a)) ^ set(recipe_diff.terms(b))
 
     cast, negative = brief.baseline_characters, brief.baseline_negative
     return (
@@ -646,16 +646,16 @@ def mix(
         for c in last.changes:
             sides = {k: getattr(c, k) for k in ("before", "after")}
             if c.field != "prompt" or not any(
-                x and of_aspect(trials.term_name(x), aspect, section)
+                x and of_aspect(recipe_diff.term_name(x), aspect, section)
                 for x in sides.values()
             ):
                 continue
             touched = True
             if term := sides[want]:
-                name = trials.term_name(term)
+                name = recipe_diff.term_name(term)
                 mine[canonical_name(name)] = float(term[len(name) + 1 :] or 1)
             if term := sides[drop]:
-                drops.append(canonical_name(trials.term_name(term)))
+                drops.append(canonical_name(recipe_diff.term_name(term)))
         if touched:
             taken.append((aspect, label, list(mine)))
         else:

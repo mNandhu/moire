@@ -7,7 +7,8 @@ import pytest
 
 from moire.services.generate import builtin_generator, compose, prompt_weights
 from moire.services.generate.generator_graph import build_prompt
-from moire.services.llm import brief as brief_mod, client, trials, weights, writer
+from moire.services.generate import recipe_diff
+from moire.services.llm import brief as brief_mod, client, weights, writer
 from moire.services.llm.open_suggestion import Change, Draft, OpenSuggestion
 
 READS = {"prompt": None, "negative": None}
@@ -440,11 +441,11 @@ async def test_from_the_answer_to_the_graph_and_one_entry_in_the_trial(monkeypat
             "graph": builtin_generator.graph(),
             "slots": builtin_generator.slots(),
         }
-        return trials.from_batch(
+        return recipe_diff.from_batch(
             {"positive_text": text, "negative_text": ""}, gen,
             seed=7, index=0, images=1, generator_id="builtin",
         )  # fmt: skip
 
     proposed = [{"field": "Prompt", **c} for c in v["changes"]]
-    (entry,) = trials.diff(snapshot(before), snapshot(after), proposed)
+    (entry,) = recipe_diff.diff(snapshot(before), snapshot(after), proposed)
     assert (entry["before"], entry["after"]) == ("fog:1.2", "fog:1.3")

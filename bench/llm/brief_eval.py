@@ -75,6 +75,7 @@ import sqlalchemy as sa  # noqa: E402
 from moire.api.llm_memory import ChatSave, save_from_chat  # noqa: E402
 from moire.database import db, schema as t  # noqa: E402
 from moire.services.generate import builtin_generator  # noqa: E402
+from moire.services.generate import recipe_diff  # noqa: E402
 from moire.services.library import storage_fs  # noqa: E402
 from moire.services.llm import (  # noqa: E402
     advice as advice_mod,
@@ -550,7 +551,7 @@ for name in MEMORY_CASES:
 # ---- M3: comparisons and trials ---------------------------------------------
 #
 # Each case's comparison is built the way the app builds it: two recipe
-# snapshots (trials.from_batch / from_metadata), the server's diff, its
+# snapshots (recipe_diff.from_batch / from_metadata), the server's diff, its
 # assessment of the pair, and the brief's own Comparison, so the model reads
 # exactly what the app would send. #1 is the baseline, later numbers trials.
 
@@ -573,7 +574,7 @@ def _m3_snap(prompt, *, seed, index, characters=()):
         "characters": list(characters),
         "per_request": 1,
     }
-    return trials_mod.from_batch(
+    return recipe_diff.from_batch(
         inputs, M3_GEN, seed=seed, index=index, images=1, generator_id="builtin"
     )
 
@@ -592,7 +593,7 @@ def m3_comparison(
 ):
     """The comparison of the baseline #1 with trial output ``second``."""
     base = (
-        trials_mod.from_metadata({"prompt": base_prompt, "model": M3_CKPT})
+        recipe_diff.from_metadata({"prompt": base_prompt, "model": M3_CKPT})
         if metadata
         else _m3_snap(base_prompt, seed=7, index=0)
     )
@@ -602,7 +603,7 @@ def m3_comparison(
         "baseline_image": "B",
         "baseline": base,
         "trial": run,
-        "diff": trials_mod.diff(base, run, proposed),
+        "diff": recipe_diff.diff(base, run, proposed),
     }
     ev = trials_mod.assess(
         trial,

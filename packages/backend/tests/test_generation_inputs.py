@@ -95,6 +95,13 @@ def test_a_requeued_test_run_is_a_plain_batch():
     )
 
 
+def test_a_requeued_step_of_a_run_is_a_plain_batch():
+    stamp = {"id": "run-00001", "step": 2}
+    first = build_batch_inputs(LEGACY, GEN, {}, run=stamp)
+    assert first.inputs["run"] == stamp
+    assert not build_batch_inputs(replay_body(first.inputs), GEN, {}).inputs["run"]
+
+
 def test_prompt_text_and_name_words():
     layered = build_batch_inputs({**COMMON, **LAYERED}, GEN, {})
     assert layered.inputs["positive_text"] == (

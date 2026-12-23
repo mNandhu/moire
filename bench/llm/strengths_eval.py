@@ -60,6 +60,7 @@ import sqlalchemy as sa  # noqa: E402
 from moire.database import schema as t  # noqa: E402
 from moire.database.db import async_conn, ensure_schema  # noqa: E402
 from moire.services.llm import advice, strengths as st  # noqa: E402
+from moire.services.metadata.model_names import ckpt_key  # noqa: E402
 from moire.services.tags import categories  # noqa: E402
 
 MIN_IMAGES = 60
@@ -246,7 +247,7 @@ async def main() -> None:
     obs = [o for o in await observations() if o[3] in taggable]
     images = defaultdict(dict)
     for iid, mtime, model, _, _ in obs:
-        images[st.ckpt_key(model)][iid] = mtime or 0
+        images[ckpt_key(model)][iid] = mtime or 0
     third = [set(), set(), set()]
     tested = {}
     for ck, ids in images.items():
@@ -256,7 +257,7 @@ async def main() -> None:
             third[i].update(part)
         if len(order) >= MIN_IMAGES:
             tested[ck] = len(order)
-    key = {iid: st.ckpt_key(model) for iid, _, model, _, _ in obs}
+    key = {iid: ckpt_key(model) for iid, _, model, _, _ in obs}
 
     # Validation: pick the prior on 1 -> 2.
     s = fit(obs, third[0], taggable)
@@ -339,7 +340,7 @@ async def main() -> None:
         )
     async with async_conn() as conn:
         listed = {
-            st.ckpt_key(n)
+            ckpt_key(n)
             for (n,) in await conn.execute(
                 sa.select(t.comfy_models.c.name).where(
                     t.comfy_models.c.kind == "checkpoint"

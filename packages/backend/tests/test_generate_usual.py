@@ -105,3 +105,28 @@ async def test_the_route_reads_this_checkpoints_batches_and_images(client, seed)
         )
     ).json()
     assert got["negative"] == {"preset": None, "text": "grainy"}
+
+
+async def test_a_runs_batches_and_images_say_nothing_of_what_is_usual(client, seed):
+    composer = {"negativePreset": None, "negative": "grainy"}
+    with db.sync_tx() as conn:
+        for i in range(3):
+            conn.execute(
+                sa.insert(t.generation_batches).values(
+                    name=f"b{i}",
+                    generator_id="g",
+                    state="done",
+                    created_at=i,
+                    inputs={
+                        "checkpoint": "one.safetensors",
+                        "composer": composer,
+                        "run": {"id": "run-00001", "step": i},
+                    },
+                )
+            )
+    for i in range(3):
+        seed(f"L1:{i}.png", gen={"model": "one.safetensors", "negative": "grainy"})
+        with db.sync_tx() as conn:
+            conn.execute(sa.insert(t.run_images).values(image_id=f"L1:{i}.png"))
+    got = await client.get("/generate/usual", params={"checkpoint": "one"})
+    assert got.json() == {"prefix": None, "negative": None}

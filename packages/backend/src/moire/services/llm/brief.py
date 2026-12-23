@@ -27,6 +27,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ..generate import recipe_diff
 from ..tags import sensitivity_filter
 from . import client, trials
 
@@ -75,7 +76,7 @@ MAX_COMPARISON_CHARS = 2000
 
 class TrialChange(BaseModel):
     """One entry of a trial's diff, as the server computed it
-    (trials.diff)."""
+    (recipe_diff.diff)."""
 
     field: str = Field(max_length=20)
     before: str | None = Field(default=None, max_length=200)
@@ -736,7 +737,7 @@ def _comparison(c: Comparison) -> str:
     if c.note and c.note.strip():
         parts.append(f'their words: "{_flat(c.note)[:200]}"')
     if c.changes:
-        shown = [trials.describe(x.model_dump())[:80] for x in c.changes[:8]]
+        shown = [recipe_diff.describe(x.model_dump())[:80] for x in c.changes[:8]]
         more = len(c.changes) - len(shown)
         parts.append(
             "changed from the baseline: "
@@ -775,7 +776,7 @@ MAX_OBSERVED = 160
 
 def observation_line(o: dict[str, Any]) -> str:
     """One of trials.observations as the model reads it: counts and caveats."""
-    names = [_flat(trials.describe(x))[:80] for x in o["changes"]]
+    names = [_flat(recipe_diff.describe(x))[:80] for x in o["changes"]]
     count = 0
     while count < min(6, len(names)) and (
         not count or len(", ".join(names[: count + 1])) <= MAX_OBSERVED

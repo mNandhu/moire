@@ -26,6 +26,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
+from ..generate.runs import engine as run_engine, store as run_store
 from . import pictures, trial_store
 from .trial_store import NotFound, thread_key
 
@@ -235,7 +236,7 @@ async def _write(
 
 async def delete(key: str) -> dict[str, int]:
     """Deletes a conversation everywhere: its parts, its trials and their
-    outcomes. The key stays taken, known here or not, so a browser that was
+    outcomes, and its runs, a running one stopped. The key stays taken, known here or not, so a browser that was
     away can't bring it back."""
     key = thread_key(key)
     async with async_tx() as conn:
@@ -249,5 +250,8 @@ async def delete(key: str) -> dict[str, int]:
         )
         await conn.execute(sa.delete(_P).where(_P.c.conversation_id == key))
         gone = await trial_store.delete_thread_tx(conn, key)
+        runs = await run_store.delete_thread_tx(conn, key)
+    if runs:
+        run_engine.get_run_engine().wake()
     await pictures.settle(key)
     return gone
