@@ -25,16 +25,26 @@ import httpx
 
 from . import (
     advice,
+    baseline,
     brief as brief_mod,
     client,
     library,
     memory,
     pictures,
     progress,
+    results,
     strengths,
     weights,
 )
-from .open_suggestion import REPLY, RESTARTED, START_OVER, VAGUE, OpenSuggestion
+from .open_suggestion import (
+    REFINED,
+    REPLY,
+    RESTARTED,
+    START_OVER,
+    VAGUE,
+    OpenSuggestion,
+    weights_of,
+)
 from .recommend import recommend
 from .creative import alternatives, open_facet, open_request, scene_request
 from .tools import SPECS as TOOL_SPECS, Session
@@ -1400,7 +1410,7 @@ def _direct_edit(text: str) -> bool:
     """Commands, including corrections following a sentence. Advice is not a command."""
     return bool(
         re.search(
-            r"(?:^|[.!;]\s+)(?:please |let['’]s |can you |could you )?"
+            r"(?:^|[.!;?]\s+)(?:(?:and|also|then|now|please|let['’]s|can you|could you),? )*"
             r"(?:add|remove|replace|swap|change|set|include|drop|apply)\s+",
             text.strip(),
             re.I,
@@ -1484,6 +1494,15 @@ _DONE = re.compile(
 )
 
 
+#: One that promises it: true only beside the edits that do it.
+_PROMISED = re.compile(
+    r"\bI(?:['’]ll| will|['’]m going to| am going to)\s+(?:also\s+|just\s+|now\s+)?"
+    r"(?:revert|restore|undo|roll back|go back|bring|put|return|reset|add|remove|"
+    r"replace|swap|change|switch|update|adjust)\b",
+    re.I,
+)
+
+
 #: What just before the subject makes it a question, an offer or a
 #: condition: "should I add", "what if I swapped", "how about we add".
 _OPEN = re.compile(
@@ -1530,7 +1549,8 @@ class _EditGrounding:
     """The tag lists, a character found only by leaving out its ``_(series)``
     not taken from a plain word: ``misty`` weather isn't ``misty_(pokemon)``.
     It is when the message names it in full or as a character, or it is in the
-    cast."""
+    cast. An adjective no list has is the tag the message used: ``rainy``
+    after "add rain" is ``rain``."""
 
     def __init__(self, g: Grounding, text: str, cast: list[str]):
         self._g, self._text, self._cast = g, text, set(cast)
@@ -1541,6 +1561,8 @@ class _EditGrounding:
     def status(self, name: str) -> dict[str, Any]:
         status = self._g.status(name)
         tag = status["tag"]
+        if status["status"] == "unknown" and (noun := self._said(tag)):
+            return {**noun, "from": tag}
         bare, qualifier, _ = tag.partition("_(")
         if not qualifier or tag == canonical_name(name):
             return status
@@ -1563,58 +1585,14 @@ class _EditGrounding:
             "status": "library" if tag in self._g.library else "unknown",
         }
 
-
-class _Ran:
-    """The tag lists with ``names`` read as they are: tags a prompt already
-    ran with are brought back as written (a trigger word, a quality tag),
-    never respelled, refused or swapped for a lookalike."""
-
-    def __init__(self, g: Grounding, names: list[str]):
-        self._g, self._names = g, frozenset(names)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._g, name)
-
-    def status(self, name: str) -> dict[str, Any]:
-        if canonical_name(name) in self._names:
-            return {"tag": canonical_name(name), "status": "known"}
-        return self._g.status(name)
-
-    def boilerplate(self, tag: str) -> bool:
-        return tag not in self._names and self._g.boilerplate(tag)
-
-
-def baseline_restore(
-    brief: brief_mod.Brief | None, text: str, current: str, tags: list[str]
-) -> brief_mod.Restore | None:
-    """The edits back to the ``brief``'s baseline, when the message ``text``
-    asks to go back to it and the ``current`` prompt differs."""
-    if (
-        brief is None
-        or not brief.baseline
-        or not (brief.baseline_prompt or "").strip()
-        or not brief_mod.asks_back(text, brief.baseline)
-    ):
+    def _said(self, tag: str) -> dict[str, Any] | None:
+        """The known tag of the message ``tag`` is the adjective of."""
+        for word in set(re.findall(r"[a-z]{3,}", self._text.lower())):
+            if tag in (f"{word}y", f"{word}{word[-1]}y"):
+                noun = self._g.status(word)
+                if noun["status"] != "unknown":
+                    return noun
         return None
-
-    def named(prompt: str) -> dict[str, list[float]]:
-        weights: dict[str, list[float]] = {}
-        for name, kind, weight in prompt_pieces(prompt):
-            if kind == "tag":
-                weights.setdefault(name, []).append(round(weight, 3))
-        return weights
-
-    def prose(prompt: str) -> set[str]:
-        return {n for n, kind, _ in prompt_pieces(prompt) if kind == "prose"}
-
-    restore = brief_mod.Restore(
-        brief.baseline,
-        named(brief.baseline_prompt),
-        named(current),
-        {canonical_name(t): t for t in tags},
-        sorted(prose(brief.baseline_prompt) ^ prose(current)),
-    ).excepting(text)
-    return restore if restore else None
 
 
 def _mentions(sentence: str, tag: str) -> bool:
@@ -1694,7 +1672,7 @@ def reconciled(
         claim = _states(_CLAIM, sentence)
         # Nothing changed, and it says a change is done: the reply leads
         # with the truth, so what follows can't pass for it.
-        if not any_edit and _states(_DONE, sentence):
+        if not any_edit and (_states(_DONE, sentence) or _states(_PROMISED, sentence)):
             false_claim = True
             continue
         # A claim about a tag that didn't survive goes, whatever else it
@@ -1769,8 +1747,6 @@ class _Edit:
     #: The brief's keep and avoid entries the edits are held to (awaited
     #: once the answer is in: the message's own additions come in beside it).
     rules: Callable[[], Awaitable[brief_mod.Rules | None]] | None = None
-    #: The edits back to the baseline, when the message asks for that.
-    restore: brief_mod.Restore | None = None
     #: The suggestion the message is sent over: ``tags`` has it taken.
     open: OpenSuggestion | None = None
     #: The answer wants none of it: ``tags`` is the user's own draft.
@@ -1844,15 +1820,12 @@ class _Edit:
                 and not _raw_edits(out)
                 and not show
             )
-            # Only weights to put back: no operations is the right answer.
-            weights_only = bool(self.restore and not self.restore.changes())
-            if empty and not weights_only and (direct or self.restore):
+            if empty and direct:
                 repaired = fresh = True
                 notes.append(
                     "The request asks for an edit but your response had no operations. "
                     "Check every requested item against the editable recipe. Return the operations "
                     "in the structured fields. If nothing can change, explain why without claiming success."
-                    + (" " + self.restore.line() if self.restore else "")
                 )
                 _trace(trace, "Retry", "Explicit edit request received no operations")
             elif (
@@ -1872,10 +1845,10 @@ class _Edit:
                 _trace(trace, "Retry", "Started over with nothing in its place")
             elif (
                 empty
-                and not weights_only
                 and self.chat
                 and (
                     _says_done(_reply(out))
+                    or _says_done(_reply(out), _PROMISED)
                     or (self.strength and _says_done(_reply(out), _WEIGHED))
                 )
             ):
@@ -2233,8 +2206,7 @@ class _Edit:
         a removal adds no contradiction, and an answer that changes nothing
         never turns into a proposal to drop the user's own tags."""
         added = {c["after"] for c in changes if c["after"]}
-        # Nor do edits that only bring back a prompt they already ran.
-        if not added or (self.restore and all(self.restore.covers(c) for c in changes)):
+        if not added:
             return changes
         before = {c["before"] for c in changes}
         result = [t for t in self.tags if t not in before] + [
@@ -2252,7 +2224,11 @@ class _Edit:
             )
         else:
             drop = await clashes(self.cfg, result, self.text)
-        undone = [t for t in drop if t in added]
+        # Never what they asked for by name.
+        direct = _direct_edit(self.text)
+        undone = [
+            t for t in drop if t in added and not (direct and _mentions(self.text, t))
+        ]
         removed = [t for t in drop if t not in added and self.tags.count(t) == 1]
         if undone or removed:
             calls.append(("Removed clashing tags", ", ".join([*undone, *removed])))
@@ -2282,14 +2258,7 @@ class _Edit:
         held: dict[str, str] = {}
 
         def hold(changes: list[dict[str, str]]) -> list[dict[str, str]]:
-            # Going back to the baseline is what they just asked for: it
-            # wins over what the brief kept or avoided before, never over
-            # what this message says ("but keep the rim lighting").
-            back = [c for c in changes if self.restore and self.restore.covers(c)]
-            kept, out_ = brief_mod.check([c for c in changes if c not in back], rules)
-            back, against = brief_mod.check(back, rules.latest if rules else None)
-            out_ += against
-            kept = [*back, *kept]
+            kept, out_ = brief_mod.check(changes, rules)
             for c, why in out_:
                 held[c["after"] or c["before"]] = why
                 if trace is not None:
@@ -2364,8 +2333,8 @@ class _Edit:
                 },
             )
         changes = checked
-        # The weights that come back with them, each under its tag's name.
-        made = self.restore.made(changes) if self.restore else weighed.named()
+        # The weights that change, each under its tag's name.
+        made = weighed.named()
         reason = str(out.get("reason") or "")[:400]
         exception = bool(rules and rules.allows_avoid_exception() and _asked(out))
         if recovery or exception or not sensitivity_filter.text_allowed(reason):
@@ -2468,14 +2437,61 @@ class _Edit:
                 if self.chat
                 else {}
             ),
-            "changes": self.restore.weighed(changes)
-            if self.restore
-            else [*changes, *weighed.prompt],
+            "changes": [*changes, *weighed.prompt],
             "negative": [*negative, *weighed.negative],
             "characters": cast,
             "reason": reason,
             "dropped": dropped,
         }
+
+
+def _by_app(
+    reply: str,
+    characters: list[str],
+    changes: list[dict[str, str]] | None = None,
+    negative: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """An answer worked out and worded here, with no draft of the model's."""
+    return {
+        "reply": reply,
+        "images": [],
+        "calls": [],
+        "changes": changes or [],
+        "negative": negative or [],
+        "characters": characters,
+        "reason": "",
+        "dropped": [],
+        "diagnostics": ["Edits and reply by the app"],
+    }
+
+
+async def _gone_back(
+    cfg,
+    text: str,
+    brief: brief_mod.Brief | None,
+    restore: baseline.Restore | baseline.Mix,
+    open_suggestion: OpenSuggestion | None,
+    capture: bool,
+) -> dict[str, Any]:
+    """The answer to a message that asks for nothing but going back (or
+    mixing the two images compared): the app's own edits and words, no draft of the model's."""
+    v = _by_app(
+        " ".join(x for x in (restore.said(), restore.also) if x),
+        restore.characters,
+        restore.prompt.changes,
+        restore.negative.changes if restore.negative else [],
+    )
+    if open_suggestion:
+        v["outcome"] = REFINED
+    if capture and not restore.bare:
+        cap = brief_mod.Capture(cfg, text, brief)
+        try:
+            update = await cap.update()
+        finally:
+            cap.cancel()
+        if update:
+            v["brief"] = update
+    return {"variants": [v]}
 
 
 async def edit(
@@ -2517,8 +2533,51 @@ async def edit(
     cfg = client.config()
     if cfg is None:
         raise client.NotSetUp()
-    g = _EditGrounding(await grounding(), text, characters)
     negative_tags = negative_tags or []
+    lists = await grounding()
+    restore = shown = None
+    if chat:
+        # Over an open suggestion, from the user's own draft: nothing of the
+        # suggestion is left once gone back.
+        own = open_suggestion.draft if open_suggestion else None
+        draft = (
+            baseline.Draft(own.current, own.tags, own.negative, own.characters, locks)
+            if own
+            else baseline.Draft(current, tags, negative, characters, locks)
+        )
+        restore = baseline.restore(brief, text, draft, pending=bool(own))
+        if not restore and not own:
+            restore = baseline.mix(brief, text, draft, lists.section)
+    if restore and results.only_asks(restore.rest):
+        # What the trial showed is the app's to say here too.
+        also = results.said(brief, restore.rest)
+        if also:
+            restore = replace(restore, rest="", also=also)
+    if restore and not restore.rest:
+        noted = capture and not private
+        return await _gone_back(cfg, text, brief, restore, open_suggestion, noted)
+    if chat and not restore:
+        shown = results.said(brief, text, conversation)
+        if shown and results.only_asks(text):
+            v = _by_app(shown, characters)
+            if open_suggestion:
+                v |= {"characters": own.characters, "outcome": REPLY}
+            return {"variants": [v]}
+    message = text
+    if restore:
+        # The model edits the prompt already put back, for the rest of it.
+        text, current, characters = (
+            restore.rest,
+            restore.prompt.text,
+            restore.characters,
+        )
+        tags = [n for n, kind, _ in prompt_pieces(current) if kind == "tag"]
+        if restore.negative:
+            gone = weights_of(negative)
+            negative = restore.negative.text
+            negative_tags = [t for t in negative_tags if canonical_name(t) not in gone]
+            negative_tags += weights_of(negative)
+    g = _EditGrounding(lists, text, characters)
     note, _ = await checkpoint_note(checkpoint)
     if picture is not None:
         reference_id = None
@@ -2569,20 +2628,22 @@ async def edit(
         f"Existing negative tags: {negative_tags}"
     )
     asked = [f"Request: {text}"]
-    if open_suggestion:
+    if open_suggestion and not restore:
         asked.insert(0, open_suggestion.note())
     gist = brief_mod.steer(brief) if chat else ""
     if gist:
         asked.append(gist)
-    restore = baseline_restore(brief, text, current, tags) if chat else None
     if restore:
-        asked.append(restore.line())
-    strength = (
-        None
-        if restore
-        else weights.about(
-            text, current, tags, negative, negative_tags, layers, locks, open_suggestion
-        )
+        asked.append(restore.note())
+    strength = weights.about(
+        text,
+        current,
+        tags,
+        negative,
+        negative_tags,
+        layers,
+        locks,
+        None if restore else open_suggestion,
     )
     if strength:
         unread = await weights.support(workflow, checkpoint)
@@ -2602,7 +2663,7 @@ async def edit(
     messages = _edit_messages(recipe, asked, visual, note, chat)
     # What the message adds to the brief, read beside the answer.
     cap = (
-        brief_mod.Capture(cfg, text, brief)
+        brief_mod.Capture(cfg, message, brief)
         if chat and capture and not private
         else None
     )
@@ -2620,24 +2681,26 @@ async def edit(
             negative_tags,
             conversation,
             chat,
-            open_suggestion,
+            # Gone back, nothing of the suggestion is left to refine.
+            None if restore else open_suggestion,
             brief,
             block,
             missing,
             messages,
             cap,
-            restore=restore,
             strength=strength,
         )
         for v in result["variants"]:
             scratch = v.pop(START_OVER, None)
             if open_suggestion and scratch:
                 v["outcome"] = scratch
+            elif restore:
+                v |= restore.variant(v)
+                if open_suggestion:
+                    v["outcome"] = REFINED
             elif open_suggestion:
-                # Going back to the baseline says itself what comes back.
-                section = None if restore else g.section
                 v |= open_suggestion.with_edit(
-                    v, current, characters, section=section, taken_negative=negative
+                    v, current, characters, section=g.section, taken_negative=negative
                 )
         if cap:
             update = await cap.update()
@@ -2646,6 +2709,12 @@ async def edit(
                     v["brief"] = update
         if recalled:
             result["used_memories"] = memory.used_ids(recalled)
+        if shown and not (turn and turn.said):
+            for v in result["variants"]:
+                # What the trials show is the app's to say; an edit asked for
+                # beside it is said as it stands.
+                edits = suggested(v.get("changes") or [], v.get("negative") or [])
+                v["reply"] = " ".join(x for x in (shown, edits) if x)
         return turn.add_to(result) if turn else result
     finally:
         client.before_send.reset(guard)
@@ -2672,7 +2741,6 @@ async def _edit_answer(
     messages: list[dict[str, Any]],
     cap: brief_mod.Capture | None,
     *,
-    restore: brief_mod.Restore | None = None,
     strength: weights.Strength | None = None,
 ) -> dict[str, Any]:
     """:func:`edit`'s variants, once its request is built."""
@@ -2694,7 +2762,7 @@ async def _edit_answer(
     )
     # Over an open suggestion the model reads what is wanted of it, never a
     # facet-only edit built from the prompt alone.
-    if facet and not open_suggestion and not restore and not strength:
+    if facet and not open_suggestion and not strength:
         options = await alternatives(
             cfg,
             g,
@@ -2732,7 +2800,7 @@ async def _edit_answer(
 
     run = _Edit(
         cfg=cfg,
-        g=_Ran(g, restore.add) if restore else g,
+        g=g,
         text=text,
         tags=tags,
         characters=characters,
@@ -2742,7 +2810,6 @@ async def _edit_answer(
         messages=messages,
         temperature=0.2 if variants == 1 else 0.7,
         rules=cap.rules if cap else existing_rules if chat else None,
-        restore=restore,
         open=open_suggestion,
         strength=strength,
     )

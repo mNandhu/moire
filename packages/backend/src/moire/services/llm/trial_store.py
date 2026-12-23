@@ -756,18 +756,26 @@ async def checked(brief: Any) -> Any:
         note = c.note if c.note and sensitivity_filter.text_allowed(c.note) else None
         kept.append(c.model_copy(update={"changes": changes, "note": note}))
     # The baseline's prompt goes only for a baseline checked visible here.
-    prompt = brief.baseline_prompt
+    prompt, negative = brief.baseline_prompt, brief.baseline_negative
+    cast = brief.baseline_characters
     if (
         brief.baseline not in labels
         or brief.baseline in hidden
         or (prompt and not sensitivity_filter.text_allowed(prompt))
     ):
-        prompt = None
+        prompt = negative = cast = None
+    # Withheld is unknown, never empty: going back then leaves the cast be.
+    if cast and not all(sensitivity_filter.text_allowed(c) for c in cast):
+        cast = None
+    if negative and not sensitivity_filter.text_allowed(negative):
+        negative = None
     return brief.model_copy(
         update={
             "verdicts": verdicts,
             "comparisons": kept,
             "images": {},
             "baseline_prompt": prompt,
+            "baseline_negative": negative,
+            "baseline_characters": cast,
         }
     )

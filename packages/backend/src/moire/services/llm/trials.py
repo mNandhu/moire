@@ -288,6 +288,23 @@ def _lists(field: str, before: list[str], after: list[str]) -> list[dict[str, An
     return out
 
 
+def _worn_too(
+    base: dict[str, Any], trial: dict[str, Any], before: list[str], after: list[str]
+) -> tuple[list[str], list[str]]:
+    """The prompt terms of both sides to compare, their characters' own tags
+    (``worn``) among them unless the characters differ. Then those count as
+    the character's change, but a tag only moved between the prompt and a
+    character's tags is still in the picture: no change either. Pure."""
+    b_worn, a_worn = base.get("worn") or [], trial.get("worn") or []
+    b_cast, a_cast = base.get("character"), trial.get("character")
+    if b_cast is None or a_cast is None or set(b_cast) == set(a_cast):
+        return before + b_worn, after + a_worn
+    return (
+        before + [x for x in b_worn if x in after],
+        after + [x for x in a_worn if x in before],
+    )
+
+
 def _norm(field: str, value: Any) -> str | None:
     """A proposal's value as a diff entry spells it."""
     if value in (None, ""):
@@ -347,8 +364,8 @@ def diff(
     """What the trial changed from the baseline, from the two snapshots: an
     entry per term added, removed or reweighted, per LoRA, character and
     setting. A field the baseline doesn't record is left out (its snapshot
-    lists it as missing). With the characters of one side unknown (a file
-    names none), their tags count as prompt terms on both. Each entry is ``by`` "proposal" when the applied
+    lists it as missing). The characters' own tags count as prompt terms
+    unless the characters differ (:func:`_worn_too`). Each entry is ``by`` "proposal" when the applied
     ``proposed`` changes explain it, "user" when they don't, and has no
     ``by`` when what was applied is unknown (``proposed`` None).
 
@@ -362,11 +379,8 @@ def diff(
         if base.get(f) is None or trial.get(f) is None or f in base.get("missing", []):
             continue
         before, after = list(base[f]), list(trial[f])
-        if f == "prompt" and (
-            base.get("character") is None or trial.get("character") is None
-        ):
-            before += base.get("worn") or []
-            after += trial.get("worn") or []
+        if f == "prompt":
+            before, after = _worn_too(base, trial, before, after)
         out += _lists(f, before, after)
     for f in SCALARS:
         b, a = base.get(f), trial.get(f)
@@ -650,6 +664,8 @@ def summary(o: dict[str, Any]) -> str:
         head = f"helped in {o['helped']} of {o['total']}"
     elif o["hurt"]:
         head = f"made it worse in {o['hurt']} of {o['total']}"
+    elif any(e.get("effect") == "mixed" for e in o.get("other") or []):
+        head = f"mixed (partly better, partly worse) in {o['total']}"
     else:
         head = f"no clear effect in {o['total']}"
     return head + where

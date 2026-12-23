@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { briefPayload, emptyBrief } from "./brief";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import {
-  appliedChanges, baselinePrompt, comparisonsPayload, MAX_SENT, outcomeBody, privateOutput, randomKey, readComparisons, readTrial,
+  appliedChanges, baselinePrompt, baselineRest, comparisonsPayload, MAX_SENT, outcomeBody, privateOutput, randomKey, readComparisons, readTrial,
   restoreBaseline, trialOf, validKey, withComparison, withEvidence, type BaselineInfo, type Comparison, type Trial,
 } from "./trials";
 
@@ -221,6 +221,9 @@ describe("what a request carries", () => {
   });
 
   it("sends the baseline's prompt with its id to recheck, before any comparison", () => {
+    const rest = { negative: "blurry", characters: ["alice"] };
+    expect(briefPayload(emptyBrief(), "base", label, { baselinePrompt: "rain", baselineRest: rest })).toMatchObject({ baseline_negative: "blurry", baseline_characters: ["alice"] });
+    expect(briefPayload(emptyBrief(), "base", label, { baselineRest: rest })).not.toHaveProperty("baseline_negative");
     const got = briefPayload(emptyBrief(), "base", label, { baselinePrompt: "rain, soft_lighting" });
     expect(got).toMatchObject({ baseline_prompt: "rain, soft_lighting", images: { "#1": "base" } });
     expect(got).not.toHaveProperty("comparisons");
@@ -232,6 +235,9 @@ describe("what a request carries", () => {
     expect(baselinePrompt([{ batch: { id: 1, created: 1, recipe: form("rain, soft"), outputs: ["base"] } }], "base")).toBe("rain, soft");
     expect(baselinePrompt([{ batch: { id: 7, created: 7, recipe: form("x"), outputs: ["t1"], trial } }], "base")).toBe("rain, soft_lighting");
     expect(baselinePrompt([], "base")).toBeUndefined();
+    // Its negative and characters only from the recipe itself.
+    expect(baselineRest([{ batch: { id: 1, created: 1, recipe: { ...form("rain"), negative: "blurry" }, outputs: ["base"] } }], "base")).toMatchObject({ negative: "blurry" });
+    expect(baselineRest([{ batch: { id: 7, created: 7, recipe: form("x"), outputs: ["t1"], trial } }], "base")).toBeUndefined();
     // Never cut: too long, it isn't sent.
     expect(baselinePrompt([{ batch: { id: 1, created: 1, recipe: form("x, ".repeat(2001)), outputs: ["base"] } }], "base")).toBeUndefined();
   });

@@ -646,3 +646,28 @@ def test_prompt_edits_only_resolve_qualified_character_aliases_in_context(
     edit = {"before": "", "after": name}
     got = writer.validated_changes([edit], [], writer._EditGrounding(g, text, cast))
     assert got == ([{"before": "", "after": tag}] if allowed else [])
+
+
+@pytest.mark.parametrize(
+    "text, name, expected",
+    [
+        ("Also add rain.", "rainy", "rain"),
+        ("add fog", "foggy", "fog"),
+        # Not what the message said, or no tag there either.
+        ("make it wet", "rainy", None),
+        ("add gloom", "gloomy", None),
+        # A real tag stays as written.
+        ("some sun please", "sunny", "sunny"),
+    ],
+)
+def test_an_adjective_no_list_has_is_the_tag_the_message_used(text, name, expected):
+    known = {"rain", "fog", "sun", "sunny"}
+    g = _grounding()
+    g.status.side_effect = lambda t: {
+        "tag": t,
+        "status": "fixed" if t in known else "unknown",
+    }
+    g.characters, g.library, g.danbooru.tags = set(), {}, {}
+    edit = {"before": "", "after": name}
+    got = writer.validated_changes([edit], [], writer._EditGrounding(g, text, []))
+    assert got == ([{"before": "", "after": expected}] if expected else [])

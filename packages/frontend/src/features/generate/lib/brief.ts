@@ -493,6 +493,8 @@ export type BriefPayload = {
   baseline?: string;
   /** The prompt the baseline actually ran with, for going back to it. */
   baseline_prompt?: string;
+  baseline_negative?: string;
+  baseline_characters?: string[];
   /** The branch's comparisons (`lib/trials`), images by label. */
   comparisons?: ComparisonPayload[];
   /** Each label's image id: for the server's own recheck, never shown to
@@ -504,6 +506,7 @@ export type BriefPayload = {
  * (`trials.comparisonsPayload`) and the baseline's own prompt. */
 export type BriefExtras = {
   comparisons?: ComparisonPayload[]; images?: Record<string, string>; baselinePrompt?: string;
+  baselineRest?: { negative: string; characters: string[] };
   /** Whether an image was made with anything a private turn wrote: no
    * verdict on it is sent. */
   isPrivate?: (image: string) => boolean;
@@ -536,6 +539,7 @@ export function briefPayload(b: Brief, baseline: string | undefined, label: (ima
     })),
     ...(base ? { baseline: base } : {}),
     ...(prompt ? { baseline_prompt: prompt } : {}),
+    ...(prompt && extras.baselineRest ? { baseline_negative: extras.baselineRest.negative, baseline_characters: extras.baselineRest.characters } : {}),
     ...(compared ? { comparisons: compared } : {}),
     ...(Object.keys(images).length ? { images } : {}),
   };

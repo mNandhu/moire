@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applyProposal } from "@/features/generate/components/conversationLocks";
+import { applyProposal, misfits } from "@/features/generate/components/conversationLocks";
 import { DEFAULT_FORM } from "@/features/generate/lib/generateForm";
 import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import mergeCases from "../../../../../backend/tests/fixtures/mirrored/open_suggestion.json";
@@ -100,4 +100,21 @@ it("sets only the occurrence named by its before weight", () => {
   expect(applyChanges("(fog:1.3), (fog:1.6)", change)).toBe("(fog:1.3), (fog:1.6)");
   // The only one there is the one meant, whatever its weight is by now.
   expect(applyChanges("(fog:1.2)", [{ before: "fog", after: "(fog:1.5)" }])).toBe("(fog:1.5)");
+});
+
+it("sets how often a tag is there, where the first one is", () => {
+  const set = (text: string, before: string, after: string) => applyChanges(text, [{ before, after }]);
+  expect(set("fog, rain, fog", "fog, fog", "fog")).toBe("fog, rain");
+  expect(set("1girl, fog, rain", "fog", "fog, (fog:1.2)")).toBe("1girl, fog, (fog:1.2), rain");
+  expect(set("(fog:1.2), rain, (fog:1.2)", "(fog:1.2), (fog:1.2)", "(fog:1.2), (fog:1.5)")).toBe("(fog:1.2), (fog:1.5), rain");
+  expect(set("rain", "fog, fog", "fog")).toBe("rain");
+  expect(applyChanges("rain", [{ before: "", after: "fog" }, { before: "", after: "fog" }])).toBe("rain, fog, fog");
+});
+
+it("removes free text a change names whole", () => {
+  // As the server names it: with its spaces.
+  const change = { before: "The wind is blowing through the trees.", after: "" };
+  expect(applyChanges("rain, The wind is blowing through the trees.", [change])).toBe("rain");
+  const form = { ...DEFAULT_FORM, prompt: "rain, The wind is blowing through the trees." };
+  expect(misfits([{ ...change, field: "Prompt" }], [], form, form)).toEqual([null]);
 });

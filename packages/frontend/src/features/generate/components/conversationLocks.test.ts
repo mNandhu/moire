@@ -112,3 +112,11 @@ describe("applyProposal", () => {
     expect(applyProposal({ ...base, characters: ["amber"] }, [cast("lisa", "jean")], []).characters).toEqual(["amber"]);
   });
 });
+
+it("fits a change of how often a tag is there while the draft has it as often", () => {
+  const once: Suggestion = { field: "Prompt", before: "fog, fog", after: "fog" };
+  const twice = { ...DEFAULT_FORM, prompt: "rain, fog, fog" };
+  expect(misfit(once, twice, twice)).toBeNull();
+  expect(misfit(once, twice, { ...twice, prompt: "rain, fog" })).toBe("changed");
+  expect(misfit(once, twice, { ...twice, prompt: "rain" })).toBe("gone");
+});

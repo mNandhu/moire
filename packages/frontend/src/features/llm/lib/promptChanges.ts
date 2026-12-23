@@ -1,4 +1,4 @@
-import { appendPiece, appendTag, promptTerms, promptWord, removeTerms, replaceName } from "@/features/generate/lib/prompt/promptOutline";
+import { appendPiece, appendTag, promptTerms, promptWord, removeTerms, replaceName, type PromptTerm } from "@/features/generate/lib/prompt/promptOutline";
 import type { BoardLayer } from "@/features/generate/lib/promptBoard";
 
 /** One edit: tag names, `before` empty for an addition and `after` for a
@@ -20,6 +20,24 @@ export function weighted(side: string) {
   const [term, more] = /^\(.+:-?\d*\.?\d+\)$/.test(side) ? promptTerms(side) : [];
   return term?.kind === "tag" && !more ? { name: term.name, weight: term.weight ?? 1 } : undefined;
 }
+/** The term a change's `before` names: free text as the prompt names it. */
+export function namedBy(before: string) {
+  const [term, more] = promptTerms(before);
+  return term?.kind === "prose" && !more ? term.name : before;
+}
+
+/** Whether a side names one tag more than once ("fog, (fog:1.2)"). */
+const repeats = (terms: PromptTerm[]) => terms.length > 1 && terms.every((t) => t.kind === "tag" && t.name === terms[0].name);
+
+/** A change of how often one tag is there: its name, and what each copy
+ * comes out at. */
+export function copiesChange({ before, after }: Change) {
+  if (!before || !after) return undefined;
+  const old = promptTerms(before), now = promptTerms(after);
+  if (!repeats(old) && !repeats(now)) return undefined;
+  return old[0]?.name && old[0].name === now[0]?.name ? { name: old[0].name, to: now } : undefined;
+}
+
 /** In a group (`grouped`) a weight of 1 is written out: the group's would count. */
 const pieceOf = (name: string, weight: number, grouped = false) => weight === 1 && !grouped ? promptWord(name) : `(${promptWord(name)}:${weight})`;
 
@@ -38,7 +56,16 @@ export function applyChanges(current: string, changes: Change[]) {
   for (const { before, after } of changes) {
     if (!before) continue;
     if (!after) {
-      removals.add(before);
+      removals.add(namedBy(before));
+      continue;
+    }
+    const many = copiesChange({ before, after });
+    if (many) {
+      const find = (text: string) => promptTerms(text).filter((t) => t.kind === "tag" && !t.inEdit && t.name === many.name);
+      // The first stays where it is, the copies beside it.
+      const one = removeTerms(result, find(result).slice(1));
+      const at = find(one)[0];
+      if (at) result = one.slice(0, at.start) + many.to.map((t) => pieceOf(many.name, t.weight ?? 1, at.grouped)).join(", ") + one.slice(at.end);
       continue;
     }
     const old = weighted(before), now = weighted(after);
@@ -57,7 +84,7 @@ export function applyChanges(current: string, changes: Change[]) {
     result = result.slice(0, term.start) + pieceOf(now?.name ?? after, now?.weight ?? 1, term.grouped) + result.slice(term.end);
   }
   if (removals.size) {
-    result = removeTerms(result, promptTerms(result).filter((t) => t.kind === "tag" && !t.inEdit && removals.has(t.name)));
+    result = removeTerms(result, promptTerms(result).filter((t) => t.kind !== "noise" && !t.inEdit && removals.has(t.name)));
   }
   for (const { before, after } of changes) {
     if (before || !after) continue;

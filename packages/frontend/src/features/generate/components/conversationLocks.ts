@@ -1,5 +1,5 @@
 import { termsText, type ToolCall, type Written } from "@/features/llm/lib/llmApi";
-import { applyChanges, weighted, type Change } from "@/features/llm/lib/promptChanges";
+import { applyChanges, copiesChange, namedBy, weighted, type Change } from "@/features/llm/lib/promptChanges";
 import { setCharacters } from "../lib/composerEdits";
 import { MAX_CHARACTERS } from "../lib/generationLimits";
 import { fullNegative, type GenerateForm } from "../lib/generateForm";
@@ -47,7 +47,7 @@ export function protectedBy(change: Suggestion, locks: string[]) {
  * already; the user `changed` the weight it sets; or the cast is `full`. */
 export type Misfit = "gone" | "more" | "there" | "changed" | "full";
 
-const tagsOf = (text: string) => promptTerms(text).filter(t => t.kind === "tag");
+const wordsOf = (text: string) => promptTerms(text).filter(t => t.kind !== "noise");
 
 /** Why each of `changes`, proposed for the draft `base`, doesn't fit it as
  * it is `now`; null for one that does. The free character slots go to the
@@ -77,13 +77,15 @@ function misfit(change: Suggestion, base: GenerateForm, now: GenerateForm): Misf
   }
   const own = (f: GenerateForm) => field === "Prompt" ? f.prompt : f.negative;
   const old = weighted(before), next = weighted(after);
-  const name = old?.name ?? before;
-  const find = (f: GenerateForm) => tagsOf(own(f)).filter(t => !t.inEdit && t.name === name);
+  const many = copiesChange(change);
+  const name = many?.name ?? old?.name ?? namedBy(before);
+  const find = (f: GenerateForm) => wordsOf(own(f)).filter(t => !t.inEdit && t.name === name);
   if (before) {
     const there = find(now), then = find(base);
     if (!there.length) return "gone";
     // The user's own, added beside it: it isn't this change's to take.
     if (then.length && there.length > then.length) return "more";
+    if (many) return there.length === then.length ? null : "changed";
     if (old || next) {
       // There more than once, the one at the weight the change names.
       const at = (tags: typeof there) => tags.length > 1 ? tags.find(t => (t.weight ?? 1) === (old?.weight ?? 1)) : tags[0];

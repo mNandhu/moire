@@ -13,7 +13,7 @@ import { before, openAt, pendingTurn, reopening, settledBy, withoutReopens, with
 import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
 import { newId } from "../lib/ids";
 import { picturePixels, type Attachment } from "../lib/pictures";
-import { baselinePrompt, comparisonsPayload, privateOutput, runOf } from "../lib/trials";
+import { baselinePrompt, baselineRest, comparisonsPayload, privateOutput, runOf } from "../lib/trials";
 import type { ThreadPatch } from "./useThreads";
 import type { Shot } from "./useConversationRuns";
 
@@ -169,6 +169,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           ...comparisonsPayload(thread.comparisons, branch.id, image => imageLabel(thread, image), isPrivate),
           isPrivate,
           baselinePrompt: baselinePrompt(thread.turns, branch.baseline, liveRun),
+          baselineRest: baselineRest(thread.turns, branch.baseline, liveRun),
         }),
         // The app's own message says nothing of what the user wants.
         capture: !auto && !o.private,

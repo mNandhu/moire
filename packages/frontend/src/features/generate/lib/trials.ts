@@ -453,6 +453,13 @@ export function baselinePrompt(turns: TurnLike[], baseline: string | undefined, 
   return prompt && prompt.length <= MAX_BASELINE_PROMPT ? prompt : undefined;
 }
 
+/** The rest of what a baseline ran with that a request can bring back: its
+ * own negative prompt and characters, known only from its batch's recipe. */
+export function baselineRest(turns: TurnLike[], baseline: string | undefined, live?: LiveRun): { negative: string; characters: string[] } | undefined {
+  const own = baseline ? turns[madeAt(turns, baseline, live)]?.batch?.recipe : undefined;
+  return own?.prompt?.trim() ? { negative: own.negative ?? "", characters: own.characters ?? [] } : undefined;
+}
+
 // Going back to the baseline.
 
 /** What `GET /llm/trials/baseline/{id}` answers: the image's state, the

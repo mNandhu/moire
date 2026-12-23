@@ -21,7 +21,6 @@ for it (a correction or a one-off exception).
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
 from typing import Any, Literal
@@ -29,7 +28,6 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ..tags import sensitivity_filter
-from ..tags.names import escape_parens
 from . import client, trials
 
 log = logging.getLogger(__name__)
@@ -126,6 +124,9 @@ class Brief(BaseModel):
     #: The prompt the baseline actually ran with, for going back to it:
     #: whole (a prompt's own limit), never cut, or not sent.
     baseline_prompt: str | None = Field(default=None, max_length=4000)
+    #: The negative prompt and characters it ran with, None when not known.
+    baseline_negative: str | None = Field(default=None, max_length=16000)
+    baseline_characters: list[str] | None = Field(default=None, max_length=8)
     #: The user's comparisons on this branch, the latest last.
     comparisons: list[Comparison] = Field(
         default_factory=list, max_length=MAX_COMPARISONS
@@ -171,8 +172,7 @@ INSTRUCTIONS = (
     "inconclusive trial, or nothing changed, teaches nothing: say so and suggest a "
     "cleaner next trial (one change, the same seed). Where it lists lower "
     "confidence, say why in a few words. Counts hold for that checkpoint only. "
-    "When the user asks to go back to the baseline, work from the baseline's "
-    "prompt as given, not the latest draft: undo the trial changes."
+    "Going back to the baseline is the app's to do: never say you did it."
 )
 
 _LISTS = ("keep", "change", "avoid", "concerns")
@@ -201,17 +201,17 @@ _STOP = frozenset(
     "want wants don't dont do does not no never without please".split()
 )
 #: Words that, in the clause naming a thing, ask for it to go.
-_AGAINST = frozenset(
+AGAINST = frozenset(
     "no not never without lose losing lost remove removing drop dropping avoid avoiding "
     "less fewer don't dont stop ditch cut rid minus exclude skip nothing nor".split()
 )
 #: Words that make a statement one against what it names ("too glossy",
 #: "doesn't feel like an ad"): what an avoid entry's words carry.
-_NEGATIVE = _AGAINST | frozenset(
+_NEGATIVE = AGAINST | frozenset(
     "too doesn't isn't aren't won't hate dislike away instead overdone".split()
 )
 #: And those that allow a kept thing to change.
-_TOUCH = _AGAINST | frozenset("replace swap change switch instead different".split())
+TOUCH = AGAINST | frozenset("replace swap change switch instead different".split())
 
 
 def _tokens(text: str) -> list[str]:
@@ -682,13 +682,23 @@ def _evidence(c: Comparison) -> str:
     """What the comparison can teach, as the server assessed it."""
     lower = [_flat(r)[:80] for r in c.reasons if not r.endswith("changes at once")][:4]
     caveat = f"; lower confidence: {', '.join(lower)}" if lower else ""
-    if c.effect in ("unchanged", "mixed") and c.level in ("change", "recipe"):
+    if c.effect == "mixed" and c.level in ("change", "recipe"):
+        many = len(c.changes) > 1
+        return (
+            "partly better, partly worse"
+            + (f", with {len(c.changes)} changes at once" if many else "")
+            + ": no firm lesson"
+            + caveat
+            + "; a cleaner next trial: same seed, "
+            + ("only one of the changes" if many else "the same change adjusted")
+        )
+    if c.effect == "unchanged" and c.level in ("change", "recipe"):
         # A clean trial with no visible effect: only a stronger form of the
         # same change can tell more, everything else held.
         again = (
             "; a cleaner next trial: same seed, everything else as it is, only a "
             "stronger form of the same change"
-            if c.effect == "unchanged" and c.level == "change"
+            if c.level == "change"
             else ""
         )
         return "inconclusive, no lesson" + caveat + again
@@ -857,186 +867,6 @@ def steer(brief: Brief | None) -> str:
     )
 
 
-# Going back to the baseline.
-
-#: Names for the baseline a request to go back uses.
-_BACK_TO = r"(?:the |my |our )?(?:baseline|original|#\d+)"
-_BACK = re.compile(
-    r"\b(?:(?:go|going|get|take (?:it|me|us)|bring it|put it|switch|change it|roll(?: it)?)"
-    r" (?:all the way )?back to|return(?: it)? to|revert(?: it)?(?: back)? to|"
-    r"restore|reset(?: it)? to|start (?:again|over) from) " + _BACK_TO +
-    # The whole of it: "the baseline's framing" asks for one part.
-    r"(?: (?:prompt|recipe|version|image|setup|one))?"
-    r"(?=\s*(?:$|[.,;!?)]|\b(?:and|but|with|without|except|then|please|now|again|instead|first|for)\b))",
-    re.I,
-)
-_NOT_BACK = re.compile(
-    r"\b(?:don['’]?t|do not|not|never|no need|rather than|instead of|without|should|"
-    r"would|before)\b",
-    re.I,
-)
-#: A condition holds for the whole sentence ("if it's worse, go back to ...").
-_CONDITION = re.compile(r"\b(?:if|when|unless|until)\b", re.I)
-
-
-def asks_back(message: str, baseline: str | None) -> bool:
-    """Whether ``message`` tells the assistant to go back to the whole
-    ``baseline``: an instruction, not a question about it, a refusal, a
-    part of it ("the baseline's framing") or another image ("#2")."""
-    for sentence in re.findall(r"[^.!?\n]+[.!?]*", message):
-        m = _BACK.search(sentence)
-        if not m or _CONDITION.search(sentence[: m.start()]):
-            continue
-        # The words against it in its own clause: "that's not working, go
-        # back to the baseline" is still one.
-        clause = re.split(r"[,;:]|\b(?:so|but|and)\b", sentence[: m.start()])[-1]
-        if _NOT_BACK.search(clause):
-            continue
-        polite = re.match(r"\s*(?:please |can you|could you|will you)", sentence, re.I)
-        if sentence.rstrip().endswith("?") and not polite:
-            continue
-        named = re.findall(r"#\d+", m[0])
-        if named and baseline not in named:
-            continue
-        return True
-    return False
-
-
-def _weighed(name: str, weight: float) -> str:
-    """A tag as a prompt gives it a weight; its bare name at 1. Pure."""
-    return name if weight == 1 else f"({escape_parens(name)}:{weight:g})"
-
-
-class Restore:
-    """The edits that turn the current prompt back into the baseline's,
-    worked out here so a model only has to copy them. ``current`` and
-    ``base``: each prompt's tags (name -> weights), ``tags`` the editable
-    ones as the request spells them, ``prose`` the free text only one of
-    the two prompts has. Weights are never the model's to copy:
-    :meth:`weighed` puts them on its edits."""
-
-    def __init__(
-        self,
-        label: str,
-        base: dict[str, list[float]],
-        current: dict[str, list[float]],
-        tags: dict[str, str],
-        prose: list[str] | None = None,
-    ):
-        self.label = _flat(label)
-        self.remove = [raw for name, raw in tags.items() if name not in base]
-        self.add = [
-            n for n, weights in base.items() if n not in current and len(weights) == 1
-        ]
-        self._base = {n: base[n][0] for n in self.add}
-        self._weights: dict[str, tuple[float, float]] = {}
-        #: What these edits can't bring to the baseline: locked tags, a tag
-        #: there more than once whose weights don't say which is which, and
-        #: free text.
-        self.left = [
-            *(n for n in current if n not in base and n not in tags),
-            *(n for n in base if n not in current and n not in self.add),
-            *(_flat(x)[:60] for x in prose or []),
-        ]
-        for name, old in current.items():
-            new = base.get(name, old)
-            if old == new:
-                continue
-            diff = [(a, b) for a, b in zip(old, new) if a != b]
-            if (
-                name in tags
-                and len(old) == len(new)
-                and len(diff) == 1
-                and old.count(diff[0][0]) == 1
-            ):
-                self._weights[name] = diff[0]
-            else:
-                self.left.append(name)
-        #: The tags both have at another weight.
-        self.reweigh = list(self._weights)
-
-    def __bool__(self) -> bool:
-        return bool(self.remove or self.add or self.reweigh or self.left)
-
-    def excepting(self, message: str) -> Restore:
-        """Without what ``message`` itself holds back ("but keep the rim
-        lighting", "without the umbrella"), so the rest can be copied whole:
-        a small model asked to make the exception itself drops other edits."""
-        said = Rules(None, None, message)
-        self.remove = [t for t in self.remove if said.asked(t, _TOUCH) is not False]
-        self.add = [t for t in self.add if said.asked(t, _AGAINST) is not True]
-        self.reweigh = [t for t in self.reweigh if said.asked(t, _TOUCH) is None]
-        return self
-
-    def changes(self) -> list[dict[str, str]]:
-        return [{"before": t, "after": ""} for t in self.remove] + [
-            {"before": "", "after": t} for t in self.add
-        ]
-
-    def covers(self, change: dict[str, str]) -> bool:
-        """Whether ``change`` only does what going back takes."""
-        before, after = change.get("before") or "", change.get("after") or ""
-        return (not before or before in self.remove) and (
-            not after or after in self.add
-        )
-
-    def made(self, changes: list[dict[str, str]]) -> list[dict[str, str]]:
-        """The weight changes that go with ``changes``, the edits that
-        survived, each naming its tag as before and after: none when the
-        tags' own way back wasn't taken."""
-        if self.changes() and not any(self.covers(c) for c in changes):
-            return []
-        return [{"before": n, "after": n} for n in self.reweigh]
-
-    def weighed(self, changes: list[dict[str, str]]) -> list[dict[str, str]]:
-        """``changes`` with the baseline's weights on the tags they bring
-        back, and :meth:`made`: a weight is written as in a prompt
-        (``(fog:1.1)``)."""
-        out = []
-        for c in changes:
-            before, after = c["before"], c["after"]
-            if after not in self.add or not self.covers(c):
-                out.append(c)
-                continue
-            # A swap would hand the new tag the old one's weight.
-            if before:
-                out.append({"before": before, "after": ""})
-            out.append({"before": "", "after": _weighed(after, self._base[after])})
-        return out + [
-            {
-                "before": _weighed(n, self._weights[n][0]),
-                "after": _weighed(n, self._weights[n][1]),
-            }
-            for n in (c["after"] for c in self.made(changes))
-        ]
-
-    def line(self) -> str:
-        """What the model reads beside a request to go back."""
-        out = (
-            (
-                f"To go back to the baseline {self.label}, return exactly these "
-                "changes, every one of them, then what else they ask for: "
-                + json.dumps(self.changes())
-                if self.changes()
-                else f"The prompt has the baseline {self.label}'s tags"
-                + (", at other weights" if self.reweigh else "")
-                + ": return only what else they ask for"
-            )
-            + ". The app itself sets each tag to the weight it had there: leave "
-            "weights out of the changes"
-            + ". That brings back the prompt's tags only, not the seed or settings: "
-            "in reply say the prompt is back to the baseline's, never that its "
-            "settings, seed or recipe are; Back to baseline on the comparison "
-            "restores those"
-        )
-        if self.left:
-            out += (
-                ". Edits can't bring these back as they were (locked, ambiguous, or free text): "
-                "" + ", ".join(self.left[:12]) + "; say so in reply"
-            )
-        return out + "."
-
-
 def with_brief(conversation: str, block: str) -> str:
     """The conversation with the brief ``block`` after its history and
     before its closing Now: block (the current state); at the end when it
@@ -1112,14 +942,14 @@ class Rules:
         return found
 
     def allows_avoid_exception(self) -> bool:
-        return any(self.asked(text, _AGAINST) is False for text in self.avoid)
+        return any(self.asked(text, AGAINST) is False for text in self.avoid)
 
     def avoided(self, tag: str) -> str | None:
         """The avoid entry adding ``tag`` goes against: every word of it in
         the tag (a variant counts), unless the message asks for it."""
         words = tag_words(tag)
         for t in self.avoid:
-            if set(content(t)) <= words and self.asked(t, _AGAINST) is not False:
+            if set(content(t)) <= words and self.asked(t, AGAINST) is not False:
                 return t
         return None
 
@@ -1130,7 +960,7 @@ class Rules:
         for t in self.keep:
             want = set(content(t))
             if (want <= words or (words and words <= want)) and not self.asked(
-                t, _TOUCH
+                t, TOUCH
             ):
                 return t
         return None

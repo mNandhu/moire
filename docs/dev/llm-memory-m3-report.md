@@ -95,3 +95,15 @@ The new retry fired in E3 in 2 of 3 reps, and both landed a neon tag.
 - A request to go back that the pattern doesn't recognize gets the baseline's prompt but no edit list, as before. The retry on a false claim still applies.
 - The checks read words and tags, not pictures.
 - Restoring in chat brings back the prompt's tags, added at the end. Seed, settings, LoRAs, weights and free text don't come back this way. The model is told so, and still says "the baseline settings" in 7 of 10 replies. The app's own baseline restore is the full route.
+
+## Follow-up: 2026-12-23
+
+A live run on trials from a real library showed the limits above were common, and that prompt wording did not fix them. The app now does these parts itself, and the model only answers what else the message asks for:
+
+- **Going back** (`services/llm/baseline.py`): recognized in casual wording ("go back to the first one", "undo that"), worked out from the user's own draft, and exact for the prompt and the negative, including weights, repeated tags and free text. Seed and settings still come back through the comparison's own restore, and the reply says so.
+- **Verdict questions** (`services/llm/results.py`): worded from the verdict, the seed and the number of changes, with preference kept apart from effect. This closes the invented reasons and "inconclusive" for a worse effect.
+- **Mixing two images**: brings back the preferred side's tags for each judged part.
+- **Change lists** (`trials.py`): a tag that moved between the prompt and the character's own tags is no change. Trials stored earlier keep their old lists.
+- **Edits**: a tag the message asks for by name is never dropped as a clash, and `rainy` after "add rain" is `rain`.
+
+The M3 cases pass in all 42 runs (3 reps). Still open: Gemma's sentence can name an extra tag the checks then left out, and the clash check can take out a tag that fits (`outdoors` for "make it night").

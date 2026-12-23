@@ -5,14 +5,22 @@ comparisons a chat request carries."""
 
 from __future__ import annotations
 
-import json
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 import sqlalchemy as sa
 
 from moire.database import db, schema as t
-from moire.services.llm import brief as brief_mod, client as llm_client, trials, writer
+from moire.services.llm.open_suggestion import OpenSuggestion
+from moire.services.llm import (
+    baseline,
+    brief as brief_mod,
+    client as llm_client,
+    results,
+    trial_store,
+    trials,
+    writer,
+)
 
 KEY = "thread-key-0001"
 OTHER = "thread-key-0002"
@@ -611,6 +619,34 @@ async def test_a_private_trial_keeps_its_judgments_private(client, scene, histor
     assert _rows(t.llm_trials) == 0 and _rows(t.llm_outcomes) == 0
 
 
+def _worn(text, tags, **kw):
+    one = {"tag": "alice", "tags": tags, **kw}
+    return trials.from_batch(
+        _inputs(text, characters=[one] if tags is not None else []),
+        GEN,
+        seed=7,
+        index=0,
+        images=1,
+        generator_id="builtin",
+    )
+
+
+def test_a_tag_moved_between_the_prompt_and_a_character_is_no_change():
+    text = "alice_(x), red_hair, rain"
+    typed = _worn(text, ["alice_(x)"])
+    worn = _worn(text, ["alice_(x)", "red_hair"])
+    assert trials.diff(typed, worn) == trials.diff(worn, typed) == []
+    # The same character with another look is a change.
+    blue = _worn("alice_(x), blue_hair, rain", ["alice_(x)", "blue_hair"])
+    assert [trials.describe(e) for e in trials.diff(worn, blue)] == [
+        "Prompt -red_hair",
+        "Prompt +blue_hair",
+    ]
+    # A character added who has what the prompt said before.
+    bare = _worn("red_hair, rain", None)
+    assert [e["field"] for e in trials.diff(bare, worn)] == ["character"]
+
+
 def test_a_character_swap_is_not_term_by_term():
     a = {"tag": "alice", "tags": ["alice_(x)", "red_hair"]}
     b = {"tag": "bea", "tags": ["bea_(y)", "blue_hair"]}
@@ -813,7 +849,7 @@ async def test_comparisons_reach_the_model_and_hidden_images_drop(
     resp = await client.post(
         "/llm/edit",
         json={
-            "text": "go back to the baseline",
+            "text": "make the rain heavier",
             "current": "rain, rim_lighting",
             "tags": ["rain", "rim_lighting"],
             "layers": "",
@@ -976,7 +1012,19 @@ def test_the_latest_observations_go_clipped_with_their_counts():
     assert line.endswith("(recipe-level: not any one change)")
 
 
-# Going back to the baseline.
+# Going back to the baseline, by the app.
+
+
+def _tried(changes=None, prompt="rain, umbrella", **kw):
+    """A brief whose trial put neon lights in place of the umbrella."""
+    changes = changes or [
+        {"field": "prompt", "before": "umbrella", "after": "neon_lights"}
+    ]
+    return brief_mod.Brief(
+        baseline="#1",
+        baseline_prompt=prompt,
+        comparisons=[_comparison(**{"aspect": None, "changes": changes, **kw})],
+    )
 
 
 @pytest.mark.parametrize(
@@ -988,126 +1036,206 @@ def test_the_latest_observations_go_clipped_with_their_counts():
         ("Restore the original.", True),
         ("That's not working, go back to the baseline.", True),
         ("It was better before, so go back to the baseline.", True),
+        ("nah, go back to the first one", True),
+        ("Undo that.", True),
+        ("revert", True),
+        ("Put it back how it was before.", True),
+        ("go back to how it was", True),
+        ("The old one was better, use that again.", True),
+        ("go back to the previous version", True),
         ("If the next one is worse, go back to the baseline.", False),
         ("Should we go back to the baseline?", False),
         ("Is it worth going back to the baseline?", False),
         ("Don't go back to the baseline.", False),
+        ("Don't undo that.", False),
+        ("Please explain how to go back to the baseline?", False),
+        ("How do I go back to the baseline", False),
         ("Go back to the baseline's framing.", False),
         ("Go back to #3.", False),
+        ("Undo the fog.", False),
+        ("Have her go back to the house.", False),
+        ("Put it back on the table.", False),
+        ("Use that again.", False),
         ("Try another version.", False),
     ],
 )
 def test_only_an_instruction_goes_back_to_the_baseline(message, want):
-    assert brief_mod.asks_back(message, "#1") is want
+    got = baseline.asks_back(message, _tried(), baseline.Draft("rain, neon_lights"))
+    assert bool(got) is want
 
 
-def _back(current, tags, base="rain, umbrella", text="Go back to the baseline."):
-    b = brief_mod.Brief(baseline="#1", baseline_prompt=base)
-    return writer.baseline_restore(b, text, current, tags)
+def test_an_undo_goes_back_only_when_the_trial_is_all_that_changed():
+    # The user has edited since: undoing "that" isn't the whole way back.
+    edited = baseline.Draft("rain, neon_lights, fog")
+    assert not baseline.asks_back("Undo that.", _tried(), edited)
+    assert baseline.asks_back("Go back to the baseline.", _tried(), edited)
+    swap = [{"field": "character", "before": "alice", "after": "bob"}]
+    cast = _tried(swap, prompt="rain").model_copy(
+        update={"baseline_characters": ["alice"], "baseline_negative": ""}
+    )
+
+    def undo(text="rain", negative="", characters=("bob",)):
+        draft = baseline.Draft(text, (), negative, characters)
+        return bool(baseline.asks_back("Undo that.", cast, draft))
+
+    assert undo()
+    assert not undo("rain, fog") and not undo(negative="text")
+    assert not undo(characters=["bob", "eve"])
+    # Over an open suggestion it is about that one.
+    draft = baseline.Draft("rain, neon_lights", ["rain", "neon_lights"])
+    assert baseline.restore(_tried(), "Undo that.", draft)
+    assert baseline.restore(_tried(), "Undo that.", draft, pending=True) is None
+    # "The first one" is the baseline only when it is.
+    later = _tried(first="#4", second="#5").model_copy(update={"baseline": "#4"})
+    assert baseline.asks_back("Go back to the first one.", later)
+    other = _tried(first="#2").model_copy(update={"baseline": "#4"})
+    assert not baseline.asks_back("Go back to the first one.", other)
+
+
+def _back(
+    current,
+    tags=None,
+    base="rain, umbrella",
+    text="Go back to the baseline.",
+    locks=(),
+    **draft,
+):
+    b = brief_mod.Brief(baseline="#1", baseline_prompt=base, **draft.pop("brief", {}))
+    names = [n for n, k, _ in writer.prompt_pieces(current) if k == "tag"]
+    names = names if tags is None else tags
+    return baseline.restore(
+        b, text, baseline.Draft(current, names, locks=locks, **draft)
+    )
 
 
 def test_the_way_back_is_worked_out_from_both_prompts():
-    got = _back("rain, neon lights", ["rain", "neon lights"])
-    assert got.changes() == [
-        {"before": "neon lights", "after": ""},  # As the request spells it.
-        {"before": "", "after": "umbrella"},
+    got = _back("rain, neon lights").prompt
+    # One tag for another goes in its place.
+    assert got.changes == [{"before": "neon_lights", "after": "umbrella"}]
+    assert got.text == "rain, umbrella" and not got.left
+    # The request's own words, and what it says of the trial, keep nothing.
+    text = "The fog made it worse, go back to the baseline."
+    got = _back("rain, on_back, looking_back, fog", base="rain", text=text)
+    assert [c["before"] for c in got.prompt.changes] == [
+        "on_back",
+        "looking_back",
+        "fog",
     ]
-    assert not got.left and json.dumps(got.changes()) in got.line()
-    # Already there, or not asked for: no way back to offer.
-    assert _back("umbrella, rain", ["rain", "umbrella"]) is None
-    assert _back("rain", ["rain"], text="Try another version.") is None
-    # What the message holds back is not in it.
-    keep = "Go back to the baseline but keep the neon lights."
-    got = _back("rain, neon_lights", ["rain", "neon_lights"], text=keep)
-    assert got.changes() == [{"before": "", "after": "umbrella"}]
-    leave = "Go back to the baseline without the umbrella."
-    got = _back("rain, neon_lights", ["rain", "neon_lights"], text=leave)
-    assert got.changes() == [{"before": "neon_lights", "after": ""}]
-    # What edits can't do is said: a locked tag, one at another weight.
-    got = _back("(rain:1.2), fog", [])
-    assert got.changes() == [{"before": "", "after": "umbrella"}]
-    assert got.left == ["fog", "rain"] and "fog, rain" in got.line()
-
-
-def test_symbol_and_number_tags_come_back_too():
+    assert not got.prompt.kept
+    assert _back("rain", text="Try another version.") is None
+    same = _back("umbrella, rain")
+    assert not same.prompt.changes and "already #1's" in same.said()
+    # What the message holds back is not in it, and said.
     got = _back(
-        "rain, ^_^, 2024",
-        ["rain", "^_^", "2024"],
-        base="rain, :3, 2023",
+        "rain, neon_lights", text="Go back to the baseline but keep the neon lights."
     )
-    assert got.changes() == [
-        {"before": "^_^", "after": ""},
-        {"before": "2024", "after": ""},
-        {"before": "", "after": ":3"},
-        {"before": "", "after": "2023"},
-    ]
-    # Named as written, one is held back as any other tag is.
+    assert got.prompt.changes == [{"before": "", "after": "umbrella"}]
+    assert "I kept neon lights" in got.said() and got.rest == ""
     got = _back(
-        "rain, ^_^, 2024",
-        ["rain", "^_^", "2024"],
-        base="rain, :3, 2023",
-        text="Go back to the baseline but keep ^_^ and 2024, without :3.",
+        "rain, neon_lights", text="Go back to the baseline without the umbrella."
     )
-    assert got.changes() == [{"before": "", "after": "2023"}]
-
-
-def test_the_way_back_brings_the_weights_back():
+    assert got.prompt.changes == [{"before": "neon_lights", "after": ""}]
     got = _back(
-        "(rain:1.2), (dusk:1.3), neon, glow",
-        ["rain", "dusk", "neon", "glow"],
-        base="rain, (dusk:0.9), (fog:1.1), (rose_\\(flower\\):1.3), umbrella",
+        "rain, fog", base="rain, fog", text="Go back to the baseline without fog."
     )
-    # The model copies names only.
-    assert "1.1" not in json.dumps(got.changes()) and not got.left
-    copied = [
-        {"before": "neon", "after": "fog"},  # Its own pairing of two of them.
-        {"before": "glow", "after": ""},
-        {"before": "", "after": "rose_(flower)"},
-        {"before": "", "after": "umbrella"},
-        {"before": "", "after": "lantern"},  # Asked for beside.
-    ]
-    assert got.weighed(copied) == [
-        {"before": "neon", "after": ""},
-        {"before": "", "after": "(fog:1.1)"},
-        {"before": "glow", "after": ""},
-        {"before": "", "after": "(rose_\\(flower\\):1.3)"},
-        {"before": "", "after": "umbrella"},
-        {"before": "", "after": "lantern"},
-        {"before": "(rain:1.2)", "after": "rain"},
-        {"before": "(dusk:1.3)", "after": "(dusk:0.9)"},
-    ]
-    # None of the way back taken: no weights either.
-    assert got.weighed([]) == []
-    # A weight the message speaks of is left as it is.
-    keep = "Go back to the baseline but keep the rain."
-    got = _back("(rain:1.2), fog", ["rain", "fog"], text=keep)
-    assert got.reweigh == []
-
-
-async def test_only_weights_to_put_back_needs_no_edits_from_the_model(monkeypatch):
-    reply = "The prompt is back to the baseline's."
-    sent = _edit_setup(monkeypatch, {"reply": reply})
-    out = await writer.edit(
-        "Go back to the baseline.",
-        "rain, (umbrella:1.4)",
-        ["rain", "umbrella"],
-        "",
-        1,
-        [],
-        chat=True,
-        brief=brief_mod.Brief(baseline="#1", baseline_prompt="rain, umbrella"),
+    assert got.prompt.changes == [{"before": "fog", "after": ""}]
+    # A lock holds, and is said.
+    got = _back("rain, fog", base="rain", locks=["tag:fog"])
+    assert not got.prompt.changes and got.prompt.text == "rain, fog"
+    assert (
+        "Back to" not in got.said()
+        and "Locked, so left as they are: fog." in got.said()
     )
-    v = out["variants"][0]
-    assert len(sent) == 1 and v["reply"] == reply
-    assert v["changes"] == [{"before": "(umbrella:1.4)", "after": "umbrella"}]
+    got = _back("rain, fog", base="rain", locks=["Prompt"])
+    assert not got.prompt.changes and "Locked, so left as it is" in got.said()
+    # What no edit reaches is said.
+    got = _back("rain, umbrella, fog", ["rain", "umbrella"])
+    assert got.prompt.left == ["fog"] and "by hand: fog" in got.said()
 
 
-def test_a_wordless_entry_holds_no_other_tag():
-    entry = [brief_mod.Item(text=":3")]
-    avoid = brief_mod.Rules(brief_mod.Brief(avoid=entry), None, "Add fog")
-    assert avoid.avoided("fog") is None
-    keep = brief_mod.Rules(brief_mod.Brief(keep=entry), None, "Remove the umbrella")
-    assert keep.kept("umbrella") is None
+@pytest.mark.parametrize(
+    ("current", "base", "changes"),
+    [
+        # Twice in one, once in the other, at any weights.
+        ("fog, fog", "fog", [("fog, fog", "fog")]),
+        ("fog", "fog, (fog:1.2)", [("fog", "fog, (fog:1.2)")]),
+        ("rain", "rain, fog, fog", [("", "fog"), ("", "fog")]),
+        ("rain, fog, fog", "rain", [("fog", "")]),
+        (
+            "(fog:1.2), (fog:1.2)",
+            "(fog:1.2), (fog:1.5)",
+            [("(fog:1.2), (fog:1.2)", "(fog:1.2), (fog:1.5)")],
+        ),
+        # Weights, symbols and years.
+        ("(rain:1.2)", "rain", [("(rain:1.2)", "rain")]),
+        ("rain", "rain, (rose_\\(flower\\):1.3)", [("", "(rose_\\(flower\\):1.3)")]),
+        (
+            "^_^, 2024",
+            ":3, 2023",
+            [("^_^", ""), ("2024", ""), ("", ":3"), ("", "2023")],
+        ),
+    ],
+)
+def test_the_way_back_is_exact(current, base, changes):
+    got = _back(current, base=base).prompt
+    assert [(c["before"], c["after"]) for c in got.changes] == changes
+    assert sorted(writer.prompt_pieces(got.text)) == sorted(writer.prompt_pieces(base))
+
+
+def test_the_negative_and_the_characters_come_back_too():
+    brief = {"baseline_negative": "blurry", "baseline_characters": ["alice"]}
+
+    def back(text="Go back to the baseline.", **kw):
+        return _back(
+            "rain, fog",
+            base="rain",
+            text=text,
+            brief=brief,
+            **{"negative": "blurry, text", "characters": ["bob"], **kw},
+        )
+
+    got = back()
+    assert got.negative.changes == [{"before": "text", "after": ""}]
+    assert got.characters == ["alice"]
+    assert got.said().startswith("Back to #1's prompt, negative prompt and characters.")
+    assert back("Go back to the baseline but keep bob.").characters == ["alice", "bob"]
+    assert back(locks=["Characters"]).characters == ["bob"]
+    assert back(locks=["tag:bob"]).characters == ["alice", "bob"]
+    assert back(locks=["Negative"]).negative.changes == []
+
+
+async def test_a_withheld_character_is_unknown_not_gone(monkeypatch, seed):
+    seed("L1:a.png", gen={"source": "comfyui", "prompt": "x"})
+    allowed = trial_store.sensitivity_filter.text_allowed
+    monkeypatch.setattr(
+        trial_store.sensitivity_filter,
+        "text_allowed",
+        lambda x: x != "eve" and allowed(x),
+    )
+    brief = brief_mod.Brief(
+        baseline="#1",
+        baseline_prompt="rain",
+        baseline_characters=["eve"],
+        images={"#1": "L1:a.png"},
+    )
+    got = await trial_store.checked(brief)
+    assert got.baseline_prompt == "rain" and got.baseline_characters is None
+
+
+@pytest.mark.parametrize(
+    ("message", "rest"),
+    [
+        ("That went worse. Go back to the baseline.", ""),
+        ("nah, go back to the baseline please", ""),
+        ("Go back to the baseline but keep the umbrella.", ""),
+        ("Go back to the baseline and add fog.", "add fog"),
+        ("Go back to the baseline. Why did it fail?", "Why did it fail?"),
+        ("Go back to the baseline, then make it moodier", "make it moodier"),
+    ],
+)
+def test_what_else_the_message_asks(message, rest):
+    m = baseline.asks_back(message, brief_mod.Brief(baseline="#1"))
+    assert baseline.rest_of(message, m) == rest
 
 
 def _edit_setup(monkeypatch, *answers):
@@ -1124,8 +1252,9 @@ def _edit_setup(monkeypatch, *answers):
     left = [{"find_images": {}, "changes": [], **a} for a in answers]
 
     async def chat(cfg, msgs, **kw):
-        if kw["name"] != "edit_prompt":
-            raise AssertionError(kw["name"])  # No clash check on a way back.
+        if kw["name"] == "prompt_clashes":
+            return {"remove": []}
+        assert kw["name"] == "edit_prompt", kw["name"]
         sent.append(msgs)
         return left.pop(0)
 
@@ -1134,7 +1263,7 @@ def _edit_setup(monkeypatch, *answers):
     return sent
 
 
-async def _go_back(text="Go back to the baseline.", **brief):
+async def _go_back(text="Go back to the baseline.", brief=None, **kw):
     out = await writer.edit(
         text,
         "rain, neon_lights",
@@ -1143,62 +1272,331 @@ async def _go_back(text="Go back to the baseline.", **brief):
         1,
         [],
         chat=True,
-        brief=brief_mod.Brief(baseline="#1", baseline_prompt="rain, umbrella", **brief),
+        brief=brief
+        or brief_mod.Brief(baseline="#1", baseline_prompt="rain, umbrella", **kw),
     )
     return out["variants"][0]
 
 
-BACK = [
-    {"before": "neon_lights", "after": ""},
-    {"before": "", "after": "umbrella"},
-]
+BACK = [{"before": "neon_lights", "after": "umbrella"}]
 
 
-async def test_a_claimed_return_without_edits_is_asked_again(monkeypatch):
-    sent = _edit_setup(
-        monkeypatch,
-        {"reply": "I've reverted the prompt to the baseline."},
-        {"reply": "I've reverted the prompt to the baseline.", "changes": BACK},
-    )
+async def test_going_back_needs_no_model_and_is_never_only_claimed(monkeypatch):
+    sent = _edit_setup(monkeypatch)
     # What the brief avoided before doesn't hold the way back up.
     v = await _go_back(avoid=[{"text": "umbrella"}], keep=[{"text": "neon lights"}])
-    assert v["changes"] == BACK
-    # True now, so it stays.
-    assert v["reply"] == "I've reverted the prompt to the baseline."
-    assert len(sent) == 2
-    assert json.dumps(BACK) in sent[0][1]["content"]
-    assert json.dumps(BACK) in sent[1][-1]["content"]
+    assert v["changes"] == BACK and v["reply"].startswith("Back to #1's prompt.")
+    assert not sent
 
 
-async def test_what_the_message_keeps_outlasts_the_way_back(monkeypatch):
-    text = "Go back to the baseline but keep the neon lights."
-    _edit_setup(
-        monkeypatch,
-        {"reply": "Back to the earlier prompt.", "changes": BACK},
+async def test_a_bare_way_back_calls_no_model_at_all(monkeypatch):
+    _edit_setup(monkeypatch)
+    capture = AsyncMock(return_value={})
+    monkeypatch.setattr(brief_mod, "capture", capture)
+    await _go_back()
+    assert not capture.called
+    await _go_back("Go back to the baseline but keep the rain.")
+    assert capture.called
+
+
+async def test_why_it_failed_is_the_apps_to_say_beside_the_way_back(monkeypatch):
+    sent = _edit_setup(monkeypatch)
+    v = await _go_back("Go back to the baseline. Why did it fail?", _tried())
+    assert v["changes"] == BACK and not sent
+    assert v["reply"].startswith("Back to #1's prompt.")
+    assert "The only change was umbrella swapped for neon lights" in v["reply"]
+
+
+async def test_going_back_over_an_open_suggestion_starts_from_the_draft(monkeypatch):
+    _edit_setup(monkeypatch)
+    pending = OpenSuggestion(
+        on=[{"field": "Prompt", "before": "", "after": "fog"}],
+        draft={"current": "rain", "tags": ["rain"]},
     )
-    # The suite stubs the capture call (conftest): what it would add here.
-    added = {"keep": [{"text": "neon lights", "said": "keep the neon lights"}]}
-    monkeypatch.setattr(brief_mod, "capture", AsyncMock(return_value=added))
-    v = await _go_back(text)
-    assert v["changes"] == [{"before": "", "after": "umbrella"}]
+
+    async def ask(text, brief, current="rain, fog"):
+        out = await writer.edit(
+            text,
+            current,
+            ["rain", "fog"],
+            "",
+            1,
+            [],
+            chat=True,
+            brief=brief,
+            open_suggestion=pending,
+        )
+        return out["variants"][0]
+
+    b = brief_mod.Brief(baseline="#1", baseline_prompt="rain, fog, fog")
+    v = await ask("Go back to the baseline.", b)
+    assert v["changes"] == [{"before": "", "after": "fog"}] * 2
+    assert v["outcome"] == "refined"
+    # A question about the trial leaves the suggestion open.
+    v = await ask("Did it work?", _tried())
+    assert v["outcome"] == "reply" and not v["changes"]
 
 
-async def test_the_way_back_brings_tags_back_as_they_ran(monkeypatch):
-    _edit_setup(monkeypatch, {"reply": "Back.", "changes": BACK})
-    g = await writer.grounding()
-    # Neither a known tag nor one the app would add by itself.
-    g.status.side_effect = lambda x: {"tag": x, "status": "unknown"}
-    g.boilerplate.return_value = True
-    v = await _go_back()
-    assert v["changes"] == BACK and v["dropped"] == []
+async def test_what_else_is_asked_is_done_on_the_prompt_gone_back(monkeypatch):
+    sent = _edit_setup(
+        monkeypatch,
+        {
+            "reply": "I've reverted the prompt to the baseline. Fog adds depth.",
+            "changes": [{"before": "", "after": "fog"}],
+        },
+    )
+    v = await _go_back("Go back to the baseline and add fog.")
+    assert v["changes"] == [*BACK, {"before": "", "after": "fog"}]
+    assert "Prompt: rain, umbrella" in sent[0][1]["content"]
+    assert v["reply"].startswith("Back to #1's prompt.")
+    assert "reverted" not in v["reply"] and "Fog adds depth." in v["reply"]
 
 
-async def test_a_return_never_made_is_never_claimed(monkeypatch):
-    claim = {"reply": "I've reverted the prompt. We'll stick with the original setup."}
-    _edit_setup(monkeypatch, claim, claim)
-    v = await _go_back()
-    assert v["changes"] == []
-    assert v["reply"].endswith("Nothing was changed.") and "revert" not in v["reply"]
+async def test_a_promise_without_edits_is_asked_again(monkeypatch):
+    claim = {"reply": "I'll put the old look back for you."}
+    sent = _edit_setup(monkeypatch, claim, claim)
+    v = await _go_back("The look of before, please")
+    assert len(sent) == 2 and v["changes"] == []
+    assert v["reply"] == "Nothing was changed."
+
+
+# Mixing the two images compared.
+
+
+def _split(**aspects):
+    changes = [
+        {"field": "prompt", "before": "soft_light"},
+        {"field": "prompt", "after": "neon_lights"},
+        {"field": "prompt", "before": "close-up", "after": "wide_shot"},
+        {"field": "prompt", "after": "rain"},
+    ]
+    return _tried(
+        changes, level="recipe", effect=None, preference="split", aspects=aspects
+    )
+
+
+def _mixed(
+    brief, text="Mix the two.", current="1girl, neon_lights, wide_shot, rain", **kw
+):
+    names = [n for n, _, _ in writer.prompt_pieces(current)]
+    lit = {"soft_light": "lighting", "neon_lights": "lighting"}
+    return baseline.mix(
+        brief, text, baseline.Draft(current, names, **kw), lambda t: lit.get(t, "other")
+    )
+
+
+def test_a_mix_takes_each_aspect_from_its_image():
+    split = _split(light="first", framing="second")
+    got = _mixed(split, "Mix the two: try another version.")
+    assert sorted(got.prompt.changes, key=str) == [
+        {"before": "", "after": "soft_light"},
+        {"before": "neon_lights", "after": ""},
+    ]
+    assert got.said() == "Light from #1: soft light. Framing from #2: wide shot."
+    assert got.rest == ""
+    held = _mixed(split, locks=["tag:neon lights"])
+    assert held.prompt.changes == [{"before": "", "after": "soft_light"}]
+    assert "neon lights" in held.said()
+    # Nothing of what was split differs: the model's.
+    assert _mixed(_split(pose="first")) is None
+
+
+def test_a_mix_brings_the_preferred_weight():
+    change = {"field": "prompt", "before": "soft_light:1.1", "after": "soft_light:1.5"}
+    split = _tried(
+        [change], effect=None, preference="split", aspects={"light": "second"}
+    )
+    got = _mixed(split, current="(soft_light:1.1)")
+    assert got.prompt.changes == [
+        {"before": "(soft_light:1.1)", "after": "(soft_light:1.5)"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("message", "want", "rest"),
+    [
+        ("Mix the two.", True, ""),
+        ("Combine both images", True, ""),
+        ("Mix #1 and #2", True, ""),
+        ("Take the best of both.", True, ""),
+        ("Mix the two and add fog.", True, "add fog"),
+        ("Mix #1 and #3", False, None),
+        ("Mix the two colors in her dress", False, None),
+        ("Blend them into the background", False, None),
+        ("Try again.", False, None),
+    ],
+)
+def test_only_a_wish_to_mix_the_two_images_mixes(message, want, rest):
+    got = _mixed(_split(light="first"), message)
+    assert bool(got) is want
+    assert not want or got.rest == rest
+
+
+# What the comparisons show, in the app's words.
+
+SWAP = [{"field": "prompt", "before": "motion_blur", "after": "speed_lines"}]
+
+
+def _said(message, *cs, **kw):
+    return results.said(
+        brief_mod.Brief(comparisons=[{**c, "aspect": None} for c in cs]), message, **kw
+    )
+
+
+@pytest.mark.parametrize(
+    ("kw", "has", "hasnt"),
+    [
+        (
+            {"effect": "better"},
+            ["only change was motion blur swapped for speed lines", "one try"],
+            [],
+        ),
+        (
+            {"effect": "worse", "preference": "second"},
+            [
+                "You like #2 more, but you said the change made it worse.",
+                "keep #2 if you go by the look",
+            ],
+            [],
+        ),
+        ({"effect": "unchanged"}, ["You saw no difference", "a stronger form"], []),
+        ({"effect": "mixed"}, ["better in part and worse in part"], ["no difference"]),
+        (
+            {"effect": None, "preference": "second"},
+            ["You like #2 more.", "not proof"],
+            ["you said"],
+        ),
+        (
+            {"effect": "better", "level": "recipe", "reasons": ["different seed"]},
+            ["there was also a different seed", "Run it again with #1's seed"],
+            ["good sign"],
+        ),
+        (
+            {"effect": "better", "level": "none", "changes": []},
+            ["says nothing about any tag"],
+            [],
+        ),
+        (
+            {
+                "effect": "better",
+                "level": "recipe",
+                "changes": SWAP * 3,
+                "reasons": ["3 changes at once"],
+            },
+            ["3 things changed at once", "no telling which"],
+            ["speed lines"],
+        ),
+    ],
+)
+def test_one_comparison_is_told_as_it_is(kw, has, hasnt):
+    out = _said(
+        "What did that teach us?",
+        _comparison(**{"changes": SWAP, "preference": None, **kw}),
+    )
+    assert all(x in out for x in has) and not any(x in out for x in hasnt), out
+
+
+def test_the_same_seed_counts_for_more_than_the_latest():
+    clean = _comparison(changes=SWAP, effect="better", preference=None, trial="a")
+    later = _comparison(
+        changes=SWAP,
+        effect="worse",
+        preference=None,
+        trial="b",
+        second="#3",
+        level="recipe",
+        reasons=["different seed"],
+    )
+    out = _said("Is speed lines worth keeping?", clean, later)
+    assert "better in #2 (same seed)" in out and "worth keeping for now" in out
+    both = _said(
+        "What have we learned so far?",
+        clean,
+        _comparison(
+            changes=[{"field": "prompt", "after": "fog"}],
+            effect="worse",
+            preference=None,
+            trial="c",
+            second="#4",
+        ),
+    )
+    assert "Adding fog: worse in #4." in both and "not a rule" in both
+
+
+@pytest.mark.parametrize(
+    ("message", "want"),
+    [
+        ("so did it work?", True),
+        ("does that prove anything?", True),
+        ("Write a prompt for a proof of concept", False),
+        ("What did the latest trial teach us? Don't change anything yet.", True),
+        ("Where do we stand with #1 and #2?", True),
+        ("did that change actually help", True),
+        ("How did that go?", True),
+        ("Is it better?", True),
+        ("Why is #2 worse?", True),
+        ("Is it better to use rain or snow?", False),
+        ("What does the hat look like?", False),
+        ("Which pose should I use for a dancer?", False),
+        ("How would fog work here?", False),
+        ("What do you know about chiaroscuro?", False),
+        ("Which tags should I use?", False),
+        ("What made it better?", True),
+        ("Which of the two should I keep?", True),
+        ("Which one is better, #1 or #2?", True),
+        ("Which one is better, #1 or #3?", False),
+        ("Is the umbrella worth keeping?", False),
+        ("What should I try next?", False),
+        ("Make it sunset.", False),
+        ("Does the rain read well?", False),
+    ],
+)
+def test_only_a_question_about_the_trial_is_answered_by_the_app(message, want):
+    c = _comparison(changes=SWAP, effect="better", preference=None)
+    assert bool(_said(message, c)) is want
+    # Not of a newer image, not compared yet.
+    if message == "so did it work?":
+        assert not _said(message, c, conversation="Now:\nViewing #3.")
+
+
+def test_outputs_of_one_batch_are_one_try():
+    kw = dict(changes=SWAP, preference=None, level="recipe", reasons=["different seed"])
+    two = [_comparison(effect="better", second=x, **kw) for x in ("#2", "#3")]
+    out = _said("What have we learned so far?", *two)
+    assert "times" not in out and "different seed" in out
+    split = [two[0], _comparison(effect="worse", second="#3", **kw)]
+    assert "better in part" in _said("What have we learned so far?", *split)
+    other = [two[0], {**two[1], "trial": "t2"}]
+    assert "2 times" in _said("What have we learned so far?", *other)
+
+
+@pytest.mark.parametrize(
+    ("message", "want"),
+    [
+        ("Did it work?", True),
+        ("What did that teach us? Don't change anything yet.", True),
+        ("Which of the two should I keep?", True),
+        ("Did it work and can you add fog?", False),
+        ("Did it work? Make it sunset.", False),
+    ],
+)
+def test_a_question_alone_needs_no_model(message, want):
+    assert results.only_asks(message) is want
+
+
+async def test_the_apps_answer_stands_beside_an_edit(monkeypatch):
+    brief = _tried(preference=None, effect="better")
+    sent = _edit_setup(
+        monkeypatch,
+        {"reply": "It was a great move!", "changes": [{"before": "", "after": "fog"}]},
+    )
+    v = await _go_back("Did it work? Add fog.", brief)
+    assert len(sent) == 1 and "great move" not in v["reply"]
+    assert "You said the change made it better." in v["reply"] and v["reply"].endswith(
+        "I'd add fog."
+    )
+    v = await _go_back("Did it work?", brief)
+    assert len(sent) == 1 and v["changes"] == []
 
 
 async def test_a_false_claim_beside_a_question_is_corrected(monkeypatch):
@@ -1206,7 +1604,6 @@ async def test_a_false_claim_beside_a_question_is_corrected(monkeypatch):
     sent = _edit_setup(monkeypatch, claim, {"reply": "The rain reads well."})
     v = await _go_back("Does the rain read well?")
     assert v["reply"] == "The rain reads well." and len(sent) == 2
-    assert "To go back" not in sent[0][1]["content"]
     # Claimed again: the reply leads with what happened.
     _edit_setup(monkeypatch, claim, claim)
     v = await _go_back("Does the rain read well?")
@@ -1344,11 +1741,15 @@ async def test_verdicts_recheck_each_unnumbered_image_and_filter_their_words(
     assert "hidden words" not in brief_mod.render(got)
 
 
-def test_baseline_weights_on_duplicate_tags():
-    restore = _back("(fog:1.2), (fog:1.7)", ["fog", "fog"], "(fog:1.2), (fog:1.5)")
-    assert restore.weighed([]) == [{"before": "(fog:1.7)", "after": "(fog:1.5)"}]
-    restore = _back("(fog:1.1), (fog:1.5)", ["fog", "fog"], "(fog:1.2), (fog:1.5)")
-    assert restore.weighed([]) == [{"before": "(fog:1.1)", "after": "(fog:1.2)"}]
-    restore = _back("(fog:1.2), (fog:1.2)", ["fog", "fog"], "(fog:1.2), (fog:1.5)")
-    assert restore.left == ["fog"]
-    assert restore.weighed([]) == []
+@pytest.mark.parametrize(
+    "text, direct",
+    [
+        ("Add fog.", True),
+        ("Did it work? Also add rain.", True),
+        ("Go back, please. Then please add fog.", True),
+        ("Should I add rain?", False),
+        ("What does it add to the picture?", False),
+    ],
+)
+def test_a_request_after_a_question_is_a_request(text: str, direct: bool):
+    assert writer._direct_edit(text) is direct
