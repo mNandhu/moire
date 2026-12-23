@@ -76,15 +76,62 @@ def several(gen: dict[str, Any]) -> str | None:
     return None
 
 
+# Nodes whose selected output preserves the cardinality of one input. Other
+# inputs (model, conditioning, masks, etc.) are not the image or latent stream.
+_PRESERVES_BATCH = {
+    ("SaveImage", 0): "images",
+    ("KSampler", 0): "latent_image",
+    ("KSamplerAdvanced", 0): "latent_image",
+    ("SamplerCustom", 0): "latent_image",
+    ("SamplerCustomAdvanced", 0): "latent_image",
+    ("VAEDecode", 0): "samples",
+    ("VAEDecodeTiled", 0): "samples",
+    ("VAEEncode", 0): "pixels",
+    ("VAEEncodeTiled", 0): "pixels",
+    ("LatentUpscale", 0): "samples",
+    ("LatentUpscaleBy", 0): "samples",
+    ("ImageScale", 0): "image",
+    ("ImageScaleBy", 0): "image",
+    ("ImageUpscaleWithModel", 0): "image",
+    ("UltimateSDUpscale", 0): "image",
+    ("UltimateSDUpscaleNoUpscale", 0): "upscaled_image",
+    ("FaceDetailer", 0): "image",
+}
+_LATENT_SOURCES = {"EmptyLatentImage", "EmptySD3LatentImage", "EmptyLatentRatioSelectSDXL",
+                   "Empty Latent Ratio Select SDXL"}
+
+
+def _proves_one(gen: dict[str, Any]) -> bool:
+    graph = gen["graph"]
+    saves = [k for k, n in graph.items() if is_save_image(n.get("class_type"))]
+    if len(saves) != 1:
+        return False
+    node, output = saves[0], 0
+    seen = set()
+    while node in graph and node not in seen:
+        seen.add(node)
+        kind = graph[node].get("class_type")
+        inputs = node_inputs(graph, node)
+        if output == 0 and kind in _LATENT_SOURCES:
+            size = inputs.get("batch_size")
+            if gen["slots"].get("batch_size") == [node, "batch_size"] and not is_link(size):
+                size = 1
+            return size == 1
+        link = inputs.get(_PRESERVES_BATCH.get((kind, output)))
+        if not is_link(link):
+            return False
+        node, output = link
+    return False
+
+
 async def one_image(gen: dict[str, Any]) -> str | None:
     """Why ``gen`` can't be held to one image per request, None when it can.
-    What its graph shows and what it returned decide; with neither, one
-    without a batch size to set can't be known to make one."""
+    The graph or an earlier request on the same graph must show one."""
     returned = await _returned(gen)
     if returned is not None and returned > 1:
         return f"This workflow makes {returned} images each time"
     if why := several(gen):
         return why
-    if returned is None and not gen["slots"].get("batch_size"):
+    if returned != 1 and not _proves_one(gen):
         return "Test this workflow again to see how many images it makes"
     return None

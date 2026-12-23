@@ -27,6 +27,8 @@ from moire.services.tags import categories
         ("Try a few different CFG values", CALIBRATE),
         ("Run a sweep over the samplers please", CALIBRATE),
         ("Ok. Could you experiment with it for me?", EXPERIMENT),
+        ("How do I calibrate this model?", CALIBRATE),
+        ("I'd like you to run a few experiments", EXPERIMENT),
         ("Calibrate it, and run a few experiments on the fog.", CALIBRATE),
     ],
 )
@@ -46,6 +48,14 @@ def test_asked_alone_the_app_answers(message, said):
         "a colour calibration chart on the wall",
         "Try rain instead.",
         "Did the experiment run?",
+        "What does 'run tests' mean in this screenshot?",
+        'The sign should read "RUN TESTS BEFORE OPENING"',
+        "What does it mean to calibrate a monitor?",
+        "How do I calibrate my monitor?",
+        "A scientist running tests in a bright lab",
+        "Make it look like she is doing experiments.",
+        "An engineer calibrating a telescope",
+        "The sign says run tests",
     ],
 )
 def test_other_messages_are_left_alone(message):

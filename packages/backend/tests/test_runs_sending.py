@@ -164,9 +164,13 @@ def test_what_a_graph_shows_of_its_images(graph, slots, says):
 async def test_a_test_run_counts_only_for_the_graph_it_ran(kit, monkeypatch):
     gen = await load_generator("builtin")
     slots = {k: v for k, v in gen["slots"].items() if k != "batch_size"}
-    # No batch size to set, and the test ran another graph than this one.
-    assert await single.one_image({**gen, "slots": slots})
     assert await single.one_image(gen) is None
+    # Its own graph no longer shows how many, and the test ran another one.
+    node = gen["slots"]["batch_size"][0]
+    custom = {**gen["graph"][node], "class_type": "CustomLatent"}
+    gen = {**gen, "graph": {**gen["graph"], node: custom}}
+    assert await single.one_image({**gen, "slots": slots})
+    assert await single.one_image(gen)
     r = t.generation_requests
     async with async_tx() as conn:
         await conn.execute(
@@ -466,3 +470,18 @@ async def test_a_poll_reads_no_history(kit):
                 r[-1] for r in await conn.execute(sa.text(f"EXPLAIN QUERY PLAN {sql}"))
             ]
         assert plan and not [p for p in plan if p.startswith("SCAN")], plan
+
+
+async def test_cancel_refuses_while_comfy_still_queues_the_prompt(kit, monkeypatch):
+    await kit.start()
+    await kit.turn()
+    pid = kit.fake.order[-1]
+    batch = (await batches())[-1]["_id"]
+
+    async def kept(ids):
+        pass
+
+    monkeypatch.setattr(get_generation_manager().client, "delete_queued", kept)
+    r = await kit.client.post(f"/generate/batches/{batch}/cancel")
+    assert r.status_code == 503
+    assert await _pid() == ("queued", pid)

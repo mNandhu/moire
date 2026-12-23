@@ -311,6 +311,7 @@ async def move(
     *,
     rev: int | None = None,
     why: str | None = None,
+    from_mode: str | None = None,
     also: Also | None = None,
     **values: Any,
 ) -> bool:
@@ -324,6 +325,8 @@ async def move(
         where.append(_R.c.rev == rev)
     if why is not None:
         where.append(_R.c.reason == why)
+    if from_mode is not None:
+        where.append(_R.c.mode == from_mode)
     async with async_tx() as conn:
         done = await conn.execute(
             sa.update(_R)
@@ -372,14 +375,13 @@ async def tick_clock(run_id: str) -> None:
 
 
 async def set_mode(run_id: str, mode: str) -> None:
-    """A change of the run like any other: a step decided in the old mode
-    isn't reserved in the new one. (An approved one keeps its approval, which
-    is the step's.)"""
+    """Mode leaves the planner's inputs intact. Holding or reserving a step
+    still checks which mode is current."""
     async with async_tx() as conn:
         await conn.execute(
             sa.update(_R)
             .where(_R.c._id == run_id, _going(), _R.c.mode != mode)
-            .values(mode=mode, rev=_R.c.rev + 1)
+            .values(mode=mode)
         )
 
 
@@ -415,19 +417,20 @@ async def note(conn: AsyncConnection, run_id: str, notes: dict[int, dict]) -> No
             await conn.execute(sa.update(_S).where(at).values(data={**data, **more}))
 
 
-async def save(run: Run, notes: dict[int, dict], progress: dict | None) -> None:
+async def save(run: Run, notes: dict[int, dict], progress: dict | None) -> bool:
     """What the planner keeps while the run goes on. Nothing once the run
     changed: it was worked out from what was there before."""
     if not notes and progress is None:
-        return
+        return True
     async with async_tx() as conn:
         same = await conn.execute(
             sa.update(_R)
             .where(_R.c._id == run.id, _R.c.rev == run.rev)
-            .values(progress=_R.c.progress if progress is None else progress)
+            .values(progress=_R.c.progress if progress is None else progress, rev=_R.c.rev + 1)
         )
         if same.rowcount:
             await note(conn, run.id, notes)
+        return bool(same.rowcount)
 
 
 async def withdraw(conn: AsyncConnection, run_id: str) -> None:
@@ -448,7 +451,8 @@ async def hold(run: Run, step: Step) -> bool:
         await conn.execute(sa.insert(_S).values(run_id=run.id, **_row(step)))
 
     return await move(
-        run.id, (model.RUNNING,), model.WAITING, "approve", rev=run.rev, also=put
+        run.id, (model.RUNNING,), model.WAITING, "approve", rev=run.rev,
+        from_mode=model.SUPERVISED, also=put,
     )
 
 
@@ -467,7 +471,7 @@ async def decide(run: Run, n: int, state: str) -> bool:
 
     try:
         return await move(
-            run.id, (model.WAITING,), model.RUNNING, why="approve", also=put
+            run.id, (model.WAITING,), model.RUNNING, why="approve", rev=run.rev, also=put
         )
     except NotReserved:
         return False
@@ -496,6 +500,9 @@ async def reserve(conn: AsyncConnection, run: Run, step: Step, batch_id: int) ->
             _R.c.state == model.RUNNING,
             _R.c.rev == run.rev,
             _R.c.deleted_at.is_(None),
+            *([_R.c.mode == model.AUTO] if
+              run.kind == model.EXPERIMENT and step.parent is not None
+              and step.state != "approved" else []),
         )
         .values(seconds_used=_R.c.seconds_used)
         .returning(

@@ -349,3 +349,55 @@ async def test_a_mode_change_doesnt_lose_a_pause(kit, script, monkeypatch, what)
     monkeypatch.setattr(store, "settle", settle)
     await get_run_engine().tick()
     assert (await kit.at())[0] == "paused"
+
+
+async def test_a_late_plan_cannot_replace_the_users_choice(kit, script, monkeypatch):
+    await begin(kit, mode="auto")
+    script.moves = [RAIN]
+    await kit.make()
+    engine = get_run_engine()
+    ask = engine._ask
+
+    async def late(run, steps):
+        move = await ask(run, steps)
+        await kit.do("best", step=1)
+        return move
+
+    script.moves = [model.Again(progress={"best": 0}, notes={1: {"stale": True}})]
+    monkeypatch.setattr(engine, "_ask", late)
+    await engine.tick()
+    run = await kit.run()
+    assert run["best"] == 1
+    assert "stale" not in run["steps"][1]["data"]
+
+
+async def test_held_text_matches_the_graph_with_text_loras(kit, script, monkeypatch):
+    from moire.services.generate import builtin_generator
+
+    slots = builtin_generator._SLOTS
+    monkeypatch.delitem(slots, "lora_model")
+    monkeypatch.delitem(slots, "lora_clip")
+    monkeypatch.setitem(slots, "lora_text", True)
+    script.moves = [
+        model.Next(body={**BODY, "base": RAIN, "loras": [{"name": "fog.safetensors", "strength": 0.8}]}, parent=0)
+    ]
+    await begin(kit, body={**BODY, "loras": [{"name": "fog.safetensors", "strength": 0.8}]})
+    await get_run_engine().tick()
+    run = await kit.run()
+    assert run["held"] is not None
+    await kit.do("steps/1/approve")
+    await kit.make()
+    sent = kit.fake.prompts[kit.fake.order[-1]]
+    assert run["held"]["positive"] == sent["6"]["inputs"]["text"]
+    assert run["held"]["negative"] == sent["7"]["inputs"]["text"]
+    assert "<lora:fog.safetensors:0.8>" in run["held"]["positive"]
+
+
+@pytest.mark.parametrize("negative", ["fog", "", "(mist:1.1)"])
+async def test_the_full_negative_can_be_locked(kit, script, negative):
+    body = {**BODY, "negative_base": "mist"}
+    script.moves = [model.Next(body={**body, "negative_base": negative}, parent=0)]
+    await begin(kit, body=body, locks=["Negative"])
+    await get_run_engine().tick()
+    assert await kit.at() == ("paused", "outside")
+    assert await kit.states() == ["done"]

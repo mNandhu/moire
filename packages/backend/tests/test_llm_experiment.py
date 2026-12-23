@@ -1111,3 +1111,90 @@ async def test_what_start_refuses(kit, ai):
     llm.use(None)
     await no()
     assert await store.active() is None and model.EXPERIMENT in run_engine._PLANNERS
+
+
+@pytest.mark.parametrize("change", ["connection", "sharing"])
+async def test_the_send_guard_rechecks_after_the_image_lookup(kit, ai, monkeypatch, change):
+    await ready_to_read(kit, ai)
+    cfg = llm.config()
+
+    async def attachable(ids, ctx):
+        if change == "connection":
+            monkeypatch.setattr(llm, "config", lambda: dataclasses.replace(cfg, model="changed"))
+        else:
+            await memory.put_settings({"paused": True})
+        return ids
+
+    monkeypatch.setattr(memory, "attachable", attachable)
+    await think(kit)
+    assert not any(ai.images)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [],
+        [{"n": 1, "in_first": True, "in_second": True},
+         {"n": 1, "in_first": False, "in_second": True}],
+        [{"n": 1, "in_first": 1, "in_second": True}],
+        [{"n": 1, "in_first": True, "in_second": True},
+         {"n": 2, "in_first": True, "in_second": True}],
+    ],
+)
+async def test_invalid_keep_answers_wait_for_the_user(kit, ai, monkeypatch, rows):
+    fake = ai.chat_json
+
+    async def answer(cfg, messages, *, name, **kw):
+        if name == "kept_things":
+            return {"things": rows}
+        return await fake(cfg, messages, name=name, **kw)
+
+    monkeypatch.setattr(llm, "chat_json", answer)
+    await begin(kit, keep=["the red umbrella"])
+    await think(kit)
+    await made(kit)
+    run = await think(kit)
+    assert (run["reason"], run["best"]) == ("unsure", 0)
+
+
+@pytest.mark.parametrize("missing", [False, True])
+async def test_remarks_of_unavailable_images_are_not_used(kit, ai, missing):
+    await ready_to_read(kit, ai)
+    ai.closer = ["old", "old", "new"]
+    run = await think(kit)
+    s = run["steps"][1]
+    assert s["reading"]["remark"] == "thick fog"
+    async with async_tx() as conn:
+        edit = sa.delete(t.images) if missing else sa.update(t.images).values(quarantined=True)
+        await conn.execute(edit.where(t.images.c._id == s["image_id"]))
+    assert (await kit.run())["steps"][1]["reading"]["remark"] == ""
+    ai.asked.clear()
+    # The step after it is made, so the model is asked for another.
+    await made(kit)
+    await think(kit)
+    prompts = [msg for name, msg in ai.asked if name == "edit_prompt"]
+    # Only the one on the step that is still shown.
+    assert prompts and all(msg.count('"thick fog"') == 1 for msg in prompts)
+
+
+async def test_interrupted_outcome_write_does_not_commit_the_verdict(kit, ai, monkeypatch):
+    await memory.put_settings({"trial_history": True})
+    await begin(kit, thread="thread-0001")
+    await think(kit)
+    await made(kit)
+    await think(kit)
+    await kit.do("pause")
+    original = trial_store.record_outcome
+
+    async def crash(*args, **kwargs):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(trial_store, "record_outcome", crash)
+    with pytest.raises(asyncio.CancelledError):
+        await get_run_engine().verdict("run-00001", 1, "closer")
+    assert (await kit.run())["steps"][1]["reading"]["by"] == "model"
+    monkeypatch.setattr(trial_store, "record_outcome", original)
+    await kit.restart()
+    await kit.do("verdict", step=1, verdict="closer")
+    await kit.do("verdict", step=1, verdict="closer")
+    assert [o.effect for o in await _kept(t.llm_outcomes)] == ["better"]

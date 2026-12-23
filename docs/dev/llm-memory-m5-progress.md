@@ -6,26 +6,25 @@ What M5 is and its acceptance criteria: "M5 runs" in [llm-memory.md](llm-memory.
 
 | Part | Where | State |
 | --- | --- | --- |
-| Run engine, sweeps, planner and interface, joined | `t3/m5-experiment-calibration-ui-1` (this branch) | Works. Its touched tests, 9 Playwright tests on the real backend with fake ComfyUI and LLM, and linters pass. The full suites have not been run |
-| Backend fixes from the review | `t3/fix-backend-planner`, one WIP commit on `ba95bc90` | Cut off mid-edit, not merged. `prompt_values` is undefined in `jobs.py`, so most tests fail |
+| Run engine, sweeps, planner and interface, joined | `t3/m5-experiment-calibration-ui-1` (this branch) | Works. The whole backend suite and the run specs in Playwright (real backend, fake ComfyUI and LLM) pass. The full frontend and Playwright suites have not been run |
+| Backend fixes from the review (list A) | this branch | Done, except A13: the server doesn't know which images are private, so B1 covers it. A12 needed no new field: `locks: ["Negative"]` already locks the whole negative |
 | Interface fixes from the reviews | list B below | Not started |
 
-Nothing is merged into `feature/llm` or pushed. **Don't use this branch against a real ComfyUI before list A is done**: a run can make more images than its cap on some workflows (A1).
+Nothing is merged into `feature/llm` or pushed.
 
 The older branches `t3/m5-run-engine-sweeps`, `t3/m5-experiment-planner` and `t3/m5-experiment-calibration-ui` are contained in this one.
 
-Checked so far, on the planner at `ba95bc90`: the live M5 bench passes in every case (M5d2 6 of 6, the rest 3 of 3), and M1 to M4 show no measurable change against the code before M5.
+The live M5 bench passes in every case after the list A fixes (3 or 5 runs each). On the planner at `ba95bc90`, before them, M1 to M4 showed no measurable change against the code before M5.
 
 ## Next steps
 
-1. Finish list A on `t3/fix-backend-planner`. Its tests for several items are already written.
-2. Do list B on this branch, then merge the backend fixes in.
-3. Look at the new screens, above all landscape and portrait in the narrow and phone widths, and show them to the owner.
-4. Run the full suites once (backend, frontend, Playwright, linters) and the live M5 bench again.
-5. Trial on a fresh copy of a real library. Before a backend starts on the copy: point its ComfyUI setting at the fake server and clear unfinished requests. Report what is found before fixing it.
-6. Write the M5 report, then merge into `feature/llm` and push when the owner says so.
+1. Do list B on this branch (B3 is probably done by the join: check that the Negative lock is sent as `Negative`).
+2. Look at the new screens, above all landscape and portrait in the narrow and phone widths, and show them to the owner.
+3. Run the full suites once (backend, frontend, Playwright, linters) and the live M5 bench again.
+4. Trial on a fresh copy of a real library. Before a backend starts on the copy: point its ComfyUI setting at the fake server and clear unfinished requests. Report what is found before fixing it.
+5. Write the M5 report, then merge into `feature/llm` and push when the owner says so.
 
-## List A: backend fixes (line numbers at `ba95bc90`)
+## List A: backend fixes (done; line numbers at `ba95bc90`)
 Reproduce each with a test first, then fix. Line numbers are at ba95bc90.
 
 1. runs/single.py:54: a batch-size slot alone isn't proof of one image: ImageBatch into one SaveImage gives two. Accept only a provable single-output path (from the graph itself, or this same graph having made exactly one image before). Otherwise answer as today's "needs a test run first", not a dead end. Common real workflows (KSampler, VAEDecode, SaveImage, with upscalers, LoRAs, detailers) must still pass.

@@ -202,8 +202,8 @@ def checker(
         if also:
             await also()
         if (
-            client.config() != cfg
-            or (await retrieve(ask)).fingerprint != found.fingerprint
+            (await retrieve(ask)).fingerprint != found.fingerprint
+            or client.config() != cfg
         ):
             raise client.ContextChanged(
                 "Trial history or its sharing changed. Send the turn again."

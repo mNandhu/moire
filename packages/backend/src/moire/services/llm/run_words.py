@@ -40,6 +40,28 @@ _SETTINGS = re.compile(
 _NOT = re.compile(
     r"\b(?:don['’]?t|do not|without|no need|never|stop|not)\b[^,;]*$", re.I
 )
+#: What may stand before it in the same clause when the app is asked: "can you",
+#: "you could", "should I". Anything else ("a scientist running tests") is what
+#: an image shows, or a question for the model.
+_LEAD = re.compile(
+    r"(?:\W|\b(?:ok(?:ay)?|hey|hi|please|just|maybe|perhaps|also|then|now|so|first"
+    r"|next|can|could|would|will|should|shall|might|may|must|do|does|is|are|it|this"
+    r"|that|you|we|i|i['’]?d|i['’]?ll|let['’]?s|let|us|me|want|like|love|need|have"
+    r"|to|go|ahead|try|how|about|what|if|when|why|worth|good|idea|time|a|the|my"
+    r"|checkpoint|model|settings|think|help|and|again|run|start|make|set|up|by"
+    r"|yourself|there|be|needs?|here|for)\b)*",
+    re.I,
+)
+_CLAUSE = re.compile(r"[,;:]|\b(?:and|then|but)\b", re.I)
+_QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”|(?<!\w)['‘][^'’]*['’](?!\w)")
+_MEANING = re.compile(r"\b(?:means?|meaning|definition)\b", re.I)
+#: A calibration of something that isn't Generate's.
+_THING = re.compile(
+    r"\s+(?:(?:a|an|the|my|our|your|his|her|their|its|this|that|of|for)\s+)+"
+    r"(?!(?:checkpoint|model|cfg|steps?|samplers?|schedulers?|settings?|workflow"
+    r"|values?|first|next|me|us|now|again|best|current|new|image|\S*[\d_])\b)\w",
+    re.I,
+)
 #: What has already run is the comparisons' to tell (:mod:`.results`).
 _PAST = re.compile(r"\b(?:did|ran|was|were|last|previous|earlier|already)\b", re.I)
 
@@ -49,8 +71,16 @@ def _sentences(message: str) -> list[str]:
 
 
 def _asks(sentence: str) -> re.Match[str] | None:
-    m = _CALIBRATE.search(sentence) or _TESTS.search(sentence)
-    if m is None or _NOT.search(sentence[: m.start()]) or _PAST.search(sentence):
+    # Quoted words are talked about, not asked for: blanked in place.
+    said = _QUOTED.sub(lambda q: " " * len(q[0]), sentence)
+    calibrate = _CALIBRATE.search(said)
+    m = calibrate or _TESTS.search(said)
+    if m is None or _NOT.search(said[: m.start()]) or _PAST.search(said):
+        return None
+    before = _CLAUSE.split(said[: m.start()])[-1]
+    if _MEANING.search(said) or not _LEAD.fullmatch(before):
+        return None
+    if calibrate and _THING.match(said, m.end()):
         return None
     return m
 

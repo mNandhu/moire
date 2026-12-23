@@ -12,7 +12,9 @@ from ....database.db import async_conn
 from ...images import visibility
 from ...library import thumb_version
 from .. import estimate
+from ..generator_graph import render_prompt_text
 from ..generators_store import load_generator
+from ..inputs import prompt_values
 from ...tags import sensitivity_filter
 from ..recipe_diff import describe
 from . import experiments, model, store, sweeps
@@ -62,10 +64,15 @@ def _worded(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**c, "text": describe(c)} for c in changes]
 
 
-def _reading(step: Step) -> dict[str, Any] | None:
-    """How the image compares, without a remark the filter hides now."""
+def _reading(step: Step, image: dict[str, Any] | None) -> dict[str, Any] | None:
+    """How the image compares, without a remark the filter hides now or one
+    on an image that isn't shown."""
     reading = step.data.get("reading")
-    if reading and not sensitivity_filter.text_allowed(reading["remark"]):
+    if reading and not (
+        image
+        and image["shown"]
+        and sensitivity_filter.text_allowed(reading["remark"])
+    ):
         return {**reading, "remark": ""}
     return reading
 
@@ -99,7 +106,7 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
                 "changes": _worded(s.changes),
                 "change": _worded(s.change),
                 "data": {k: v for k, v in s.data.items() if k != "reading"},
-                "reading": _reading(s),
+                "reading": _reading(s, image),
                 "images": s.images,
                 "batch_id": s.batch_id,
                 "image_id": s.image_id,
@@ -121,6 +128,14 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
         if held and held.parent is not None
         else None
     )
+
+    def text(step: Step | None) -> tuple[str | None, str | None]:
+        """Its prompts as they are sent, with any LoRA written into them."""
+        if step is None:
+            return None, None
+        return render_prompt_text(gen["slots"] if gen else {}, prompt_values(step.inputs))
+
+    now, before = text(held), text(parent)
     left = next((s for s in steps if s.state == "queued"), None)
     experiment = run.kind == model.EXPERIMENT
     return {
@@ -161,10 +176,10 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
         "held": {
             "n": held.n,
             "change": _worded(held.change),
-            "positive": held.inputs.get("positive_text"),
-            "negative": held.inputs.get("negative_text"),
-            "before_positive": parent.inputs.get("positive_text") if parent else None,
-            "before_negative": parent.inputs.get("negative_text") if parent else None,
+            "positive": now[0],
+            "negative": now[1],
+            "before_positive": before[0],
+            "before_negative": before[1],
         }
         if held and run.state == model.WAITING and run.reason == "approve"
         else None,
