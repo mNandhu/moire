@@ -96,12 +96,14 @@ export function Tooltip({
     };
   }, [open]);
 
+  // What it said can go while it is open (the button it explains came on).
+  const shown = open && content != null && content !== "";
   return (
     <>
       <span
         ref={triggerRef}
         className={cn("inline-flex", className)}
-        aria-describedby={open ? id : undefined}
+        aria-describedby={shown ? id : undefined}
         // A bubble only labels, and a tap is a click: on touch it stays shut
         // instead of popping up as the tap lands (the pointer events and the
         // focus a tap gives a link). A real hover or keyboard focus opens it.
@@ -112,7 +114,7 @@ export function Tooltip({
       >
         {children}
       </span>
-      {open &&
+      {shown &&
         createPortal(
           <div
             ref={tipRef}

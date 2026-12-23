@@ -3,6 +3,7 @@ import { useChatMemorySave, useMemory, previewTurnMemory } from "@/features/llm/
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { ArrowDown, ChevronUp, ImagePlus, Lock, PanelLeftOpen, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -12,13 +13,19 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { AssistantContext, SetDraftContext } from "@/features/llm/components/AssistantProvider";
 import { useFeedback, useLlmSettings, useLlmStatus } from "@/features/llm/lib/llmApi";
-import { type Batch, type BatchInputs, fetchRemix, remixKey, useGenerators } from "../lib/generate";
+import { type Batch, type BatchInputs, fetchRemix, type QueueBody, remixKey, useGenerators } from "../lib/generate";
 import { formFromBatch, formFromRemix } from "../lib/remixForm";
 import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
 import { takeRecipe } from "../lib/takeRecipe";
 import type { BoardLayer } from "../lib/promptBoard";
 import { useThreads, type ThreadPatch } from "../hooks/useThreads";
 import { useStickToBottom } from "../hooks/useStickToBottom";
+import { ACTIVE_RUN_KEY, keepTexts, runAt, runLocks, sameRecipe, withPicked, type Run } from "../lib/runs";
+import { api, isNotFound } from "@/lib/api";
+import { CalibrationHost } from "./Calibration";
+import { RunCard, type Picked } from "./RunCard";
+import { ContinueButton } from "./RunViewer";
+import { ExperimentStart } from "./ExperimentStart";
 import { useConversationRuns, type Shot } from "../hooks/useConversationRuns";
 import { useConversationAsk } from "../hooks/useConversationAsk";
 import { useAutoReview } from "../hooks/useAutoReview";
@@ -29,7 +36,7 @@ import { runBarOf } from "../lib/generatorRunBar";
 import { ConversationReply, EditsNote, ToolCalls } from "./ConversationReply";
 import { ConversationLibrary } from "./ConversationLibrary";
 import { ConversationRecipe, type RecipeProps } from "./ConversationRecipe";
-import { useOutputUrl } from "./ConversationOutput";
+import { useOutputUrl, VerdictControl } from "./ConversationOutput";
 import { ConversationBatch } from "./ConversationBatch";
 import { ConversationProposal } from "./ConversationProposal";
 import { ConversationReview, VerdictsIn } from "./ConversationReview";
@@ -48,7 +55,7 @@ import { fetchBaseline, recordTrial } from "../lib/trialsApi";
 import { frameRatio, orderPair, standingObservations, trialPair, withCard, type CompareCard } from "../lib/compare";
 import { useComparisons } from "../hooks/useComparisons";
 import { CompareCardView } from "./ConversationCompare";
-import type { CompareOption } from "./ComparePick";
+import { ComparePick, type CompareOption } from "./ComparePick";
 import { activeBranch, branchesOf, buildFrom, clearVerdict, editBrief, setVerdict, switchBranch, undoBrief, verdictOn, type Brief } from "../lib/brief";
 import { imageLabel } from "../hooks/useConversationAsk";
 import { useLocalPref } from "@/hooks/useLocalPref";
@@ -63,6 +70,8 @@ type Props = RecipeProps & {
   blocked: string | null;
   queuePending: boolean;
   enqueue: () => Promise<Batch>;
+  /** A draft as it would be queued. */
+  queueBody: (form: GenerateForm) => QueueBody;
   switchDraft: (draft: GenerateForm) => void;
 };
 
@@ -72,7 +81,7 @@ const TIMELINE_PAGE = 40;
 /** A finger's height on a phone or any touch screen. */
 const TAP = "max-md:h-10 [@media(pointer:coarse)]:h-10";
 
-export function Conversation({ visible, board, blocked, queuePending, enqueue, switchDraft, openNav, phoneTools, phoneStatus, ...recipe }: Props) {
+export function Conversation({ visible, board, blocked, queuePending, enqueue, queueBody, switchDraft, openNav, phoneTools, phoneStatus, ...recipe }: Props) {
   const { form, setForm } = recipe;
   const [showRecipe, setShowRecipe] = useState(true);
   const [folded, setFolded] = useLocalPref("moire.generate.threadsFolded", false);
@@ -106,7 +115,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
   const [shownFrom, setShownFrom] = useState({ thread: thread.id, from: Math.max(0, thread.turns.length - TIMELINE_PAGE) });
   const from = shownFrom.thread === thread.id ? shownFrom.from : Math.max(0, thread.turns.length - TIMELINE_PAGE);
   if (shownFrom.thread !== thread.id) setShownFrom({ thread: thread.id, from });
-  const { runs, queries, batches, groups, shots, seeds, number, numbered, load } = useConversationRuns(thread, visible, updateThread, from);
+  const { runs, queries, batches, groups, shots, seeds, number, numbered, load, auto } = useConversationRuns(thread, visible, updateThread, from);
   const comparing = useComparisons(thread, updateThread, privateTurn);
   // The card just opened (or found again), outlined a moment and scrolled to.
   const [flash, setFlash] = useState<string>();
@@ -209,7 +218,12 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when it comes
   }, [thread.elsewhere, visible, busy]);
   async function remove(target: Thread = thread) {
-    const ok = await confirm({ title: `Delete "${threadLabel(target)}"?`, message: "Generated images and batches will be kept.",
+    // Only a conversation with runs can have one going.
+    const going = target.stub || target.runs?.length
+      ? await qc.fetchQuery({ queryKey: ACTIVE_RUN_KEY, queryFn: () => api<Run | null>("/api/v1/generate/runs/active"), staleTime: 0, retry: false }).catch(() => null) : null;
+    const stops = !!going && going.thread === target.key;
+    const ok = await confirm({ title: `Delete "${threadLabel(target)}"?`,
+      message: `${stops ? `Its ${going.kind === "sweep" ? "calibration" : "experiment"} stops. ` : ""}Generated images and batches will be kept.`,
       confirmLabel: "Delete", tone: "danger" });
     if (!ok) return;
     if (target.id === thread.id) void switchTo(nextThread(), true);
@@ -232,12 +246,12 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     const seed = seeds.get(shot.image._id);
     return takeRecipe(recipe, seed != null ? { mode: "fixed", value: seed } : recipe.seed, form, withPrompt);
   }
-  function takeImage(shot: Shot, withPrompt: boolean, message = "") {
+  function takeImage(shot: Shot, withPrompt: boolean, message = "", keepText = false) {
     const next = takenForm(shot, withPrompt);
     setForm(next);
     const n = number(shot);
     const took = { message, recipe: true, took: shot.image._id, reply: withPrompt ? `Using the prompt, settings and seed of #${n}` : `Using the settings and seed of #${n}` };
-    update(t => ({ text: "", ...selection(shot)(t), ...logged(took, next)(t) }));
+    update(t => ({ ...(keepText ? {} : { text: "" }), ...selection(shot)(t), ...logged(took, next)(t) }));
   }
   const branch = activeBranch(thread);
   const branches = branchesOf(thread);
@@ -467,6 +481,89 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once the shot is there
   }, [jumpShot, busy]);
 
+  // --- The server's own runs: experiments and calibrations ----------------
+  const [shownRun, setShownRun] = useState<string>();
+  /** A run just started: in the log after what is there now. */
+  const runStarted = (run: Run, said: boolean) => {
+    const owner = latest.current.id;
+    updateThread(owner, t => ({
+      runs: [...(t.runs ?? []).filter(r => r.id !== run.id), { id: run.id, after: t.turns[t.turns.length - 1]?.id, at: Date.now() }],
+      ...(said ? { text: "" } : {}),
+    }));
+    setShownRun(run.id);
+  };
+  // ?run=: a notice, or another place, asked for it.
+  const [params, setParams] = useSearchParams();
+  const askedRun = visible ? params.get("run") : null;
+  const askedThread = params.get("thread");
+  useEffect(() => {
+    if (!askedRun || busy) return;
+    const target = askedThread ? threads.find(t => t.key === askedThread) : thread;
+    // Not listed yet: the threads are still on their way.
+    if (!target) return;
+    if (target.id !== thread.id) { void switchTo(target); return; }
+    const ref = thread.runs?.find(r => r.id === askedRun);
+    if (ref) {
+      const at = runAt(ref, turns);
+      if (at < from) setShownFrom({ thread: thread.id, from: Math.max(0, at) });
+    }
+    setShownRun(askedRun);
+    setParams(p => { p.delete("run"); p.delete("thread"); return p; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when it is asked, and once its thread is here
+  }, [askedRun, askedThread, thread.id, threads.length, busy]);
+  const runHere = !!shownRun && !!auto.find(a => a.ref.id === shownRun)?.run;
+  useEffect(() => {
+    if (!shownRun || !runHere) return;
+    const el = document.getElementById(`run-${shownRun}`);
+    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    el?.focus({ preventScroll: true });
+    const t = window.setTimeout(() => setShownRun(undefined), 1600);
+    return () => window.clearTimeout(t);
+  }, [shownRun, runHere]);
+  const where = (key: string | null) => {
+    if (key == null) return undefined;
+    const t = threads.find(x => x.key === key);
+    return !t ? "another conversation" : t.id === thread.id ? "this conversation" : `"${threadLabel(t)}"`;
+  };
+  const usePicked = (values: Picked, checkpoint: string | null) =>
+    setForm(f => withPicked(f, values, runBarOf(recipe.gen).checkpoint ? checkpoint : null));
+  const secretRecipe = () => privateTurn || !!thread.privateRecipe || appliedChanges(thread.turns, branch.baseline, liveRun).private;
+  /** The image the draft still is the recipe of: the active one, or the
+   * one the branch builds from. */
+  const builtFrom = () => [active, shots.find(s => s.image._id === branch.baseline)].find(s => s && sameRecipe(takenForm(s, true), form));
+  function experimentPanel(close: () => void) {
+    const from = builtFrom();
+    const secret = secretRecipe();
+    return <ExperimentStart close={close} goal={text} body={() => queueBody(form)}
+      from={from && { id: from.image._id, label: `#${number(from)}`, thumb: from.image.thumb_url ?? undefined }}
+      blocked={blocked ?? (secret ? "Not from a private turn or recipe" : pending ? "Settle the suggestion first"
+        : locks.includes("Prompt") ? "The prompt is locked" : busy ? "Wait for the answer" : null)}
+      weights={recipe.gen?.slots.reads_weights === false ? "This workflow doesn't read weights" : null}
+      given={{ thread: thread.key!, private: secret, keep: keepTexts(branch.brief.keep), locks: runLocks(locks, form.negative) }}
+      where={where} started={run => runStarted(run, true)} />;
+  }
+  function runCard({ ref, run, query }: (typeof auto)[number]) {
+    const shotOf = (id: string) => shots.find(s => s.image._id === id);
+    return (
+      <RunCard key={ref.id} id={ref.id} run={run} gone={isNotFound(query?.error)} flash={shownRun === ref.id} label={label}
+        promptOf={s => s.image_id ? shotOf(s.image_id)?.run.recipe.prompt : undefined}
+        opened={s => { const shot = shotOf(s.image_id); if (shot) select(shot); }}
+        ready={id => !!shotOf(id)}
+        takeStep={busy ? undefined : s => { const shot = shotOf(s.image_id); if (shot) takeImage(shot, true, "", true); }}
+        continueFrom={busy ? undefined : s => { const shot = shotOf(s.image_id); if (shot) build(shot); }}
+        takePicked={busy ? undefined : usePicked}
+        close={() => update(t => ({ runs: t.runs?.filter(r => r.id !== ref.id) }))}
+        more={(s, shut) => {
+          const shot = shotOf(s.image_id);
+          if (!shot) return null;
+          return <>
+            <ContinueButton baseline={branch.baseline === s.image_id} run={busy ? undefined : () => { shut(); build(shot); }} />
+            <ComparePick number={number(shot)} options={compareOptions(shot)} pick={other => { shut(); startCompare(shot, other); }} />
+            <VerdictControl key={s.image_id} number={number(shot)} verdict={verdictFor(shot)} />
+          </>;
+        }} />
+    );
+  }
   const lastTurn = turns[turns.length - 1];
   const openTurn = pendingTurn(thread);
   // The last thing said is the user's message and its answer changed
@@ -631,6 +728,9 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             edit={changeBrief} undo={() => update(undoBrief)} openBranch={openBranch}
             restore={branch.baseline && !busy ? () => void backToBaseline() : undefined} />} />;
   return (
+    <CalibrationHost workflow={form.workflow} checkpoints={recipe.models?.checkpoints ?? []} thread={thread.key!} private={secretRecipe()}
+      blocked={blocked ?? (busy ? "Wait for the answer" : null)} where={where} use={usePicked} started={run => runStarted(run, false)}
+      body={checkpoint => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col text-sm"
       onTouchStart={event => {
         swipe.current = null;
@@ -691,7 +791,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
           <div className="relative min-h-0 flex-1">
             <div ref={timeline.ref} role="region" aria-label="Conversation history" className="h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div className="space-y-4 break-words px-1 pb-4">
-                {!turns.length && !shown && <p className="py-12 text-center text-muted">
+                {!turns.length && !shown && !auto.length && <p className="py-12 text-center text-muted">
                   {form.prompt ? "Describe a change to your current prompt." : "Describe the image you want to make."}
                 </p>}
                 {from > 0 && (
@@ -702,10 +802,11 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
                     </Button>
                   </div>
                 )}
+                {from === 0 && auto.filter(a => runAt(a.ref, turns) < 0).map(runCard)}
                 {turns.map((turn, i) => {
                   const cards = (thread.compares ?? []).filter(c => c.after === turn.id);
                   const el = timelineTurn(turn, i);
-                  return <Fragment key={turn.id ?? `at${i}`}>{el}{i >= from && cards.map(compareCard)}</Fragment>;
+                  return <Fragment key={turn.id ?? `at${i}`}>{el}{i >= from && auto.filter(a => runAt(a.ref, turns) === i).map(runCard)}{i >= from && cards.map(compareCard)}</Fragment>;
                 })}
                 {(thread.compares ?? []).filter(c => !turns.some(t => t.id === c.after)).map(compareCard)}
                 {edits.length > 0 && <EditsNote edits={edits} live />}
@@ -790,7 +891,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
             attach={model?.vision && reference && !privateTurn ? {
               checked: include, number: active ? number(active) : undefined, set: checked => setAttach({ id: reference, checked }),
             } : undefined}
-            variants={variants} setVariants={setVariants}
+            variants={variants} setVariants={setVariants} experiment={experimentPanel}
             queue={{ run: () => void queue(), count: form.count, pending: queuePending, blocked, warn: noNegative }} />
           </>}
         </section>
@@ -798,5 +899,6 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, s
       </div>
       </div>
     </div>
+    </CalibrationHost>
   );
 }

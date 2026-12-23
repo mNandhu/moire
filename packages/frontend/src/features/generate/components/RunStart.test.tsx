@@ -1,0 +1,137 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import type { QueueBody } from "../lib/generate";
+import { CalibrationHost, CheckpointFindings } from "./Calibration";
+import { CalibrationHere } from "./CalibrationHere";
+import { ExperimentStart, type ExperimentProps } from "./ExperimentStart";
+
+const BODY = { prompt: "street" } as unknown as QueueBody;
+const PLAN = { kind: "experiment", available: true, why: null, seconds_per_image: 20, vision: "ok" };
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+type Post = { url: string; body: Record<string, unknown> };
+function serve(answer: (url: string, body: Record<string, unknown> | undefined, method: string) => unknown) {
+  const posts: Post[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (init?.method === "POST" && !url.endsWith("/plan")) posts.push({ url, body });
+    const got = answer(url, body, init?.method ?? "GET");
+    return got instanceof Response ? got : Response.json(got ?? null);
+  }));
+  return posts;
+}
+const show = (ui: React.ReactNode) => render(<MemoryRouter><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider></MemoryRouter>);
+
+function experiment(over: Partial<ExperimentProps> = {}) {
+  const started = vi.fn(), close = vi.fn();
+  show(<ExperimentStart body={() => BODY} goal="More fog" given={{ thread: "t", private: false, keep: ["empty street"], locks: [] }} where={() => "Harbour"} started={started} close={close} {...over} />);
+  return { started, close, go: () => screen.getByRole("button", { name: /^Run up to/ }) };
+}
+
+it("starts one experiment, under one id through a double click and another try", async () => {
+  let fail = true;
+  const posts = serve(url => url.endsWith("/plan") ? PLAN : url.endsWith("/active") ? null : fail ? Response.json({ detail: "Try again" }, { status: 500 }) : { id: "r", state: "running" });
+  const { go, started, close } = experiment();
+  expect(await screen.findByText(/about/)).toBeInTheDocument();
+  expect(posts).toEqual([]);
+  fireEvent.click(go());
+  fireEvent.click(go());
+  await screen.findByRole("alert");
+  expect(posts).toHaveLength(1);
+  fail = false;
+  await waitFor(() => expect(go()).not.toHaveAttribute("aria-disabled"));
+  fireEvent.click(go());
+  await waitFor(() => expect(started).toHaveBeenCalled());
+  expect(close).toHaveBeenCalled();
+  expect(posts[1].body.id).toBe(posts[0].body.id);
+  expect(posts[1].body).toMatchObject({ kind: "experiment", goal: "More fog", mode: "supervised", allowed: ["prompt", "weights"], keep: ["empty street"], max_images: 8, max_seconds: 600 });
+});
+
+it.each([
+  ["no goal", { goal: " " }, PLAN],
+  ["a private turn", { blocked: "Not from a private turn" }, PLAN],
+  ["what the plan says", {}, { ...PLAN, available: false, why: "This workflow makes several images at once" }],
+])("can't start with %s", async (_name, over, plan) => {
+  const posts = serve(url => url.endsWith("/plan") ? plan : null);
+  const { go } = experiment(over);
+  await waitFor(() => expect(go()).toHaveAttribute("aria-disabled", "true"));
+  fireEvent.click(go());
+  expect(posts).toEqual([]);
+});
+
+it("names the conversation that has the run, with the way to it", async () => {
+  serve(url => url.endsWith("/plan") ? PLAN : url.endsWith("/active") ? { id: "r9", kind: "experiment", thread: "t9", state: "waiting" } : null);
+  const { go } = experiment();
+  expect(await screen.findByText(/An experiment is going in Harbour/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Show it" })).toHaveAttribute("href", "/generate?mode=conversation&thread=t9&run=r9");
+  expect(go()).toHaveAttribute("aria-disabled", "true");
+});
+
+const finding = { id: "f1", run_id: "r", setting: "cfg", tried: [{ value: 4 }, { value: 6 }], pick: { value: 4, kept: false }, conditions: {}, outdated: false, created_at: 1 };
+function profile(findings: object[], offer: boolean) {
+  const use = vi.fn();
+  const state = { findings, offer };
+  const settings = [{ setting: "cfg", start: 6, values: [4, 8], why: null }, { setting: "steps", start: 28, values: [20], why: "Fixed by the workflow" }, { setting: "sampler", start: { sampler: "euler", scheduler: "normal" }, values: [{ sampler: "dpmpp_2m", scheduler: "karras" }], why: null }];
+  const posts = serve((url, _body, method) => {
+    if (url.endsWith("/plan")) return { settings, stages: [], baseline_made: false, images: 3, seconds: 30, refused: null, active: null };
+    if (method === "DELETE") { state.findings = []; return {}; }
+    if (url.endsWith("/dismiss")) state.offer = false;
+    if (url.includes("/findings")) return { checkpoint: "a.safetensors", workflow: "wf", dismissed: !state.offer, ...state };
+    return url.endsWith("/active") ? null : { id: "r", state: "running" };
+  });
+  const started = vi.fn();
+  show(<CalibrationHost workflow="wf" body={() => BODY} checkpoints={["a.safetensors"]} thread={null} private={false} where={() => undefined} started={started} use={use}>
+    <CheckpointFindings checkpoint="a.safetensors" workflow="wf" />
+  </CalibrationHost>);
+  return { use, posts, started };
+}
+
+it("offers a calibration quietly, until Dismiss", async () => {
+  const { posts } = profile([], true);
+  expect(await screen.findByText("Not calibrated yet")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  await waitFor(() => expect(screen.queryByText("Not calibrated yet")).toBeNull());
+  expect(posts[0].body).toEqual({ workflow: "wf", checkpoint: "a.safetensors" });
+  expect(screen.getByRole("button", { name: "Calibrate" })).toBeInTheDocument();
+});
+
+it("shows a finding with its conditions, uses it and removes it", async () => {
+  const { use } = profile([finding], false);
+  expect(await screen.findByText("CFG 4")).toBeInTheDocument();
+  expect(screen.getByText(/one prompt, one seed/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Use CFG 4" }));
+  expect(use).toHaveBeenCalledWith([{ setting: "cfg", value: 4 }], "a.safetensors");
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(screen.queryByText("CFG 4")).toBeNull());
+});
+
+it("calibrates the values left on, and only what the workflow lets change", async () => {
+  const { posts, started } = profile([], false);
+  fireEvent.click(await screen.findByRole("button", { name: "Calibrate" }));
+  const panel = await screen.findByRole("dialog");
+  fireEvent.click(await within(panel).findByRole("button", { name: "CFG 8" }));
+  expect(within(panel).queryByText("Steps")).toBeNull();
+  // Two values are left out; a closer look has room.
+  expect(within(panel).getByText("Up to 4")).toBeInTheDocument();
+  fireEvent.click(within(panel).getByRole("button", { name: "Add a CFG value" }));
+  const box = within(panel).getByRole("textbox", { name: "Add a CFG value" });
+  fireEvent.change(box, { target: { value: "5,5" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(within(panel).getByText("Up to 5")).toBeInTheDocument();
+  expect(posts).toEqual([]);
+  fireEvent.click(within(panel).getByRole("button", { name: "Start calibration" }));
+  await waitFor(() => expect(started).toHaveBeenCalled());
+  expect(posts).toHaveLength(1);
+  expect(posts[0].body).toMatchObject({ kind: "sweep", thread: null, plan: { stages: [{ setting: "cfg", values: [4, 5.5] }] }, max_images: 5 });
+});
+
+it("lets a run a link asked for be taken away once it is gone", async () => {
+  serve(url => url.endsWith("/active") ? null : Response.json({ detail: "No such run" }, { status: 404 }));
+  render(<MemoryRouter initialEntries={["/generate?run=r1"]}><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CalibrationHere /></QueryClientProvider></MemoryRouter>);
+  expect(await screen.findByText("Run unavailable")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(screen.queryByText("Run unavailable")).toBeNull());
+});

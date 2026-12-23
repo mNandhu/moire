@@ -46,7 +46,7 @@ export function VerdictMark({ verdict }: { verdict?: VerdictKind }) {
 }
 
 /** Works, off or mixed, then optionally what it is about and why: never asked. */
-function VerdictControl({ number, verdict }: { number: number; verdict: OutputVerdict }) {
+export function VerdictControl({ number, verdict }: { number: number; verdict: OutputVerdict }) {
   const { current, set, clear } = verdict;
   const [note, setNote] = useState<string>();
   const editing = note != null;

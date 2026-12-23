@@ -12,6 +12,7 @@ import { readCards } from "./compare";
 import { canonical, hashOf, omit } from "./ids";
 import type { GenerateForm } from "./generateForm";
 import { readAttachment } from "./pictures";
+import { readRuns } from "./runs";
 import { readComparisons } from "./trials";
 
 export type Parts = Record<string, unknown>;
@@ -39,6 +40,8 @@ export const partId = {
   removed: (branch: number, text: string) => `removed:${branch}:${hashOf(text)}`,
   compare: (c: { branch: number; first: string; second: string }) => `compare:${pair(c)}`,
   card: (c: { branch: number; first: string; second: string }) => `card:${pair(c)}`,
+  /** A run started here: its place in the log. The server has the rest. */
+  run: (id: string) => `run:${id}`,
   /** Never sent: the brief before the user's last edit, for one Undo. */
   undo: (branch: number) => `undo:${branch}`,
 };
@@ -83,6 +86,7 @@ export function toParts(t: Thread): Parts {
   }
   for (const c of t.comparisons ?? []) parts[partId.compare(c)] = c;
   for (const c of t.compares ?? []) parts[partId.card(c)] = c;
+  for (const { id, ...r } of t.runs ?? []) parts[partId.run(id)] = r;
   return plain(parts);
 }
 
@@ -196,5 +200,6 @@ export function fromParts(parts: Parts, was: Thread): Thread {
     pending, numbers: Object.keys(numbers).length ? numbers : undefined, top: top || undefined, branches,
     comparisons: readComparisons(arranged(of("compare").map(([, x]) => x), x => String(x.id), (was.comparisons ?? []).map(c => c.id), x => Number(x.at) || 0)),
     compares: readCards(arranged(of("card").map(([, x]) => x), x => String(x.id), (was.compares ?? []).map(c => c.id), () => 0)),
+    runs: readRuns(of("run").map(([id, x]) => ({ ...x, id: id.slice(4) }))),
   });
 }

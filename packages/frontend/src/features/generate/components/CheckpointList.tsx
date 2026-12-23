@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { Picker, type PickerOption } from "@/components/ui";
+import { Picker, type PickerList, type PickerOption } from "@/components/ui";
 import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
 import { drawsText, imagesText, meanText, type CheckpointRow } from "@/features/llm/lib/advice";
 import { useAdvice } from "@/features/llm/lib/adviceApi";
 import { CheckpointName, MeanScore, TagStrip } from "./CheckpointMarks";
+import { CheckpointFindings, useCalibration } from "./Calibration";
 import { CheckpointProfile } from "./CheckpointProfile";
 
 /** A row of the list; `folder`, for one of two files of the same name. Its
@@ -52,6 +53,7 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
 }) {
   const [asked, setAsked] = useState<{ prompt: string; workflow: string } | null>(null);
   const { data, isPending } = useAdvice(asked);
+  const calibrates = useCalibration()?.workflow === workflow;
   const rows = new Map(data?.checkpoints.map(c => [c.key, c]));
   const opts: PickerOption[] = options.map(n => {
     const name = stemOf(n);
@@ -72,17 +74,23 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
         onOpen: () => setAsked({ prompt, workflow }),
         onClose: () => setAsked(null),
         listClassName: { pop: "w-[min(24rem,calc(100vw-16px))]", list: "max-h-[min(22rem,60vh)]" },
-        aside: (o: PickerOption, under: boolean) => {
+        aside: (o: PickerOption, under: boolean, list: PickerList) => {
           const row = rows.get(ckptKey(o.value));
-          if (!row || (under && !row.tags.length && !row.scores.count && !row.trials.total)) return null;
-          return <CheckpointProfile row={row} workflow={workflow} under={under} />;
+          const own = calibrates && <CheckpointFindings key={o.value} checkpoint={o.value} workflow={workflow} list={list} />;
+          if (!row || (under && !row.tags.length && !row.scores.count && !row.trials.total)) {
+            // Nothing known of it: it can be calibrated all the same.
+            return own ? <div className="text-xs text-neutral-200">
+              {!under && <p className="mb-2 text-sm font-medium leading-snug text-neutral-100 [overflow-wrap:anywhere]">{stemOf(o.value)}</p>}{own}
+            </div> : null;
+          }
+          return <CheckpointProfile row={row} workflow={workflow} under={under}>{own}</CheckpointProfile>;
         },
       } : {})} />
   );
 }
 
 /** The profile of the checkpoint a workflow loads itself, for its cell's tip. */
-export function FixedCheckpoint({ name, prompt, workflow }: { name: string | null; prompt: string; workflow: string }) {
+export function FixedCheckpoint({ name, prompt, workflow, list }: { name: string | null; prompt: string; workflow: string; list?: PickerList }) {
   // As it was when the tip opened: not again for each key typed meanwhile.
   const [asked] = useState({ prompt, workflow });
   const { data } = useAdvice(asked);
@@ -91,7 +99,9 @@ export function FixedCheckpoint({ name, prompt, workflow }: { name: string | nul
     // Short enough for above or below the cell; a long prompt's tags scroll.
     <div className="max-h-[45vh] w-[17rem] max-w-full overflow-y-auto overscroll-contain">
       <p className="text-muted">Set by this workflow</p>
-      {row && <div className="mt-2 border-t border-line pt-2"><CheckpointProfile row={row} workflow={workflow} /></div>}
+      {row ? <div className="mt-2 border-t border-line pt-2"><CheckpointProfile row={row} workflow={workflow}>
+        {list && <CheckpointFindings checkpoint={name} workflow={workflow} list={list} />}
+      </CheckpointProfile></div> : list && <div className="mt-2"><CheckpointFindings checkpoint={name} workflow={workflow} list={list} /></div>}
     </div>
   );
 }

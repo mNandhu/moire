@@ -51,6 +51,8 @@ _KINDS: dict[str, set[str] | None] = {
     "removed": {"text"},
     "compare": None,
     "card": None,
+    # A run started in it: its place in the log. The rest is the run's own.
+    "run": {"after", "at"},
 }
 _PART = re.compile(r"([a-z]+)((?::[A-Za-z0-9_-]{1,40}){0,2})")
 #: What a private turn leaves here.

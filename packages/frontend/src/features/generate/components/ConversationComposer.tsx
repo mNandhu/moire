@@ -1,5 +1,5 @@
-import { useState, type RefObject } from "react";
-import { ArrowUp, Brain, Play, Square } from "lucide-react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { ArrowUp, Brain, ChevronUp, Play, Square } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
@@ -14,12 +14,15 @@ import type { MemoryPreview } from "@/features/llm/lib/memoryApi";
 import { modelState, sendBlock } from "@/features/llm/lib/llmState";
 import { AddImage, StagedImage } from "./ConversationAttachment";
 import { pastedImage, type Attachment, type Given } from "../lib/pictures";
+import { Popover } from "./Popover";
+import { TOUCH } from "./Segments";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 
 /** The message box and what goes with a message: the model, the image to
  * attach, how many drafts, then Queue and Send. */
 export function ConversationComposer({
-  compact, input, text, setText, send, stop, model, waiting, sending, busy, hasPrompt, attach, image, privateTurn, setPrivateTurn, memoryPreview, memoryPreviewKey, variants, setVariants, queue,
+  compact, input, text, setText, send, stop, model, waiting, sending, busy, hasPrompt, attach, image, privateTurn, setPrivateTurn, memoryPreview, memoryPreviewKey, variants, setVariants, queue, experiment,
 }: {
   compact?: boolean;
   input: RefObject<HTMLTextAreaElement>;
@@ -51,17 +54,30 @@ export function ConversationComposer({
   setVariants: (n: number) => void;
   /** `warn`: queueable, but worth a word first (no negative prompt). */
   queue: { run: () => void; count: number; pending: boolean; blocked: string | null; warn?: string };
+  /** What the menu beside Queue opens, over the message box: the message
+   * is its goal, and can be typed meanwhile. */
+  experiment?: (close: () => void) => ReactNode;
 }) {
+  const [trying, setTrying] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLFormElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const touch = useMediaQuery(TOUCH);
+  const closePanel = () => {
+    // Back to the button, unless the press that closed it went elsewhere.
+    if (panel.current?.contains(document.activeElement)) more.current?.focus();
+    setTrying(false);
+  };
   const statusQuery = useLlmStatus();
   const [preview, setPreview] = useState<{ key?: string; text: string }>();
   const [focused, setFocused] = useState(false);
   const currentPreview = preview?.key === memoryPreviewKey ? preview : undefined;
-  const small = compact && !focused && !currentPreview && !image.staged;
+  const small = compact && !focused && !trying && !currentPreview && !image.staged;
   const state = modelState(statusQuery);
   const blocked = model ? null : sendBlock(state);
   const { data: connections } = useLlmConnection();
   return (
-    <form className={cn("shrink-0 rounded-xl border border-line-strong bg-surface shadow-panel",
+    <form ref={box} className={cn("shrink-0 rounded-xl border border-line-strong bg-surface shadow-panel",
         small ? "flex items-center gap-2 p-2" : "p-3")}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
       onPaste={e => {
@@ -112,11 +128,22 @@ export function ConversationComposer({
         </span>
         <Picker aria-label="Drafts" current={String(variants)} className="w-24" side="up" value={String(variants)} onChange={v => setVariants(Number(v))}
           options={[1, 2, 3].map(n => ({ value: String(n), label: `${n} draft${n > 1 ? "s" : ""}` }))} />
+        <span className="inline-flex">
         <Tooltip content={queue.blocked ?? queue.warn}>
-          <Button type="button" size="sm" aria-label="Queue" pending={queue.pending}
+          <Button type="button" size="sm" aria-label="Queue" pending={queue.pending} className={experiment && "rounded-r-none"}
             disabled={busy || waiting || !!queue.blocked} onClick={queue.run}><Play size={13} />Queue ×{queue.count}
             {queue.warn && !queue.blocked && <span aria-hidden className="size-1.5 rounded-full bg-amber-400" />}</Button>
         </Tooltip>
+        {experiment && <Tooltip bubble content={trying ? undefined : "Experiment"}>
+          <Button ref={more} type="button" size="sm" aria-label="Experiment" aria-haspopup="dialog" aria-expanded={trying} active={trying}
+            className={cn("-ml-px rounded-l-none px-0", touch ? "w-10" : "w-7")} onClick={() => setTrying(v => !v)}>
+            <ChevronUp size={14} className={cn("transition-transform", trying && "rotate-180")} />
+          </Button>
+        </Tooltip>}
+        {experiment && <Popover anchor={box} open={trying} onClose={closePanel} label="Experiment" above end takeFocus className="w-80">
+          <div ref={panel}>{experiment(closePanel)}</div>
+        </Popover>}
+        </span>
         </div>
         {sending && stop ? (
           <Button type="button" aria-label="Stop" className="ml-auto" size="iconSm" variant="primary" onClick={stop}>

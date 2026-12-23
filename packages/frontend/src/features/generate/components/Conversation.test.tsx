@@ -8,7 +8,7 @@ import { MemoryRouter } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Conversation } from "./Conversation";
-import { DEFAULT_FORM } from "../lib/generateForm";
+import { DEFAULT_FORM, toQueueBody } from "../lib/generateForm";
 import type { Batch } from "../lib/generate";
 import { applyProposal, protectedBy, writtenProposal } from "./conversationLocks";
 import { OLD_KEY as storageKey, readThreads } from "../lib/threadStore";
@@ -37,7 +37,7 @@ function Harness({ start = DEFAULT_FORM, edit }: { start?: typeof DEFAULT_FORM; 
   useEffect(() => edit?.(setForm), [edit]);
   return <Conversation visible form={form} setForm={setForm} switchDraft={setForm}
     board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
-    blocked={null} queuePending={false} enqueue={enqueue} autoName="Demo" defaultPerRequest={1} />;
+    blocked={null} queuePending={false} enqueue={enqueue} queueBody={f => toQueueBody(f, "builtin", [], undefined, undefined)} autoName="Demo" defaultPerRequest={1} />;
 }
 function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void, confirms = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

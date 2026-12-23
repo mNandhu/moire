@@ -51,6 +51,15 @@ describe("noticeOf", () => {
     });
   });
 
+  it("says a run finished, paused or needs you, and opens it", () => {
+    const run = { seq: 1, at: 0, kind: "run", run_id: "r1", run_kind: "experiment", thread: "t1", state: "ended", reason: "budget", status: "done" } as const;
+    expect(noticeOf(run, libs)).toMatchObject({ title: "Experiment finished", body: "Its images are used up.", href: "/generate?mode=conversation&thread=t1&run=r1" });
+    expect(noticeOf({ ...run, state: "waiting", reason: "approve" }, libs).title).toBe("Experiment needs you");
+    expect(noticeOf({ ...run, state: "paused", reason: "comfyui" }, libs)).toMatchObject({ title: "Experiment paused", body: "ComfyUI can't be reached." });
+    // A calibration outside any conversation, and a reason it doesn't know.
+    expect(noticeOf({ ...run, run_kind: "sweep", thread: null, reason: null }, libs)).toMatchObject({ title: "Calibration finished", body: "Its images are in.", href: "/generate?run=r1" });
+  });
+
   it("names a batch in the app, and only by its number outside it", () => {
     const batch = { seq: 1, at: 0, kind: "generate", batch_id: 12, name: "Frieren, red dress", images: 8, failed: 0, status: "done" } as const;
     expect(noticeOf(batch, libs)).toMatchObject({
