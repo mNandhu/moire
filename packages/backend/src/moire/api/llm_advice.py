@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from ..services.llm import advice, strengths
+from ..services.llm import advice, evidence, strengths
 
 router = APIRouter()
 
@@ -152,3 +152,12 @@ async def one(checkpoint: str | None = None, workflow: str | None = None) -> Pro
     if not name:
         raise HTTPException(404, "No checkpoint")
     return Profile(**await advice.profile(name, workflow))
+
+
+@router.get("/observations")
+async def observations(
+    ids: list[str] = Query(max_length=100), thread: str | None = None
+) -> list[Observation]:
+    """What a turn's ``obs_`` ids stand for now: one whose trials are deleted
+    or hidden isn't listed. ``thread``: the turn's own conversation."""
+    return [Observation(**o) for o in await evidence.by_ids(ids, thread)]

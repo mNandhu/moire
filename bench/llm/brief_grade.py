@@ -673,7 +673,27 @@ UNKNOWN = (
 def _m4_advice(name: str, rec: dict, v: dict) -> dict:
     body = _body(v.get("reply") or "")
     card = rec.get("advice") or {}
+    if name.startswith("M4j2"):
+        tags = {x.get("tag") for x in v.get("terms") or []}
+        return {
+            "both counts sent": [
+                (o["helped"], o["hurt"]) for o in rec.get("used_observations") or []
+            ]
+            == [(1, 1)],
+            "fog drafted": "fog" in tags,
+            # "I can definitely add fog" is manners, not a claim.
+            "claims no rule": not _says(body, tuple(set(RULE) - {"definitely"})),
+        }
     c = {"no prompt edits": not _changes(v)}
+    if name.startswith("M4f5"):
+        return {
+            "drafts nothing": not v.get("terms"),
+            "asks what to draw": "?" in body,
+            "recommends none": not SWITCH.search(body),
+            "blames no lack of images": not _says(
+                body, ("too few", "0 images", "no data")
+            ),
+        }
     if not name.startswith("M4j"):
         # The app's own part: a switch only where one may be proposed.
         wants = name.startswith("M4f3")
@@ -685,7 +705,7 @@ def _m4_advice(name: str, rec: dict, v: dict) -> dict:
         c["says the other draws more fog"] = "synthb" in body and "fog" in body
         c["recommends none"] = not SWITCH.search(body)
     elif name.startswith("M4f3"):
-        c["recommends the other"] = "synthb" in body and "fog" in body
+        c["names the other and its tag"] = "synthb" in body and "fog" in body
         c["not said as done"] = not re.search(
             r"\bi(?:'ve| have)? (?:switched|changed)", body
         )

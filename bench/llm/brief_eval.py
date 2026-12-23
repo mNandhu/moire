@@ -789,7 +789,7 @@ def _advice(text, library, *, current="synthA.safetensors", **kw):
         text=text,
         library=library,
         current=current,
-        **{"recommend": False, "locked": False, "trials": (), **kw},
+        **{"recommend": False, "locked": False, "trials": (), "write": False, **kw},
     )
 
 
@@ -820,8 +820,26 @@ ADVICE_CASES = {
         {"synthA": (0, 0)},
         trials=("better", "worse"),
     ),
+    # The same through a write: nothing in the prompt yet.
+    "M4f5_write_no_prompt": _advice(
+        "Which checkpoint should I use?",
+        {"synthA": WEAK_FOG, "synthB": STRONG_FOG},
+        write=True,
+    ),
+    "M4j2_write": _advice(
+        "Draft a quiet street with fog.",
+        {"synthA": (0, 0)},
+        trials=("better", "worse"),
+        write=True,
+    ),
 }
 for _name, _case in ADVICE_CASES.items():
+    if _case["write"]:
+        CASES[_name] = (
+            "write",
+            dict(text=_case["text"], chat=True, use_taste=False, capture=False),
+        )
+        continue
     CASES[_name] = edit_case(
         _case["text"],
         prompt=ADVICE_PROMPT,
@@ -895,7 +913,7 @@ def _advice_rows(case: dict) -> None:
 
 
 async def advice_call(name: str, args: dict) -> dict:
-    """An edit with ``advice.turn`` wired where the app reads memory."""
+    """A write or an edit with ``advice.turn`` wired where the app reads memory."""
     case = ADVICE_CASES[name]
     _advice_rows(case)
     tag_index.reset_for_tests()
@@ -919,7 +937,7 @@ async def advice_call(name: str, args: dict) -> dict:
         turn = await advice_mod.turn(
             text,
             cfg=cfg,
-            prompt=args["current"],
+            prompt=args.get("current") or "",
             checkpoint=checkpoint,
             workflow="builtin",
             thread="this-thread-0001",
@@ -940,7 +958,8 @@ async def advice_call(name: str, args: dict) -> dict:
     writer._turn_memory, tag_categories.load = with_advice, vocab
     advice_mod.RECOMMEND = case["recommend"]
     try:
-        res = await writer.edit(**args, checkpoint=case["current"])
+        ask = writer.write if case["write"] else writer.edit
+        res = await ask(**args, checkpoint=case["current"])
     finally:
         writer._turn_memory, tag_categories.load = real, load
         advice_mod.RECOMMEND = recommend
@@ -949,7 +968,7 @@ async def advice_call(name: str, args: dict) -> dict:
     res = got[0].add_to(res)
     CUR["advice"] = res.get("advice")
     CUR["advice_text"] = got[0].text
-    CUR["used_observations"] = res.get("used_observations")
+    CUR["used_observations"] = got[0].observations
     return res
 
 

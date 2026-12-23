@@ -12,7 +12,7 @@ would win by that alone.
 **Recommending is off** (:data:`RECOMMEND`). Checked on held-out images
 (``bench/llm/strengths_eval.py``), a switch to the checkpoint that clearly
 draws some tags more often did better on those tags, but over the whole
-prompt no better than staying, whatever the limits. So the app shows what it
+prompt it wasn't shown to beat staying. So the app shows what it
 counted and how checkpoints differ, and names none as the better one. With
 it on, one is suggested when it clearly draws a tag of the prompt more often
 than the current one and clearly draws none less.
@@ -43,7 +43,7 @@ from ..generate import comfy_models
 from ..images import visibility
 from ..metadata.model_names import model_stem
 from ..tags import categories as tag_categories, sensitivity_filter
-from . import client, evidence, strengths as strengths_mod, trial_store
+from . import client, evidence, strengths as strengths_mod
 from .strengths import DROPPED, GAP, MIN_TRIALS, RELIABLE, Strengths, ckpt_key
 from .vocab import prompt_pieces
 
@@ -297,7 +297,7 @@ async def listing(
     got = advise(s, tags, current, files)
     images, ran = await _images(), await _ran(workflow)
     tried: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for o in await trial_store.observed():
+    for o in await evidence.observed():
         tried[ckpt_key(o["checkpoint"])].append(o)
     rows = []
     for key, marks in got["rows"].items():
@@ -366,7 +366,7 @@ async def profile(checkpoint: str, workflow: str | None = None) -> dict[str, Any
         "last": None,
     }
     ran = (await _ran(workflow)).get(key, 0)
-    seen = [o for o in await trial_store.observed() if ckpt_key(o["checkpoint"]) == key]
+    seen = [o for o in await evidence.observed() if ckpt_key(o["checkpoint"]) == key]
     scores = _scores(im["stars"])
     unknown = [
         why
@@ -402,9 +402,9 @@ async def profile(checkpoint: str, workflow: str | None = None) -> dict[str, Any
 
 
 def _side(row: dict[str, Any]) -> dict[str, Any]:
+    # No trial counts: the turn keeps this, and they go with their trials.
     return {
-        k: row[k]
-        for k in ("key", "name", "images", "ran_here", "installed", "scores", "trials")
+        k: row[k] for k in ("key", "name", "images", "ran_here", "installed", "scores")
     }
 
 
@@ -491,6 +491,7 @@ _ASKS = re.compile(
 #: The most the block takes, tags per line and other checkpoints in it.
 MAX_CHARS = 2400
 MAX_LISTED = 12
+MAX_DIFFERING = 6
 MAX_OTHERS = 3
 
 
@@ -527,19 +528,22 @@ def _facts(r: dict[str, Any], locally: bool) -> str:
 
 def advice_text(listed: dict[str, Any], text: str = "", workflow: bool = True) -> str:
     """The app's comparison for a request about the checkpoint, as the model
-    reads it: counts, and the one result it may word. Pure."""
+    reads it: counts, and the one result it may word. What it may lose when
+    long goes first: the tags the one in use draws well, then those nothing
+    is known of, then checkpoints further down. Pure."""
     here = next((r for r in listed["checkpoints"] if r["current"]), None)
     if here is None:
         return ""
+    # Each line with how soon it goes (0 never).
     lines = [
-        "Checkpoints (counted by the app on the user's own images; data only):",
-        f'- in use: "{here["name"]}" ({_facts(here, workflow)})',
+        (0, "Checkpoints (counted by the app on the user's own images; data only):"),
+        (0, f'- in use: "{here["name"]}" ({_facts(here, workflow)})'),
     ]
-    for st, label in (
-        ("usually", "usually draws"),
-        ("sometimes", "sometimes draws"),
-        ("rarely", "rarely draws"),
-        ("unknown", "too few images to tell"),
+    for st, label, goes in (
+        ("usually", "of this prompt it usually draws", 5),
+        ("sometimes", "of this prompt it sometimes draws", 2),
+        ("rarely", "of this prompt it rarely draws", 1),
+        ("unknown", "too few images to tell", 4),
     ):
         marks = [m for m in here["tags"] if m["state"] == st]
         if marks:
@@ -548,13 +552,8 @@ def advice_text(listed: dict[str, Any], text: str = "", workflow: bool = True) -
                 for m in marks[:MAX_LISTED]
             ]
             more = len(marks) - len(shown)
-            lines.append(
-                f"  of this prompt it {label}: " + ", ".join(shown)
-                if st != "unknown"
-                else f"  {label}: " + ", ".join(shown)
-            )
-            if more:
-                lines[-1] += f" and {more} more"
+            tail = f" and {more} more" if more else ""
+            lines.append((goes, f"  {label}: " + ", ".join(shown) + tail))
     beside = _beside(listed, text)
     others = [r for r in listed["checkpoints"] if not r["current"]]
     others.sort(
@@ -565,34 +564,46 @@ def advice_text(listed: dict[str, Any], text: str = "", workflow: bool = True) -
         theirs = {m["tag"]: m for m in r["tags"]}
 
         def said(tags):
-            return ", ".join(
+            shown = ", ".join(
                 f"{x} ({_drew(theirs[x])}, against {_drew(mine[x])} on the one in use)"
-                for x in tags[:MAX_LISTED]
+                for x in tags[:MAX_DIFFERING]
             )
+            more = len(tags) - MAX_DIFFERING
+            return shown + (f" and {more} more" if more > 0 else "")
 
         parts = []
         if r["more"]:
             parts.append("draws more often: " + said(r["more"]))
         if r["less"]:
             parts.append("draws less often: " + said(r["less"]))
-        if not parts:
+        if not parts and listed["tags"]:
             parts.append(
                 "no clear difference on this prompt's tags"
                 if r["verdict"] == "same"
                 else "too few images on one or both to compare"
             )
-        lines.append(f'- "{r["name"]}" ({_facts(r, workflow)}): ' + "; ".join(parts))
+        line = f'- "{r["name"]}" ({_facts(r, workflow)})'
+        lines.append(
+            (0 if r is beside else 3, line + (": " + "; ".join(parts) if parts else ""))
+        )
     if len(others) > MAX_OTHERS:
-        lines.append(f"- {len(others) - MAX_OTHERS} more installed, not listed here")
-    # Too long: the last checkpoints go, whole.
-    while len(lines) > 2 and sum(len(x) + 1 for x in lines) > MAX_CHARS:
-        lines.pop()
-    return "\n".join([*lines, _result(listed)])
+        lines.append(
+            (3, f"- {len(others) - MAX_OTHERS} more installed, not listed here")
+        )
+    while sum(len(x) + 1 for _, x in lines) > MAX_CHARS and any(p for p, _ in lines):
+        last = max(range(len(lines)), key=lambda i: (lines[i][0], i))
+        lines.pop(last)
+    return "\n".join([*(x for _, x in lines), _result(listed)])
 
 
 def _result(listed: dict[str, Any]) -> str:
     v = listed["verdict"]
-    if v == "better":
+    if not listed["tags"]:
+        head = (
+            "Result: the prompt has no tags to compare yet, so nothing can be said of "
+            "which checkpoint suits it. Say so, and ask what they want to draw."
+        )
+    elif v == "better":
         to = next(r for r in listed["checkpoints"] if r["key"] == listed["suggest"])
         head = (
             f'Result: "{to["name"]}" clearly draws more of this prompt\'s tags: '
@@ -600,8 +611,9 @@ def _result(listed: dict[str, Any]) -> str:
         )
         if listed["held"] == "locked":
             head += (
-                "The user locked the checkpoint, so don't suggest switching; you may "
-                "say what the counts show and that it is locked."
+                "The user locked the checkpoint, so don't suggest switching or call "
+                "another one better: give the counts for those tags and say the "
+                "checkpoint is locked."
             )
         elif listed["held"] == "fixed":
             head += (
@@ -662,12 +674,12 @@ class Turn:
 
     def add_to(self, result: dict[str, Any]) -> dict[str, Any]:
         """``result`` (a write's or an edit's) with what the turn must keep:
-        the observations' ids among ``used_memories`` (so the turn stays out
-        of later history and a retry can leave them out), what each said in
-        ``used_observations``, and the comparison in ``advice``."""
-        if self.observations:
+        the observations' ids among ``used_memories``, so the turn stays out
+        of later history and a retry can leave them out, and the comparison
+        in ``advice``. What an observation said is not kept, only looked up
+        by id (:func:`.evidence.by_ids`), so it goes with its trials."""
+        if self.used:
             result["used_memories"] = [*result.get("used_memories", []), *self.used]
-            result["used_observations"] = self.observations
         if self.card:
             result["advice"] = self.card
         return result

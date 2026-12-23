@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -81,7 +81,7 @@ def observation_id(o: dict[str, Any]) -> str:
 
 
 def public(o: dict[str, Any]) -> dict[str, Any]:
-    """An observation as the browser shows it and the turn keeps it."""
+    """An observation as the browser shows it."""
     return {
         "id": observation_id(o),
         "changes": [trials.describe(c) for c in o["changes"]],
@@ -148,6 +148,27 @@ def select(
     return out
 
 
+async def observed(without_thread: str | None = None) -> list[dict[str, Any]]:
+    """What the kept trials show now (:func:`.trial_store.observed`), without
+    the ones whose changes the sensitivity filter hides."""
+    return [
+        o
+        for o in await trial_store.observed(without_thread)
+        if sensitivity_filter.text_allowed(
+            " ".join(trials.describe(c) for c in o["changes"])
+        )
+    ]
+
+
+async def by_ids(
+    ids: Collection[str], thread: str | None = None
+) -> list[dict[str, Any]]:
+    """The observations a turn kept the ids of, as they stand now, leaving
+    out ``thread``'s own trials as the turn did. One whose trials are gone
+    or hidden isn't there: a turn keeps no copy."""
+    return [got for o in await observed(thread) if (got := public(o))["id"] in ids]
+
+
 async def retrieve(ask: Ask) -> Found:
     """The observations a message may carry now, with every condition
     checked; nothing, and why, when it may read none."""
@@ -162,19 +183,7 @@ async def retrieve(ask: Ask) -> Found:
         return Found(withheld="sharing_off")
     if not ask.thread:
         return Found()
-    kept = await trial_store.observed(without_thread=ask.thread)
-    return Found(
-        select(
-            [
-                o
-                for o in kept
-                if sensitivity_filter.text_allowed(
-                    " ".join(trials.describe(c) for c in o["changes"])
-                )
-            ],
-            ask,
-        )
-    )
+    return Found(select(await observed(ask.thread), ask))
 
 
 def checker(
