@@ -75,6 +75,8 @@ test("a score set in the viewer sticks", async ({ page, request }) => {
   const score = page.getByRole("radiogroup", { name: "Score" });
   await score.getByRole("radio", { name: "Set score 4" }).click();
   await expect(score.getByRole("radio", { name: "Set score 4" })).toBeChecked();
+  // Shown before it is saved: a reload at once could cut the request off.
+  await expect.poll(async () => (await imageById(request, _id)).score).toBe(4);
 
   await page.reload();
   await expect(page.getByRole("radiogroup", { name: "Score" }).getByRole("radio", { name: "Set score 4" })).toBeChecked();
