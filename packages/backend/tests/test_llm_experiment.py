@@ -14,7 +14,14 @@ from moire.database import schema as t
 from moire.database.db import async_conn, async_tx
 from moire.services.generate.runs import engine as run_engine, model, store
 from moire.services.generate.runs.engine import get_run_engine
-from moire.services.llm import client as llm, experiment, memory, trial_store
+from moire.services.llm import (
+    client as llm,
+    experiment,
+    memory,
+    trial_store,
+    vocab,
+    writer,
+)
 from moire.services.tags import categories
 from tests.runs_kit import BODY, announced, batches
 
@@ -92,6 +99,8 @@ class Model:
                 "old": "first" if old_first else "second",
             }.get(said, said)
             return {"first": "a clear street", "second": "thick fog", "closer": closer}
+        if name == "repair_tags":
+            return {"choices": []}
         if name == "kept_things":
             return {"things": [{"n": 1, "in_first": True, "in_second": not self.lost}]}
         raise AssertionError(name)
@@ -108,12 +117,12 @@ async def ai(kit, monkeypatch):
     async def probe(cfg, **_):
         return {"model": cfg.model, "provider": cfg.provider, "vision": m.sees}
 
-    async def vocab():
+    async def lists():
         return dataclasses.replace(categories.EMPTY, general=frozenset(TAGS))
 
     monkeypatch.setattr(llm, "probe", probe)
     monkeypatch.setattr(llm, "sees", lambda cfg: m.sees)
-    monkeypatch.setattr(categories, "load", vocab)
+    monkeypatch.setattr(categories, "load", lists)
     monkeypatch.setattr(run_engine, "_PLANNERS", dict(run_engine._PLANNERS))
     experiment.register()
     llm.use(CONNECTION)
@@ -243,7 +252,7 @@ async def test_the_same_change_proposed_again_is_never_made(kit, ai):
     assert len(run["steps"]) == 2
     # Asked a bounded number of times, and told why.
     assert ai.count("edit_prompt") == 1 + experiment.ASKS
-    assert "You just returned +mist" in ai.asked[-1][1]
+    assert "You returned +mist" in ai.asked[-1][1]
 
 
 async def test_two_that_didnt_help_pause_and_resuming_gives_two_more(kit, ai):
@@ -363,7 +372,174 @@ async def test_a_weight_tried_both_ways_is_left(kit, ai):
     ]  # fmt: skip
     told = [x for n, x in ai.asked if n == "edit_prompt"]
     assert "Fog has been tried from 0.9 to 1.1: try another tag." in told[2]
-    assert "You just returned fog 1 → 1.1. It can't be used: fog has been" in told[3]
+    assert "You returned fog 1 → 1.1. It can't be used: fog has been" in told[3]
+
+
+OPEN = "a heavier mood"
+
+
+async def test_what_else_it_had_in_mind_is_used_before_giving_up(kit, ai):
+    """The oldest first, once an answer has nothing new."""
+    ai.edits = [
+        {"changes": [swap(after="mist"), swap(after="snow"), swap(after="rain")]},
+        {"changes": [swap(after="mist")]},
+    ]
+    ai.closer = ["old"]
+    await begin(kit, goal=OPEN)
+    run = await steps_on(kit, 3)
+    assert changes(run) == [["Prompt +mist"], ["Prompt +snow"], ["Prompt +rain"]]
+    assert [s["parent"] for s in run["steps"][1:]] == [0, 0, 0]
+    assert ai.count("edit_prompt") == 3
+    await kit.do("resume")
+    assert (await think(kit))["reason"] == "stalled"
+
+
+async def test_a_new_change_goes_before_a_kept_one(kit, ai):
+    ai.edits = [
+        {"changes": [swap(after="mist"), swap(after="snow")]},
+        {"changes": [swap(after="haze")]},
+    ]
+    await begin(kit, goal=OPEN)
+    run = await steps_on(kit, 3)
+    assert changes(run) == [["Prompt +mist"], ["Prompt +haze"], ["Prompt +snow"]]
+    # On the best then.
+    assert prompt_of(kit) == "1girl, solo, night, fog, mist, haze, snow"
+
+
+async def test_a_kept_change_must_still_fit(kit, ai):
+    """Not one that was skipped, is there by now or has lost its tag."""
+    ai.edits = [
+        {
+            "changes": [
+                swap("fog", "mist"), swap(after="snow"), swap("night", "dusk"),
+                swap(after="rain"), swap(after="lantern"),
+            ]
+        },
+        {"changes": [swap(after="snow")]},
+        {"changes": [swap("night")]},
+        {"changes": [swap(after="rain")]},
+        {},
+    ]  # fmt: skip
+    await begin(kit, goal=OPEN, mode="supervised")
+    took = []
+    for n, word in enumerate(("approve", "approve", "approve", "skip"), 1):
+        run = await think(kit)
+        took.append(run["held"]["change"][0]["text"])
+        await kit.do(f"steps/{n}/{word}")
+        if word == "approve":
+            await think(kit)
+            await made(kit)
+    assert took == [
+        "Prompt fog → mist", "Prompt +snow", "Prompt -night", "Prompt +rain",
+    ]  # fmt: skip
+    # Snow is there, night went, rain was skipped.
+    run = await think(kit)
+    assert run["held"]["change"][0]["text"] == "Prompt +lantern"
+
+
+async def test_a_kept_change_passes_every_check_again(kit, ai, monkeypatch):
+    ai.edits = [
+        {"changes": [swap(after=x) for x in ("mist", "snow", "rain", "lantern")]},
+        {},
+    ]
+    await begin(kit, goal=OPEN)
+    await think(kit)
+    await made(kit)
+    allowed = experiment.sensitivity_filter.allowed
+    monkeypatch.setattr(
+        experiment.sensitivity_filter, "allowed", lambda t: t != "snow" and allowed(t)
+    )
+    read = []
+
+    async def clashes(cfg, tags, *_):
+        read.append(tags)
+        return ["rain"] if "rain" in tags else []
+
+    monkeypatch.setattr(writer, "clashes", clashes)
+    assert changes(await think(kit))[-1] == ["Prompt +lantern"]
+    # Read as one picture with the prompt as it is now.
+    assert [x[-2:] for x in read] == [["mist", "rain"], ["mist", "lantern"]]
+    assert ai.count("edit_prompt") == 2
+
+
+@pytest.mark.parametrize(
+    "said, weight",
+    [
+        (swap("fog", "heavy fog"), "1.1"),
+        (swap(after="very dense fog"), "1.1"),
+        (swap("fog", "(thick_fog:1.4)"), "1.1"),
+        (swap("fog", "light fog"), "0.9"),
+        (swap(after="less fog"), "0.9"),
+    ],
+)
+async def test_a_tag_said_to_be_heavy_is_its_weight(kit, ai, said, weight):
+    ai.edits = [{"changes": [said]}]
+    ai.closer = ["old"]
+    await begin(kit, goal=OPEN)
+    assert changes(await think(kit)) == [[f"Prompt fog → fog:{weight}"]]
+    # No second look for a tag that isn't one.
+    assert ai.count("edit_prompt") == 1 and ai.count("repair_tags") == 0
+    # Said again, a step further.
+    await made(kit)
+    further = "1.2" if weight == "1.1" else "0.8"
+    assert changes(await think(kit))[-1] == [f"Prompt fog → fog:{further}"]
+
+
+async def test_a_heavy_tag_read_as_the_one_there(kit, ai, monkeypatch):
+    """As a live model stalled: two changes in one answer, then "heavy_fog",
+    which the tag lists read as fog."""
+    status = vocab.Grounding.status
+
+    def read(self, name):
+        if name.replace(" ", "_") == "heavy_fog":
+            return {"tag": "fog", "status": "fixed", "from": "heavy_fog"}
+        return status(self, name)
+
+    monkeypatch.setattr(vocab.Grounding, "status", read)
+    ai.edits = [
+        {"changes": [swap(after="blurry"), swap(after="haze")]},
+        {"changes": [swap("fog", "heavy_fog")]},
+    ]
+    ai.closer = ["old"]
+    await begin(kit, goal=OPEN)
+    assert changes(await steps_on(kit, 3)) == [
+        ["Prompt +blurry"], ["Prompt fog → fog:1.1"], ["Prompt fog → fog:1.2"],
+    ]  # fmt: skip
+
+
+async def test_a_heavy_tag_of_its_own_is_that_tag(kit, ai, monkeypatch):
+    async def lists():
+        return dataclasses.replace(
+            categories.EMPTY, general=frozenset([*TAGS, "heavy_fog"])
+        )
+
+    monkeypatch.setattr(categories, "load", lists)
+    ai.edits = [{"changes": [swap("fog", "heavy fog")]}]
+    await begin(kit, goal=OPEN)
+    assert changes(await think(kit)) == [["Prompt fog → heavy_fog"]]
+
+
+async def test_a_heavy_tag_where_weights_may_not_change(kit, ai):
+    ai.edits = [{"changes": [swap("fog", "heavy fog")]}]
+    await begin(kit, goal=OPEN, allowed=["prompt"])
+    run = await think(kit)
+    assert (run["reason"], len(run["steps"])) == ("stalled", 1)
+
+
+async def test_the_next_ask_says_why_the_last_came_to_nothing(kit, ai):
+    ai.edits = [
+        {"changes": [swap(after="glowing murk")]},
+        {"changes": [swap(after="night"), swap("castle", "rain")]},
+        {},
+    ]
+    await begin(kit, goal=OPEN)
+    assert (await think(kit))["reason"] == "stalled"
+    told = [x for n, x in ai.asked if n == "edit_prompt"]
+    unknown = (
+        "You returned +glowing murk. It can't be used: it is not a tag the app knows."
+    )
+    assert "You returned" not in told[0] and unknown in told[-1]
+    assert "You returned +night. It can't be used: it is there already." in told[-1]
 
 
 # --- What may change -------------------------------------------------------------

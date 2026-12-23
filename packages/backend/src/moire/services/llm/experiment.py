@@ -62,6 +62,8 @@ log = logging.getLogger(__name__)
 
 #: How often the model is asked for a change before the app makes do.
 ASKS = 3
+#: So many changes proposed beside the one taken are kept for later.
+MAX_IDEAS = 8
 #: The longest remark kept of an image.
 MAX_REMARK = 200
 _NO_MODEL = "No model is set up"
@@ -328,6 +330,14 @@ def _made_by(step: Step) -> Change | None:
     return Change(said["field"], said["before"] or "", said["after"] or "")
 
 
+def _ideas(run: Run) -> list[Change]:
+    """What earlier answers proposed beside what was taken, oldest first."""
+    return [
+        Change(c["field"], c["before"] or "", c["after"] or "")
+        for c in run.progress.get("ideas") or []
+    ]
+
+
 def _recipe(inputs: dict[str, Any]) -> tuple:
     return tuple(_tags(inputs.get(k) or "") for k in ("positive_text", "negative_text"))
 
@@ -363,6 +373,8 @@ class _Search:
     outside: list[str] = field(default_factory=list)
     #: Something was turned down for another reason.
     spent: bool = False
+    #: The last answer had no change in it at all.
+    empty: bool = False
 
     def __post_init__(self) -> None:
         inputs = self.parent.inputs
@@ -413,6 +425,19 @@ class _Search:
             self.spent = True
         self.refused.append((change.said(), why))
         return None
+
+    def could(self, change: Change) -> bool:
+        """Whether it is a step to keep for later: nothing is noted."""
+        noted = len(self.outside)
+        try:
+            return (
+                self._outside(change) is None
+                and self._spent(change) is None
+                and change.key() not in self.changes
+                and self._made(change) is not None
+            )
+        finally:
+            del self.outside[noted:]
 
     def _none_left(self, change: Change) -> str:
         if change.weighs and (tried := self._tried_to(change, change.up)):
@@ -533,6 +558,25 @@ class _Search:
 
         return sorted(found, key=late)
 
+    def answer(self, idea: Change) -> dict[str, Any] | None:
+        """``idea`` as an answer to this recipe, None when what it changes
+        isn't there any more."""
+        text = self.prompt if idea.side == "prompt" else self.negative
+        there = [n for n, _ in _tags(text)]
+        out: dict[str, Any] = {"changes": [], "negative_add": []}
+        old = [n for n, _ in _tags(idea.before)]
+        if any(n not in there for n in old):
+            return None
+        if idea.weighs:
+            # From the weight it has now.
+            way = "up" if idea.up else "down"
+            out["weigh"] = {"tag": old[0], "in": idea.side, "to": way, "number": 0}
+        elif idea.side == "prompt":
+            out["changes"] = [{"before": old[0] if old else "", "after": idea.after}]
+        else:
+            out["negative_add"] = [idea.after]
+        return out
+
     def own(self) -> Change | None:
         """The app's step, for a goal that plainly wants more or less of one
         tag that is there: that tag's weight."""
@@ -577,7 +621,9 @@ class _Search:
             if sensitivity_filter.text_allowed(limit):
                 lines.append(f"{limit[0].upper()}{limit[1:]}.")
         for said, why in dict.fromkeys(self.refused):
-            lines.append(f"You just returned {said}. It can't be used: {why}.")
+            lines.append(f"You returned {said}. It can't be used: {why}.")
+        if self.empty:
+            lines.append("You returned no change. One is needed.")
         held = [display_tag(n) for n in sorted(self.names)]
         held += [
             {"positive_text": "the prompt", "negative_text": "the negative prompt"}[s]
@@ -753,6 +799,7 @@ class ExperimentPlanner:
         if gen is None:
             return Pause("outside", "Its workflow was deleted")
         hunt = _Search(run, steps, best, gen, await _unread(gen, best.inputs))
+        ideas = _ideas(run)
         own = hunt.own()
         fallback = own and hunt.fits(own)
         hunt.refused.clear()
@@ -763,6 +810,7 @@ class ExperimentPlanner:
                 parent=best.n,
                 label=change.said(),
                 data={"proposed": [change.kept()]},
+                progress={**run.progress, "ideas": [c.kept() for c in ideas]},
             )
 
         for _ in range(ASKS):
@@ -775,24 +823,72 @@ class ExperimentPlanner:
                     raise
                 log.info("No usable step from the model: %s", client.plain(e))
                 variant = {}
-            hunt.refused.clear()
-            for change in hunt.of(variant):
+            turned = variant.get(writer.TURNED_DOWN) or []
+            hunt.refused += [(said, why) for said, why in turned]
+            changes = [
+                c for c in hunt.of(variant) if not (own and c.weighs and _turns(own, c))
+            ]
+            hunt.empty = not changes and not turned
+            found = None
+            for change in changes:
                 if own and fallback and not own.names & change.names:
                     # The goal is about that tag: its weight tells more.
                     continue
-                if own and change.weighs and _turns(own, change):
-                    continue
                 if (found := hunt.fits(change)) is not None:
-                    return take(*found)
-            if fallback:
-                return take(*fallback)
+                    changes.remove(change)
+                    break
+            # What else it had in mind is for when it has nothing new.
+            for change in changes:
+                if (
+                    len(ideas) < MAX_IDEAS
+                    and change not in ideas
+                    and hunt.could(change)
+                ):
+                    ideas.append(change)
+            found = found or fallback or None
+            while found is None and ideas:
+                found = await self._again(cfg, run, hunt, ideas.pop(0))
+            if found is not None:
+                return take(*found)
+        progress = {**run.progress, "ideas": []}
         if hunt.outside and not hunt.spent:
-            return Pause("outside", hunt.outside[0])
-        return Pause("stalled", "The model has nothing new to try")
+            return Pause("outside", hunt.outside[0], progress=progress)
+        return Pause("stalled", "The model has nothing new to try", progress=progress)
+
+    async def _again(
+        self, cfg: client.LlmConfig, run: Run, hunt: _Search, idea: Change
+    ) -> tuple[Change, dict[str, Any]] | None:
+        """An idea of an earlier answer as the next step: held to the recipe
+        and to every check of an answer that had just come."""
+        answer = hunt.answer(idea)
+        if answer is None:
+            return None
+        noted = len(hunt.refused), len(hunt.outside), hunt.spent
+        try:
+            for change in hunt.of(await self._ask(cfg, run, hunt, answer)):
+                same = change.names == idea.names and change.side == idea.side
+                if same and (found := hunt.fits(change)) is not None:
+                    return found
+            return None
+        except client.ContextChanged:
+            raise
+        except client.LlmError as e:
+            if _down(e):
+                raise
+            return None
+        finally:
+            # Nobody returned it just now.
+            del hunt.refused[noted[0] :], hunt.outside[noted[1] :]
+            hunt.spent = noted[2]
 
     async def _ask(
-        self, cfg: client.LlmConfig, run: Run, hunt: _Search
+        self,
+        cfg: client.LlmConfig,
+        run: Run,
+        hunt: _Search,
+        idea: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        weighs = (idea.pop("weigh"),) if idea and "weigh" in idea else ()
         inputs = hunt.parent.inputs
         keep = [brief_mod.Item(text=k) for k in run.plan.get("keep") or []]
         out = await writer.edit(
@@ -811,7 +907,11 @@ class ExperimentPlanner:
             workflow=hunt.gen["_id"],
             negative=hunt.negative,
             step=writer.RunStep(
-                check=_guard(cfg, []), weigh=hunt.may_weigh, words=hunt.may_edit
+                check=_guard(cfg, []),
+                weigh=hunt.may_weigh,
+                words=hunt.may_edit,
+                idea=idea,
+                weighs=weighs,
             ),
         )
         return next(iter(out["variants"]), {})

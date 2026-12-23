@@ -17,7 +17,7 @@ import math
 import random
 import re
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -1754,6 +1754,10 @@ def _raw_edits(out: dict) -> dict:
     }
 
 
+#: What of a step's answer can't be used, with why (:class:`RunStep`).
+TURNED_DOWN = "turned_down"
+
+
 @dataclass
 class _Edit:
     """One edit request, as each of its proposals reads it."""
@@ -1777,8 +1781,108 @@ class _Edit:
     scratch: bool = False
     #: The message is about how strongly a tag comes out.
     strength: weights.Strength | None = None
+    #: The step of a run it is, and the weights such a step can set, whatever
+    #: the goal is about.
+    step: RunStep | None = None
+    scale: weights.Strength | None = None
+    #: What its answers proposed, as ``(side, change)``, and what of it
+    #: ("heavy fog", with fog there) is a weight: ``(said, operation)``.
+    returned: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    meant: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+
+    def _meant(self, side: str, name: str) -> dict[str, Any] | None:
+        """The weight step ``name`` asks for: a tag that is there, said to be
+        heavy or light, when that is no tag of its own."""
+        if not self.scale or self.scale.unread.get(side):
+            return None
+        there = self.scale.weights(side)
+        found = weights.intensified(name, there)
+        if found is None:
+            return None
+        status = self.g.status(name)
+        own = status["status"] in ("known", "library")
+        if own or (status["status"] == "fixed" and status["tag"] not in there):
+            return None
+        return {"tag": found[0], "in": side, "to": found[1], "number": 0}
+
+    def _read_step(self, out: dict[str, Any]) -> dict[str, Any]:
+        """A step's answer with what means a weight taken out of its changes
+        and put in ``meant``."""
+
+        def rest(side: str, change: dict[str, str]) -> dict[str, str] | None:
+            names = [n for n, _, _ in prompt_pieces(change["after"])]
+            ops = {n: op for n in names if (op := self._meant(side, n))}
+            if not ops:
+                self.returned.append((side, change))
+                return change
+            for name, op in ops.items():
+                if all(op != had for _, had in self.meant):
+                    self.meant.append((name, op))
+            stay = {op["tag"] for op in ops.values()}
+            others = [n for n in names if n not in ops and n not in stay]
+            if not others:
+                return None
+            source = "" if change["before"] in stay else change["before"]
+            return rest(side, {"before": source, "after": ", ".join(others)})
+
+        out = {**out}
+        for side, key in (("prompt", "changes"), ("negative", "negative_add")):
+            kept = []
+            for c in out.get(key) if isinstance(out.get(key), list) else []:
+                change = c if side == "prompt" else {"before": "", "after": c}
+                if not isinstance(change, dict) or not all(
+                    isinstance(change.get(k), str) for k in ("before", "after")
+                ):
+                    continue
+                change = {k: change[k].strip() for k in ("before", "after")}
+                if left := rest(side, change):
+                    kept.append(left if side == "prompt" else left["after"])
+            out[key] = kept
+        return out
+
+    def _turned_down(
+        self, landed: list[dict[str, str]], held: dict[str, str]
+    ) -> list[tuple[str, str]]:
+        """What of a step's answers can't be used, and why, in words for the
+        model."""
+        had = {canonical_name(c["after"] or c["before"]) for c in landed}
+        there = {"prompt": self.tags, "negative": [*self.negative_tags, *self.tags]}
+        out: dict[str, str] = {}
+        for side, c in self.returned:
+            before, after = c["before"], c["after"]
+            for name in [n for n, _, _ in prompt_pieces(after or before)] or [
+                after or before
+            ]:
+                tag = self.g.status(name)["tag"]
+                said = (
+                    f"{display_tag(before)} -> {display_tag(name)}"
+                    if before and after
+                    else f"+{display_tag(name)}"
+                    if after
+                    else f"-{display_tag(name)}"
+                )
+                if not said[1:] or tag in had or canonical_name(name) in had:
+                    continue
+                if after and self.g.status(name)["status"] == "unknown":
+                    why = "it is not a tag the app knows"
+                elif why := held.get(tag) or held.get(name) or "":
+                    pass
+                elif after and tag in there[side]:
+                    why = "it is there already"
+                    if tag != canonical_name(name):
+                        why = f"it means {display_tag(tag)}, which is there already"
+                elif before and self.tags.count(before) != 1:
+                    why = f"{display_tag(before)} is not a tag that can be changed"
+                else:
+                    why = "it doesn't fit the prompt"
+                if sensitivity_filter.text_allowed(f"{said} {why}"):
+                    out.setdefault(said, why)
+        return list(out.items())[:6]
 
     async def ask(self, messages: list) -> dict[str, Any]:
+        if self.step and self.step.idea is not None:
+            self.meant += [(op["tag"], op) for op in self.step.weighs]
+            return self._read_step(self.step.idea)
         schema = CHAT_EDIT_SCHEMA if self.chat else EDIT_SCHEMA
         if self.strength:
             schema = weights.opened(schema)
@@ -1797,7 +1901,7 @@ class _Edit:
             out.pop(weights.KEY, None)
         if self.open and "changes" in out:
             out["changes"] = self.open.brought_back(out.get("changes"), self.tags)
-        return out
+        return self._read_step(out) if self.step else out
 
     async def proposal(self) -> dict[str, Any]:
         """One proposal: the answer after the library searches and tag
@@ -1832,6 +1936,9 @@ class _Edit:
                     f"Response {ROUNDS - left + 1}",
                     _raw_edits(out) or "No edits returned",
                 )
+            if self.meant and not _asked(out):
+                # A weight is all it wants: nothing to look up or put right.
+                break
             notes: list[str] = []
             fresh = False
             wanted = self._library(out)
@@ -2299,6 +2406,21 @@ class _Edit:
                 _trace(trace, "Weight left (" + why + ")", op)
             return done
 
+        def step_weights(done: weights.Weighed, changes: list) -> list[tuple[str, str]]:
+            """Adds what a step's answer meant as a weight, and says what of
+            it can't be had."""
+            left = [
+                (f"{display_tag(str(op.get('tag')))} {op.get('to')}", why)
+                for op, why in done.left
+            ]
+            for said, op in self.meant:
+                more = self.scale.resolve([op], changes, rules)
+                for side in weights.SIDES:
+                    have = getattr(done, side)
+                    have += [c for c in getattr(more, side) if c not in have]
+                left += [(display_tag(said), why) for _, why in more.left]
+            return [x for x in left if sensitivity_filter.text_allowed(" ".join(x))]
+
         slot = out.get("recommend_slot", 0)
         if type(slot) is int and slot > 0:
             changes = hold(validated_changes(out.get("changes") or [], tags, g, trace))
@@ -2346,6 +2468,7 @@ class _Edit:
                 if trace is not None:
                     _trace(trace, "Rejected (conflict)", c)
         weighed = weigh(checked)
+        turned = step_weights(weighed, checked) if self.step else []
         if trace is not None:
             _trace(
                 trace,
@@ -2466,6 +2589,16 @@ class _Edit:
             "characters": cast,
             "reason": reason,
             "dropped": dropped,
+            **(
+                {
+                    TURNED_DOWN: [
+                        *turned,
+                        *self._turned_down([*changes, *negative], held),
+                    ]
+                }
+                if self.step
+                else {}
+            ),
         }
 
 
@@ -2531,6 +2664,11 @@ class RunStep:
     weigh: bool
     #: Whether it may do anything but that.
     words: bool
+    #: An answer had before, checked again as if it had just come: the model
+    #: isn't asked for one.
+    idea: dict[str, Any] | None = None
+    #: The weight operations of the ``idea``.
+    weighs: tuple[dict[str, Any], ...] = ()
 
 
 async def edit(
@@ -2691,6 +2829,12 @@ async def edit(
         locks,
         None if restore else open_suggestion,
     )
+    scale = None
+    if step and step.weigh:
+        scale = weights.Strength(
+            text, current, tags, negative, negative_tags, layers, locks,
+            unread=await weights.support(workflow, checkpoint),
+        )  # fmt: skip
     if step and step.weigh and not step.words:
         # Nothing but a weight can answer it, however the goal is put.
         strength = strength or weights.Strength(
@@ -2744,7 +2888,8 @@ async def edit(
             messages,
             cap,
             strength=strength,
-            ready_made=step is None,
+            step=step,
+            scale=scale,
         )
         for v in result["variants"]:
             scratch = v.pop(START_OVER, None)
@@ -2798,10 +2943,11 @@ async def _edit_answer(
     cap: brief_mod.Capture | None,
     *,
     strength: weights.Strength | None = None,
-    ready_made: bool = True,
+    step: RunStep | None = None,
+    scale: weights.Strength | None = None,
 ) -> dict[str, Any]:
-    """:func:`edit`'s variants, once its request is built. ``ready_made``:
-    a request for one facet can be answered with alternatives for it."""
+    """:func:`edit`'s variants, once its request is built. A request for one
+    facet can be answered with alternatives for it, but not a ``step``."""
     base_rules = brief_mod.Rules(brief, None, text) if chat else None
 
     async def existing_rules() -> brief_mod.Rules | None:
@@ -2820,7 +2966,7 @@ async def _edit_answer(
     )
     # Over an open suggestion the model reads what is wanted of it, never a
     # facet-only edit built from the prompt alone.
-    if ready_made and facet and not open_suggestion and not strength:
+    if step is None and facet and not open_suggestion and not strength:
         options = await alternatives(
             cfg,
             g,
@@ -2870,6 +3016,8 @@ async def _edit_answer(
         rules=cap.rules if cap else existing_rules if chat else None,
         open=open_suggestion,
         strength=strength,
+        step=step,
+        scale=scale,
     )
     proposals, tried = await _proposals(run.proposal, variants)
     if chat:

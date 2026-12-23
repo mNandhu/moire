@@ -10,6 +10,7 @@ edit reads what it always did. Pure, but for :func:`support`.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -96,6 +97,27 @@ _WEAK = re.compile(
 _TURNED = re.compile(
     r"\b(?:not|never|no longer|without|want|let|make|should|could|\w+n['’]t)\b", re.I
 )
+
+
+#: Words before a tag that say how strongly it is wanted, not another thing.
+_MORE_OF = frozenset(
+    "heavy heavier thick thicker dense denser strong stronger more very".split()
+)
+_LESS_OF = frozenset("light lighter faint fainter slight subtle subtler less".split())
+
+
+def intensified(name: str, tags: Collection[str]) -> tuple[str, str] | None:
+    """The one of ``tags`` that ``name`` is with such words before it, and
+    which way they weigh it: ``heavy_fog`` is ``fog``, up. Pure."""
+    words, less = canonical_name(name).lower().split("_"), False
+    for i, word in enumerate(words[:-1]):
+        if word not in _MORE_OF and word not in _LESS_OF:
+            return None
+        less = less or word in _LESS_OF
+        tag = "_".join(words[i + 1 :])
+        if tag in tags:
+            return tag, "down" if less else "up"
+    return None
 
 
 def _leaning(clause: str) -> str | None:

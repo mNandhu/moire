@@ -449,3 +449,21 @@ async def test_from_the_answer_to_the_graph_and_one_entry_in_the_trial(monkeypat
     proposed = [{"field": "Prompt", **c} for c in v["changes"]]
     (entry,) = recipe_diff.diff(snapshot(before), snapshot(after), proposed)
     assert (entry["before"], entry["after"]) == ("fog:1.2", "fog:1.3")
+
+
+@pytest.mark.parametrize(
+    "name, found",
+    [
+        ("heavy_fog", ("fog", "up")),
+        ("Very dense fog", ("fog", "up")),
+        ("less heavy fog", ("fog", "down")),
+        ("faint_fog", ("fog", "down")),
+        ("light_blue_eyes", ("blue_eyes", "down")),
+        ("fog", None),
+        ("morning_fog", None),
+        ("heavy_rain", None),
+        ("fog_heavy", None),
+    ],
+)
+def test_a_tag_with_an_intensifier(name, found):
+    assert weights.intensified(name, ["fog", "blue_eyes", "street"]) == found
