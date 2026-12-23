@@ -271,6 +271,13 @@ Out: the Manual / Experiment selector, queueing by the model, sweeps and calibra
 - A recommendation is a proposed change like any other, taken with Apply. A locked checkpoint, or one the workflow loads itself, is never proposed for change. Its profile still informs the prompt.
 - The ranking is checked on held-out images in `bench/llm/strengths_eval.py` before it ships: tags drawn on the suggested checkpoint against the current one.
 
+### Advice UI (chosen 2026-12-23)
+
+Two places, one source.
+
+- **In the checkpoint list:** each checkpoint shows a small square per tag of the current prompt (usually, sometimes or rarely drawn, or too few to tell), its Score and its image count, with a mark on one that draws more of the prompt. Pointing at or focusing a row opens its profile beside the list: this prompt's tags with rates and counts, Scores, and what was tried on it.
+- **In the chat:** when the user asks, or the model proposes a switch, a card compares the current and the suggested checkpoint on the tags where they differ or both do badly, with Scores below. The switch is a chip like any other change, taken with Apply.
+
 ### Observations from other conversations
 
 M3 kept these out of prompts. From M4 they may be used, under all of these conditions:
