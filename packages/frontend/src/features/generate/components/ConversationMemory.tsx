@@ -18,6 +18,11 @@ export function SavedMemory({ id, created, undone }: { id: string; created: bool
   </p>;
 }
 
+// What was used, its buttons in line at the right, below it where there is no room.
+const USED_ROW = "flex flex-wrap items-center gap-x-2";
+const USED_TEXT = "min-w-0 flex-[1_1_12rem] py-1.5";
+const USED_ACTIONS = "ml-auto flex shrink-0 -mr-3";
+
 /** What a reply was given: the user's notes, and what trials in other
  * conversations showed, as they stand now. */
 export function UsedMemories({ ids, thread, ignore, ignoreNext }: { ids: string[]; thread: string; ignore?: () => void; ignoreNext: (id: string) => void }) {
@@ -32,21 +37,25 @@ export function UsedMemories({ ids, thread, ignore, ignoreNext }: { ids: string[
   const gone = used && tried ? ids.length - used.length - tried.length : 0;
   return <details className="min-w-0 text-xs text-muted [overflow-wrap:anywhere]" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary className="cursor-pointer">Used memories ({ids.length})</summary>
-    {used?.map(item => <div key={item.id} className="flex flex-wrap items-center gap-1">
-      <span>{item.image?.state === "hidden" || item.image?.state === "missing" ? "Unavailable example" : item.text}</span>
-      <Button type="button" size="sm" variant="ghost" onClick={() => ignoreNext(item.id)}>Ignore for next turn</Button>
-      <Button type="button" size="sm" variant="ghost" disabled={forget.isPending}
-        onClick={() => forget.mutate(item.id)}>Forget</Button>
+    {used?.map(item => <div key={item.id} className={USED_ROW}>
+      <span className={USED_TEXT}>{item.image?.state === "hidden" || item.image?.state === "missing" ? "Unavailable example" : item.text}</span>
+      <span className={USED_ACTIONS}>
+        <Button type="button" size="sm" variant="ghost" disabled={forget.isPending}
+          onClick={() => forget.mutate(item.id)}>Forget</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => ignoreNext(item.id)}>Ignore for next turn</Button>
+      </span>
     </div>)}
-    {tried?.map(o => <div key={o.id} className="flex flex-wrap items-center gap-1">
-      <span><span className="text-neutral-200">{changesLine(o)}</span> · {o.aspect && `${o.aspect}: `}{o.summary}</span>
-      <Button type="button" size="sm" variant="ghost" onClick={() => ignoreNext(o.id)}>Ignore for next turn</Button>
+    {tried?.map(o => <div key={o.id} className={USED_ROW}>
+      <span className={USED_TEXT}><span className="text-neutral-200">{changesLine(o)}</span> · {o.aspect && `${o.aspect}: `}{o.summary}</span>
+      <span className={USED_ACTIONS}>
+        <Button type="button" size="sm" variant="ghost" onClick={() => ignoreNext(o.id)}>Ignore for next turn</Button>
+      </span>
     </div>)}
-    {gone > 0 && <p>{gone === ids.length ? "These memories are no longer saved."
+    {gone > 0 && <p className="py-1.5">{gone === ids.length ? "These memories are no longer saved."
       : gone === 1 ? "1 is no longer saved." : `${gone} are no longer saved.`}</p>}
     {trials.error && <p role="alert">{llmErrorText(trials.error)}</p>}
     {forget.error && <p role="alert">{llmErrorText(forget.error)}</p>}
-    {ignore && <Button type="button" size="sm" variant="ghost" onClick={ignore}>Retry without these memories</Button>}
+    {ignore && <Button type="button" size="sm" variant="ghost" className="-ml-3" onClick={ignore}>Retry without these memories</Button>}
   </details>;
 }
 

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { CheckpointList } from "./CheckpointList";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { CheckpointList, FixedCheckpoint } from "./CheckpointList";
 import type { TagState } from "@/features/llm/lib/advice";
 
 const RATE = { usually: 0.92, sometimes: 0.5, rarely: 0.12, unknown: null };
@@ -103,6 +104,8 @@ describe("CheckpointList", () => {
     fireEvent.click(more);
     expect(onChange).not.toHaveBeenCalled();
     expect(more).toHaveAttribute("aria-expanded", "true");
+    // The on-screen keyboard stays away until the search is tapped.
+    expect(screen.getByLabelText("Search options")).not.toHaveFocus();
     expect(screen.getByText("This prompt")).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole("option", { name: /^hazel_v2/ }));
     expect(onChange).toHaveBeenCalledWith(FILES[1]);
@@ -136,4 +139,21 @@ describe("CheckpointList", () => {
     expect(option.querySelectorAll("[data-state]")).toHaveLength(4);
     expect(within(option).getByText("30")).toBeInTheDocument();
   });
+});
+
+it("a workflow's own checkpoint: asked once its tip opens, not for each key typed meanwhile", async () => {
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => Response.json(url.includes("/profile") ? { observations: [] } : LISTING));
+  vi.stubGlobal("fetch", fetch);
+  const client = new QueryClient();
+  const at = (prompt: string) => <QueryClientProvider client={client}>
+    <Tooltip content={<FixedCheckpoint name={FILES[0]} prompt={prompt} workflow="wf" />}><span>cell</span></Tooltip></QueryClientProvider>;
+  const { rerender } = render(at("fog"));
+  rerender(at("fog, rain"));
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.pointerEnter(screen.getByText("cell").parentElement!, { pointerType: "mouse" });
+  expect(await screen.findByText("This prompt")).toBeInTheDocument();
+  rerender(at("fog, rain, n"));
+  rerender(at("fog, rain, night"));
+  const asked = fetch.mock.calls.filter(([url]) => !url.includes("/profile"));
+  expect(asked.map(([, init]) => JSON.parse(String(init?.body)).prompt)).toEqual(["fog, rain"]);
 });

@@ -83,7 +83,9 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
 
 /** The profile of the checkpoint a workflow loads itself, for its cell's tip. */
 export function FixedCheckpoint({ name, prompt, workflow }: { name: string | null; prompt: string; workflow: string }) {
-  const { data } = useAdvice({ prompt, workflow });
+  // As it was when the tip opened: not again for each key typed meanwhile.
+  const [asked] = useState({ prompt, workflow });
+  const { data } = useAdvice(asked);
   const row = name ? data?.checkpoints.find(c => c.key === ckptKey(name)) : undefined;
   return (
     <div className="w-[17rem] max-w-full">

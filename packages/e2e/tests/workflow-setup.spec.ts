@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import { API } from "./helpers";
 
 // The setup page's test run: on the workflow's own checkpoint unless another
-// is picked. The model list and the test are answered here, since the fake
-// ComfyUI has a single checkpoint.
+// is picked. The model list and the test are answered here: the fake
+// ComfyUI doesn't list the workflow's own.
 test("a workflow's test run starts on its own checkpoint and takes a picked one", async ({ page, request }) => {
   const node = (class_type: string, inputs: Record<string, unknown>) => ({ class_type, inputs });
   const created = await request.post(`${API}/generate/generators`, {

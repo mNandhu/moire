@@ -242,8 +242,10 @@ export function Picker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, query]);
   useEffect(() => {
-    if (drawn && withSearch) searchRef.current?.focus();
+    // On the page body of a touch screen: the keyboard would cover it.
+    if (drawn && withSearch && !(portal && touch)) searchRef.current?.focus();
     else if (drawn) listRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawn, withSearch]);
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });

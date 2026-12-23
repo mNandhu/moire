@@ -77,8 +77,9 @@ def ckpt_key(name: str | None) -> str:
     if not name:
         return ""
     key = os.path.basename(name.replace("\\", "/")).strip().lower()
-    while key.endswith(_EXTENSIONS):
-        key = os.path.splitext(key)[0]
+    # A name that is only an extension stays as it is.
+    while ext := next((e for e in _EXTENSIONS if key.endswith(e) and key != e), None):
+        key = key[: -len(ext)]
     return key
 
 

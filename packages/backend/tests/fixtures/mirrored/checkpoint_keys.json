@@ -5,5 +5,7 @@
   { "name": "hazel_v1.5", "key": "hazel_v1.5" },
   { "name": "hazel_v2.gguf", "key": "hazel_v2" },
   { "name": " hazel.pt.safetensors ", "key": "hazel" },
+  { "name": ".sft", "key": ".sft" },
+  { "name": ".sft.ckpt", "key": ".sft" },
   { "name": "", "key": "" }
 ]
