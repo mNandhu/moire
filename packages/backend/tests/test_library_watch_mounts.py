@@ -56,7 +56,8 @@ def _watching(monkeypatch, root: Path, seen: mounts.Mount, *, current=True):
     w = library_watch._Watch("L1", root)
     w.mount = seen
     w.mount_path = "/mnt/ssd-data/out"
-    monkeypatch.setitem(library_watch._watches, "L1", w)
+    # Alone: other tests' libraries may still be watched.
+    monkeypatch.setattr(library_watch, "_watches", {"L1": w})
     restarted, scanned = [], []
 
     def _start(lib, path, replacing=None):
