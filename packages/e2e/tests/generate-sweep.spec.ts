@@ -1,11 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { API, FAKE_COMFY_RUN, COMFY_PORT, resetConversations, resetLlm } from "./helpers";
+import { resetConversations, resetLlm } from "./helpers";
+import { batches, FAKE_COMFY, prepareRunWorkflow, resetRun, RUNS } from "./runs";
 
 // Calibration for real: the server's own sweep on the fake ComfyUI, with no
-// LLM set up. Needs Generate set up (generate-run.spec.ts first).
+// LLM set up.
 
-const FAKE_COMFY = `http://127.0.0.1:${COMFY_PORT}`;
-const RUNS = `${API}/generate/runs`;
 const USED = "illustriousXL_v01";
 const shot = (page: Page, name: string) => process.env.SHOTS_DIR
   ? page.waitForTimeout(400).then(() => page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png` })) : undefined;
@@ -17,10 +16,8 @@ async function profile(page: Page) {
   await expect(about.getByRole("button", { name: "Calibrate" })).toBeVisible();
   return about;
 }
-const batches = async (request: APIRequestContext) => {
-  const r = await (await request.get(`${API}/generate/batches?limit=200`)).json();
-  return ((r.items ?? r.batches ?? r) as unknown[]).length;
-};
+
+test.beforeAll(async ({ request }) => { await prepareRunWorkflow(request); });
 
 test.beforeEach(async ({ page, request }) => {
   await resetLlm(request);
@@ -28,11 +25,7 @@ test.beforeEach(async ({ page, request }) => {
   await request.delete(`${RUNS}/findings`);
   await page.setViewportSize({ width: 1400, height: 1000 });
 });
-test.afterEach(async ({ request }) => {
-  const active = await (await request.get(`${RUNS}/active`)).json();
-  if (active) await request.post(`${RUNS}/${active.id}/stop`);
-  await request.post(`${FAKE_COMFY}/fake/run?seconds=${FAKE_COMFY_RUN}`);
-});
+test.afterEach(async ({ request }) => { await resetRun(request); });
 
 test("beside the batches: offered once, narrowed, run, picked, looked at closer, and its finding used and removed", async ({ page, request }) => {
   test.setTimeout(180_000);
