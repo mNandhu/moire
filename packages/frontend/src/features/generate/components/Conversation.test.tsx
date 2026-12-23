@@ -146,6 +146,45 @@ it("talks: a question is answered, and a reply stays after Apply or Dismiss", as
   expect(screen.getByRole("status")).toHaveTextContent("clouds");
 });
 
+const compared = (other: string) => {
+  const side = (key: string) => ({ key, name: key, images: 40, scores: { count: 2, mean: 4, stars: [] } });
+  const mark = (rate: number) => ({ state: rate < 0.4 ? "rarely" : "usually", rate, n: 40, seen: 1, unsure: false });
+  return { current: side("one"), other: side(other), tags: [{ tag: "fog", current: mark(0.1), other: mark(0.9) }] };
+};
+
+it("shows the checkpoints an answer compared, under its words, before and after it is settled", async () => {
+  const fetch = mount((url, body) => !url.endsWith("/edit") ? undefined
+    : { ...said("The counts don't settle it.", /which/i.test(body.text ?? "") ? [] : [{ before: "", after: "rain" }]), advice: compared("two") });
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("Which checkpoint suits this?");
+  const table = await screen.findByRole("table", { name: "one and two on this prompt" });
+  expect(within(table).getByRole("row", { name: /fog/ })).toHaveTextContent(/10%.*90%/);
+  // Not installed here: nothing to use.
+  expect(screen.queryByRole("button", { name: /^Use two/ })).toBeNull();
+  sendAs("Add rain, whatever the checkpoint");
+  await screen.findByText("Apply changes");
+  expect(screen.getAllByRole("table")).toHaveLength(2);
+  fireEvent.click(screen.getByText("Dismiss"));
+  expect(screen.getAllByRole("table")).toHaveLength(2);
+  const asked = fetch.mock.calls.filter(([url]) => /\/(write|edit)$/.test(url)).map(([, init]) => JSON.parse(String(init?.body)));
+  const { key } = readThreads(DEFAULT_FORM)[0];
+  for (const body of asked) expect(body).toMatchObject({ thread: key, workflow: DEFAULT_FORM.workflow });
+  // Kept with their turns.
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.filter(t => t.advice)).toHaveLength(2));
+});
+
+it("previews the trials memory would send, for this conversation and workflow", async () => {
+  const fetch = mount(url => !url.endsWith("/memory/preview") ? undefined : { hosted: false, text: "", attach: [],
+    observations: [{ id: "obs_a", changes: ["Prompt fog → fog:1.2"], summary: "helped in 2 of 3", aspect: null, workflow: "wf", helped: 2, hurt: 1, total: 3 }] });
+  fireEvent.click(await screen.findByRole("button", { name: "Memory options" }));
+  fireEvent.click(await screen.findByText("Preview memory sharing"));
+  expect(await screen.findByText(/fog 1\.0 → 1\.2: helped in 2 of 3/)).toBeInTheDocument();
+  expect(screen.queryByText(/No memory text/)).toBeNull();
+  const body = JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/memory/preview"))![1]?.body));
+  expect(body).toMatchObject({ thread: expect.stringMatching(/^[0-9a-f]{32}$/), workflow: DEFAULT_FORM.workflow });
+});
+
 it("says what a wordless proposal changes", async () => {
   mount((url) => url.endsWith("/edit") ? said("", [{ before: "sky", after: "clouds" }]) : undefined);
   sendAs("A sunset");

@@ -1,0 +1,9 @@
+[
+  { "name": "SDXL/Hazel_v1.safetensors", "key": "hazel_v1" },
+  { "name": "SDXL\\hazel_v1.ckpt", "key": "hazel_v1" },
+  { "name": "hazel_v1", "key": "hazel_v1" },
+  { "name": "hazel_v1.5", "key": "hazel_v1.5" },
+  { "name": "hazel_v2.gguf", "key": "hazel_v2" },
+  { "name": " hazel.pt.safetensors ", "key": "hazel" },
+  { "name": "", "key": "" }
+]

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiJson } from "@/lib/api";
+import type { Observation } from "./advice";
 
 /** LLM memory (`/api/v1/llm/memory`, services/llm/memory.py): notes and
  * visual examples the user saved, and what may leave the device. */
@@ -77,11 +78,14 @@ export const useExampleSave = () =>
   useMemoryWrite((body: { image_id: string; text: string; facet: MemoryFacet }) =>
     apiJson<Memory & { created: boolean }>(`${BASE}/example`, "POST", body));
 
+/** What a message would carry: the notes, and what earlier trials showed. */
+export type MemoryPreview = { text: string; attach: string[]; hosted: boolean; withheld?: string; observations?: Observation[] };
+
 export function previewTurnMemory(body: {
   text: string; characters: string[]; checkpoint: string; workflow: string;
-  private: boolean; attach: string[]; ignore_memories?: string[];
+  private: boolean; attach: string[]; ignore_memories?: string[]; thread?: string;
 }) {
-  return apiJson<{ text: string; attach: string[]; hosted: boolean; withheld?: string }>(
+  return apiJson<MemoryPreview>(
     `${BASE}/preview`, "POST", body,
   );
 }

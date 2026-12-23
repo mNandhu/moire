@@ -1,11 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { stemOf } from "./modelNames";
+import { expect, it } from "vitest";
+import cases from "../../../../../backend/tests/fixtures/mirrored/checkpoint_keys.json";
+import { ckptKey } from "./modelNames";
 
-describe("stemOf", () => {
-  it("drops folders and a model extension only", () => {
-    expect(stemOf("styles/flat_color_xl.safetensors")).toBe("flat_color_xl");
-    expect(stemOf("a\\b\\x.PT")).toBe("x");
-    expect(stemOf("v1.5_style")).toBe("v1.5_style");
-    expect(stemOf(" plain ")).toBe("plain");
-  });
+it("keys a checkpoint as the backend does", () => {
+  for (const { name, key } of cases) expect([name, ckptKey(name)]).toEqual([name, key]);
+  expect(ckptKey(null)).toBe("");
 });

@@ -3,7 +3,7 @@ import { newThread, type Thread, type Turn } from "../components/conversationSta
 import { setFeel } from "./brief";
 import { DEFAULT_FORM } from "./generateForm";
 import { hashOf } from "./ids";
-import { partId } from "./threadParts";
+import { fromParts, partId, toParts } from "./threadParts";
 import { share } from "./threadShare";
 import { NOT_SYNCED, outgoing, reconcile, sent, type Change, type Sync } from "./threadSync";
 
@@ -146,5 +146,36 @@ describe("what comes in", () => {
     const t = thread({ comparisons: [judged("event-mine", 1, { held: true, heldIds: ["event-before"] })] });
     const r = heard(t, NOT_SYNCED, { id: partId.compare(t.comparisons![0]), data: judged("event-theirs", 2), by: "other" });
     expect(r.thread.comparisons).toMatchObject([{ id: "event-theirs", held: true, heldIds: ["event-before", "event-mine"] }]);
+  });
+});
+
+describe("the checkpoints compared for an answer", () => {
+  const side = (key: string) => ({ key, name: key, images: 4, scores: { count: 0, mean: null, stars: [] } });
+  const advice = { current: side("hazel_v1"), other: side("hazel_v2"), tags: [{ tag: "fog", current: { state: "rarely" as const, rate: 0.2, n: 9, seen: 1, unsure: false }, other: null }] };
+  const at = partId.advice(1);
+
+  it("are a part of their own, read back with the turn", () => {
+    const t = thread({ turns: [turn(1, { advice })] });
+    const parts = toParts(t);
+    expect(parts[at]).toEqual(advice);
+    expect(parts["turn:1"]).not.toHaveProperty("advice");
+    expect(fromParts(parts, t).turns[0].advice).toEqual(advice);
+    const { thread: there } = reconcile(newThread(2, DEFAULT_FORM), NOT_SYNCED,
+      Object.entries(share(t, {}).parts).map(([id, data]) => ({ id, data, by: "other" })), 1, "me", false);
+    expect(there.turns[0].advice).toEqual(advice);
+  });
+
+  it("stay here with a private turn, and are taken back from the server when it turns private", () => {
+    const t = thread({ turns: [turn(1, { advice, private: true })] });
+    const { parts, withheld } = share(t, {});
+    expect(withheld.has(at)).toBe(true);
+    expect(JSON.stringify(parts)).not.toContain("hazel");
+    expect(outgoing(t, inStep(thread({ turns: [turn(1, { advice })] }))).parts[at]).toBeNull();
+  });
+
+  it("go when their turn does", () => {
+    const t = thread({ turns: [turn(1, { advice }), turn(2)] });
+    expect(outgoing({ ...t, turns: [turn(2)] }, inStep(t)).parts[at]).toBeNull();
+    expect(heard(t, inStep(t), { id: "turn:1", data: null, by: "other" }, { id: at, data: null, by: "other" }).thread.turns.map(x => x.id)).toEqual([2]);
   });
 });

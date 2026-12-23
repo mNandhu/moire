@@ -164,7 +164,7 @@ export function ConversationRecipe({
       <div className="my-3 divide-y divide-line/60 rounded-xl border border-line/70 bg-surface md:sticky md:top-0 md:z-10">
         <ConversationQuick
           checkpoint={{ value: checkpoint ?? null, options: bar.checkpoint ? models?.checkpoints ?? [] : undefined,
-            onChange: checkpoint => patch({ checkpoint }) }}
+            onChange: checkpoint => patch({ checkpoint }), prompt: form.prompt, workflow: form.workflow }}
           count={{ label: bar.batchSize ? "Images" : "Runs", value: form.count, onChange: count => patch({ count }) }}
           perRequest={bar.batchSize ? { value: form.perRequest ?? defaultPerRequest, onChange: perRequest => patch({ perRequest }) } : undefined}
           size={bar.size ? { value: { width: form.width, height: form.height }, onChange: ({ width, height }) => patch({ width, height }) }

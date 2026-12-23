@@ -1,3 +1,4 @@
+import type { Advice } from "@/features/llm/lib/advice";
 import type { Feedback, ToolCall } from "@/features/llm/lib/llmApi";
 import { castChanges, type Change } from "@/features/llm/lib/promptChanges";
 import type { GenerateForm } from "../lib/generateForm";
@@ -22,6 +23,9 @@ export type Turn = {
   reply: string;
   diagnostics?: string[];
   usedMemories?: string[];
+  /** The checkpoints compared for the answer. Saved as a part of its own
+   * (`threadParts`), and only ever as private as the turn. */
+  advice?: Advice;
   ignoredMemories?: string[];
   private?: boolean;
   /** A private turn written on another device: only its place is known here. */

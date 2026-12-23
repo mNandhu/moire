@@ -58,6 +58,10 @@ export function share(t: Thread, foreign: Foreign): Shared {
     const theirs = id in foreign && foreign[id] === hashOf(x);
     if (kind === "undo") return undefined;
     if (kind === "turn") return sharedTurn(turns.get(Number(id.slice(5)))!, x);
+    if (kind === "advice") {
+      const turn = turns.get(branchOf(id));
+      return !turn || turn.elsewhere || rule.turn(turn) ? undefined : x;
+    }
     if (kind === "top") return x;
     if (kind === "name") return t.nameLocal ? undefined : { name: (x as { name: string }).name };
     if (kind === "desk") {

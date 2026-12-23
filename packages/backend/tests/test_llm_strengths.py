@@ -2,6 +2,8 @@
 the LLM's checks (services/llm/feedback.py)."""
 
 import asyncio
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -26,6 +28,13 @@ def test_ckpt_key_ignores_folder_extension_and_case():
         == "foo"
     )
     assert st.ckpt_key(None) == ""
+
+
+def test_ckpt_key_reads_as_the_browser_does():
+    """modelNames.ts `ckptKey` reads the same cases."""
+    path = Path(__file__).parent / "fixtures" / "mirrored" / "checkpoint_keys.json"
+    for case in json.loads(path.read_text(encoding="utf-8")):
+        assert st.ckpt_key(case["name"]) == case["key"], case
 
 
 def test_rate_is_shrunk_toward_a_halfway_prior():

@@ -39,6 +39,8 @@ _KINDS: dict[str, set[str] | None] = {
     "top": {"n"},
     "number": {"image"},
     "turn": None,
+    # The checkpoint comparison of a turn's answer (`advice.card`).
+    "advice": None,
     "branch": {"baseline", "parent", "created"},
     "left": {"draft"},
     "feel": None,

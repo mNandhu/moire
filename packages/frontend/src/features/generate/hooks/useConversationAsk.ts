@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { readAdvice, type Advice } from "@/features/llm/lib/advice";
 import { NOTHING_LEFT } from "@/features/llm/lib/describe";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { feedbackOf, useEditPrompt, useWritePrompt, withCall, type Feedback, type LiveCall } from "@/features/llm/lib/llmApi";
@@ -158,7 +159,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         text: message, characters: form.characters, checkpoint: form.checkpoint, workflow: form.workflow,
         variants, reference_id: model?.vision && !picture ? image : undefined, picture, chat: true,
         attachment: attachment && !picture ? true : undefined,
-        private: o.private, ignore_memories: o.ignoreMemories,
+        private: o.private, ignore_memories: o.ignoreMemories, thread: thread.key,
         conversation: conversationContext({ ...thread, turns: [...history, ...edits] }, form, o.private ? undefined : fb,
           o.private ? undefined : (about?.shot ?? viewed.shot)?.run.recipe.prompt),
         brief: briefPayload(branch.brief, branch.baseline, image => imageLabel(thread, image), {
@@ -181,18 +182,21 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
       // that says), for the turn, whichever option is picked.
       let noted: BriefUpdate | undefined;
       let usedMemories: string[] | undefined;
+      let advice: Advice | undefined;
       let closed: ReturnType<typeof closedBy>;
       if (form.prompt.trim() || form.characters.length || open?.on.length) {
         const result = await edit.mutateAsync({
           ...common, ...editRequest(form, board, open),
         });
         usedMemories = result.used_memories;
+        advice = readAdvice(result.advice);
         noted = result.variants.find(v => v.brief)?.brief;
         options = editProposals(result.variants, form, open);
         closed = closedBy(result.variants);
       } else {
         const result = await write.mutateAsync({ ...common, open_suggestion: !!open });
         usedMemories = result.used_memories;
+        advice = readAdvice(result.advice);
         noted = result.variants.find(v => v.brief)?.brief;
         options = result.variants.map(writtenProposal);
       }
@@ -232,7 +236,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           ...withPending(now, [...earlier, ...logged, {
             id: turnId, message, ...(auto ? { auto: true, ...(about ? { about: about.shot.image._id } : {}) } : {}),
             ...(reopens ? { reopens } : {}),
-            usedMemories, ignoredMemories: o.ignoreMemories,
+            usedMemories, ignoredMemories: o.ignoreMemories, ...(advice ? { advice } : {}),
             private: o.private || o.privateJudgment || undefined, reference: attached, ...(attachment ? { attachment } : {}),
             diagnostics: proposes ? undefined : said.diagnostics,
             reply: proposes ? "" : said.reply || (closed ? NOTHING_LEFT : "I have nothing to change for that."),

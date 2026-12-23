@@ -1,7 +1,8 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDismiss } from "@/hooks/useDismiss";
 import { Check, ChevronDown, Search } from "lucide-react";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/cn";
 import { fuzzyRank } from "@/lib/fuzzy";
 import { useKeepInViewport } from "@/hooks/useKeepInViewport";
@@ -26,10 +27,22 @@ export type PickerOption = {
   keywords?: string;
   /** Left out of the list until a search matches it. */
   searchOnly?: boolean;
+  /** Drawn in place of the label, detail and hint; `name` says the row then. */
+  content?: React.ReactNode;
+  /** The row's accessible name, when its text alone doesn't read well. */
+  name?: string;
 };
 
 /** Lists longer than this get a search box. */
 const SEARCH_FROM = 8;
+/** The panel beside the list, and the gap between them (px). */
+const ASIDE = 290;
+const ASIDE_GAP = 6;
+/** How long the pointer rests on a row before the panel follows it: on its
+ * way to the panel it crosses others. */
+const ASIDE_DELAY = 100;
+
+type AsidePlace = { at: "left" | "right" | "under"; from: "top" | "bottom"; max: number };
 
 /**
  * The app's dropdown: use it instead of a native `<select>` (see CLAUDE.md).
@@ -41,6 +54,11 @@ const SEARCH_FROM = 8;
  *
  * Given an array `value`, it picks several: each pick toggles one option
  * (`onChange` gets the option's value) and the list stays open.
+ *
+ * `aside` tells more of the row pointed at or moved to, in a panel beside the
+ * list. Without room there, or without a pointer to point with, each row gets
+ * a chevron that opens it underneath instead. Best with `portal`, so nothing
+ * clips it.
  */
 export function Picker({
   value,
@@ -62,6 +80,9 @@ export function Picker({
   footer,
   portal = false,
   fill = false,
+  onOpen,
+  aside,
+  listClassName,
 }: {
   value: string | readonly string[];
   options: readonly PickerOption[];
@@ -95,13 +116,22 @@ export function Picker({
   portal?: boolean;
   /** A custom trigger as wide as the picker. */
   fill?: boolean;
+  /** Called when the list opens. */
+  onOpen?: () => void;
+  /** More on a row, null for none: beside the list, or under the row. */
+  aside?: (o: PickerOption, under: boolean) => React.ReactNode;
+  /** The popover's width and the list's height, in place of the usual. */
+  listClassName?: { pop?: string; list?: string };
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const wasOpen = useRef(open);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
   useEffect(() => {
     if (wasOpen.current && !open) onCloseRef.current?.();
+    if (open) onOpenRef.current?.();
     wasOpen.current = open;
   }, [open]);
   const [query, setQuery] = useState("");
@@ -111,7 +141,6 @@ export function Picker({
   const listRef = useRef<HTMLUListElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
-  useKeepInViewport(popRef, open);
   const place = useAnchoredPlace(
     open && portal,
     buttonRef,
@@ -123,6 +152,9 @@ export function Picker({
     }),
     () => close(false),
   );
+  // On the page body the list is drawn a render after `open`, once it has a place.
+  const drawn = open && (!portal || !!place);
+  useKeepInViewport(popRef, drawn);
   const listId = useId();
   const withSearch = searchable ?? options.length > SEARCH_FROM;
 
@@ -142,11 +174,62 @@ export function Picker({
   const close = (refocus = true) => {
     setOpen(false);
     setQuery("");
+    setUnfolded(undefined);
+    setAsideFor(undefined);
+    byPointer.current = false;
     if (refocus) buttonRef.current?.focus();
   };
   const pick = (o: PickerOption) => {
     onChange(o.value);
     if (!multiple) close();
+  };
+
+  // The panel beside the list: which row's it is, and where it fits.
+  const touch = useMediaQuery("(hover: none)");
+  const [asidePlace, setAsidePlace] = useState<AsidePlace>();
+  const [asideFor, setAsideFor] = useState<string>();
+  const [unfolded, setUnfolded] = useState<string>();
+  const asideRef = useRef<HTMLDivElement>(null);
+  const byPointer = useRef(false);
+  const asideTimer = useRef<number | undefined>(undefined);
+  const pointer = useRef({ x: 0, y: 0 });
+  const activeValue = shown[active]?.value;
+  // After the list was put in its place, before it is painted. Settles at
+  // once: set only when it differs.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const pop = open && aside ? popRef.current?.getBoundingClientRect() : undefined;
+    if (!pop) return;
+    const room = ASIDE + ASIDE_GAP + 8;
+    const below = window.innerHeight - pop.top - 8;
+    const above = pop.bottom - 8;
+    const from = side === "down" && below >= Math.min(320, above) ? "top" : "bottom";
+    const next: AsidePlace = {
+      at: touch ? "under" : pop.right + room <= window.innerWidth ? "right" : pop.left >= room ? "left" : "under",
+      from, max: Math.round(from === "top" ? below : above),
+    };
+    if (next.at !== asidePlace?.at || next.from !== asidePlace.from || next.max !== asidePlace.max) setAsidePlace(next);
+  });
+  const follow = (value: string | undefined, wait: number) => {
+    window.clearTimeout(asideTimer.current);
+    if (wait) asideTimer.current = window.setTimeout(() => setAsideFor(value), wait);
+    else setAsideFor(value);
+  };
+  useEffect(() => {
+    if (!open) return;
+    follow(activeValue, byPointer.current ? ASIDE_DELAY : 0);
+    return () => window.clearTimeout(asideTimer.current);
+  }, [open, activeValue]);
+  const under = asidePlace?.at === "under";
+  const asideOption = open && aside && asidePlace && !under ? shown.find((o) => o.value === asideFor) : undefined;
+  const asideBody = asideOption && aside?.(asideOption, false);
+  /** Heading for the panel: the rows on the way don't take it over. */
+  const onListMove = (e: React.MouseEvent) => {
+    const dx = e.clientX - pointer.current.x, dy = e.clientY - pointer.current.y;
+    pointer.current = { x: e.clientX, y: e.clientY };
+    if (activeValue !== asideFor && Math.abs(dx) >= Math.abs(dy) && (asidePlace?.at === "left" ? dx < 0 : dx > 0)) {
+      follow(activeValue, ASIDE_DELAY);
+    }
   };
 
   // Opening starts on the chosen option; typing starts on the best match.
@@ -159,12 +242,19 @@ export function Picker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, query]);
   useEffect(() => {
-    if (open && withSearch) searchRef.current?.focus();
-    else if (open) listRef.current?.focus();
-  }, [open, withSearch]);
+    if (drawn && withSearch) searchRef.current?.focus();
+    else if (drawn) listRef.current?.focus();
+  }, [drawn, withSearch]);
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+  }, [active, drawn]);
+  // Unfolded further than the list shows: its row goes to the top.
+  useEffect(() => {
+    const list = listRef.current, more = list?.querySelector("[data-unfolded]");
+    if (!list || !more?.previousElementSibling) return;
+    const box = list.getBoundingClientRect();
+    if (more.getBoundingClientRect().bottom > box.bottom) list.scrollTop += more.previousElementSibling.getBoundingClientRect().top - box.top;
+  }, [unfolded]);
   // Escape and the arrows are in onKeyDown below; this is the outside press.
   useDismiss([wrapRef, popRef], () => close(false), open, { escape: false });
 
@@ -180,6 +270,7 @@ export function Picker({
     }
     // While open, keys belong to the list, not the page's shortcuts.
     e.stopPropagation();
+    byPointer.current = false;
     if (e.key === "Escape") {
       e.preventDefault();
       close();
@@ -194,8 +285,21 @@ export function Picker({
       if (shown[active]) pick(shown[active]);
     } else if (e.key === "Tab") {
       close(false);
+    } else if (asideBody && (e.key === "PageDown" || e.key === "PageUp")) {
+      e.preventDefault();
+      asideRef.current?.scrollBy({ top: (e.key === "PageDown" ? 0.8 : -0.8) * asideRef.current.clientHeight });
+    } else if (aside && under && shown[active] && caretAt(e.key)) {
+      e.preventDefault();
+      setUnfolded(e.key === "ArrowRight" ? shown[active].value : undefined);
     }
   };
+
+  /** Whether an arrow key has nowhere left to go in the search box. */
+  function caretAt(key: string) {
+    const box = searchRef.current;
+    if (key === "ArrowRight") return !box || box.selectionEnd === box.value.length;
+    return key === "ArrowLeft" && (!box || box.selectionEnd === 0);
+  }
 
   return (
     <div ref={wrapRef} className={cn("relative", className)} onKeyDown={onKeyDown}>
@@ -229,12 +333,13 @@ export function Picker({
         )}
       </button>
 
-      {open && (!portal || place) && maybePortal(
+      {drawn && maybePortal(
         <div
           ref={popRef}
           style={portal ? (place ?? undefined) : undefined}
           className={cn(
-            "z-50 w-max max-w-[min(32rem,calc(100vw-16px))] rounded-lg border border-line-strong bg-raised shadow-panel",
+            "z-50 rounded-lg border border-line-strong bg-raised shadow-panel",
+            listClassName?.pop ?? "w-max max-w-[min(32rem,calc(100vw-16px))]",
             !portal && "absolute min-w-full",
             !portal && (side === "up" ? "bottom-full mb-1" : "mt-1"),
             !portal && (align === "right" ? "right-0" : "left-0"),
@@ -263,12 +368,15 @@ export function Picker({
             aria-label={ariaLabel}
             aria-multiselectable={multiple || undefined}
             aria-activedescendant={!withSearch && shown[active] ? `${listId}-${active}` : undefined}
-            className="max-h-72 overflow-auto py-1 outline-none focus-visible:shadow-none"
+            onMouseMove={asideBody ? onListMove : undefined}
+            className={cn("overflow-auto py-1 outline-none focus-visible:shadow-none", listClassName?.list ?? "max-h-72")}
           >
             {shown.length === 0 && <li className="px-3 py-2 text-sm text-faint">No matches</li>}
             {shown.map((o, i) => {
               // Group headings only in the unfiltered list, where order is meaningful.
               const heading = !query && o.group && o.group !== shown[i - 1]?.group ? o.group : null;
+              const more = under ? aside?.(o, true) : null;
+              const isUnfolded = !!more && unfolded === o.value;
               return (
                 <React.Fragment key={o.value}>
                   {heading && (
@@ -281,7 +389,11 @@ export function Picker({
                     data-index={i}
                     role="option"
                     aria-selected={isOn(o)}
-                    onMouseEnter={() => setActive(i)}
+                    aria-label={o.name}
+                    onMouseEnter={() => {
+                      byPointer.current = true;
+                      setActive(i);
+                    }}
                     onMouseDown={(e) => {
                       e.preventDefault();
                       pick(o);
@@ -295,17 +407,67 @@ export function Picker({
                   >
                     {checks && <span className="w-4 shrink-0 text-brand-300">{isOn(o) && <Check size={14} />}</span>}
                     {o.icon}
-                    <span className="flex-1 min-w-0 truncate text-neutral-100">
-                      {o.label}
-                      {o.detail && <span className="ml-2 text-xs text-faint tabular-nums">{o.detail}</span>}
-                    </span>
-                    {o.hint != null && <span className="shrink-0 text-xs text-faint tabular-nums">{o.hint}</span>}
+                    {o.content ?? (
+                      <>
+                        <span className="flex-1 min-w-0 truncate text-neutral-100">
+                          {o.label}
+                          {o.detail && <span className="ml-2 text-xs text-faint tabular-nums">{o.detail}</span>}
+                        </span>
+                        {o.hint != null && <span className="shrink-0 text-xs text-faint tabular-nums">{o.hint}</span>}
+                      </>
+                    )}
+                    {more && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-label={`About ${o.label}`}
+                        aria-expanded={isUnfolded}
+                        // Choosing is the rest of the row's.
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={() => setUnfolded(isUnfolded ? undefined : o.value)}
+                        className="-my-1.5 -mr-3 flex w-11 shrink-0 items-center justify-center self-stretch text-faint hover:text-neutral-100"
+                      >
+                        <ChevronDown size={16} className={cn("transition-transform", isUnfolded && "rotate-180")} />
+                      </button>
+                    )}
                   </li>
+                  {isUnfolded && (
+                    <li role="presentation" data-unfolded className="border-b border-line bg-canvas/40 px-3 py-2.5">
+                      {more}
+                    </li>
+                  )}
                 </React.Fragment>
               );
             })}
           </ul>
           {footer && <div className="border-t border-line p-1">{footer}</div>}
+          {asideBody && asidePlace && (
+            <div
+              ref={asideRef}
+              role="group"
+              aria-label={`About ${asideOption.label}`}
+              // Reached: the row it tells of is the one Enter picks, and the
+              // search box keeps the keyboard.
+              onMouseEnter={() => {
+                byPointer.current = false;
+                follow(asideFor, 0);
+                setActive(Math.max(0, shown.indexOf(asideOption)));
+              }}
+              onMouseDown={(e) => e.preventDefault()}
+              style={{
+                width: ASIDE,
+                maxHeight: asidePlace.max,
+                [asidePlace.from]: -1,
+                [asidePlace.at === "left" ? "right" : "left"]: `calc(100% + ${ASIDE_GAP}px)`,
+              }}
+              className="absolute overflow-y-auto overscroll-contain rounded-lg border border-line-strong bg-raised p-3 shadow-panel"
+            >
+              {asideBody}
+            </div>
+          )}
         </div>,
       )}
     </div>

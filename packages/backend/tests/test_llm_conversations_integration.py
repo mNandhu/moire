@@ -181,6 +181,8 @@ def test_part_ids():
     assert ok("feel:0:3", {"text": "dusk", "source": "chat", "turn": 3})
     assert ok("verdict:0:3", {"image": "x", "verdict": "works"})
     assert not ok("verdict:0:3", {"image": "x", "verdict": "works", "private": True})
+    assert ok("advice:3", {"current": {"key": "hazel_v1"}, "other": None, "tags": []})
+    assert not ok("advice:3", {"private": True})
     # A kind no longer written is only taken back.
     assert ok("once:0", None) and not ok("once:0", {"text": "dusk"})
     for bad in ("turn:", "turn:a b", "turn:1:2:3", "nope:1", "TURN:1", ""):

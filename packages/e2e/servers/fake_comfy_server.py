@@ -44,7 +44,15 @@ def info(cls: str):
         return {
             cls: {
                 "input": {
-                    "required": {"ckpt_name": [["illustriousXL_v01.safetensors"]]}
+                    # The first is the one a new prompt starts on.
+                    "required": {
+                        "ckpt_name": [
+                            [
+                                "illustriousXL_v01.safetensors",
+                                "SDXL/hazel_mix_v2.safetensors",
+                            ]
+                        ]
+                    }
                 }
             }
         }
