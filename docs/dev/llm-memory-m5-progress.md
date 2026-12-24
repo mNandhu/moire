@@ -6,11 +6,11 @@ What M5 is and its acceptance criteria: "M5 runs" in [llm-memory.md](llm-memory.
 
 | Part | Where | State |
 | --- | --- | --- |
-| Run engine, sweeps, planner and interface, joined | `t3/m5-experiment-calibration-ui-1` (this branch) | Works. The backend and frontend suites and the linters pass (2026-12-24). Full Playwright: 208 of 210; `avatar-crop` timed out and `discover` (the banner) failed, both pass on their own |
+| Run engine, sweeps, planner and interface, joined | `t3/m5-experiment-calibration-ui-1` (this branch) | Works. The backend and frontend suites and the linters pass (2026-12-24). Full Playwright passes |
 | Backend fixes from the review (list A) | this branch | Done. The server refuses a private image it knows of; the browser refuses the rest (B1) |
 | Interface fixes from the reviews (list B) | this branch | Done and checked item by item; private marks live in the browser only |
 
-Nothing is merged into `feature/llm` or pushed.
+Merged into `feature/llm` on 2026-12-24.
 
 The older branches `t3/m5-run-engine-sweeps`, `t3/m5-experiment-planner` and `t3/m5-experiment-calibration-ui` are contained in this one.
 
@@ -18,7 +18,7 @@ The live M5 bench passes in every case after the list A fixes (3 or 5 runs each)
 
 ## Next steps
 
-1. Write the M5 report, then merge into `feature/llm` and push when the owner says so. A full Playwright run once more before that.
+Merged into `feature/llm` on 2026-12-24, after a full Playwright run. Left: the owner's own look at it, then clean up the M5 branches and worktrees and delete this file.
 
 Done 2026-12-24: the live M5 bench again (every case passes, 3 or 5 runs each), and the trial on a copy of a real library with a fake ComfyUI that answers with library images.
 

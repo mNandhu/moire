@@ -213,7 +213,9 @@ test("a batch's cover quarantined leaves its tile in place, and the next visit h
     expect(newer.images.filter((i) => i !== cover)).toContain(next);
     // Off to another page and back: read again, though it was read just now.
     await page.getByRole("link", { name: "Discover" }).click();
-    await expect(page).toHaveURL(/\/discover/);
+    // Shown, not only in the address: until then the gallery is still open,
+    // and going back reads nothing.
+    await expect(page.getByRole("button", { name: "Shuffle", exact: true })).toBeVisible();
     const read = page.waitForResponse((r) => new URL(r.url()).pathname === `${API}/images/groups`);
     await page.goBack();
     await read;

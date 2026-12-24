@@ -115,7 +115,11 @@ test("Outfits page: the starter outfits by category, one saved as a copy", async
   const save = dialog.getByRole("button", { name: "Save outfit" });
   await expect(save).toBeDisabled();
   await dialog.getByRole("button", { name: "Character" }).click();
+  // Her own image wearing it comes with this answer: saved before it, the copy
+  // has no cover.
+  const hers = page.waitForResponse((r) => r.url().endsWith("/generate/outfits/starters?character=frieren"));
   await page.getByRole("option").filter({ hasText: "Frieren" }).first().click();
+  await hers;
   await expect(dialog.getByLabel("Name")).toHaveValue("Wizard robe");
   await save.click();
   await expect(dialog).toHaveCount(0);
