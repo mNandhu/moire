@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/clipboard";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Copy, ExternalLink, Pencil, Tag as TagIcon, UserRound, Wand2 } from "lucide-react";
@@ -236,7 +237,7 @@ function Profile({
       : `On ${n.toLocaleString()} of ${c.count.toLocaleString()} images`;
   const copyLook = async () => {
     try {
-      await navigator.clipboard.writeText(toPromptText([c.tag, ...look.map((s) => s.tag)]));
+      await copyText(toPromptText([c.tag, ...look.map((s) => s.tag)]));
       push("Copied the character and their look as prompt text", "success");
     } catch {
       push("Couldn't copy to the clipboard", "error");

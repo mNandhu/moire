@@ -246,6 +246,27 @@ test.describe("at phone width", () => {
     return (await loc.boundingBox())!;
   };
 
+  test("a tap on a metadata value copies it, over plain http too", async ({ page, request }) => {
+    // A plain http address has no clipboard API: note what a copy takes.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: undefined });
+      document.addEventListener("copy", () => {
+        const box = document.activeElement as HTMLTextAreaElement;
+        document.documentElement.dataset.copied = box.value.slice(box.selectionStart, box.selectionEnd);
+      });
+    });
+    const { _id } = await imageByPath(request, "furina/furina_41.png");
+    const { gen } = await imageById(request, _id);
+    await page.goto(viewerUrl(_id));
+    await page.getByRole("button", { name: "Show details" }).click();
+    await page.getByRole("button", { name: "Raise details" }).click();
+    await page.getByRole("button", { name: `Seed ${gen!.seed}` }).tap();
+    await expect(page.getByRole("tooltip")).toContainText("Copied");
+    await expect(page.locator("html")).toHaveAttribute("data-copied", String(gen!.seed));
+    await page.screenshot({ path: test.info().outputPath("copied.png") });
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+  });
+
   test("the details sheet drags up to read and down to close", async ({ page, request }) => {
     const { _id } = await imageByPath(request, "furina/furina_41.png");
     await page.goto(viewerUrl(_id));

@@ -43,7 +43,7 @@ function SeedDrop({ seed, onSeed, image, close, bounds }: {
   return (
     <div ref={ref} role="dialog" aria-label="Seed" style={{ transform: `translateX(${shift}px)` }}
       className="absolute left-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] space-y-1 rounded-lg border border-line-strong bg-raised p-1.5 shadow-panel">
-      <SeedControl value={seed} onChange={onSeed} hideLabel />
+      <SeedControl value={seed} onChange={onSeed} last={image?.seed} hideLabel />
       {image && (
         <button type="button" disabled={taken} onClick={() => { onSeed({ mode: "fixed", value: image.seed }); close(); }}
           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-neutral-200 hover:bg-canvas disabled:cursor-default disabled:text-muted disabled:hover:bg-transparent">

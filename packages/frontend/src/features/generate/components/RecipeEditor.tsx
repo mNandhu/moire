@@ -89,7 +89,7 @@ function LoraControl({
             <input
               type="range"
               min={0}
-              max={1.5}
+              max={2}
               step={0.05}
               value={strength}
               onChange={(e) => setStrength(Number(e.target.value))}

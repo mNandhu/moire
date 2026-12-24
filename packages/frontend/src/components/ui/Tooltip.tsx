@@ -32,6 +32,7 @@ export function Tooltip({
   className,
   side = "down",
   bubble = false,
+  held = false,
 }: {
   content: React.ReactNode;
   children: React.ReactNode;
@@ -41,9 +42,12 @@ export function Tooltip({
   /** Centred on the trigger, with a chevron at the edge facing it. For plain
    * labels: the pointer passes through it, so nothing in it is clickable. */
   bubble?: boolean;
+  /** Open whatever the pointer does, on touch too: an answer to a press. */
+  held?: boolean;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const [hovered, setOpen] = useState(false);
+  const open = hovered || held;
   const [pos, setPos] = useState<{ top: number; left: number; up: boolean; arrow: number } | null>(
     null,
   );
@@ -79,7 +83,8 @@ export function Tooltip({
     // in from the window's edge.
     const arrow = Math.max(10, Math.min(centre - left, tip.width - 10));
     setPos({ top: up ? t.top - GAP - tip.height : t.bottom + GAP, left, up, arrow });
-  }, [open, side, bubble]);
+    // What it says can change while open, and its width with it.
+  }, [open, side, bubble, content]);
 
   useEffect(() => {
     if (!open) return;

@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/clipboard";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUpCircle, Check, ChevronUp, Copy, ExternalLink } from "lucide-react";
@@ -16,7 +17,7 @@ function CommandLine({ command, compact = false }: { command: string; compact?: 
   const copy = async () => {
     try {
       // Undefined over plain http to another device (not a secure context).
-      await navigator.clipboard.writeText(command);
+      await copyText(command);
     } catch {
       push("Couldn't copy to the clipboard", "error");
       return;

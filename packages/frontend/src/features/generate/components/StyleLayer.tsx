@@ -210,9 +210,9 @@ function LoraRow({
       <input
         type="range"
         min={0}
-        max={1.5}
+        max={2}
         step={0.05}
-        value={Math.min(Math.max(lora.strength, 0), 1.5)}
+        value={Math.min(Math.max(lora.strength, 0), 2)}
         onChange={(e) => onChange({ ...lora, strength: Number(e.target.value) })}
         aria-label={`${stemOf(lora.name)} strength`}
         className={cn("w-24 shrink-0 accent-brand-500 max-sm:hidden", dim)}

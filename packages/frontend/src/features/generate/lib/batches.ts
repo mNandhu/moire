@@ -288,3 +288,9 @@ export function turnLabel(a: Turn): string | null {
   if (isWaiting(a)) return a.starts_in != null && a.starts_in >= 3 ? `starts in ${etaLabel(a.starts_in)}` : null;
   return a.done_in != null ? leftLabel({ seconds: a.done_in, over: false }) : null;
 }
+
+/** The seed a batch's newest image was made with; before it has one, the
+ * seed it starts on. Each request of a batch has its own. */
+export function lastSeedOf(b: { requests: readonly Pick<GenRequest, "seed" | "outputs">[] }): number | null {
+  return ([...b.requests].reverse().find((q) => q.outputs.length) ?? b.requests[0])?.seed ?? null;
+}

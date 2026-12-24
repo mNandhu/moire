@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/clipboard";
 import { useState } from "react";
 import { roughDuration } from "@/lib/format";
 import { Check, Copy } from "lucide-react";
@@ -63,7 +64,7 @@ export function TaggingStep({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(command);
+      await copyText(command);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {

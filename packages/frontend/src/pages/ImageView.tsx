@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/clipboard";
 import React, {
   useCallback,
   useEffect,
@@ -250,7 +251,7 @@ export default function ImageView() {
         push("No workflow data to copy", "info");
         return;
       }
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       push("Workflow copied to clipboard", "success");
     } catch (e) {
       push(`Copy failed: ${errorText(e)}`, "error");
@@ -416,7 +417,7 @@ export default function ImageView() {
     // prompted weights kept.
     const text = toPromptText(all, data?.gen?.prompt_weights);
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       push("Tags copied to clipboard", "success");
     } catch (e) {
       push(`Copy failed: ${errorText(e)}`, "error");
@@ -426,7 +427,7 @@ export default function ImageView() {
   const copyPath = useCallback(async () => {
     if (!data?.path) return;
     try {
-      await navigator.clipboard.writeText(data.path);
+      await copyText(data.path);
       push("Path copied to clipboard", "success");
     } catch (e) {
       push(`Copy failed: ${errorText(e)}`, "error");

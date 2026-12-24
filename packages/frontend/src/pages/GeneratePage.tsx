@@ -1,3 +1,4 @@
+import { useLastSeed } from "@/features/generate/hooks/useLastSeed";
 import { AssistantProvider } from "@/features/llm/components/AssistantProvider";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -290,11 +291,13 @@ export default function GeneratePage() {
     const body = forWorkflow(toQueueBody(f, gen?._id ?? "builtin", characters ?? [], presets, loraPresets), bar);
     return conversation ? { ...body, composer: { ...body.composer, conversation: true } } : body;
   };
+  const [lastSeed, noteSeed] = useLastSeed();
   const queue = useMutation({
     mutationFn: () => queueBatch(queueBody(form)),
     onMutate: () => setRejected(null),
     // No toast: the button says so and the batch glows where it lands in the deck.
-    onSuccess: () => {
+    onSuccess: (batch) => {
+      noteSeed(batch);
       setQueuedTick((n) => n + 1);
       history.quietly();
       set("name", null);
@@ -626,6 +629,7 @@ export default function GeneratePage() {
               setupLink={setupLink}
               countMode={countMode}
               defaultPerRequest={defaultPerRequest}
+              lastSeed={lastSeed}
               autoName={autoName}
               rejected={rejected}
               onRefresh={() => refresh.mutate()}

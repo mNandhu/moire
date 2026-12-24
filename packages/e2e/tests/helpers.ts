@@ -70,7 +70,7 @@ export async function imageByPath(request: APIRequestContext, part: string): Pro
 export const viewerUrl = (id: string) => `/image/${encodeURIComponent(id)}`;
 
 /** One image's full row (tags included). */
-export async function imageById(request: APIRequestContext, id: string): Promise<{ tags: string[]; score?: number }> {
+export async function imageById(request: APIRequestContext, id: string): Promise<{ tags: string[]; score?: number; gen?: { seed?: number } }> {
   const res = await request.get(`${API}/images/${encodeURIComponent(id)}`);
   expect(res.ok()).toBeTruthy();
   return res.json();

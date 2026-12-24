@@ -1,8 +1,9 @@
+import { copyText } from "@/lib/clipboard";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Copy, Workflow } from "lucide-react";
+import { Check, ChevronDown, Copy, Workflow } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { imageDocKey } from "@/features/images/lib/feedCache";
@@ -23,14 +24,46 @@ import { SENSITIVITY_KEY, useSensitivity } from "@/features/tags/lib/sensitivity
 import type { ImageDetail } from "@/features/images/lib/imageFilter";
 import { term, termText } from "@/features/images/lib/query";
 
-// A small key/value pill for the "Other metadata" row.
-function MetaChip({ label, value }: { label: string; value: React.ReactNode }) {
+const COPIED_MS = 1500;
+
+/** A small key/value pill for the "Other metadata" row; a click copies its
+ * value, and a bubble says so. */
+export function MetaChip({ label, value }: { label: string; value: string | number | null | undefined }) {
+  const { push } = useToast();
+  // Counts copies, so another click starts the "Copied" moment over.
+  const [copied, setCopied] = useState(0);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(0), COPIED_MS);
+    return () => clearTimeout(t);
+  }, [copied]);
   if (value == null || value === "") return null;
   return (
-    <span className="px-2 py-1 rounded-md bg-raised border border-line text-xs inline-flex items-center gap-1.5 tabular-nums">
-      <span className="text-faint">{label}</span>
-      <span className="text-neutral-100">{value}</span>
-    </span>
+    <Tooltip
+      bubble
+      side="up"
+      held={!!copied}
+      className="max-w-full"
+      content={copied
+        ? <span role="status" className="inline-flex items-center gap-1.5">Copied <Check size={14} className="text-emerald-400" /></span>
+        : "Click to copy"}
+    >
+      <button
+        type="button"
+        onClick={async () => {
+          try {
+            await copyText(String(value));
+            setCopied((n) => n + 1);
+          } catch (e) {
+            push(`Copy failed: ${errorText(e)}`, "error");
+          }
+        }}
+        className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-raised px-2 py-1 text-left text-xs tabular-nums transition-colors hover:border-line-strong"
+      >
+        <span className="shrink-0 text-faint">{label}</span>{" "}
+        <span className="min-w-0 text-neutral-100 [overflow-wrap:anywhere]">{value}</span>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -78,7 +111,7 @@ function CopyButton({ text, label }: { text?: string | null; label: string }) {
       type="button"
       onClick={async () => {
         try {
-          await navigator.clipboard.writeText(text);
+          await copyText(text);
           push(`${label} copied`, "success");
         } catch (e) {
           push(`Copy failed: ${errorText(e)}`, "error");

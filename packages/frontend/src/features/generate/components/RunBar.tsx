@@ -183,6 +183,7 @@ export function RunBar({
   setupLink,
   countMode,
   defaultPerRequest,
+  lastSeed,
   autoName,
   rejected,
   onRefresh,
@@ -200,6 +201,8 @@ export function RunBar({
   setupLink: { text: string; to: string } | undefined;
   countMode: CountMode;
   defaultPerRequest: number;
+  /** The seed of the last image made here. */
+  lastSeed: number | null;
   autoName: string;
   rejected: NodeError[] | null;
   onRefresh: () => void;
@@ -271,7 +274,7 @@ export function RunBar({
                 fix={setupLink}
               />
             )}
-            <SeedControl value={form.seed} onChange={(v) => set("seed", v)} />
+            <SeedControl last={lastSeed} value={form.seed} onChange={(v) => set("seed", v)} />
             <CountStepper
               value={form.count}
               onChange={(v) => set("count", v)}

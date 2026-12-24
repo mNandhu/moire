@@ -243,7 +243,13 @@ export function SizePicker({ value, onChange, trigger, className }: {
 
 export type SeedValue = { mode: "random" | "fixed"; value: number | null };
 
-export function SeedControl({ value, onChange, hideLabel }: { value: SeedValue; onChange: (s: SeedValue) => void; hideLabel?: boolean }) {
+export function SeedControl({ value, onChange, last, hideLabel }: {
+  value: SeedValue;
+  onChange: (s: SeedValue) => void;
+  /** The seed of the last image made: what Fixed starts from. */
+  last?: number | null;
+  hideLabel?: boolean;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const fixed = value.mode === "fixed";
   // One field: Random on the left, and the fixed seed itself on the right, so
@@ -251,8 +257,11 @@ export function SeedControl({ value, onChange, hideLabel }: { value: SeedValue; 
   // two-button toggle. Choosing Fixed (or clicking the number) edits it.
   // On Random the two halves split the field evenly: a fresh form has no
   // seed to show, and a lone "Fixed" at the left of a wide half read as empty.
+  // The seed left for Random comes back, unless an image was made since.
+  const left = useRef<{ seed: number | null; last: number | null | undefined } | null>(null);
+  const next = (left.current?.last === last ? left.current?.seed : null) ?? last ?? value.value;
   const toFixed = () => {
-    if (!fixed) onChange({ mode: "fixed", value: value.value ?? randomSeed() });
+    if (!fixed) onChange({ mode: "fixed", value: next ?? randomSeed() });
     requestAnimationFrame(() => inputRef.current?.select());
   };
   return (
@@ -262,7 +271,10 @@ export function SeedControl({ value, onChange, hideLabel }: { value: SeedValue; 
         <button
           type="button"
           aria-pressed={!fixed}
-          onClick={() => onChange({ mode: "random", value: value.value })}
+          onClick={() => {
+            if (fixed) left.current = { seed: value.value, last };
+            onChange({ mode: "random", value: value.value });
+          }}
           className={cn(
             "rounded-md px-2 text-xs",
             fixed ? "shrink-0" : "flex-1",
@@ -302,7 +314,7 @@ export function SeedControl({ value, onChange, hideLabel }: { value: SeedValue; 
               className="flex w-full min-w-0 items-center justify-center gap-2 rounded-md px-2.5 text-xs text-muted hover:text-neutral-100"
             >
               Fixed
-              {value.value != null && <span className="truncate tabular-nums text-faint">{value.value}</span>}
+              {next != null && <span className="truncate tabular-nums text-faint">{next}</span>}
             </button>
           </Tooltip>
         )}

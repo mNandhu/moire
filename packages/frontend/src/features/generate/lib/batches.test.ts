@@ -5,6 +5,7 @@ import {
   batchLine,
   batchRunTime,
   batchStats,
+  lastSeedOf,
   coverAspect,
   dayLabel,
   isFailedSlot,
@@ -207,5 +208,14 @@ describe("shown images", () => {
       { state: "done", outs: [out("a")] },
     );
     expect(resultSlots(b).map(isFailedSlot)).toEqual([true, true, true, false, false]);
+  });
+});
+
+describe("lastSeedOf", () => {
+  const q = (seed: number, images: number) => ({ seed, outputs: Array(images).fill({}) as never[] });
+  it("is the newest image's, or the first request's before there is one", () => {
+    expect(lastSeedOf({ requests: [q(5, 0), q(9, 0)] })).toBe(5);
+    expect(lastSeedOf({ requests: [q(5, 1), q(9, 2), q(7, 0)] })).toBe(9);
+    expect(lastSeedOf({ requests: [] })).toBeNull();
   });
 });

@@ -62,6 +62,35 @@ test("an image made while the tab is hidden is there on coming back", async ({ p
   await expect(output.locator('a[href^="/image/"]')).toHaveCount(1, { timeout: 15_000 });
 });
 
+test("Fixed keeps the last image's seed, and the image view copies it", async ({ page, request, context }) => {
+  await settled(request);
+  await page.goto("/generate");
+  await page.getByRole("button", { name: "Random", exact: true }).click();
+  const id = await queue(page, 1);
+  await settled(request);
+  const made = (await (await request.get(`${API}/generate/batches/${id}`)).json()).requests[0];
+  // Kept across a reload; shown beside Fixed before it is picked.
+  await page.reload();
+  await page.getByRole("button", { name: `Fixed ${made.seed}` }).click();
+  await expect(page.getByRole("spinbutton", { name: "Seed", exact: true })).toHaveValue(String(made.seed));
+  await page.getByRole("button", { name: "Random", exact: true }).click();
+
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await expect.poll(async () => (await request.get(`${API}/images/${encodeURIComponent(made.outputs[0].image_id)}`)).status()).toBe(200);
+  await page.goto(`/image/${encodeURIComponent(made.outputs[0].image_id)}`);
+  const seed = page.getByRole("button", { name: `Seed ${made.seed}` });
+  const tip = page.getByRole("tooltip");
+  // The panel still fills in as the page opens, moving the chip off the pointer.
+  await expect(async () => {
+    await page.mouse.move(0, 0);
+    await seed.hover();
+    await expect(tip).toHaveText("Click to copy", { timeout: 1000 });
+  }).toPass();
+  await seed.click();
+  await expect(tip).toContainText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(String(made.seed));
+});
+
 test("a tag's panel names the workflow Moiré made its images with, and its chip shows them", async ({ page, request }) => {
   // Earlier tests queued this prompt.
   const [{ _id: batch }]: { _id: number }[] = await (await request.get(`${API}/generate/batches?limit=1`)).json();
