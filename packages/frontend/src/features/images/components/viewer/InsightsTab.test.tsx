@@ -16,8 +16,8 @@ const READY: LlmStatus = { configured: true, ok: true, model: "local", vision: t
 const none = () => Response.json({ detail: "none" }, { status: 404 });
 
 function Viewer({ hasGen }: { hasGen: boolean }) {
-  const insights = useInsightsTab(hasGen);
-  return <DetailTabs hasGen={hasGen} tagCount={3} generation={<p>Recipe</p>} tags={<p>All tags</p>}
+  const insights = useInsightsTab();
+  return <DetailTabs imageId={ID} hasGen={hasGen} tagCount={3} generation={<p>Recipe</p>} tags={<p>All tags</p>}
     insights={insights ? <FeedbackPanel imageId={ID} /> : undefined} />;
 }
 
@@ -94,9 +94,16 @@ it.each<[string, LlmStatus]>([
   expect(fetch.mock.calls.some(([url]) => url.includes("/llm/feedback/"))).toBe(false);
 });
 
-it("isn't there for an image without generation data", () => {
-  mount({ hasGen: false });
-  expect(screen.queryByRole("tab")).toBeNull();
+it("keeps the tabs for an image without generation data, opening on Tags and saying why there is no check", () => {
+  localStorage.removeItem("imageView:tab");
+  const { fetch } = mount({ hasGen: false });
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Generation", "Tags3", "AI Insights"]);
+  expect(screen.getByRole("tab", { name: /^Tags/ })).toHaveAttribute("aria-selected", "true");
+  fireEvent.click(tab()!);
+  expect(screen.getByText(/this file has none/)).toBeInTheDocument();
+  expect(fetch.mock.calls.some(([url]) => url.includes("/llm/feedback/"))).toBe(false);
+  // The tab other images open on is left as it was.
+  expect(localStorage.getItem("imageView:tab")).toBeNull();
 });
 
 it("keeps a check readable while the model can't be reached, with nothing to start", async () => {

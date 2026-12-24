@@ -12,6 +12,22 @@ test("the Tags tab shows prompt weights", async ({ page, request }) => {
   await expect(panel.getByRole("link", { name: "smile", exact: true })).toBeVisible();
 });
 
+test("an image without generation data keeps its tabs, opening on Tags", async ({ page, request }) => {
+  const { _id } = await imageByPath(request, "weighted/weighted.png");
+  await page.route(`**${API}/images/${encodeURIComponent(_id)}`, async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), gen: null } });
+  });
+  await page.goto(viewerUrl(_id));
+  const tabs = page.getByRole("tablist", { name: "Image details" });
+  await expect(tabs.getByRole("tab", { name: /^Tags/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Add tags" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("bare.png") });
+  await tabs.getByRole("tab", { name: "Generation" }).click();
+  await expect(page.getByText("No generation data in this file.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Width \d/ })).toBeVisible();
+});
+
 test("a ComfyUI prompt escaped twice reads as ComfyUI reads it", async ({ page, request }) => {
   // furina_63 keeps the prompt as it was queued: `furina \\(genshin impact\\)`
   // and an escaped `\(shallow depth of field:1.4\)`. ComfyUI reads both as

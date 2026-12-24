@@ -118,7 +118,7 @@ export default function ImageView() {
     // reuses the doc instead of refetching it.
     staleTime: IMAGE_DOC_STALE_MS,
   });
-  const hasInsights = useInsightsTab(!!data?.gen?.source);
+  const hasInsights = useInsightsTab();
   // An image counts as opened once it has loaded and stayed a moment, so
   // stepping past it with the arrow keys doesn't. Fire and forget: nothing
   // on screen reads it.
@@ -815,6 +815,7 @@ export default function ImageView() {
                     </div>
 
                     <DetailTabs
+                      imageId={data._id}
                       hasGen={!!data.gen?.source}
                       insights={hasInsights
                         ? <FeedbackPanel preview={!phone || sheet === "full"} key={data._id} imageId={data._id} />

@@ -295,12 +295,12 @@ export function useFeedbackRun(id: string) {
   };
 }
 
-/** Whether an image with generation data (`hasGen`) has an AI Insights tab:
- * a connection is saved, and its model isn't known to be blind to images. An
- * unreachable one keeps it, so a check made before stays readable. */
-export function useInsightsTab(hasGen: boolean): boolean {
+/** Whether images have an AI Insights tab: a connection is saved, and its
+ * model isn't known to be blind to images. An unreachable one keeps it, so a
+ * check made before stays readable. */
+export function useInsightsTab(): boolean {
   const { data } = useLlmStatus();
-  return hasGen && !!data?.configured && !(data.ok && !data.vision);
+  return !!data?.configured && !(data.ok && !data.vision);
 }
 
 export interface LlmSettings {

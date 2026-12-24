@@ -394,7 +394,17 @@ export function GenPanel({
   const reread = () => {
     for (const ms of [800, 3000]) window.setTimeout(() => void qc.invalidateQueries({ queryKey: imageDocKey(docId) }), ms);
   };
-  if (!gen || !gen.source) return null;
+  if (!gen || !gen.source) {
+    return (
+      <section className="space-y-4 px-4 py-4">
+        <p className="text-sm text-muted">No generation data in this file.</p>
+        <div className="flex flex-wrap gap-1.5">
+          <MetaChip label="Width" value={width} />
+          <MetaChip label="Height" value={height} />
+        </div>
+      </section>
+    );
+  }
   // Until the read lands (or if it fails), what the image's own data says,
   // so the header doesn't jump.
   const info: RemixInfo = remix ?? {

@@ -9,30 +9,35 @@ const DETAIL_TAB_KEY = "imageView:tab";
  * Generation data and tags as two tabs, so neither waits below the other.
  * Generation first: most people come back to an image for its recipe. The
  * last tab picked sticks across images and visits, so a tagging session
- * stays on Tags. An image with no generation data shows its tags alone.
+ * stays on Tags. An image with no generation data keeps its tabs but opens on
+ * Tags, and what is picked there holds for that image alone.
  * Both panels stay mounted (the hidden one display:none): the tags panel
  * owns a running AI job's watch, which must outlive a look at Generation.
  */
 export function DetailTabs({
+  imageId,
   hasGen,
   tagCount,
   generation,
   tags,
   insights,
 }: {
+  imageId: string;
   hasGen: boolean;
   tagCount: number;
   generation: React.ReactNode;
   tags: React.ReactNode;
-  /** The LLM's check of the image, as a tab of its own; none: no tab. */
+  /** The LLM's check of the image against its prompt, as a tab of its own;
+   * none: no tab. Without generation data the tab says why it can't. */
   insights?: React.ReactNode;
 }) {
   const [picked, pick] = useLocalPref<DetailTab>(DETAIL_TAB_KEY, "generation", {
     parse: (raw) => (raw === "tags" ? "tags" : raw === "feedback" ? "feedback" : "generation"),
   });
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const tab: DetailTab = !hasGen ? "tags" : picked === "feedback" && !insights ? "generation" : picked;
-  if (!hasGen) return <>{tags}</>;
+  const [bare, setBare] = useState<{ image: string; tab: DetailTab } | null>(null);
+  const want = hasGen ? picked : bare?.image === imageId ? bare.tab : "tags";
+  const tab: DetailTab = want === "feedback" && !insights ? "generation" : want;
   const tabs: { id: DetailTab; label: string; count?: number }[] = [
     { id: "generation", label: "Generation" },
     { id: "tags", label: "Tags", count: tagCount },
@@ -53,7 +58,7 @@ export function DetailTabs({
               type="button"
               role="tab"
               aria-selected={on}
-              onClick={() => pick(t.id)}
+              onClick={() => (hasGen ? pick(t.id) : setBare({ image: imageId, tab: t.id }))}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-2.5 text-sm [@container_(max-width:21rem)]:px-1.5 border-b-2 -mb-px transition-colors ${
                 on ? "border-brand-400 text-neutral-50 font-medium" : "border-transparent text-muted hover:text-neutral-100"
               }`}
@@ -78,7 +83,8 @@ export function DetailTabs({
       {insights && (
         <TabActionsSlot.Provider value={tab === "feedback" ? slot : null}>
           <div role="tabpanel" hidden={tab !== "feedback"} className="px-4 py-4">
-            {tab === "feedback" && insights}
+            {tab === "feedback" && (hasGen ? insights
+              : <p className="text-sm text-muted">AI Insights compares an image with its prompt, and this file has none.</p>)}
           </div>
         </TabActionsSlot.Provider>
       )}
