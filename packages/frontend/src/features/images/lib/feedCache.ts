@@ -1,3 +1,4 @@
+import { RUN_VIEWS_KEY } from "@/features/generate/lib/generateKeys";
 /**
  * Optimistic patches to the cached Image feed, and the invalidations that
  * follow a per-image mutation.
@@ -385,6 +386,7 @@ export function removeImagesFromFeeds(
  * purges alike; the quarantine count with the latter two).
  */
 export function invalidateFeeds(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: RUN_VIEWS_KEY });
   qc.invalidateQueries({ queryKey: IMAGE_FEED_PREFIX });
   qc.invalidateQueries({ queryKey: BATCH_STRIP_KEY });
   qc.invalidateQueries({ queryKey: IMAGE_GROUPS_PREFIX });

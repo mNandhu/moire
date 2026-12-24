@@ -3,7 +3,9 @@
  * answers it; everything here is as the server says. */
 
 import { api, apiJson, httpError, isNotFound, jsonInit } from "@/lib/api";
-import { GEN_KEY, type QueueBody } from "./generate";
+import type { QueueBody } from "./generate";
+import { ACTIVE_RUN_KEY, RUNS_KEY, RUN_VIEWS_KEY } from "./generateKeys";
+export { ACTIVE_RUN_KEY, RUNS_KEY } from "./generateKeys";
 import type { BriefItem } from "./brief";
 import type { GenerateForm } from "./generateForm";
 import { restore } from "../components/conversationState";
@@ -111,7 +113,7 @@ export type Findings = { checkpoint: string | null; workflow: string; findings: 
 export type StartBody = {
   id: string; kind: RunKind; thread: string | null; private: boolean; body: QueueBody; image?: string;
   plan?: { stages: { setting: Setting; values: SettingValue[] }[] };
-  goal?: string; keep?: string[]; mode?: RunMode; allowed?: string[]; locks?: string[];
+  goal?: string; lock_negative?: boolean; keep?: string[]; mode?: RunMode; allowed?: string[]; locks?: string[];
   max_images: number; max_seconds: number;
 };
 
@@ -119,7 +121,7 @@ export type StartBody = {
 
 /** A run in a conversation's log: its id, and the turn it was started after
  * (none: before any). The server has the rest. */
-export type RunRef = { id: string; after?: number; at: number };
+export type RunRef = { id: string; after?: number; at: number; dismissed?: boolean };
 
 /** A thread's saved runs, as far as they read; undefined for none. Pure. */
 export function readRuns(x: unknown): RunRef[] | undefined {
@@ -128,7 +130,7 @@ export function readRuns(x: unknown): RunRef[] | undefined {
   const out = x.flatMap((r): RunRef[] => {
     if (!r || typeof r !== "object" || !validKey(r.id) || seen.has(r.id)) return [];
     seen.add(r.id);
-    return [{ id: r.id, ...(typeof r.after === "number" ? { after: r.after } : {}), at: Number(r.at) || 0 }];
+    return [{ id: r.id, ...(typeof r.after === "number" ? { after: r.after } : {}), at: Number(r.at) || 0, ...(r.dismissed === true ? { dismissed: true } : {}) }];
   });
   return out.length ? out.sort((a, b) => a.at - b.at) : undefined;
 }
@@ -144,9 +146,8 @@ export function runAt(ref: RunRef, turns: readonly { id?: number }[]): number {
 
 // --- Reading one ----------------------------------------------------------------
 
-export const RUNS_KEY = [...GEN_KEY, "runs"] as const;
-export const runKey = (id: string) => [...RUNS_KEY, "run", id] as const;
-export const ACTIVE_RUN_KEY = [...RUNS_KEY, "active"] as const;
+export const runKey = (id: string) => [...RUN_VIEWS_KEY, id] as const;
+const threadRunsKey = (thread: string) => [...RUNS_KEY, "thread", thread] as const;
 export const findingsKey = (workflow: string, checkpoint: string | null) => [...RUNS_KEY, "findings", workflow, checkpoint ?? ""] as const;
 
 const PENDING = new Set<RunStep["state"]>(["approved", "queued", "made"]);
@@ -166,7 +167,7 @@ export function runInterval(run: Run | undefined): number | false {
 const runQuery = (id: string) => ({
   queryKey: runKey(id),
   queryFn: ({ signal }: { signal: AbortSignal }) => api<Run>(`${BASE}/${id}`, { signal }),
-  refetchInterval: (q: { state: { data?: Run } }) => runInterval(q.state.data),
+  refetchInterval: (q: { state: { data?: Run; error: unknown } }) => isNotFound(q.state.error) ? false : runInterval(q.state.data),
   retry: (failures: number, e: unknown) => !isNotFound(e) && failures < 3,
 });
 
@@ -176,16 +177,24 @@ export function useRuns(ids: string[]) {
 }
 
 /** The run that hasn't ended, wherever it was started; null for none. */
-export function useActiveRun(enabled: boolean) {
+export function useActiveRun(enabled: boolean, poll = true) {
   return useQuery({
     queryKey: ACTIVE_RUN_KEY,
     queryFn: ({ signal }) => api<Run | null>(`${BASE}/active`, { signal }),
-    enabled, refetchInterval: 4000, staleTime: 0,
+    enabled, refetchInterval: poll ? 4000 : false, staleTime: 0,
   });
 }
 
-export const planExperiment = (body: QueueBody, image?: string, signal?: AbortSignal) =>
-  apiJson<ExperimentPlan>(`${BASE}/plan`, "POST", { kind: "experiment", body, image }, { signal });
+export function useThreadRuns(thread: string | undefined, visible: boolean) {
+  return useQuery({
+    queryKey: threadRunsKey(thread ?? ""),
+    queryFn: ({ signal }) => api<Run[]>(`${BASE}?thread=${encodeURIComponent(thread!)}`, { signal }),
+    enabled: visible && !!thread,
+  });
+}
+
+export const planExperiment = (body: QueueBody, image: string | undefined, lock_negative: boolean | undefined, signal?: AbortSignal) =>
+  apiJson<ExperimentPlan>(`${BASE}/plan`, "POST", { kind: "experiment", body, image, lock_negative }, { signal });
 export const planSweep = (o: { body: QueueBody; image?: string; checkpoints?: string[]; stages?: { setting: Setting; values: SettingValue[] }[] }, signal?: AbortSignal) =>
   apiJson<SweepPlan>(`${BASE}/plan`, "POST", o, { signal });
 
@@ -229,6 +238,7 @@ export function useStartRun() {
       const run = await postStart({ id: id.current, ...body });
       id.current = undefined;
       qc.setQueryData(runKey(run.id), run);
+      if (body.thread) void qc.invalidateQueries({ queryKey: threadRunsKey(body.thread) });
       return run;
     } finally {
       going.current = false;

@@ -55,6 +55,7 @@ it("calls a lone first image no best", () => {
 it("asks about the next change in its place, and keeps focus in the card after the answer", async () => {
   const held = { n: 2, change: [add("mist")], positive: "street, mist, lamps", negative: null, before_positive: null, before_negative: null };
   const { sent, card } = mount({ state: "waiting", reason: "approve", held }, {}, () => Response.json({ ...base, steps: [...base.steps, step(2, { state: "queued", image_id: null, change: [add("mist")] })] }));
+  fireEvent.click(screen.getByText("Full prompt"));
   expect(card.querySelector("ins")).toHaveTextContent("mist");
   screen.getByRole("button", { name: "Approve" }).focus();
   click("Approve");
@@ -74,7 +75,7 @@ it("sends one answer for a double click, and says why one was refused", async ()
 
 it("asks for a verdict on the two, best and new", async () => {
   const { sent } = mount({ state: "waiting", reason: "unsure", steps: [...base.steps, step(2)], asking: { step: 2, against: 1 } });
-  expect(screen.getByText("Couldn't tell which is closer")).toHaveClass("text-amber-300");
+  expect(screen.getByText("Is Image 3 closer to your goal than Image 2?")).toHaveClass("text-amber-300");
   expect(screen.getByText("New")).toBeInTheDocument();
   click("Worse");
   await waitFor(() => expect(sent).toEqual([{ path: "r1/verdict", body: { step: 2, verdict: "worse" } }]));
@@ -113,7 +114,8 @@ it("ends with the two side by side, and its recipe once that is here", () => {
   const ready = vi.fn(() => false);
   mount({ state: "ended", reason: "finished", summary }, { takeStep, ready });
   expect(screen.getByText("+heavy fog")).toBeInTheDocument();
-  expect(screen.getByText(/couldn't tell on 1/)).toBeInTheDocument();
+  expect(screen.getByText(/Best Image 2 · 2 images/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Compare with start" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Use recipe" })).toBeDisabled();
   cleanup();
   mount({ state: "ended", reason: "finished", summary }, { takeStep });
@@ -123,7 +125,7 @@ it("ends with the two side by side, and its recipe once that is here", () => {
 
 it("says the start is still the best when nothing beat it", () => {
   mount({ state: "ended", reason: "stalled", best: 0, summary: { baseline: 0, candidate: null, changes: [], images: 3, seconds: 60, unsure: 0 } }, { takeStep: vi.fn() });
-  expect(screen.getByText(/The start is still the best/)).toBeInTheDocument();
+  expect(screen.getByText(/Start is best/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Use recipe" })).toBeNull();
 });
 
@@ -134,9 +136,9 @@ it("takes a calibration's pick by name, then goes to the next setting", async ()
     stages: [{ setting: "cfg", start: 6, values: [4, 8], base: null, pick: null, closer: false, of: null, begun: true }],
     pick: { stage: 0, steps: [{ n: 1, value: 4 }, { n: 0, value: 6 }, { n: 2, value: 8 }], next: "steps", closer: { 1: [5] } },
   });
-  const which = screen.getByRole("radiogroup", { name: "Which CFG?" });
+  const which = screen.getByRole("radiogroup", { name: "Choose a CFG" });
   expect(within(which).getAllByRole("radio").map(r => r.textContent)).toEqual(["410 s", "6now10 s", "810 s"]);
-  const next = screen.getByRole("button", { name: "Next: steps" });
+  const next = screen.getByRole("button", { name: "Choose steps" });
   fireEvent.click(next);
   expect(sent).toEqual([]);
   fireEvent.click(within(which).getAllByRole("radio")[2]);

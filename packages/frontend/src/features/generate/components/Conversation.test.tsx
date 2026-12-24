@@ -52,6 +52,7 @@ function mount(answer?: (url: string, body: { text?: string }, init?: RequestIni
     if (url.endsWith("/edit")) return Response.json({ variants: [{
       changes: [{ before: "sky", after: "clouds" }], characters: [],
     }] });
+    if (url.endsWith("/runs/active")) return Response.json(null);
     if (url.endsWith("/batches/27")) return Response.json(batch);
     if (url.endsWith("/llm/connection")) return Response.json({ profiles: [], active: "", current_model: "", providers: [] });
     return Response.json([]);
@@ -1423,4 +1424,43 @@ it("keeps the keyboard in the phone's sheet and its row menus, and gives the foc
   key("Escape");
   expect(list).not.toBeInTheDocument();
   expect(opener).toHaveFocus();
+});
+
+it("keeps a slow experiment Start with the original conversation and preserves a newer message", async () => {
+  const draft = { ...DEFAULT_FORM, prompt: "fog" };
+  saved({ name: "Original", draft, text: "More fog", turns: [{ id: 7, message: "First", reply: "Yes" }] },
+    { name: "Other", draft, text: "Other draft" });
+  let finish!: (run: object) => void;
+  const pending = new Promise<object>(resolve => { finish = resolve; });
+  const fetch = mount(url => {
+    if (url.endsWith("/runs/plan")) return { kind: "experiment", available: true, why: "", vision: "ok" };
+    if (url.endsWith("/runs")) return pending;
+    if (url.endsWith("/runs/run-00001")) return new Response(null, { status: 404 });
+  }, false, draft);
+  fireEvent.click(screen.getByRole("button", { name: /^Experiment$/ }));
+  const start = screen.getByRole("button", { name: "Run up to 8 images" });
+  await waitFor(() => expect(start).not.toHaveAttribute("aria-disabled", "true"));
+  fireEvent.click(start);
+  await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith("/runs"))).toBe(true));
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Edited while waiting" } });
+  fireEvent.click(screen.getByRole("button", { name: /^Other$/ }));
+  await act(async () => finish({ id: "run-00001", created_at: 2 }));
+  expect(screen.getByLabelText("Message")).toHaveValue("Other draft");
+  await waitFor(() => expect(readThreads(draft).find(t => t.name === "Original")?.runs).toEqual([{ id: "run-00001", after: 7, at: 2000 }]));
+  expect(readThreads(draft).find(t => t.name === "Original")?.text).toBe("Edited while waiting");
+});
+
+it("never plans an experiment from a private selected output with Private off", async () => {
+  const draft = { ...DEFAULT_FORM, prompt: "fog" };
+  saved({ name: "Original", draft, text: "More fog", active: "first", turns: [
+    { id: 7, message: "", reply: "", batch: { id: 27, created: 123, recipe: draft, private: true } },
+  ] });
+  const fetch = mount(undefined, false, draft);
+  await screen.findByText("Active image #1");
+  fireEvent.click(screen.getByRole("button", { name: /^Experiment$/ }));
+  const panel = screen.getByRole("dialog", { name: "Experiment" });
+  expect(within(panel).getByRole("button", { name: "Run up to 8 images" })).toHaveAttribute("aria-disabled", "true");
+  expect(within(panel).getByRole("group", { name: "From" })).toHaveTextContent("#1");
+  await act(async () => {});
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/runs/plan"))).toBe(false);
 });

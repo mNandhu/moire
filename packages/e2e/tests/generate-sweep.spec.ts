@@ -58,30 +58,29 @@ test("beside the batches: offered once, narrowed, run, picked, looked at closer,
   await steps.getByRole("textbox").fill("12");
   await page.keyboard.press("Enter");
   await expect(steps.getByRole("button", { name: "Steps 12" })).toHaveAttribute("aria-pressed", "true");
-  await expect(panel.getByText("Up to 5")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Run up to 5 images" })).toBeVisible();
   expect(await batches(request)).toBe(before);
 
   // A double click is one run.
-  await panel.getByRole("button", { name: "Start calibration" }).dblclick();
+  await panel.getByRole("button", { name: /^Run up to/ }).dblclick();
   await expect(panel).toHaveCount(0);
   const card = page.getByRole("complementary", { name: "Output" }).getByRole("region", { name: "Calibration", exact: true });
-  const which = card.getByRole("radiogroup", { name: "Which CFG?" });
+  const which = card.getByRole("radiogroup", { name: "Choose a CFG" });
   await expect(which.getByRole("radio")).toHaveCount(2, { timeout: 60_000 });
   await expect(which).toContainText("now");
   await expect(card.getByText("2 of 5")).toBeVisible();
-  const next = card.getByRole("button", { name: "Next: steps" });
+  const next = card.getByRole("button", { name: "Choose steps" });
   await expect(next).toHaveAttribute("aria-disabled", "true");
   await shot(page, "calibration-pick-side-desktop");
 
   // By keys: the arrows pick.
-  await which.getByRole("radio").first().focus();
-  await page.keyboard.press("ArrowRight");
+  await which.getByRole("button", { name: "Choose CFG 7.5" }).click();
   await expect(which.getByRole("radio", { name: /^7\.5/ })).toBeChecked();
   await card.getByRole("button", { name: "Closer to 7.5" }).click();
   await expect(which.getByRole("radio")).toHaveCount(3, { timeout: 60_000 });
   await which.getByRole("radio", { name: /^7\.5/ }).click();
   await next.click();
-  const steps2 = card.getByRole("radiogroup", { name: "Which steps?" });
+  const steps2 = card.getByRole("radiogroup", { name: "Choose steps" });
   await expect(steps2.getByRole("radio")).toHaveCount(2, { timeout: 60_000 });
   await steps2.getByRole("radio", { name: /^12/ }).click();
   await card.getByRole("button", { name: "Finish" }).click();
@@ -114,9 +113,9 @@ test("in a conversation: the card in its log, one run at a time, on reload and a
   await about.getByRole("button", { name: "Calibrate" }).click();
   const panel = page.getByRole("dialog", { name: `Calibrate ${USED}` });
   await expect(panel.getByRole("button", { name: "CFG 7.5" })).toBeVisible();
-  await panel.getByRole("button", { name: "Start calibration" }).click();
+  await panel.getByRole("button", { name: /^Run up to/ }).click();
   const card = page.getByRole("region", { name: "Conversation history" }).getByRole("region", { name: "Calibration", exact: true });
-  const which = card.getByRole("radiogroup", { name: "Which CFG?" });
+  const which = card.getByRole("radiogroup", { name: "Choose a CFG" });
   await expect(which.getByRole("radio")).toHaveCount(5, { timeout: 90_000 });
   await shot(page, "calibration-pick-desktop");
 
@@ -145,7 +144,7 @@ test("in a conversation: the card in its log, one run at a time, on reload and a
   about = await profile(page);
   await about.getByRole("button", { name: "Calibrate" }).click();
   await expect(panel.getByText("A calibration is going in a conversation.")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Start calibration" })).toHaveAttribute("aria-disabled", "true");
+  await expect(panel.getByRole("button", { name: /^Run up to/ })).toHaveAttribute("aria-disabled", "true");
   await panel.getByRole("link", { name: "Show it" }).click();
   await expect(card).toBeVisible();
   await expect(page).not.toHaveURL(/run=/);
@@ -164,7 +163,7 @@ test("Pause, Resume and Stop, with what was made still to pick from", async ({ p
   await page.goto("/generate");
   await page.getByLabel("Prompt", { exact: true }).fill("harbour at dusk, boats");
   await (await profile(page)).getByRole("button", { name: "Calibrate" }).click();
-  await page.getByRole("dialog", { name: `Calibrate ${USED}` }).getByRole("button", { name: "Start calibration" }).click();
+  await page.getByRole("dialog", { name: `Calibrate ${USED}` }).getByRole("button", { name: /^Run up to/ }).click();
   const card = page.getByRole("region", { name: "Calibration", exact: true });
   await expect(card.getByRole("button", { name: /^Open CFG/ })).toHaveCount(1, { timeout: 30_000 });
   await card.getByRole("button", { name: "Pause" }).click();

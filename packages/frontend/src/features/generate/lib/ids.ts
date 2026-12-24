@@ -10,6 +10,11 @@ export function newId(used: readonly number[]): number {
   return Math.max(Math.floor(Date.now() / 1000) * SPAN, top + 1) + Math.floor(Math.random() * SPAN);
 }
 
+/** The second encoded in an id. For placing a recovered run near its turns. */
+export function idSecond(id: number): number {
+  return Math.floor(id / SPAN);
+}
+
 /** `x` without `keys`. */
 export function omit<T extends object, K extends keyof T>(x: T, ...keys: K[]): Omit<T, K> {
   const out = { ...x };

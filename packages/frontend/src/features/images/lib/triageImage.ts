@@ -3,6 +3,7 @@
  * back (triageHistory). Shared by the gallery's keys and the image view. */
 
 import type { QueryClient } from "@tanstack/react-query";
+import { RUN_VIEWS_KEY } from "@/features/generate/lib/generateKeys";
 import { pendingField, setImageFields, writeImageFields } from "./feedCache";
 import { fetchImage } from "./imageApi";
 import { setQuarantine, setScore } from "./imageMutations";
@@ -78,6 +79,7 @@ export async function putTriage(
     );
     throw e;
   }
+  if (kind === "quarantine") void qc.invalidateQueries({ queryKey: RUN_VIEWS_KEY });
   return change!;
 }
 

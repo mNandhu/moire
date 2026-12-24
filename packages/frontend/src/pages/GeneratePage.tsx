@@ -634,7 +634,11 @@ export default function GeneratePage() {
             className="space-y-4 pb-6 [scrollbar-width:none] lg:sticky lg:top-[5.5rem] lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto [&::-webkit-scrollbar]:hidden"
             aria-label="Output"
           >
-            <CalibrationHere takePicked={usePicked} />
+            <CalibrationHere canUseWorkflow={id => !!generators?.some(g => g._id === id)} takePicked={(values, checkpoint, id) => {
+              const workflow = generators?.find(g => g._id === id);
+              if (!workflow) return;
+              setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, workflow, checkpoints), values, runBarOf(workflow).checkpoint ? checkpoint : null));
+            }} />
             <QueueDeck />
             <UndoActionContext.Provider value={pushAction}>
               <OutputFeed />

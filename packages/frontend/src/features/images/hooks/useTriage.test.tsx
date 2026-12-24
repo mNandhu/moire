@@ -1,3 +1,4 @@
+import { RUN_VIEWS_KEY } from "@/features/generate/lib/generateKeys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef, useState } from "react";
@@ -219,6 +220,16 @@ describe("triage keys on a batch's tile", () => {
     await press("x");
     await waitFor(() => expect(shown()).toEqual(["a", "z"]));
     expect(batchMark(3)).not.toBeNull();
+  });
+
+  it("marks an ended run for refresh after quarantine", async () => {
+    const { point, qc } = await show(FLAT);
+    const key = [...RUN_VIEWS_KEY, "run-00001"];
+    qc.setQueryData(key, { state: "ended" });
+    point(0);
+    await press("x");
+    expect(writes).toEqual(['quarantine a {"quarantined":true}']);
+    expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
   });
 
   it("X restores in the quarantined view", async () => {

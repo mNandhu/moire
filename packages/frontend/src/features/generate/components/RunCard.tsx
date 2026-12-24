@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Pause, Play, Square, X } from "lucide-react";
+import { Check, Maximize2, Pause, Play, Square, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { clockText, durationWords } from "@/lib/format";
@@ -15,7 +15,7 @@ import {
   type Run, type RunActions, type RunStep, type Section, type Setting, type SettingValue, type Shape,
 } from "../lib/runs";
 import { ImageFrame } from "./ImageFrame";
-import { Caption, HeldTile, Pair, PickCaption, StepImage, TileGrid, VerdictAsk } from "./RunTiles";
+import { Caption, HeldTile, PickCaption, StepImage, TileGrid, VerdictAsk } from "./RunTiles";
 import { Reading, RunViewer } from "./RunViewer";
 import { IconButton, TOUCH } from "./Segments";
 
@@ -31,6 +31,7 @@ export type RunCardProps = {
   dense?: boolean;
   /** "#N" of one of its images, when the place it is in numbers them. */
   label?: (image: string) => string | undefined;
+  nextImage?: number;
   /** What the place it is in can do with one of its images. */
   more?: (step: RunStep & { image_id: string }, close: () => void) => ReactNode;
   /** Fill the draft with a step's recipe; build from it. */
@@ -40,7 +41,8 @@ export type RunCardProps = {
    * two above are off. */
   ready?: (image: string) => boolean;
   /** Fill the draft with what a calibration picked. */
-  takePicked?: (values: Picked, checkpoint: string | null) => void;
+  takePicked?: (values: Picked, checkpoint: string | null, workflow: string) => void;
+  canUseWorkflow?: (id: string) => boolean;
   /** Told of the image opened. */
   opened?: (step: RunStep & { image_id: string }) => void;
   /** Take the card away (never the run). */
@@ -81,7 +83,7 @@ export function RunCard(props: RunCardProps) {
   return <Live {...props} run={run} shell={shell} />;
 }
 
-function Live({ id, run, shell, dense, label, more, takeStep, continueFrom, ready, takePicked, opened, close }: RunCardProps & { run: Run; shell: string }) {
+function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continueFrom, ready, takePicked, canUseWorkflow, opened, close }: RunCardProps & { run: Run; shell: string }) {
   const actions = useRunActions(id);
   const { card, onFocus } = useKeepFocus();
   const touch = useMediaQuery(TOUCH);
@@ -90,7 +92,7 @@ function Live({ id, run, shell, dense, label, more, takeStep, continueFrom, read
   const experiment = run.kind === "experiment";
   const checkpoint = run.checkpoint;
   const title = experiment ? run.goal : `Calibration${checkpoint ? `, ${stemOf(checkpoint)}` : ""}`;
-  const line = runLine(run);
+  const line = run.asking ? null : runLine(run);
   const live = run.state !== "ended";
   const now = pendingStep(run)?.progress;
   const share = Math.min(1, (run.images.used - (now?.max && now.value != null ? 1 - now.value / now.max : 0)) / run.images.cap);
@@ -102,21 +104,33 @@ function Live({ id, run, shell, dense, label, more, takeStep, continueFrom, read
   const open = (s?: RunStep) => () => { if (viewable(s)) { opened?.(s); setView(s.n); } };
   const viewed = typeof view === "number" ? step(view) : undefined;
   const asked = step(run.asking?.step), against = step(run.asking?.against);
-  const small = cn("px-2", touch && "h-10");
+  const small = cn("px-2", touch && "h-11");
   const guard = (act: () => void) => () => { if (!actions.busy) act(); };
   const frame = (s: RunStep & { image_id: string }, text: string) => ({ id: s.image_id, text, known: s.thumb_url ?? undefined });
   const end = run.summary;
   const start = step(end?.baseline), candidate = step(end?.candidate);
   const shut = () => setView(undefined);
+  const tiles = experimentTiles(run).filter(t => t.kind !== "asked");
+  const images = tiles.filter(t => viewable(t.step));
+  const short = !live && images.length > 6;
+  const [expanded, setExpanded] = useState(false);
+  const lastImages = new Set(images.slice(-2).map(t => t.key));
+  const made = run.steps.reduce((n, s) => ["made", "done", "hidden", "missing"].includes(s.state) ? n + Math.max(1, s.images) : n, 0);
+  const failed = run.steps.filter(s => s.state === "failed").length;
+  const question = asked && against ? `Is ${name(asked)} closer to your goal than ${name(against)}?` : "";
 
   return (
     <section ref={card} id={`run-${id}`} tabIndex={-1} onFocus={onFocus} aria-label={experiment ? "Experiment" : "Calibration"} className={shell}>
-      <header className="px-3 pt-2.5">
-        <h3 className="font-medium leading-5 text-neutral-100 [overflow-wrap:anywhere]">{title}</h3>
-        <div className={cn("-mr-2 flex flex-wrap items-center gap-x-1 text-xs [@container_(max-width:21.9rem)]:[&_button[data-act]_svg]:hidden", touch ? "min-h-10" : "min-h-8")}>
-          <Tooltip bubble content={`Up to ${imagesText(run.images.cap)}, ${limitText(run.seconds.cap)}`}>
-            <span className="whitespace-nowrap tabular-nums text-muted">{run.images.used} of {run.images.cap} · {clockText(run.seconds.used)}</span>
-          </Tooltip>
+      <header className="sticky top-0 z-10 rounded-t-xl bg-surface px-3 pb-1 pt-2.5">
+        <div className="[@container_(min-width:28rem)]:flex items-center gap-3">
+        <h3 className="min-w-0 flex-1 truncate font-medium leading-5 text-neutral-100">{title}</h3>
+        <div className={cn("-mr-2 flex flex-wrap items-center gap-x-1 text-xs [@container_(max-width:21.9rem)]:[&_button[data-act]_svg]:hidden", touch ? "min-h-11 [&_button[aria-haspopup=menu]]:h-11" : "min-h-8")}>
+          {live ? <Tooltip bubble content={`Up to ${imagesText(run.images.cap)}, ${limitText(run.seconds.cap)}`}>
+            <span className="whitespace-nowrap tabular-nums text-muted">{made} of {run.images.cap} · {clockText(run.seconds.used)}</span>
+          </Tooltip> : <p className="tabular-nums text-muted">
+            {experiment && (candidate ? `Best ${name(candidate)} · ` : start ? "Start is best · " : "")}
+            {imagesText(made)}{failed > 0 && ` · ${failed} failed`} · {durationWords(run.seconds.used)}
+          </p>}
           <span className="flex-1" />
           {experiment && live && run.state !== "stopping" && run.mode && (
             <DropdownMenu variant="link" portal label={run.mode === "auto" ? "Auto" : "Supervised"} aria-label={`Mode: ${run.mode === "auto" ? "Auto" : "Supervised"}`}
@@ -134,11 +148,12 @@ function Live({ id, run, shell, dense, label, more, takeStep, continueFrom, read
             <Square size={12} />{actions.pending === "stop" || run.state === "stopping" ? "Stopping" : "Stop"}</Button>}
           {!live && close && <IconButton name="Remove" icon={X} onClick={close} />}
         </div>
-      </header>
-      <div role="progressbar" aria-label="Images used" aria-valuemin={0} aria-valuemax={run.images.cap} aria-valuenow={Math.min(run.images.used, run.images.cap)}
-        className="mx-3 mt-1 h-0.5 overflow-hidden rounded-full bg-line">
+        </div>
+      {live && <div role="progressbar" aria-label="Images used" aria-valuemin={0} aria-valuemax={run.images.cap} aria-valuenow={Math.min(run.images.used, run.images.cap)}
+        className="mt-1 h-0.5 overflow-hidden rounded-full bg-line">
         <div className={cn("h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500", live ? "bg-brand-400" : "bg-line-strong")} style={{ width: `${100 * Math.max(0, share)}%` }} />
-      </div>
+      </div>}
+      </header>
       <div className="flex flex-col gap-3 px-3 pb-3 pt-3">
         <div aria-live="polite" className="empty:hidden">
           {line && <p className={cn("text-xs [overflow-wrap:anywhere]", line.needs ? "text-amber-300" : "text-muted")}>{line.text}</p>}
@@ -147,54 +162,41 @@ function Live({ id, run, shell, dense, label, more, takeStep, continueFrom, read
           ComfyUI may still be making <Link className="underline" to={`/generations/${run.unstopped.batch_id}`}>batch {run.unstopped.batch_id}</Link>
         </p>}
         {actions.error && <p role="alert" className="text-xs text-red-300 [overflow-wrap:anywhere]">{actions.error}</p>}
+        {end && viewable(candidate) && <div className="space-y-2">
+          <p className="text-neutral-100 [overflow-wrap:anywhere]">{end.changes.map(stepChange).join(", ")}</p>
+          <div className="flex flex-wrap gap-2">
+            {takeStep && <Button size="sm" variant="primary" disabled={ready && !ready(candidate.image_id)} className={small} onClick={() => takeStep(candidate)}>Use recipe</Button>}
+            {continueFrom && <Button size="sm" disabled={ready && !ready(candidate.image_id)} className={small} onClick={() => continueFrom(candidate)}>Continue from this</Button>}
+            {viewable(start) && <Button size="sm" className={small} onClick={() => setView("ends")}>Compare with start</Button>}
+          </div>
+        </div>}
         {experiment ? (
+          <>
           <TileGrid shape={shape} dense={dense} label="Images">
-            {experimentTiles(run).map(t => {
+            {tiles.map(t => {
               if (t.kind === "held" && run.held) {
-                return <HeldTile key={t.key} held={run.held} ratio={ratio} caption={t.caption} off={actions.busy}
+                return <HeldTile key={t.key} held={run.held} off={actions.busy}
                   approve={() => void actions.approve(run.held!.n)} skip={() => void actions.skip(run.held!.n)} />;
               }
-              if (t.kind === "asked" && asked && against) return (
-                <li key={t.key} className="col-span-full space-y-2.5">
-                  <Pair shape={shape}>
-                    {([[against, "Best"], [asked, "New"]] as const).map(([s, text]) => <div key={text} className="min-w-0">
-                      <StepImage step={s} ratio={ratio} name={`the ${text.toLowerCase()} one`} tag={tagOf(s)} open={() => setView("asked")} />
-                      <Caption end={text}>{s.baseline ? "Start" : s.change.map(stepChange).join(", ")}</Caption>
-                    </div>)}
-                  </Pair>
-                  {viewable(asked) && <VerdictAsk off={actions.busy} give={v => void actions.verdict(asked.n, v)} />}
-                </li>
-              );
               const isBest = !!best && t.step?.n === best.n;
+              const isNew = !!asked && t.step?.n === asked.n;
+              const hide = short && !expanded && t.step && !t.step.baseline && !isBest && !lastImages.has(t.key);
               return (
-                <li key={t.key} className="min-w-0">
-                  <StepImage step={t.step} tile={t} ratio={ratio} best={isBest} tag={tagOf(t.step)} name={t.step ? name(t.step) : ""} open={open(t.step)} />
-                  <Caption end={isBest && <span className="text-brand-200">Best</span>}>{t.caption}</Caption>
+                <li key={t.key} className={cn("min-w-0", hide && "[@container_(max-width:26.9rem)]:hidden")}>
+                  <StepImage step={t.step} tile={t} ratio={ratio} best={isBest} tag={tagOf(t.step)} name={t.step?.state === "queued" ? `#${nextImage ?? t.step.n + 1}` : t.step ? name(t.step) : ""} open={open(t.step)} />
+                  <Caption end={isNew ? <span className="text-amber-200">New</span> : isBest && <span className="text-brand-200">Best</span>}>{t.caption}</Caption>
                 </li>
               );
             })}
           </TileGrid>
-        ) : <Sweep run={run} actions={actions} shape={shape} ratio={ratio} dense={dense} open={open} tagOf={tagOf} />}
-        {end && start && <div className="space-y-2.5 border-t border-line pt-3">
-          {viewable(candidate) && <>
-            <Pair shape={shape}>
-              {([[start, "Start"], [candidate, "Best"]] as const).map(([s, text]) => <div key={text} className="min-w-0">
-                <StepImage step={s} ratio={ratio} name={text === "Start" ? "the start" : "the best"} tag={tagOf(s)} open={() => setView("ends")} />
-                <Caption>{text}</Caption>
-              </div>)}
-            </Pair>
-            <p className="text-neutral-100 [overflow-wrap:anywhere]">{end.changes.map(stepChange).join(", ")}</p>
-          </>}
-          <p className="text-xs tabular-nums text-muted">
-            {!candidate && <span className="text-neutral-200">The start is still the best. </span>}
-            {imagesText(end.images)} in {durationWords(end.seconds)}{end.unsure > 0 && `, couldn't tell on ${end.unsure}`}
-          </p>
-          {viewable(candidate) && (takeStep || continueFrom) && <div className="flex flex-wrap gap-2">
-            {takeStep && <Button size="sm" variant="primary" disabled={ready && !ready(candidate.image_id)} className={touch ? "h-10" : ""} onClick={() => takeStep(candidate)}>Use recipe</Button>}
-            {continueFrom && <Button size="sm" disabled={ready && !ready(candidate.image_id)} className={touch ? "h-10" : ""} onClick={() => continueFrom(candidate)}>Continue from this</Button>}
+          {short && !expanded && <Button size="sm" variant="ghost" className="hidden self-start [@container_(max-width:26.9rem)]:inline-flex" onClick={() => setExpanded(true)}>Show all {images.length} images</Button>}
+          {asked && against && <div className="space-y-2">
+            <VerdictAsk text={question} off={actions.busy || !viewable(asked)} give={v => void actions.verdict(asked.n, v)}
+              compare={viewable(asked) && viewable(against) ? () => setView("asked") : undefined} />
           </div>}
-        </div>}
-        {!experiment && !live && <PickedRow values={picked(run)} use={takePicked && (v => takePicked(v, checkpoint))} />}
+          </>
+        ) : <Sweep run={run} actions={actions} shape={shape} ratio={ratio} dense={dense} open={open} tagOf={tagOf} />}
+        {!experiment && !live && <PickedRow values={picked(run)} unavailable={canUseWorkflow?.(run.generator._id) === false} use={takePicked && (v => takePicked(v, checkpoint, run.generator._id))} />}
       </div>
       {viewable(viewed) && <RunViewer run={run} step={viewed} best={best} label={name} actions={actions} onClose={shut}
         show={n => { const s = step(n); if (viewable(s)) opened?.(s); setView(n); }} more={more?.(viewed, shut)} />}
@@ -225,6 +227,7 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
   const n = ask && chosen?.stage === ask.stage && choices.has(chosen.n) && run.steps.some(s => s.n === chosen.n && viewable(s))
     ? chosen.n : undefined;
   const touch = useMediaQuery(TOUCH);
+  const choose = (setting: Setting) => `Choose ${setting === "steps" ? "steps" : `a ${settingWord(setting)}`}`;
   const under = (s: Section) => {
     const picking = !!ask && s.stages.includes(ask.stage);
     const firstCan = s.tiles.find(t => viewable(t.step) && choices.has(t.step.n))?.step?.n;
@@ -234,12 +237,20 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
           const took = t.step && secondsText(t.step);
           const end = took && (t.step!.loading ? <Tooltip bubble content="With the checkpoint's loading"><span>{took}</span></Tooltip> : took);
           const words = <>{t.caption}{t.now && <span className="ml-1.5 text-faint">now</span>}</>;
+          const offered = picking && viewable(t.step) && choices.has(t.step.n);
+          const pick = () => { if (offered) setChosen({ stage: ask.stage, n: t.step!.n }); };
           const on = !!t.step && (picking ? n === t.step.n : s.pick === t.step.n);
           return (
             <li key={t.key} className="min-w-0">
-              <StepImage step={t.step} tile={t} ratio={ratio} best={on} tag={tagOf(t.step)} name={`${SETTING[s.setting]} ${t.caption}`} open={open(t.step)} />
-              {picking && viewable(t.step) && choices.has(t.step.n)
-                ? <PickCaption on={on} tabbable={n == null ? t.step.n === firstCan : on} end={end} pick={() => setChosen({ stage: ask.stage, n: t.step!.n })}>{words}</PickCaption>
+              <div className="relative">
+                <StepImage step={t.step} tile={t} ratio={ratio} best={on} tag={tagOf(t.step)} name={`${SETTING[s.setting]} ${t.caption}`}
+                  buttonLabel={offered ? `Choose ${SETTING[s.setting]} ${t.caption}` : undefined} open={offered ? pick : open(t.step)} />
+                {offered && <div className="absolute right-1 top-1 rounded-lg bg-canvas/85">
+                  <IconButton icon={Maximize2} name={`Open ${SETTING[s.setting]} ${t.caption} larger`} onClick={open(t.step)} />
+                </div>}
+              </div>
+              {offered
+                ? <PickCaption on={on} tabbable={n == null ? t.step?.n === firstCan : on} end={end} pick={pick}>{words}</PickCaption>
                 : <div className="pb-0.5"><Caption end={end}>{words}</Caption></div>}
             </li>
           );
@@ -247,8 +258,8 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
       </TileGrid>
     );
     return picking
-      ? <div data-asks role="radiogroup" aria-label={`Which ${settingWord(s.setting)}?`} className="space-y-2">
-          <p className="text-xs text-amber-300">Which {settingWord(s.setting)}?</p>{grid}
+      ? <div data-asks role="radiogroup" aria-label={choose(s.setting)} className="space-y-2">
+          {grid}
         </div>
       : <div className="space-y-2"><p className="text-xs text-muted">{SETTING[s.setting]}</p>{grid}</div>;
   };
@@ -258,13 +269,14 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
   const value = ask?.steps.find(x => x.n === n)?.value;
   const button = (text: string, then: "next" | "closer" | "finish", primary: boolean) => {
     const b = <Button size="sm" variant={primary ? "primary" : "secondary"} aria-disabled={!ready || undefined}
-      className={cn(touch && "h-10", !ready && "opacity-50")} onClick={say(then)}>{text}</Button>;
+      className={cn(touch && "h-11", !ready && "opacity-50")} onClick={say(then)}>{text}</Button>;
     return <Tooltip key={then} bubble content={ready ? undefined : "Pick one first"}>{b}</Tooltip>;
   };
   return <>
     {sweepSections(run).map(s => <div key={s.setting}>{under(s)}</div>)}
-    {ask && <div className="flex flex-wrap gap-2">
-      {ask.next && button(`Next: ${settingWord(ask.next)}`, "next", true)}
+    {ask && <div className="sticky bottom-0 z-[1] flex flex-wrap items-center gap-2 rounded-lg bg-surface py-1">
+      <p className="mr-auto text-xs text-amber-300">{choose(run.stages[ask.stage].setting)}</p>
+      {ask.next && button(`Choose ${settingWord(ask.next)}`, "next", true)}
       {closer && button(`Closer to ${valueText(value)}`, "closer", false)}
       {button(run.state === "ended" ? "Save" : "Finish", "finish", !ask.next)}
     </div>}
@@ -272,13 +284,13 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
 }
 
 /** What a calibration came to, and Use. */
-function PickedRow({ values, use }: { values: Picked; use?: (v: Picked) => void }) {
+function PickedRow({ values, use, unavailable }: { values: Picked; use?: (v: Picked) => void; unavailable?: boolean }) {
   const touch = useMediaQuery(TOUCH);
   if (!values.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3">
       <p className="min-w-0 text-neutral-100 [overflow-wrap:anywhere]">{values.map(v => `${SETTING[v.setting]} ${valueText(v.value)}`).join(", ")}</p>
-      {use && <Button size="sm" variant="primary" className={touch ? "h-10" : ""} onClick={() => use(values)}>Use</Button>}
+      {use && <Tooltip content={unavailable ? "This workflow is no longer available" : undefined}><Button size="sm" variant="primary" aria-disabled={unavailable || undefined} className={touch ? "h-11" : ""} onClick={() => { if (!unavailable) use(values); }}>Use</Button></Tooltip>}
     </div>
   );
 }

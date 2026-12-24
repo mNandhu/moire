@@ -6,7 +6,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { markedPrompt, viewable, type Run, type RunStep, type RunVerdict, type Shape, type Tile } from "../lib/runs";
 import { Gone, Tag } from "./CompareImage";
-import { Segments, TOUCH } from "./Segments";
+import { TOUCH } from "./Segments";
 
 /** Columns by the images' shape: four portraits, three squares, two
  * landscapes. In a compact card (its own width, whatever the window's) two,
@@ -34,8 +34,7 @@ function emptyText(tile: Tile): string {
   if (!s) return "";
   switch (s.state) {
     case "approved": return "Queued";
-    case "queued":
-      return s.progress?.max && s.progress.value != null ? `Making ${Math.round(100 * s.progress.value / s.progress.max)}%` : s.elapsed != null ? "Making" : "Queued";
+    case "queued": return s.elapsed != null || s.progress ? "Generating" : "Queued";
     case "made": return "Importing";
     case "hidden": return "Hidden";
     case "missing": return "Unavailable";
@@ -47,24 +46,27 @@ function emptyText(tile: Tile): string {
 
 /** A step's image in a box of the run's own shape, there before the image
  * is, so nothing moves when it comes. */
-export function StepImage({ step, tile, ratio, name, tag, best, open }: {
+export function StepImage({ step, tile, ratio, name, tag, best, open, buttonLabel }: {
   step?: RunStep; tile?: Tile; ratio: number;
-  name: string; tag?: string; best?: boolean; open?: () => void;
+  name: string; buttonLabel?: string; tag?: string; best?: boolean; open?: () => void;
 }) {
   const [broken, setBroken] = useState<string>();
   const box = cn("relative block w-full overflow-hidden rounded-lg",
     best && "ring-2 ring-brand-400 ring-offset-2 ring-offset-surface");
   if (viewable(step)) return (
-    <button type="button" aria-label={`Open ${name} larger`} onClick={open} style={{ aspectRatio: ratio }}
+    <button type="button" aria-label={buttonLabel ?? `Open ${name} larger`} onClick={open} style={{ aspectRatio: ratio }}
       className={cn(box, "bg-canvas outline-none focus-visible:ring-2 focus-visible:ring-brand-300", best && "focus-visible:ring-4")}>
       {!step.thumb_url || broken === step.thumb_url ? <Gone />
         : <img src={step.thumb_url} alt="" className="h-full w-full object-cover" onError={() => setBroken(step.thumb_url!)} />}
       {tag && <Tag text={tag} className="absolute bottom-1.5 left-1.5" />}
     </button>
   );
-  const text = tile ? emptyText(tile) : "Unavailable";
-  const making = step?.state === "queued" && step.elapsed != null || tile?.kind === "next";
-  const words = <span className={cn("px-2 text-center tabular-nums", making && "motion-safe:animate-pulse")}>{text}</span>;
+  const progress = step?.progress;
+  const text = tile && emptyText(tile) === "Generating"
+    ? `Generating ${name}${progress?.max && progress.value != null ? ` · ${Math.round(100 * progress.value / progress.max)}%` : ""}`
+    : tile ? emptyText(tile) : "Unavailable";
+  const choosing = tile?.kind === "next";
+  const words = <span className={cn("px-2 text-center tabular-nums", choosing && "motion-safe:animate-pulse")}>{text}</span>;
   return (
     <div style={{ aspectRatio: ratio }}
       className={cn(box, "grid place-items-center border border-dashed border-line-strong text-2xs text-muted")}>
@@ -129,36 +131,40 @@ function Marks({ text, held, field, before }: { text: string; held: NonNullable<
 
 /** The next change, waiting for the user's word: in the next image's place,
  * or a row of its own when compact. */
-export function HeldTile({ held, ratio, caption, approve, skip, off }: {
-  held: NonNullable<Run["held"]>; ratio: number; caption: string;
-  approve: () => void; skip: () => void; off: boolean;
+export function HeldTile({ held, approve, skip, off }: {
+  held: NonNullable<Run["held"]>; approve: () => void; skip: () => void; off: boolean;
 }) {
   const touch = useMediaQuery(TOUCH);
-  const act = (run: () => void) => () => { if (!off) run(); };
-  const button = cn("flex-auto px-1", touch && "h-10");
+  const change = held.change.map(({ before, after, text }) => {
+    const plain = (v: string | number) => String(v).replace(/_/g, " ");
+    if (before == null && after != null) return `Add “${plain(after)}”`;
+    if (before != null && after == null) return `Remove “${plain(before)}”`;
+    if (before == null || after == null) return text;
+    const weight = (v: string | number) => /^(.*?):(-?[\d.]+)$/.exec(String(v));
+    const left = weight(before), right = weight(after);
+    if ((left || right) && (left?.[1] ?? before) === (right?.[1] ?? after)) {
+      return `“${plain(left?.[1] ?? before)}” ${left?.[2] ?? 1} to ${right?.[2] ?? 1}`;
+    }
+    return `Replace “${plain(before)}” with “${plain(after)}”`;
+  }).join(", ");
   return (
-    <li className="min-w-0 [@container_(max-width:26.9rem)]:col-span-full">
-      <div data-asks style={{ "--ratio": ratio } as React.CSSProperties}
-        className="flex w-full flex-col overflow-hidden rounded-lg border border-amber-400/50 bg-canvas/40 [aspect-ratio:var(--ratio)] [@container_(max-width:26.9rem)]:max-h-56 [@container_(max-width:26.9rem)]:[aspect-ratio:auto]">
+    <li data-asks className="col-span-2 min-w-0 self-start space-y-2 rounded-lg border border-amber-400/50 bg-canvas/40 p-2.5 [@container_(max-width:26.9rem)]:col-span-full">
+      <p className="text-sm font-medium text-neutral-100 [overflow-wrap:anywhere]">{change}</p>
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="sm" variant="primary" aria-disabled={off || undefined} className={cn(touch && "h-11")} onClick={() => { if (!off) approve(); }}>Approve</Button>
+        <Button size="sm" aria-disabled={off || undefined} className={cn(touch && "h-11")} onClick={() => { if (!off) skip(); }}>Skip</Button>
+      </div>
+      <details>
+        <summary className="cursor-pointer text-xs text-muted">Full prompt</summary>
+        <div className="mt-1 flex max-h-40 flex-col gap-1 overflow-auto">
         {(held.positive || held.change.some(c => c.field === "prompt")) &&
           <Marks text={held.positive ?? ""} held={held} field="prompt" before={held.before_positive} />}
         {(held.negative || held.change.some(c => c.field === "negative")) &&
           <Marks text={held.negative ?? ""} held={held} field="negative" before={held.before_negative} />}
-        <div className="flex shrink-0 flex-wrap gap-1 p-1 [@container_(max-width:26.9rem)]:p-2 [@container_(max-width:26.9rem)]:pt-1">
-          <Button size="sm" variant="primary" aria-disabled={off || undefined} className={cn(button, "[@container_(max-width:26.9rem)]:max-w-32")} onClick={act(approve)}>Approve</Button>
-          <Button size="sm" aria-disabled={off || undefined} className={cn(button, "[@container_(max-width:26.9rem)]:max-w-32")} onClick={act(skip)}>Skip</Button>
         </div>
-      </div>
-      <Caption>{caption}</Caption>
+      </details>
     </li>
   );
-}
-
-const PAIR: Record<Shape, string> = { portrait: "max-w-sm", square: "max-w-md", landscape: "max-w-2xl" };
-
-/** Two images at the same size, and what goes under them. */
-export function Pair({ shape, children }: { shape: Shape; children: ReactNode }) {
-  return <div className={cn("grid grid-cols-2 items-start gap-2.5", PAIR[shape])}>{children}</div>;
 }
 
 export const VERDICTS: { value: RunVerdict; text: string; name: string }[] = [
@@ -166,11 +172,17 @@ export const VERDICTS: { value: RunVerdict; text: string; name: string }[] = [
 ];
 
 /** Whether the new image is closer to the goal than the best. */
-export function VerdictAsk({ value, give, off, text = "Is the new one closer?" }: { value?: RunVerdict; give: (v: RunVerdict) => void; off?: boolean; text?: string }) {
+export function VerdictAsk({ give, off, text = "Is the new one closer?", compare }: { give: (v: RunVerdict) => void; off?: boolean; text?: string; compare?: () => void }) {
+  const touch = useMediaQuery(TOUCH);
   return (
-    <div data-asks className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-      <span className="text-neutral-200">{text}</span>
-      <Segments label={text} value={value} pick={v => { if (!off) give(v); }} options={VERDICTS} />
+    <div data-asks className="space-y-1.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <span className="text-amber-300">{text}</span>
+        {compare && <Button size="sm" variant="ghost" className={touch ? "h-11" : ""} onClick={compare}>Compare</Button>}
+      </div>
+      <div role="group" aria-label={text} className="grid grid-cols-3 gap-1.5">
+        {VERDICTS.map(v => <Button key={v.value} size="sm" className={touch ? "h-11" : ""} disabled={off} onClick={() => give(v.value)}>{v.text}</Button>)}
+      </div>
     </div>
   );
 }

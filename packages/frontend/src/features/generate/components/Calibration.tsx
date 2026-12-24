@@ -144,7 +144,7 @@ function Panel({ checkpoint, body: build, checkpoints, blocked, thread, private:
           <Button size="sm" variant="ghost" className={touch ? "h-10" : ""} onClick={close}>Cancel</Button>
           <Tooltip content={why} side="up">
             <Button size="sm" variant="primary" aria-disabled={!!why || pending || undefined} aria-busy={pending || undefined}
-              className={cn(touch && "h-10", (!!why || pending) && "opacity-50")} onClick={() => void go()}>Start calibration</Button>
+              className={cn(touch && "h-10", (!!why || pending) && "opacity-50")} onClick={() => void go()}>Run up to {images} images</Button>
           </Tooltip>
         </div>
       </div>

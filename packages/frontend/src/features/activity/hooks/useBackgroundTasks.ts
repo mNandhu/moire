@@ -32,6 +32,8 @@ import type { SensitivityState } from "@/features/tags/lib/sensitivity";
 import { TAG_SAMPLES_KEY } from "@/features/tags/lib/tagSamples";
 import { IMAGE_DOC_PREFIX, invalidateFeeds } from "@/features/images/lib/feedCache";
 
+import { ACTIVE_RUN_KEY, RUNS_KEY, RUN_VIEWS_KEY } from "@/features/generate/lib/generateKeys";
+
 export const BACKGROUND_TASKS_KEY = ["activity"] as const;
 const BUSY_MS = 1500;
 const IDLE_MS = 5000;
@@ -86,15 +88,20 @@ export function useRefreshOnFinish() {
   const qc = useQueryClient();
   const { data } = useActivity(selectAll);
   const prev = useRef<Activity | null>(null);
+  const runMark = useRef<EventMark | null>(null);
   const again = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => again.current.forEach(clearTimeout), []);
   useEffect(() => {
     if (!data) return;
     const before = prev.current;
     prev.current = data;
+    const { mark, fresh } = newEvents(runMark.current, data.events);
+    runMark.current = mark;
+    if (fresh.some(e => e.kind === "run")) void qc.invalidateQueries({ queryKey: RUNS_KEY });
     if (!before) return;
     const started = startedKinds(before.items, data.items);
     const ended = endedKinds(before.ended, data.ended);
+    if (started.has("generate") || ended.has("generate")) void qc.invalidateQueries({ queryKey: ACTIVE_RUN_KEY });
     const any = (kinds: string[]) => kinds.some((k) => started.has(k) || ended.has(k));
     if (any(LIBRARY_WORK)) {
       void qc.invalidateQueries({ queryKey: LIBRARIES_KEY });
@@ -108,6 +115,7 @@ export function useRefreshOnFinish() {
       void qc.invalidateQueries({ queryKey: TAG_SAMPLES_KEY });
     }
     if (ended.has("ai_job")) {
+      void qc.invalidateQueries({ queryKey: RUN_VIEWS_KEY });
       // The open image's doc (ImageView) and every cached one: their tags changed.
       void qc.invalidateQueries({ queryKey: IMAGE_DOC_PREFIX });
       void qc.invalidateQueries({ queryKey: AI_COVERAGE_KEY });

@@ -28,7 +28,7 @@ export function Popover({ anchor, open, onClose, label, above, end, takeFocus, c
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || panel.current?.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       close.current();
@@ -46,14 +46,21 @@ export function Popover({ anchor, open, onClose, label, above, end, takeFocus, c
       const fitsBelow = a.bottom + GAP + h <= window.innerHeight - EDGE, fitsAbove = a.top - GAP - h >= EDGE;
       const below = above ? !fitsAbove : fitsBelow || !fitsAbove;
       setPos({
-        top: below ? a.bottom + GAP : a.top - GAP - h,
+        top: Math.max(EDGE, Math.min(below ? a.bottom + GAP : a.top - GAP - h, window.innerHeight - EDGE - h)),
         left: Math.max(EDGE, Math.min(end ? a.right - w : a.left, window.innerWidth - EDGE - w)),
       });
     };
     place();
+    const resized = new ResizeObserver(place);
+    if (anchor.current) resized.observe(anchor.current);
+    if (panel.current) resized.observe(panel.current);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
-    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+    return () => {
+      resized.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
   }, [open, anchor, above, end]);
   const placed = pos != null;
   useEffect(() => {

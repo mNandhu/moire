@@ -2,6 +2,7 @@
  * Generation (ComfyUI) API: types, fetchers and the polled queries. The
  * browser never talks to ComfyUI; everything goes through `/api/v1/generate`.
  */
+import { GEN_KEY } from "./generateKeys";
 import { testState } from "./generatorRunBar";
 import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, apiJson, httpError, isNotFound, jsonInit, retryUnlessNotFound } from "@/lib/api";
@@ -510,7 +511,7 @@ async function send<T>(path: string, method: string, body?: unknown): Promise<T>
   return r.json();
 }
 
-export const GEN_KEY = ["generate"] as const;
+export { GEN_KEY } from "./generateKeys";
 export const STATUS_KEY = [...GEN_KEY, "status"] as const;
 export const MODELS_KEY = [...GEN_KEY, "models"] as const;
 export const SETTINGS_KEY = [...GEN_KEY, "settings"] as const;

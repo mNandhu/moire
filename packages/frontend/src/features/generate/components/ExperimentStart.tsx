@@ -22,7 +22,7 @@ export type ExperimentProps = {
   /** Why the weights can't be changed. */
   weights?: string | null;
   /** What goes along: the thread, the brief's keep list, the locks. */
-  given: Pick<StartBody, "thread" | "private" | "keep" | "locks">;
+  given: Pick<StartBody, "thread" | "private" | "keep" | "locks" | "lock_negative">;
   /** The name of the conversation a run is in. */
   where: (thread: string | null) => string | undefined;
   started: (run: Run) => void;
@@ -39,8 +39,8 @@ export function ExperimentStart({ body: build, from, goal, blocked, weights, giv
   const touch = useMediaQuery(TOUCH);
   const body = build();
   const plan = useQuery({
-    queryKey: [...RUNS_KEY, "plan", "experiment", JSON.stringify(body), from?.id ?? ""],
-    queryFn: ({ signal }) => planExperiment(body, from?.id, signal),
+    queryKey: [...RUNS_KEY, "plan", "experiment", JSON.stringify(body), from?.id ?? "", !!given.lock_negative],
+    queryFn: ({ signal }) => planExperiment(body, from?.id, given.lock_negative, signal),
     staleTime: 0, gcTime: 0, retry: false, placeholderData: keepPreviousData, enabled: !blocked,
   });
   const active = useActiveRun(true);

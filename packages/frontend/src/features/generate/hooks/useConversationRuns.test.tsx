@@ -15,7 +15,8 @@ it("numbers a run's images after the turns' own, in no group of a batch", async 
   });
   const step = (n: number, image: string | null, state: string) => ({ n, state, image_id: image, batch_id: image ? 2 : null, thumb_url: "/t", width: 8, height: 8, change: [], data: {} });
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (url.includes("/runs/")) return Response.json({ id: "r1r1r1r1", state: "ended", seed: 5, steps: [step(0, "lib:own.png", "done"), step(1, "lib:run.png", "done"), step(2, null, "failed")] });
+    if (url.includes("/runs?thread=")) return Response.json([{ id: "r1r1r1r1", created_at: 1 }]);
+    if (url.includes("/runs/")) return Response.json({ id: "r1r1r1r1", state: "ended", seed: 5, steps: [step(0, "lib:own.png", "done"), step(1, "lib:run.png", "done"), step(2, null, "failed"), step(3, "lib:hidden.png", "hidden")] });
     const id = Number(/batches\/(\d+)/.exec(url)?.[1]);
     return id ? Response.json(id === 1 ? batch(1, "lib:own.png") : batch(2, "lib:run.png")) : Response.json([]);
   }));
@@ -23,13 +24,15 @@ it("numbers a run's images after the turns' own, in no group of a batch", async 
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const { result } = renderHook(() => {
     const [thread, setThread] = useState<Thread>(() => ({
-      ...newThread(1, DEFAULT_FORM), turns: [{ id: 1, order: 1, message: "a", reply: "b", batch: { id: 1, created: 1, recipe: DEFAULT_FORM } }], runs: [{ id: "r1r1r1r1", after: 1, at: 2 }],
+      ...newThread(1, DEFAULT_FORM), turns: [{ id: 1, order: 1, message: "a", reply: "b", batch: { id: 1, created: 1, recipe: DEFAULT_FORM } }],
     }));
     const [update] = useState(() => (_: number, patch: object | ((t: Thread) => object)) => setThread(t => ({ ...t, ...(typeof patch === "function" ? patch(t) : patch) })));
     return { thread, ...useConversationRuns(thread, true, update) };
   }, { wrapper });
   await waitFor(() => expect(result.current.shots).toHaveLength(2));
-  await waitFor(() => expect(result.current.thread.numbers).toEqual({ "lib:own.png": 1, "lib:run.png": 2 }));
+  await waitFor(() => expect(result.current.thread.numbers).toEqual({ "lib:own.png": 1, "lib:run.png": 2, "lib:hidden.png": 3 }));
+  expect(result.current.unavailable).toEqual(new Set(["lib:hidden.png"]));
+  expect(result.current.auto[0].ref.after).toBe(1);
   // The comment on the newest batch only looks at groups (`useAutoReview`).
   expect(result.current.groups.map(g => g.map(s => s.image._id))).toEqual([["lib:own.png"]]);
   expect(result.current.runs.map(r => r.id)).toEqual([1]);

@@ -60,7 +60,7 @@ export function IconButton({ name, icon: Icon, onClick, off }: {
   return (
     <Tooltip bubble content={name}>
       <button type="button" aria-label={name} aria-disabled={off || undefined} onClick={off ? undefined : onClick}
-        className={cn("grid shrink-0 place-items-center rounded-lg transition-colors", off ? "text-faint/50" : "text-muted hover:bg-line/60 hover:text-neutral-100", touch ? "h-10 w-10" : "h-7 w-7")}>
+        className={cn("grid shrink-0 place-items-center rounded-lg transition-colors", off ? "text-faint/50" : "text-muted hover:bg-line/60 hover:text-neutral-100", touch ? "h-11 w-11" : "h-7 w-7")}>
         <Icon size={14} />
       </button>
     </Tooltip>

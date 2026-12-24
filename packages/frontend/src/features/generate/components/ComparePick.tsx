@@ -23,14 +23,14 @@ function Option({ o, pick }: { o: CompareOption; pick: () => void }) {
 
 /** Compare, on an output: the thread's other outputs to put beside it,
  * the branch's baseline first; with only one, straight to it. */
-export function ComparePick({ number, options, pick }: { number: number; options: CompareOption[]; pick: (id: string) => void }) {
+export function ComparePick({ number, options, pick, caption = "Compare" }: { caption?: string; number: number; options: CompareOption[]; pick: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   if (!options.length) return null;
   if (options.length === 1) return (
     <Tooltip bubble content={`Compare with #${options[0].n}`}>
       <Button size="sm" variant="ghost" className="px-0" onClick={() => pick(options[0].id)}>
-        <Columns2 size={13} />Compare
+        <Columns2 size={13} />{caption}
       </Button>
     </Tooltip>
   );

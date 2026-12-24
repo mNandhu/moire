@@ -27,7 +27,7 @@ const show = (ui: React.ReactNode) => render(<MemoryRouter><QueryClientProvider 
 
 function experiment(over: Partial<ExperimentProps> = {}) {
   const started = vi.fn(), close = vi.fn();
-  show(<ExperimentStart body={() => BODY} goal="More fog" given={{ thread: "t", private: false, keep: ["empty street"], locks: [] }} where={() => "Harbour"} started={started} close={close} {...over} />);
+  show(<ExperimentStart body={() => BODY} goal="More fog" given={{ thread: "t", private: false, keep: ["empty street"], locks: [], lock_negative: true }} where={() => "Harbour"} started={started} close={close} {...over} />);
   return { started, close, go: () => screen.getByRole("button", { name: /^Run up to/ }) };
 }
 
@@ -37,6 +37,7 @@ it("starts one experiment, under one id through a double click and another try",
   const { go, started, close } = experiment();
   expect(await screen.findByText(/about/)).toBeInTheDocument();
   expect(posts).toEqual([]);
+  expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith("/plan") && JSON.parse(String(init?.body)).lock_negative === true)).toBe(true);
   fireEvent.click(go());
   fireEvent.click(go());
   expect(await screen.findByRole("alert")).toHaveTextContent(RETEST);
@@ -47,7 +48,7 @@ it("starts one experiment, under one id through a double click and another try",
   await waitFor(() => expect(started).toHaveBeenCalled());
   expect(close).toHaveBeenCalled();
   expect(posts[1].body.id).toBe(posts[0].body.id);
-  expect(posts[1].body).toMatchObject({ kind: "experiment", goal: "More fog", mode: "supervised", allowed: ["prompt", "weights"], keep: ["empty street"], max_images: 8, max_seconds: 600 });
+  expect(posts[1].body).toMatchObject({ kind: "experiment", goal: "More fog", mode: "supervised", lock_negative: true, allowed: ["prompt", "weights"], keep: ["empty street"], max_images: 8, max_seconds: 600 });
 });
 
 it.each([
@@ -124,7 +125,7 @@ it("calibrates the values left on, and only what the workflow lets change", asyn
   fireEvent.keyDown(box, { key: "Enter" });
   expect(within(panel).getByText("Up to 5")).toBeInTheDocument();
   expect(posts).toEqual([]);
-  fireEvent.click(within(panel).getByRole("button", { name: "Start calibration" }));
+  fireEvent.click(within(panel).getByRole("button", { name: /^Run up to/ }));
   await waitFor(() => expect(started).toHaveBeenCalled());
   expect(posts).toHaveLength(1);
   expect(posts[0].body).toMatchObject({ kind: "sweep", thread: null, plan: { stages: [{ setting: "cfg", values: [4, 5.5] }] }, max_images: 5 });

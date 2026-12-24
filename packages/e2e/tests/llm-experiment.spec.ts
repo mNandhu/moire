@@ -29,6 +29,18 @@ async function draft(page: Page) {
   return { open, message, start, panel, card };
 }
 
+async function chooseSize(page: Page, size: string) {
+  const trigger = page.getByRole("button", { name: /^Image size/ });
+  const option = page.getByRole("option").filter({ hasText: size });
+  // Conversation restores its draft on arrival. The first layout can be
+  // replaced while the size picker and its server options are being loaded.
+  await expect(async () => {
+    if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
+    await expect(option).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  await option.click();
+}
+
 test("approve and skip in Supervised, switch to Auto, answer a verdict, resume and use the best recipe at the cap", async ({ page, request }) => {
   test.setTimeout(150_000);
   const { open, message, start, panel, card } = await draft(page);
@@ -43,6 +55,11 @@ test("approve and skip in Supervised, switch to Auto, answer a verdict, resume a
   await expect(page.getByRole("tooltip")).toHaveText("Say what to go for in the message box");
   await message.fill(GOAL);
   await expect(panel.getByRole("radio", { name: "Supervised" })).toBeChecked();
+  const limit = panel.getByRole("button", { name: /^Time limit/ });
+  await limit.click();
+  await expect(limit).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(limit).toHaveAttribute("aria-expanded", "false");
   await start.focus();
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
@@ -67,18 +84,19 @@ test("approve and skip in Supervised, switch to Auto, answer a verdict, resume a
   const path = `/${first.id}`;
   expect(first).toMatchObject({ mode: "supervised", images: { used: 1, cap: 4 }, held: { n: 1 } });
   expect(await batches(request)).toBe(before + 1);
+  await card.getByText("Full prompt").click();
   await expect(card.getByRole("group", { name: "Prompt", exact: true })).toHaveText(first.held.positive);
   await expect(card.locator("ins")).toHaveCount(1);
   await approve.focus();
   await page.keyboard.press("Enter");
-  await expect(card.getByText(/Couldn't tell which is closer/)).toBeVisible(timeout);
+  await expect(card.getByText(/closer to your goal than/)).toBeVisible(timeout);
   const asked = await read(path);
   expect(asked.asking).toEqual({ step: 1, against: 0 });
   const batch = await (await request.get(`${API}/generate/batches/${asked.steps[1].batch_id}`)).json();
   expect(batch.inputs.positive_text).toBe(first.held.positive);
 
   await page.reload();
-  const fresh = card.getByRole("button", { name: "Open the new one larger" });
+  const fresh = card.getByRole("button", { name: "Compare", exact: true });
   await expect(fresh).toBeVisible(timeout);
   await fresh.click();
   const pair = page.getByRole("dialog", { name: "Best and new, larger" });
@@ -93,6 +111,8 @@ test("approve and skip in Supervised, switch to Auto, answer a verdict, resume a
   await expect.poll(async () => (await read(path)).held?.n ?? -1, timeout).toBeGreaterThan(offered.held.n);
   const next = await read(path);
   expect(next.held.positive).not.toBe(offered.held.positive);
+  await expect(approve).toBeVisible(timeout);
+  await card.getByText("Full prompt").click();
   await expect(card.getByRole("group", { name: "Prompt", exact: true })).toHaveText(next.held.positive);
   expect(next.steps.find((s: { n: number }) => s.n === offered.held.n).state).toBe("skipped");
   expect(await batches(request)).toBe(before + 2);
@@ -129,7 +149,7 @@ test("pause and stop a real Auto experiment while an image is being made", async
   await panel.getByRole("radio", { name: "Auto", exact: true }).click();
   await expect(start).not.toHaveAttribute("aria-disabled", "true");
   await start.click();
-  const making = card.getByText(/^Making/);
+  const making = card.getByText(/^Generating/);
   await expect(making).toBeVisible(timeout);
   await card.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(card.getByText("Paused", { exact: true })).toBeVisible();
@@ -142,8 +162,7 @@ for (const [width, height, wide, compact] of [[832, 1216, 4, 2], [1024, 1024, 3,
   test(`real ${width}×${height} images fit a wide and a narrow card`, async ({ page }) => {
     test.setTimeout(90_000);
     const { open, message, start, panel, card } = await draft(page);
-    await page.getByRole("button", { name: /^Image size/ }).click();
-    await page.getByRole("option").filter({ hasText: `${width}×${height}` }).click();
+    await chooseSize(page, `${width}×${height}`);
     await message.fill(GOAL);
     await open.click();
     await panel.getByRole("radio", { name: "Auto", exact: true }).click();
@@ -163,4 +182,81 @@ for (const [width, height, wide, compact] of [[832, 1216, 4, 2], [1024, 1024, 3,
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport);
     }
   });
+}
+
+// Optional visual review of the same states with real run responses. The fake
+// ComfyUI is slowed only while capturing a live tile.
+if (process.env.M5_CAPTURE && process.env.SHOTS_DIR) {
+  for (const [shape, size] of [["portrait", "832×1216"], ["landscape", "1216×832"]]) {
+    test(`capture M5 ${shape} states`, async ({ page, request }) => {
+      test.setTimeout(180_000);
+      const dir = process.env.SHOTS_DIR!;
+      await page.addInitScript(() => localStorage.setItem("moire.notify.toasts", "false"));
+      const { open, message, start, panel, card } = await draft(page);
+      await chooseSize(page, size);
+      await message.fill(GOAL);
+      await open.click();
+      await panel.getByRole("button", { name: "Tag weights" }).click();
+      for (let i = 0; i < 5; i++) await panel.getByRole("button", { name: "Fewer Images" }).click();
+      const viewports = [["desktop", 1400], ["narrow", 900], ["phone", 390]] as const;
+      const capture = async (state: string, pageToo = false) => {
+        for (const [layout, width] of viewports) {
+          await page.setViewportSize({ width, height: 1000 });
+          const height = await card.evaluate(el => Math.ceil(el.getBoundingClientRect().height));
+          if (height > 680) await page.setViewportSize({ width, height: height + 320 });
+          await card.scrollIntoViewIfNeeded();
+          await card.screenshot({
+            path: `${dir}/run-${state}-${shape}-${layout}.png`,
+            animations: "disabled",
+            style: '[aria-label="Conversation history"] { overflow: visible !important; }',
+          });
+          if (pageToo) {
+            if (layout === "phone") await page.setViewportSize({ width, height: 844 });
+            await page.screenshot({ path: `${dir}/page-${state}-${shape}-${layout}.png`, animations: "disabled" });
+          }
+        }
+        await page.setViewportSize({ width: 1400, height: 1000 });
+      };
+      if (shape === "portrait") {
+        await panel.screenshot({ path: `${dir}/start-desktop.png`, animations: "disabled" });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(panel).toBeInViewport({ ratio: 0.99 });
+        await panel.screenshot({ path: `${dir}/start-phone.png`, animations: "disabled" });
+        await page.setViewportSize({ width: 1400, height: 1000 });
+      }
+      await request.post(`${FAKE_COMFY}/fake/run?seconds=20`);
+      await request.post(`${FAKE_LLM}/fake/mode`, { data: { compare: "unsure" } });
+      await expect(start).not.toHaveAttribute("aria-disabled", "true");
+      await start.click();
+      await expect(card.getByText(/^Generating/)).toBeVisible(timeout);
+      await capture("running", true);
+      await card.getByRole("button", { name: "Pause", exact: true }).click();
+      const resume = card.getByRole("button", { name: "Resume" });
+      await expect(resume).toBeVisible();
+      await capture("paused");
+      await request.post(`${FAKE_COMFY}/fake/run?seconds=0.3`);
+      await resume.click();
+      const approve = card.getByRole("button", { name: "Approve" });
+      await expect(approve).toBeVisible(timeout);
+      await capture("approval", true);
+      await approve.click();
+      const compare = card.getByRole("button", { name: "Compare", exact: true });
+      await expect(compare).toBeVisible(timeout);
+      await capture("verdict");
+      await compare.click();
+      const viewer = page.getByRole("dialog", { name: "Best and new, larger" });
+      if (shape === "portrait") {
+        await viewer.screenshot({ path: `${dir}/larger-desktop.png`, animations: "disabled" });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await viewer.screenshot({ path: `${dir}/larger-phone.png`, animations: "disabled" });
+        await page.setViewportSize({ width: 1400, height: 1000 });
+      }
+      await viewer.getByRole("button", { name: "Closer", exact: true }).click();
+      await expect(approve).toBeVisible(timeout);
+      await request.post(`${FAKE_LLM}/fake/mode`, { data: { compare: "new" } });
+      await approve.click();
+      await expect(card.getByText("Ended, all 3 images are used")).toBeVisible(timeout);
+      await capture("ended");
+    });
+  }
 }

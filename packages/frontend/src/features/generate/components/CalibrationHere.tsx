@@ -9,13 +9,13 @@ import { RunCard, type RunCardProps } from "./RunCard";
 const LAST_RUN = "moire.generate.calibration";
 
 /** That calibration, over the batches, until it is taken away. */
-export function CalibrationHere({ takePicked }: Pick<RunCardProps, "takePicked">) {
+export function CalibrationHere({ takePicked, canUseWorkflow }: Pick<RunCardProps, "takePicked" | "canUseWorkflow">) {
   const [last, setLast] = useLocalPref(LAST_RUN, "");
   const [params, setParams] = useSearchParams();
   const [flash, setFlash] = useState<string>();
   const asked = params.get("run");
   // One started in another browser is shown here too, while it goes.
-  const { data: active } = useActiveRun(true);
+  const { data: active } = useActiveRun(true, false);
   const going = active && active.thread == null && active.state !== "ended" ? active.id : "";
   const id = asked || going || last;
   const [query] = useRuns(id ? [id] : []);
@@ -37,5 +37,5 @@ export function CalibrationHere({ takePicked }: Pick<RunCardProps, "takePicked">
     return () => window.clearTimeout(t);
   }, [flash]);
   if (!id) return null;
-  return <RunCard id={id} run={run} gone={gone} flash={flash === id} dense takePicked={takePicked} close={() => setLast("")} />;
+  return <RunCard id={id} run={gone ? undefined : run} gone={gone} flash={flash === id} dense canUseWorkflow={canUseWorkflow} takePicked={takePicked} close={() => setLast("")} />;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { batchSettled, useConversationBatches } from "../lib/generate";
-import { runOutputs, useRuns, viewable, type RunRef } from "../lib/runs";
+import { runOutputs, useRuns, useThreadRuns, viewable, type RunRef } from "../lib/runs";
+import { idSecond } from "../lib/ids";
 import { formFromBatch } from "../lib/remixForm";
 import { resultSlots, shownImages } from "../lib/batches";
 import type { StepItem } from "@/lib/stepList";
@@ -43,12 +44,19 @@ export function useConversationRuns(thread: Thread, visible: boolean, updateThre
   const batches = queries.map((q, i) => q?.data?.created_at === runs[i].created ? q.data : undefined);
   const seeds = new Map(batches.flatMap(b => b?.requests.flatMap(r => r.outputs.map(o => [o.image_id, r.seed] as const)) ?? []));
 
-  const refs = thread.runs ?? NO_RUNS;
+  const { data: recovered, isPending: recovering } = useThreadRuns(thread.key, visible);
+  const saved = thread.runs ?? NO_RUNS;
+  const refs = [...saved, ...(recovered ?? []).filter(r => !saved.some(s => s.id === r.id)).map(r => ({
+    id: r.id, at: r.created_at * 1000,
+    after: thread.turns.slice().reverse().find(t => t.id != null && idSecond(t.id) <= r.created_at)?.id,
+  }))].sort((a, b) => a.at - b.at);
   const autoQueries = useRuns(visible ? refs.map(r => r.id) : []);
-  const auto = refs.map((ref, i) => ({ ref, run: autoQueries[i]?.data, query: autoQueries[i] }));
+  const auto = refs.map((ref, i) => ({ ref, run: isNotFound(autoQueries[i]?.error) ? undefined : autoQueries[i]?.data, query: autoQueries[i] }));
   // An image it started from was made before: its own turn has it.
   const made = auto.flatMap(a => a.run?.steps.flatMap(s => viewable(s) && s.batch_id != null ? [{ step: s, id: s.batch_id, seed: a.run!.seed }] : []) ?? []);
-  const madeBatches = useConversationBatches(made.map(m => m.id));
+  const batchIds = [...new Set(made.map(m => m.id))];
+  const madeBatches = useConversationBatches(batchIds);
+  const byBatch = new Map(batchIds.map((id, i) => [id, madeBatches[i]?.data]));
   for (const { step, seed } of made) seeds.set(step.image_id, seed);
 
   // Every output counts, shown or not (hidden, not imported yet): a gap
@@ -99,8 +107,8 @@ export function useConversationRuns(thread: Thread, visible: boolean, updateThre
   });
   const own = groups.flat();
   const seen = new Set(own.map(s => s.image._id));
-  const autoShots = made.flatMap(({ step }, i): Shot[] => {
-    const b = madeBatches[i]?.data;
+  const autoShots = made.flatMap(({ step, id }): Shot[] => {
+    const b = byBatch.get(id);
     if (!b || seen.has(step.image_id) || numbers[step.image_id] == null) return [];
     seen.add(step.image_id);
     return [{
@@ -122,5 +130,6 @@ export function useConversationRuns(thread: Thread, visible: boolean, updateThre
     if (!pinned.includes(run.id)) setAsked({ thread: thread.id, ids: [...pinned, run.id] });
     return true;
   };
-  return { runs, queries, batches, groups, shots, seeds, numbers, number, numbered, load, auto };
+  const unavailable = new Set(auto.flatMap(a => a.run?.steps.flatMap(s => s.image_id && !viewable(s) ? [s.image_id] : []) ?? []));
+  return { runs, queries, batches, groups, shots, seeds, numbers, number, numbered, load, recovering, auto: auto.filter(a => !("dismissed" in a.ref && a.ref.dismissed)), unavailable };
 }

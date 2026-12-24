@@ -54,7 +54,7 @@ export function RunViewer({ run, step, best, label, actions, show, onClose, more
   const newest = run.steps.filter(s => !s.baseline && ["done", "hidden", "missing"].includes(s.state)).pop();
   const judged = run.kind === "experiment" && (run.asking ? run.asking.step === step.n
     : newest?.n === step.n && (run.state === "waiting" || run.state === "paused") && (step.data.against ?? run.best) !== step.n);
-  const size = touch ? "h-10" : "";
+  const size = touch ? "h-11" : "";
   return (
     <ImageFrame key={beside && other ? "pair" : "one"} label={`${label(step)}, larger`} onClose={onClose}
       images={beside && other ? [image(other), image(step)] : [image(step)]} start={1}
@@ -67,7 +67,7 @@ export function RunViewer({ run, step, best, label, actions, show, onClose, more
         {run.kind === "experiment" && (isBest
           ? <span className={cn("inline-flex h-8 items-center gap-1.5 text-xs text-brand-200", size)}><Star size={13} fill="currentColor" />Best</span>
           : run.state !== "stopping" && <Button size="sm" className={size} onClick={() => void actions.best(step.n)}><Star size={13} />Make this the best</Button>)}
-        {other && <Button size="sm" variant="ghost" className={size} aria-pressed={beside} active={beside} onClick={() => setBeside(v => !v)}>Beside the best</Button>}
+        {other && <Button size="sm" variant="ghost" className={size} aria-pressed={beside} active={beside} onClick={() => setBeside(v => !v)}>Compare with best</Button>}
         {more}
       </div>
       {actions.error && <p role="alert" className="text-xs text-red-300">{actions.error}</p>}
@@ -78,6 +78,6 @@ export function RunViewer({ run, step, best, label, actions, show, onClose, more
 /** Continue from an image, as the conversation's outputs have it. */
 export function ContinueButton({ baseline, run }: { baseline: boolean; run?: () => void }) {
   const touch = useMediaQuery(TOUCH);
-  if (baseline) return <span className={cn("inline-flex h-8 items-center gap-1 text-xs text-brand-300", touch && "h-10")}><GitBranch size={12} />Continuing from this</span>;
-  return run ? <Button size="sm" variant="ghost" className={touch ? "h-10" : ""} onClick={run}><GitBranch size={13} />Continue from this</Button> : null;
+  if (baseline) return <span className={cn("inline-flex h-8 items-center gap-1 text-xs text-brand-300", touch && "h-11")}><GitBranch size={12} />Continuing from this</span>;
+  return run ? <Button size="sm" variant="ghost" className={touch ? "h-11" : ""} onClick={run}><GitBranch size={13} />Continue from this</Button> : null;
 }

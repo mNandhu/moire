@@ -1,3 +1,4 @@
+import { switchWorkflow } from "../lib/composerEdits";
 import { SavedMemory, UsedMemories } from "./ConversationMemory";
 import { useChatMemorySave, useMemory, previewTurnMemory } from "@/features/llm/lib/memoryApi";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
@@ -115,7 +116,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, q
   const [shownFrom, setShownFrom] = useState({ thread: thread.id, from: Math.max(0, thread.turns.length - TIMELINE_PAGE) });
   const from = shownFrom.thread === thread.id ? shownFrom.from : Math.max(0, thread.turns.length - TIMELINE_PAGE);
   if (shownFrom.thread !== thread.id) setShownFrom({ thread: thread.id, from });
-  const { runs, queries, batches, groups, shots, seeds, number, numbered, load, auto } = useConversationRuns(thread, visible, updateThread, from);
+  const { runs, queries, batches, groups, shots, seeds, numbers, number, numbered, load, recovering, auto, unavailable } = useConversationRuns(thread, visible, updateThread, from);
   const comparing = useComparisons(thread, updateThread, privateTurn);
   // The card just opened (or found again), outlined a moment and scrolled to.
   const [flash, setFlash] = useState<string>();
@@ -301,7 +302,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, q
     // the sensitivity filter): never offered.
     const loaded = new Set(batches.flatMap(b => b?.requests.flatMap(r => r.outputs.map(o => o.image_id)) ?? []));
     return Object.entries(thread.numbers ?? {})
-      .filter(([id]) => id !== shot.image._id && (thumbs.has(id) || !loaded.has(id)))
+      .filter(([id]) => id !== shot.image._id && !unavailable.has(id) && (thumbs.has(id) || !loaded.has(id)))
       .sort(([a, x], [b, y]) => Number(b === branch.baseline) - Number(a === branch.baseline) || y - x)
       .slice(0, 24)
       .map(([id, n]) => ({ id, n, thumb: thumbs.get(id) ?? undefined, baseline: id === branch.baseline }));
@@ -344,6 +345,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, q
     return `${label(run.trial.baseline_image) ?? "Earlier image"} → ${outs.join(", ") || "its outputs"}`;
   }
   function compareCard(card: CompareCard) {
+    if (unavailable.has(card.first) || unavailable.has(card.second)) return null;
     const run = trialPair(runBatches, card.first, card.second);
     const trial = run?.trial;
     const output = trial && (trial.baseline_image === card.first ? card.second : card.first);
@@ -485,32 +487,32 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, q
   const [shownRun, setShownRun] = useState<string>();
   /** A run just started: in the log after what is there now. */
   const runStarted = (run: Run, said: boolean) => {
-    const owner = latest.current.id;
+    const owner = thread.id;
+    const after = turns[turns.length - 1]?.id;
     updateThread(owner, t => ({
-      runs: [...(t.runs ?? []).filter(r => r.id !== run.id), { id: run.id, after: t.turns[t.turns.length - 1]?.id, at: Date.now() }],
-      ...(said ? { text: "" } : {}),
+      runs: [...(t.runs ?? []).filter(r => r.id !== run.id), { id: run.id, after, at: run.created_at * 1000 }],
+      ...(said && t.text === text ? { text: "" } : {}),
     }));
-    setShownRun(run.id);
+    if (latest.current.id === owner) setShownRun(run.id);
   };
   // ?run=: a notice, or another place, asked for it.
   const [params, setParams] = useSearchParams();
   const askedRun = visible ? params.get("run") : null;
   const askedThread = params.get("thread");
+  const askedRef = auto.find(a => a.ref.id === askedRun)?.ref;
+  const askedAt = askedRef ? runAt(askedRef, turns) : undefined;
   useEffect(() => {
     if (!askedRun || busy) return;
     const target = askedThread ? threads.find(t => t.key === askedThread) : thread;
     // Not listed yet: the threads are still on their way.
     if (!target) return;
     if (target.id !== thread.id) { void switchTo(target); return; }
-    const ref = thread.runs?.find(r => r.id === askedRun);
-    if (ref) {
-      const at = runAt(ref, turns);
-      if (at < from) setShownFrom({ thread: thread.id, from: Math.max(0, at) });
-    }
+    if (recovering && askedAt == null) return;
+    if (askedAt != null && askedAt < from) setShownFrom({ thread: thread.id, from: Math.max(0, askedAt) });
     setShownRun(askedRun);
     setParams(p => { p.delete("run"); p.delete("thread"); return p; }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when it is asked, and once its thread is here
-  }, [askedRun, askedThread, thread.id, threads.length, busy]);
+  }, [askedRun, askedThread, thread.id, threads.length, busy, askedAt, recovering]);
   const runHere = !!shownRun && !!auto.find(a => a.ref.id === shownRun)?.run;
   useEffect(() => {
     if (!shownRun || !runHere) return;
@@ -533,31 +535,37 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, q
   const builtFrom = () => [active, shots.find(s => s.image._id === branch.baseline)].find(s => s && sameRecipe(takenForm(s, true), form));
   function experimentPanel(close: () => void) {
     const from = builtFrom();
-    const secret = secretRecipe();
-    return <ExperimentStart close={close} goal={text} body={() => queueBody(form)}
+    const secret = secretRecipe() || !!(from && (from.run.private || turns.some(t => t.batch?.id === from.run.id && (t.private || t.kept))));
+    return <ExperimentStart close={() => { if (latest.current.id === thread.id) close(); }} goal={text} body={() => queueBody(form)}
       from={from && { id: from.image._id, label: `#${number(from)}`, thumb: from.image.thumb_url ?? undefined }}
       blocked={blocked ?? (secret ? "Not from a private turn or recipe" : pending ? "Settle the suggestion first"
         : locks.includes("Prompt") ? "The prompt is locked" : busy ? "Wait for the answer" : null)}
       weights={recipe.gen?.slots.reads_weights === false ? "This workflow doesn't read weights" : null}
-      given={{ thread: thread.key!, private: secret, keep: keepTexts(branch.brief.keep), locks: runLocks(locks) }}
+      given={{ thread: thread.key!, private: secret, keep: keepTexts(branch.brief.keep), locks: runLocks(locks), lock_negative: locks.includes("Negative") }}
       where={where} started={run => runStarted(run, true)} />;
   }
   function runCard({ ref, run, query }: (typeof auto)[number]) {
     const shotOf = (id: string) => shots.find(s => s.image._id === id);
     return (
       <RunCard key={ref.id} id={ref.id} run={run} gone={isNotFound(query?.error)} flash={shownRun === ref.id} label={label}
+        nextImage={Math.max(thread.top ?? 0, ...Object.values(numbers)) + 1}
         opened={s => { const shot = shotOf(s.image_id); if (shot) select(shot); }}
         ready={id => !!shotOf(id)}
         takeStep={busy ? undefined : s => { const shot = shotOf(s.image_id); if (shot) takeImage(shot, true, "", true); }}
         continueFrom={busy ? undefined : s => { const shot = shotOf(s.image_id); if (shot) build(shot); }}
-        takePicked={busy ? undefined : usePicked}
-        close={() => update(t => ({ runs: t.runs?.filter(r => r.id !== ref.id) }))}
+        canUseWorkflow={id => !!generators?.some(g => g._id === id)}
+        takePicked={busy ? undefined : (values, checkpoint, id) => {
+          const gen = generators?.find(g => g._id === id);
+          if (!gen) return;
+          setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, gen), values, runBarOf(gen).checkpoint ? checkpoint : null));
+        }}
+        close={() => update(t => ({ runs: [...(t.runs ?? []).filter(r => r.id !== ref.id), { ...ref, dismissed: true }] }))}
         more={(s, shut) => {
           const shot = shotOf(s.image_id);
           if (!shot) return null;
           return <>
             <ContinueButton baseline={branch.baseline === s.image_id} run={busy ? undefined : () => { shut(); build(shot); }} />
-            <ComparePick number={number(shot)} options={compareOptions(shot)} pick={other => { shut(); startCompare(shot, other); }} />
+            <ComparePick caption="Compare with another image" number={number(shot)} options={compareOptions(shot)} pick={other => { shut(); startCompare(shot, other); }} />
             <VerdictControl key={s.image_id} number={number(shot)} verdict={verdictFor(shot)} />
           </>;
         }} />
