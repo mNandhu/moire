@@ -184,6 +184,8 @@ export type Filters = {
   // under it) or one version (its signature). One or the other.
   workflow?: string;
   workflowSig?: string;
+  /** Images Moiré queued with this Generator, instead of either. */
+  generator?: string;
   // How the feed is ordered. An order, not a filter: never a chip, never
   // makes the feed "filtered".
   sort: FeedSort;
@@ -214,6 +216,7 @@ export const DEFAULT_FILTERS: Filters = {
   genBatch: undefined,
   workflow: undefined,
   workflowSig: undefined,
+  generator: undefined,
   sort: "newest",
 };
 
@@ -224,13 +227,15 @@ export const PAGE_LIMIT = 100;
  * `f` with its mutually exclusive axes made consistent: `aiTagged` is
  * dropped beside `noTags` / `noAiTags` (the server rejects the pair), as is
  * `unscored` beside a `minScore` (one out of range goes too), and a
- * workflow version (`workflowSig`) replaces a workflow family. The one place
+ * workflow version (`workflowSig`) replaces a workflow family, and a
+ * `generator` replaces both. The one place
  * these rules live: parse and serialize apply it, so a hand-built URL is
  * repaired and no call site repeats the rule.
  */
 export function normalizeFilters(f: Filters): Filters {
   const aiTagged = f.aiTagged && !f.noTags && !f.noAiTags;
-  const workflow = f.workflowSig ? undefined : f.workflow;
+  const workflowSig = f.generator ? undefined : f.workflowSig;
+  const workflow = f.generator || workflowSig ? undefined : f.workflow;
   const minScore = f.minScore != null && Number.isInteger(f.minScore) && f.minScore >= 1 && f.minScore <= 5 ? f.minScore : undefined;
   const unscored = f.unscored && minScore == null;
   const d = f.unviewedDays;
@@ -240,13 +245,14 @@ export function normalizeFilters(f: Filters): Filters {
   if (
     aiTagged === f.aiTagged &&
     workflow === f.workflow &&
+    workflowSig === f.workflowSig &&
     minScore === f.minScore &&
     unscored === f.unscored &&
     unviewedDays === f.unviewedDays &&
     madeTo === f.madeTo
   )
     return f;
-  return { ...f, aiTagged, workflow, minScore, unscored, unviewedDays, madeTo };
+  return { ...f, aiTagged, workflow, workflowSig, minScore, unscored, unviewedDays, madeTo };
 }
 
 /** Read an Image filter out of URL search params. */
@@ -276,6 +282,7 @@ export function parseFilters(sp: URLSearchParams): Filters {
     genBatch: batchIdOrUndef(sp.get("gen_batch")),
     workflow: sp.get("workflow") || undefined,
     workflowSig: sp.get("workflow_sig") || undefined,
+    generator: sp.get("generator") || undefined,
     sort: SORTS.find((x) => x === sp.get("sort")) ?? "newest",
   });
 }
@@ -324,6 +331,7 @@ export function serializeFilters(f: Filters): URLSearchParams {
   if (filters.genBatch != null) sp.set("gen_batch", String(filters.genBatch));
   if (filters.workflow) sp.set("workflow", filters.workflow);
   if (filters.workflowSig) sp.set("workflow_sig", filters.workflowSig);
+  if (filters.generator) sp.set("generator", filters.generator);
   if (filters.sort && filters.sort !== "newest") sp.set("sort", filters.sort);
   return sp;
 }
@@ -479,13 +487,13 @@ function rangeLabel(name: string, min?: number, max?: number): string {
  * panel is closed. Search terms (tags, loras, embeddings) are left out (the
  * search input already shows them as chips), as are batch grouping and drill-in, which have their own
  * toggle and back control (`leaveGroup`). `libraryName` resolves an id to a
- * display name; `workflowName` does the same for a workflow family id or a
- * version signature; `batchName` names a Generation batch.
+ * display name; `workflowName` does the same for a workflow family id, a
+ * version signature or a Generator; `batchName` names a Generation batch.
  */
 export function activeFilterChips(
   filters: Filters,
   libraryName: (id: string) => string | undefined = () => undefined,
-  workflowName: (key: { workflow?: string; workflowSig?: string }) => string | undefined = () =>
+  workflowName: (key: Pick<Filters, "workflow" | "workflowSig" | "generator">) => string | undefined = () =>
     undefined,
   batchName: (id: number) => string | undefined = () => undefined,
 ): FilterChip[] {
@@ -514,11 +522,12 @@ export function activeFilterChips(
       promptLogic: "and",
     });
   }
-  if (f.workflow || f.workflowSig) {
-    const name = workflowName({ workflow: f.workflow, workflowSig: f.workflowSig });
+  if (f.workflow || f.workflowSig || f.generator) {
+    const name = workflowName({ workflow: f.workflow, workflowSig: f.workflowSig, generator: f.generator });
     add("workflow", `Workflow: ${name ?? "selected"}`, {
       workflow: undefined,
       workflowSig: undefined,
+      generator: undefined,
     });
   }
   if (f.model) add("model", `Model: ${f.model}`, { model: undefined });

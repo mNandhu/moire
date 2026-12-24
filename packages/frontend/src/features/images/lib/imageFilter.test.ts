@@ -144,6 +144,15 @@ describe("workflow filter", () => {
     expect(serializeFilters({ ...DEFAULT_FILTERS, workflow: "49a0c942" }).get("workflow")).toBe("49a0c942");
   });
 
+  it("keeps a generator in the URL, in place of a family or version", () => {
+    const f = parseFilters(new URLSearchParams("generator=g1&workflow=fam&workflow_sig=sig"));
+    expect(f).toMatchObject({ generator: "g1", workflow: undefined, workflowSig: undefined });
+    expect(serializeFilters(f).toString()).toBe("generator=g1");
+    const [chip] = activeFilterChips(f, undefined, (key) => (key.generator === "g1" ? "Portraits" : undefined));
+    expect(chip.label).toBe("Workflow: Portraits");
+    expect(chip.without).toEqual(DEFAULT_FILTERS);
+  });
+
   it("names the chip and clears both keys", () => {
     const [chip] = activeFilterChips(
       { ...DEFAULT_FILTERS, workflowSig: "abc" },
@@ -313,6 +322,7 @@ const SAMPLES: Record<keyof Filters, Partial<Filters>> = {
   genBatch: { genBatch: 120 },
   workflow: { workflow: "w" },
   workflowSig: { workflowSig: "s" },
+  generator: { generator: "g1" },
   sort: { sort: "top" },
 };
 

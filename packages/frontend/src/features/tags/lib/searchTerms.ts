@@ -172,7 +172,7 @@ export function resolveTerm(t: Term, ctx: SearchContext = {}): Resolved {
     case "workflow": {
       // By id (a picked row), else by a typed name.
       const wf = ctx.workflows?.find((w) => w.id === name) ?? ctx.workflows?.find((w) => spelledAs(w.name) === spelledAs(name));
-      return wf ? { scope: { workflow: wf.id, workflowSig: undefined } } : { none: true };
+      return wf ? { scope: { workflow: wf.id, workflowSig: undefined, generator: undefined } } : { none: true };
     }
     case "level":
       // The server reads it in any case; one spelling, so a row for it

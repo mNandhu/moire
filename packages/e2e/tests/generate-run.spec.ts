@@ -114,7 +114,7 @@ async function batchImages(request: APIRequestContext, id: number, count: number
 // Runs after the test above, which set the output folder. The report: a
 // second Queue press of the same prompt, queued while the first still ran,
 // showed in the first one's "This batch" strip but not on its batch page.
-test("a second Queue press of the same prompt is its own batch", async ({ page, request }) => {
+test("a second Queue press of the same prompt is its own batch", async ({ page, request, browser }) => {
   test.setTimeout(120_000);
   await page.goto("/generate");
   await page.getByLabel("Prompt", { exact: true }).fill("1girl, batch strip, park");
@@ -154,6 +154,64 @@ test("a second Queue press of the same prompt is its own batch", async ({ page, 
   await page.keyboard.press("ArrowUp");
   await expect.poll(() => new URL(page.url()).searchParams.get("group_id")).toBeNull();
   expect(decodeURIComponent(new URL(page.url()).pathname)).toBe(`/image/${a}`);
+
+  // By finger: up goes to the batch's row first, then brings the details; down
+  // puts them away, then goes back to the feed. With the details at the side
+  // (a tablet), up and down only change rows.
+  const touch = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    const page = await touch.newPage();
+    const client = await touch.newCDPSession(page);
+    const batchRow = page.getByRole("navigation", { name: "Batch filmstrip" });
+    const swipe = async (dy: number, x = 195, y = dy < 0 ? 420 : 150) => {
+      await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 8; i++) {
+        await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + (dy * i) / 8 }] });
+      }
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    const scope = () => new URL(page.url()).searchParams.get("group_id");
+    await page.goto(viewerUrl(a));
+    const show = page.getByRole("button", { name: "Show details" });
+    await expect(batchRow.getByRole("button")).toHaveCount(2);
+    await swipe(-250);
+    await expect.poll(scope).toBe(`batch:${first}`);
+    await expect(show).toBeVisible();
+    await swipe(-250);
+    await expect(page.getByRole("button", { name: "Raise details" })).toBeInViewport();
+    await swipe(500);
+    await expect(show).toBeVisible();
+    expect(scope()).toBe(`batch:${first}`);
+    await swipe(250);
+    await expect.poll(scope).toBeNull();
+    // Starting on the rows themselves, too.
+    const row = (await batchRow.boundingBox())!;
+    await swipe(-250, 195, row.y + 5);
+    await expect.poll(scope).toBe(`batch:${first}`);
+    await expect(show).toBeVisible();
+    // Hiding the filmstrip leaves the batch: nothing would say the view is in
+    // it. Hidden, a swipe up is the details' alone.
+    await page.getByRole("button", { name: "Hide filmstrip" }).click();
+    await expect.poll(scope).toBeNull();
+    await swipe(-250);
+    await expect(page.getByRole("button", { name: "Raise details" })).toBeInViewport();
+    expect(scope()).toBeNull();
+    await swipe(500);
+    await page.getByRole("button", { name: "Show filmstrip" }).click();
+    await expect(batchRow.getByRole("button")).toHaveCount(2);
+
+    await page.setViewportSize({ width: 820, height: 1100 });
+    await page.goto(viewerUrl(a));
+    await expect(batchRow.getByRole("button")).toHaveCount(2);
+    await swipe(-250);
+    await expect.poll(scope).toBe(`batch:${first}`);
+    await swipe(-250);
+    await swipe(250);
+    await expect.poll(scope).toBeNull();
+    await expect(show).toBeVisible();
+  } finally {
+    await touch.close();
+  }
 
   // Settings, Appearance can put the batch in the feed row instead: no row
   // under it, the batch's images side by side in the feed, underlined. The

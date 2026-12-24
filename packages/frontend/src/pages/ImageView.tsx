@@ -13,7 +13,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorText } from "@/lib/api";
 import { isHiddenBySensitivity } from "@/features/tags/lib/sensitivityQueries";
-import { ArrowLeft, ChevronLeft, ChevronRight, Ban, Download, EyeOff, FolderOpen, GalleryHorizontal, PanelRight } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Ban, Download, EyeOff, FolderOpen, GalleryHorizontal, PanelBottom, PanelRight } from "lucide-react";
 import { imageFileUrl } from "@/lib/media";
 import { useToast } from "@/components/ui/Toasts";
 import { ImageCharacters } from "@/features/images/components/viewer/ImageCharacters";
@@ -72,7 +72,8 @@ export default function ImageView() {
   const queryClient = useQueryClient();
   // On a phone the panel is a sheet over the image's lower part (see useDetailsSheet).
   const phone = useMediaQuery("(max-width: 639px)");
-  const { infoOpen, setInfoOpen, open, sheet, setSheet, dragging, sheetDrag, sheetStyle, asideRef } = useDetailsSheet(phone);
+  const PanelIcon = phone ? PanelBottom : PanelRight;
+  const { infoOpen, setInfoOpen, open, sheet, setSheet, dragging, sheetDrag, stageSwipe, justDragged, sheetStyle, asideRef } = useDetailsSheet(phone);
   // The details panel's scroller and its content, for PromptBlock to fit the
   // prompt into the room left over (see PanelFit).
   const [panelScroller, setPanelScroller] = useState<HTMLDivElement | null>(null);
@@ -99,9 +100,9 @@ export default function ImageView() {
   const [stripOn, setStripOn] = useLocalPref("imageView:filmstrip", true);
   // Somewhere for a strip: the image is in the list (or, just into its
   // batch, the rows have the feed it came from and the batch's members while
-  // the batch's list loads), and on a phone the open details sheet doesn't
-  // cover the strip's place.
-  const stripPossible = (index >= 0 || !!folded.batchFrom) && !(phone && infoOpen);
+  // the batch's list loads). On a phone the open details sheet covers it.
+  const stripPlaced = index >= 0 || !!folded.batchFrom;
+  const stripPossible = stripPlaced && !(phone && infoOpen);
   // R: another random image of the filter the view was opened with (none: any
   // image), in place, whichever page opened the view.
   const { feelLucky } = useLucky(filters, undefined, { inView: true, current: id });
@@ -271,7 +272,7 @@ export default function ImageView() {
 
   // The filmstrip's rows: the feed, and the open image's batch under it.
   const stepper = useMemo(() => ({ items: list, index, onPick: jumpTo, loadMore }), [list, index, jumpTo, loadMore]);
-  const { feedRow, batchRow, inTheBatch, batchKey, batchScope, move } = useBatchRows({
+  const { feedRow, batchRow, inTheBatch, batchKey, batchScope, move, leave } = useBatchRows({
     id,
     routeId,
     doc: data,
@@ -281,6 +282,20 @@ export default function ImageView() {
     thumbUrl,
     folded,
   });
+
+  // The strip is what says the view is in a batch, and its rows the way out:
+  // hidden, the view goes back to the feed, and can't go into a batch. Read
+  // off where the view is, not the press: a batch asked for before the strip
+  // went may be entered after.
+  const hiddenInBatch = !stripOn && !!folded.batchFrom;
+  const leaveRef = useRef(leave);
+  useEffect(() => {
+    leaveRef.current = leave;
+  });
+  useEffect(() => {
+    // Out of the effect, where the redraw at once can't happen.
+    if (hiddenInBatch) queueMicrotask(() => leaveRef.current());
+  }, [hiddenInBatch]);
 
   // This view IS the overlay, so it keeps listening while one is open.
   useHotkeys(
@@ -306,7 +321,8 @@ export default function ImageView() {
         ...IMAGE.rows,
         run: (e) => {
           // With nowhere to go, the key does what it would.
-          if (move(e.key === "ArrowDown")) e.preventDefault();
+          const down = e.key === "ArrowDown";
+          if ((!down || stripOn) && move(down)) e.preventDefault();
         },
       },
       {
@@ -357,6 +373,8 @@ export default function ImageView() {
   const handleTouchEnd = useCallback(
     (e: React.TouchEvent) => {
       if (!touchStartRef.current || e.changedTouches.length !== 1) return;
+      // The finger pulled the details sheet, however far it drifted sideways.
+      if (justDragged.current) return;
 
       const touch = e.changedTouches[0];
       const deltaX = touch.clientX - touchStartRef.current.x;
@@ -384,7 +402,7 @@ export default function ImageView() {
 
       touchStartRef.current = null;
     },
-    [goPrev, goNext],
+    [goPrev, goNext, justDragged],
   );
 
   const copyAllTags = useCallback(async () => {
@@ -448,6 +466,12 @@ export default function ImageView() {
   // What the stage keeps clear at its foot: the phone sheet's peek, or the
   // filmstrip's feed row (the batch's row under it runs off the screen).
   const stageInset = phone && infoOpen ? SHEET_PEEK : stripShown ? `${FILMSTRIP_ROOM}px` : "0px";
+  const swipe = stageSwipe({
+    // Just stepped to, the batch's row isn't read yet, but known of: `move` waits.
+    below: stripShown && !inTheBatch && !folded.batchFrom && (!!batchRow || folded.hasRow(routeId)),
+    above: !!folded.batchFrom,
+    move,
+  });
 
   return (
     <div
@@ -461,9 +485,10 @@ export default function ImageView() {
       {/* Image stage. Swipes count only here: one that starts in the details
           drawer is a scroll, not a step to the next image. */}
       <div
+        {...swipe}
         className="flex-1 h-full flex items-center justify-center relative overflow-hidden [container-type:size] transition-[padding] duration-300 ease-out"
         // The image sits above the resting sheet, not under it.
-        style={stageInset !== "0px" ? { paddingBottom: stageInset } : undefined}
+        style={{ ...swipe.style, ...(stageInset !== "0px" ? { paddingBottom: stageInset } : {}) }}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
@@ -484,7 +509,7 @@ export default function ImageView() {
             className={`absolute top-4 right-4 z-50 ${OVERLAY_BTN}`}
             aria-label="Show details"
           >
-            <PanelRight />
+            <PanelIcon />
           </button>
         )}
         {/* An image the sensitivity filter hides (a link to it, or the open
@@ -629,14 +654,16 @@ export default function ImageView() {
             <ChevronRight />
           </button>
         </div>
-        {stripPossible && (
+        {/* Under the phone's sheet it stays until the sheet is over it, and is
+            there as it slides away, so its rows neither vanish nor pop in. */}
+        {stripPlaced && (
           <div
-            className={`absolute bottom-0 right-0 z-40 flex items-center gap-1 pl-2 pr-1 ${
+            className={`${stripPossible ? "" : "invisible [transition:visibility_0s_300ms]"} absolute bottom-0 right-0 z-40 flex items-center gap-1 pl-2 pr-1 ${
               infoOpen && !phone ? "sm:max-lg:right-[380px]" : ""
             }`}
-            style={stripShown ? { left: 0, height: FILMSTRIP_ROOM } : { height: 32 }}
+            style={stripOn ? { left: 0, height: FILMSTRIP_ROOM } : { height: 32 }}
           >
-            {stripShown && (
+            {stripOn && (
               <div className="min-w-0 flex-1">
                 <FilmStripRows
                   feedRow={feedRow}
@@ -693,46 +720,48 @@ export default function ImageView() {
         {data && (
           <>
             {/* Header: filename + quick actions */}
-            <div {...sheetDrag} className="flex items-start justify-between gap-2 px-4 py-3 max-sm:pt-1 border-b border-line shrink-0">
-              <div className="min-w-0">
-                <div
-                  className="text-sm font-semibold truncate"
-                >
-                  {fileName}
-                </div>
-                <div className="text-xs text-muted mt-0.5">
-                  {data.width}×{data.height} ·{" "}
-                  {Math.round((data.size || 0) / 1024)} KB
-                </div>
-                {library && (
-                  <Link
-                    to={libraryPageHref(library._id)}
-                    className="mt-0.5 flex items-center gap-1 min-w-0 text-xs text-muted hover:text-white"
+            <div {...sheetDrag} className="px-4 py-3 max-sm:pt-1 border-b border-line shrink-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div
+                    className="text-sm font-semibold truncate"
                   >
-                    <FolderOpen size={12} className="shrink-0" />
-                    <span className="truncate">{library.name || library.path}</span>
-                  </Link>
-                )}
-                <ImagePath key={data._id} path={data.path} onCopy={() => void copyPath()} />
+                    {fileName}
+                  </div>
+                  <div className="text-xs text-muted mt-0.5">
+                    {data.width}×{data.height} ·{" "}
+                    {Math.round((data.size || 0) / 1024)} KB
+                  </div>
+                  {library && (
+                    <Link
+                      to={libraryPageHref(library._id)}
+                      className="mt-0.5 flex items-center gap-1 min-w-0 text-xs text-muted hover:text-white"
+                    >
+                      <FolderOpen size={12} className="shrink-0" />
+                      <span className="truncate">{library.name || library.path}</span>
+                    </Link>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <ReferenceButton imageId={data._id} className="p-2 rounded-lg text-muted hover:text-white hover:bg-raised transition-colors" />
+                  <a
+                    href={fileUrl || imageFileUrl(data._id)}
+                    download={fileName || ""}
+                    className="p-2 rounded-lg text-muted hover:text-white hover:bg-raised transition-colors"
+                    aria-label="Download original"
+                  >
+                    <Download size={16} />
+                  </a>
+                  <button
+                    onClick={() => setInfoOpen(false)}
+                    className="p-2 rounded-lg text-muted hover:text-white hover:bg-raised transition-colors"
+                    aria-label="Collapse panel"
+                  >
+                    <PanelIcon size={16} />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <ReferenceButton imageId={data._id} className="p-2 rounded-lg text-muted hover:text-white hover:bg-raised transition-colors" />
-                <a
-                  href={fileUrl || imageFileUrl(data._id)}
-                  download={fileName || ""}
-                  className="p-2 rounded-lg text-muted hover:text-white hover:bg-raised transition-colors"
-                  aria-label="Download original"
-                >
-                  <Download size={16} />
-                </a>
-                <button
-                  onClick={() => setInfoOpen(false)}
-                  className="p-2 rounded-lg text-muted hover:text-white hover:bg-raised transition-colors"
-                  aria-label="Collapse panel"
-                >
-                  <PanelRight size={16} />
-                </button>
-              </div>
+              <ImagePath key={data._id} path={data.path} onCopy={() => void copyPath()} />
             </div>
 
             {/* Scrollable body */}

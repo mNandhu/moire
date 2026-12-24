@@ -18,8 +18,8 @@ import {
 import { mergedTagsQuery } from "@/features/tags/lib/queries";
 import { useSignatures } from "@/features/metadata/lib/rules";
 import { RESOURCE_PREFIXES, type SearchContext } from "@/features/tags/lib/searchTerms";
-import { workflowPickerOptions as buildWorkflowPickerOptions } from "@/features/metadata/lib/workflowPicker";
-import { groupWorkflows, searchWorkflows } from "@/features/metadata/lib/workflows";
+import { workflowPickerOptions as buildWorkflowPickerOptions, workflowPickerValue } from "@/features/metadata/lib/workflowPicker";
+import { groupWorkflows, searchWorkflows, workflowFilterName } from "@/features/metadata/lib/workflows";
 
 // Stable empties so the query defaults don't hand children a new array on
 // every render.
@@ -136,13 +136,23 @@ export function useFilterOptions(filters: Filters, filtersOpen: boolean, ready: 
     [loraOptions, embeddingOptions, modelOptions, searchLibraries, searchCharacters, knownOutfits, searchWorkflowList, tagNames],
   );
   const { data: generators } = useGenerators({ enabled: ready });
+  const { generator } = filters;
   const workflowPickerOptions = useMemo(
-    () => buildWorkflowPickerOptions(workflowFamilies, (key) => !!generatorFor(generators, key), countHint),
-    [workflowFamilies, generators],
+    () => {
+      const options = buildWorkflowPickerOptions(workflowFamilies, (key) => !!generatorFor(generators, key), countHint);
+      // A link can narrow the gallery to one Generator: the picker says so.
+      if (generator) {
+        const label = workflowFilterName([], { generator }, generators) ?? "Selected workflow";
+        options.splice(1, 0, { value: workflowPickerValue({ generator }), label });
+      }
+      return options;
+    },
+    [workflowFamilies, generators, generator],
   );
 
   return useMemo(
     () => ({
+      generators,
       workflowFamilies,
     tagOptions,
     modelOptions,
@@ -156,6 +166,7 @@ export function useFilterOptions(filters: Filters, filtersOpen: boolean, ready: 
       workflowPickerOptions,
     }),
     [
+      generators,
       workflowFamilies,
       tagOptions,
       modelOptions,

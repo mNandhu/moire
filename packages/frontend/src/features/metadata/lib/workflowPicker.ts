@@ -3,7 +3,7 @@ import type { WorkflowFamily } from "./workflows";
 /**
  * The gallery's workflow filter picker: a family (every version, new ones
  * included) or one version, named as on the Rules page. Values are
- * `w:<family id>` or `s:<signature>`; "" is any workflow.
+ * `w:<family id>`, `s:<signature>` or `g:<Generator id>`; "" is any workflow.
  */
 export type WorkflowPickerOption<H> = {
   value: string;
@@ -52,15 +52,20 @@ export function workflowPickerOptions<H>(
   ];
 }
 
-/** The picker value for a filter's workflow / workflowSig. */
-export function workflowPickerValue(f: { workflow?: string; workflowSig?: string }): string {
-  return f.workflow ? `w:${f.workflow}` : f.workflowSig ? `s:${f.workflowSig}` : "";
+/** The picker value for a filter's workflow / workflowSig / generator. */
+export function workflowPickerValue(f: { workflow?: string; workflowSig?: string; generator?: string }): string {
+  return f.generator ? `g:${f.generator}` : f.workflow ? `w:${f.workflow}` : f.workflowSig ? `s:${f.workflowSig}` : "";
 }
 
 /** The filter fields a picker value selects. */
-export function workflowFromPickerValue(v: string): { workflow: string | undefined; workflowSig: string | undefined } {
+export function workflowFromPickerValue(v: string): {
+  workflow: string | undefined;
+  workflowSig: string | undefined;
+  generator: string | undefined;
+} {
   return {
     workflow: v.startsWith("w:") ? v.slice(2) : undefined,
     workflowSig: v.startsWith("s:") ? v.slice(2) : undefined,
+    generator: v.startsWith("g:") ? v.slice(2) : undefined,
   };
 }

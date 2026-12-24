@@ -23,15 +23,14 @@ import { loadDraft, saveDraft } from "@/features/generate/lib/generateDraft";
 import { withCharacter } from "@/features/generate/lib/remixForm";
 import { cn } from "@/lib/cn";
 import { useAmbientTint } from "@/lib/ambient";
-import { useSignatures } from "@/features/metadata/lib/rules";
 import { galleryHref } from "@/features/images/lib/imageFilter";
 import { useBoilerplate } from "@/features/tags/lib/settingsQueries";
 import { useCharacterPage, useTagDescription, useTagDetail } from "@/features/tags/lib/queries";
 import { useTagPlaces } from "@/features/generate/lib/queries";
 import { danbooruWikiUrl, formatTag, onDanbooru, toPromptText } from "@/features/tags/lib/tags";
 import { useChipBorderStyle } from "@/features/tags/hooks/useTagMarks";
-import { tagWorkflows } from "@/features/tags/lib/tagBrowse";
-import { formatUsedRange, groupWorkflows } from "@/features/metadata/lib/workflows";
+import { useTagWorkflows } from "@/features/tags/hooks/useTagWorkflows";
+import { formatUsedRange } from "@/features/metadata/lib/workflows";
 import { RATINGS } from "@/lib/rating";
 import {
   characterColours,
@@ -453,11 +452,7 @@ function Sidebar({
   person: boolean;
 }) {
   const { data: everyone } = useCharacters();
-  const { data: signatures } = useSignatures();
-  const workflows = useMemo(
-    () => tagWorkflows(c.workflows, groupWorkflows(signatures ?? [])).slice(0, 5),
-    [c.workflows, signatures],
-  );
+  const workflows = useTagWorkflows(c.workflows);
   const byTag = useMemo(() => new Map((everyone ?? []).map((e) => [e.tag, e])), [everyone]);
   const ratings = RATINGS.filter((r) => c.ratings[r]);
 

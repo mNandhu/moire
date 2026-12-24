@@ -54,6 +54,27 @@ def image_batch(image_id: Any, *cols: Any) -> sa.Select:
     )
 
 
+def made_by() -> sa.Subquery:
+    """Every image Moiré queued with the Generator that made it
+    (``image_id``, ``generator_id``), by the rule of :func:`image_batch`: the
+    newest request that returned it. The gallery's ``generator`` filter and a
+    tag's workflow counts both read this, so a count and its link agree."""
+    newest = (
+        sa.select(_o.c.image_id, sa.func.max(_o.c.request_id).label("request_id"))
+        .group_by(_o.c.image_id)
+        .subquery("newest_request")
+    )
+    return (
+        sa.select(newest.c.image_id, _b.c.generator_id)
+        .select_from(
+            newest.join(_r, _r.c._id == newest.c.request_id).join(
+                _b, _b.c._id == _r.c.batch_id
+            )
+        )
+        .subquery("made_by")
+    )
+
+
 def batch_id_of_image(image_id: Any) -> sa.ScalarSelect:
     """The id of the Generation batch a Moiré output came from (NULL for any
     other image, and for a test run): the batch its viewer strip shows, one

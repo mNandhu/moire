@@ -124,7 +124,7 @@ export default function AllImagesPage() {
   // What only the search box needs (the workflows) waits for it to be used.
   const [searchUsed, setSearchUsed] = useState(false);
   const filterOptions = useFilterOptions(filters, filtersOpen, !activeFeed.isPending, searchUsed);
-  const { workflowFamilies, knownOutfits } = filterOptions;
+  const { workflowFamilies, generators, knownOutfits } = filterOptions;
 
   // The library is shown by the scope tabs, so it isn't repeated as a chip
   // (or counted on the filter button), unless no tab can show it: the tabs
@@ -144,10 +144,10 @@ export default function AllImagesPage() {
           const lib = libs.find((l) => l._id === id);
           return lib ? lib.name || lib.path : libs.length ? "not found" : undefined;
         },
-        (key) => workflowFilterName(workflowFamilies, key),
+        (key) => workflowFilterName(workflowFamilies, key, generators),
         () => genBatchName,
       ).filter((chip) => chip.key !== "library" || !scopeInTabs),
-    [filters, libs, workflowFamilies, scopeInTabs, genBatchName],
+    [filters, libs, workflowFamilies, generators, scopeInTabs, genBatchName],
   );
   const galleryNames = useMemo<GalleryNames>(
     () => ({

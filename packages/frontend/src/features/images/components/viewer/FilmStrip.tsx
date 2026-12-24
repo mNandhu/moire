@@ -74,7 +74,7 @@ export function FilmStrip({
     setTarget(null);
   }, [index]);
   const pos = scrub ?? target ?? index;
-  const drag = useRef<{ x: number; from: number; moved: boolean; pointer: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; from: number; moved: boolean; pointer: number } | null>(null);
   const suppressClick = useRef(false);
   const wheelTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(wheelTimer.current), []);
@@ -102,14 +102,24 @@ export function FilmStrip({
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     suppressClick.current = false;
-    drag.current = { x: e.clientX, from: Math.round(pos), moved: false, pointer: e.pointerId };
+    drag.current = { x: e.clientX, y: e.clientY, from: Math.round(pos), moved: false, pointer: e.pointerId };
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d || d.pointer !== e.pointerId) return;
     const dx = e.clientX - d.x;
-    if (!d.moved) {
+    // A scrub is the strip's alone: the stage under it hears no more of it.
+    if (d.moved) e.stopPropagation();
+    else {
+      // A finger going up or down is after the other row or the details
+      // sheet (useDetailsSheet).
+      const dy = Math.abs(e.clientY - d.y);
+      if (e.pointerType === "touch" && dy >= DRAG_SLOP && dy > Math.abs(dx)) {
+        drag.current = null;
+        return;
+      }
       if (Math.abs(dx) < DRAG_SLOP) return;
+      e.stopPropagation();
       d.moved = true;
       e.currentTarget.setPointerCapture(e.pointerId);
     }

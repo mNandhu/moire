@@ -219,11 +219,6 @@ export function groupWorkflows(
 }
 
 /**
- * Display name for a gallery workflow filter: the family's name, or
- * "Family · version title" for a single version. Undefined while the
- * families haven't loaded or when nothing matches.
- */
-/**
  * The workflow families the gallery search offers: those with an id (the
  * filter keys on it) and a name of their own or a file's, each counted as
  * the gallery would show it (`shown`: images per version signature, the
@@ -240,10 +235,22 @@ export function searchWorkflows(
   });
 }
 
+/** What a Generator that has since been deleted is called. */
+const REMOVED_WORKFLOW = "Removed workflow";
+
+/**
+ * Display name for a gallery workflow filter: the family's name,
+ * "Family · version title" for a single version, or the Generator's own.
+ * Undefined while they haven't loaded or when nothing matches.
+ */
 export function workflowFilterName(
   families: readonly WorkflowFamily[],
-  key: { workflow?: string; workflowSig?: string },
+  key: { workflow?: string; workflowSig?: string; generator?: string },
+  generators?: readonly { _id: string; name: string }[],
 ): string | undefined {
+  if (key.generator) {
+    return generators && (generators.find((g) => g._id === key.generator)?.name ?? REMOVED_WORKFLOW);
+  }
   if (key.workflow) return families.find((f) => f.id === key.workflow)?.name;
   if (!key.workflowSig) return undefined;
   for (const fam of families) {

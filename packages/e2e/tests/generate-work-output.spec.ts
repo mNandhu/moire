@@ -62,6 +62,19 @@ test("an image made while the tab is hidden is there on coming back", async ({ p
   await expect(output.locator('a[href^="/image/"]')).toHaveCount(1, { timeout: 15_000 });
 });
 
+test("a tag's panel names the workflow Moiré made its images with, and its chip shows them", async ({ page, request }) => {
+  // Earlier tests queued this prompt.
+  const [{ _id: batch }]: { _id: number }[] = await (await request.get(`${API}/generate/batches?limit=1`)).json();
+  const { _id: id, name }: { _id: string; name: string } = (await (await request.get(`${API}/generate/batches/${batch}`)).json()).generator;
+  const made: string[] = (await (await request.get(`${API}/images/ids?q=garden&generator=${encodeURIComponent(id)}`)).json()).ids;
+  expect(made.length).toBeGreaterThan(0);
+  await page.goto("/tags?tag=garden");
+  await page.getByRole("complementary", { name: "Tag garden" }).getByRole("link", { name }).click();
+  await expect(page).toHaveURL(new RegExp(`generator=${encodeURIComponent(id)}`));
+  await expect(page.getByText(`Workflow: ${name}`)).toBeVisible();
+  await expect(page.locator("[data-tile-index]").first()).toBeVisible();
+});
+
 test("Clear rejected takes rejected images out of the column only", async ({ page, request }) => {
   await settled(request);
   await page.goto("/generate");
@@ -184,6 +197,45 @@ test("a character's LoRA switched off is sent without it", async ({ page, reques
   expect(body.characters[0].tag).toBe("e2e_lora_girl");
   expect(body.characters[0].lora).toBeNull();
   await settled(request);
+});
+
+test("on a phone every layer stays inside its card, and a character's LoRA strength steps in place", async ({ page, request }) => {
+  await settled(request);
+  const made = await request.post(`${API}/tags/characters`, { data: { tag: "e2e_lora_girl", name: "Lora girl" } });
+  expect([200, 409]).toContain(made.status());
+  const recipe = `${API}/generate/recipes/e2e_lora_girl`;
+  expect((await request.put(recipe, { data: { lora: "flat_color_xl", strength: 0.7 } })).ok()).toBeTruthy();
+  await page.addInitScript((draft) => localStorage.setItem("moire.generate.draft", JSON.stringify(draft)), {
+    characters: ["e2e_lora_girl"],
+    prompt: "1girl, 1girl, garden",
+    loras: [{ name: "flat_color_xl.safetensors", strength: 0.8, preset: null }],
+  });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto("/generate");
+  const layers = page.getByLabel("Positive prompt");
+  const strength = layers.getByRole("spinbutton", { name: "flat_color_xl strength", exact: true });
+  await expect(strength).toHaveValue("0.7");
+  const style = layers.getByRole("spinbutton", { name: "flat_color_xl strength value" });
+  await expect(style).toHaveValue("0.8");
+  for (const width of [320, 360, 412]) {
+    await page.setViewportSize({ width, height: 780 });
+    // The mode switch and the workflow share one row under the title.
+    const [mode, workflow] = await Promise.all(["Conversation", "Workflow"].map(async (name) =>
+      (await page.getByRole("button", { name, exact: name === "Conversation" }).first().boundingBox())!));
+    expect(Math.abs(mode.y + mode.height / 2 - workflow.y - workflow.height / 2)).toBeLessThanOrEqual(4);
+    await expect(async () => {
+      const right = await layers.evaluate((el) => Math.max(...[...el.querySelectorAll("button, input, textarea")].map((c) => c.getBoundingClientRect().right)));
+      expect(right).toBeLessThanOrEqual(width - 16);
+    }).toPass({ timeout: 5_000 });
+  }
+
+  const more = layers.getByRole("button", { name: "More flat_color_xl strength", exact: true });
+  await more.click();
+  await more.click();
+  await expect(strength).toHaveValue("0.8");
+  await expect.poll(async () => (await (await request.get(recipe)).json()).lora.strength).toBe(0.8);
+  await page.reload();
+  await expect(strength).toHaveValue("0.8");
 });
 
 test("typing a Danbooru alias suggests its tag", async ({ page }) => {

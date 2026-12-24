@@ -449,7 +449,7 @@ class GenerationManager:
             except OSError:
                 log.warning("Couldn't save an output", exc_info=True)
         node, every, by_run = await self._output_context(request_id)
-        marked = False
+        marked = indexed = False
         async with async_tx() as conn:
             had = await _outputs(conn, t.generation_requests.c._id == request_id)
             await conn.execute(
@@ -473,7 +473,8 @@ class GenerationManager:
                 )
                 # Those a scan already indexed take their batch now; the rest
                 # when they are.
-                await conn.execute(group_outputs(ids))
+                grouped = await conn.execute(group_outputs(ids))
+                indexed = grouped.rowcount > 0
                 # A plain batch's image at a path a run's had isn't a run's.
                 marks = t.run_images
                 unmarked = await conn.execute(
@@ -488,6 +489,7 @@ class GenerationManager:
                     )
             if dropped := had.difference(ids):
                 await conn.execute(regroup(dropped))
+                indexed = True
             await conn.execute(
                 sa.update(t.generation_requests)
                 .where(t.generation_requests.c._id == request_id)
@@ -519,8 +521,9 @@ class GenerationManager:
                         request_id=request_id, cold=cold
                     )
                 )
-        if marked:
-            # What a checkpoint draws may have counted it already.
+        if marked or indexed:
+            # What a checkpoint draws, or a tag's workflows, may have counted
+            # it already.
             tag_index.invalidate(refresh=True)
         generation_estimate.forget()
         self.progress.pop(prompt_id, None)
@@ -1059,6 +1062,8 @@ class GenerationManager:
             )
             if had:
                 await conn.execute(regroup(had))
+        if had:  # a tag's workflow counts name who made its images
+            tag_index.invalidate()
 
     async def requeue(self, batch_id: int) -> int:
         async with async_conn() as conn:

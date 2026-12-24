@@ -15,7 +15,7 @@ import { useTagSamples } from "@/features/tags/lib/tagSamples";
 import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { useSignatures } from "@/features/metadata/lib/rules";
+import { useTagWorkflows } from "@/features/tags/hooks/useTagWorkflows";
 import { DEFAULT_FILTERS, galleryHref, type Filters } from "@/features/images/lib/imageFilter";
 import { updateCharacter } from "@/features/tags/lib/tagMutations";
 import { characterHref, tagHref } from "@/features/characters/lib/character";
@@ -25,12 +25,11 @@ import { TAGS_KEY, useTagDescription, useTagDetail, useTagGroups } from "@/featu
 import { useBoilerplate } from "@/features/tags/lib/settingsQueries";
 import { groupHref, groupLabel, groupOf } from "@/features/tags/lib/tagGroups";
 import { danbooruWikiUrl, formatTag, onDanbooru } from "@/features/tags/lib/tags";
-import { groupWorkflows, formatUsedRange } from "@/features/metadata/lib/workflows";
+import { formatUsedRange } from "@/features/metadata/lib/workflows";
 import {
   galleryTag,
   tagTerm,
   renamableTags,
-  tagWorkflows,
   type TagSource,
   weightSpreadText,
 } from "@/features/tags/lib/tagBrowse";
@@ -67,13 +66,7 @@ export function TagPanel({
   const description = useTagDescription(tag);
   const { data: groups } = useTagGroups();
   const group = groupOf(groups, tag);
-  const { data: signatures } = useSignatures();
-  const families = useMemo(() => groupWorkflows(signatures ?? []), [signatures]);
-
-  const workflows = useMemo(
-    () => (detail ? tagWorkflows(detail.workflows, families).slice(0, 5) : []),
-    [detail, families],
-  );
+  const workflows = useTagWorkflows(detail?.workflows);
   const related = useMemo(
     () => (detail?.related ?? []).filter((r) => !isBoilerplate(r.tag)).slice(0, RELATED),
     [detail, isBoilerplate],

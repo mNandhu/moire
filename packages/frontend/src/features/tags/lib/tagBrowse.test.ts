@@ -147,6 +147,43 @@ describe("tagWorkflows", () => {
     expect(got[0].name).toMatch(/^Other images · /);
     expect(got[0].name).not.toBe(got[1].name);
   });
+  const generators = [
+    { _id: "g1", name: "Portraits" },
+    { _id: "g2", name: "Landscapes" },
+  ];
+  it("names what Moiré queued by its Generator, though others share its signature", () => {
+    const families = groupWorkflows([sig("a", "W", "Upscale"), sig("b", null)]);
+    const got = tagWorkflows(
+      [
+        { sig: "a", generator: "g1", count: 5 },
+        { sig: "a", generator: "g2", count: 4 },
+        { sig: "b", generator: "g1", count: 2 },
+        { sig: "a", generator: "gone", count: 3 },
+      ],
+      families,
+      generators,
+    );
+    expect(got).toEqual([
+      { name: "Portraits", count: 7, filter: { generator: "g1" } },
+      { name: "Landscapes", count: 4, filter: { generator: "g2" } },
+      { name: "Removed workflow", count: 3, filter: { generator: "gone" } },
+    ]);
+  });
+  it("lists a family beside them when it made some, counting what its filter shows", () => {
+    const families = groupWorkflows([sig("a", "W", "Upscale")]);
+    const got = tagWorkflows(
+      [
+        { sig: "a", generator: "g1", count: 5 },
+        { sig: "a", generator: null, count: 1 },
+      ],
+      families,
+      generators,
+    );
+    expect(got).toEqual([
+      { name: "Upscale", count: 6, filter: { workflow: "W" } },
+      { name: "Portraits", count: 5, filter: { generator: "g1" } },
+    ]);
+  });
 });
 
 describe("renamableTags", () => {

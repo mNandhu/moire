@@ -98,7 +98,14 @@ export function useFoldedBatches(routeId: string | undefined, placement: BatchPl
       placement === "feed" ? [...known.values()].find((b) => b.members && b.ids.includes(id))?.ids : undefined,
     [placement, known],
   );
-  return { fold, learn, gathered, batchFrom, placement, grouped };
+  // Known to have a row of its own, before the image's doc is read: the
+  // batches of the tiles either side are read ahead.
+  const hasRow = useCallback(
+    (id: string | undefined): boolean =>
+      placement === "row" && !!id && [...known.values()].some((b) => b.ids.length > 1 && b.ids.includes(id)),
+    [placement, known],
+  );
+  return { fold, learn, gathered, hasRow, batchFrom, placement, grouped };
 }
 
 /** A batch's members with the open image among them (it may be past the
@@ -307,10 +314,10 @@ export function useBatchRows({
     if (routeId !== wish.at) return setWish(null);
     if (pending || doc?._id !== routeId || (batchOf && !members)) return;
     setWish(null);
-    if (!hasBatch || wish.down === inTheBatch) return;
+    if (wish.down ? !hasBatch || inTheBatch : !batchFrom) return;
     // Out of the effect, where the redraw at once can't happen.
     queueMicrotask(() => (wish.down ? enter(routeId) : leave()));
-  }, [wish, routeId, pending, doc?._id, batchOf, members, hasBatch, inTheBatch, enter, leave]);
+  }, [wish, routeId, pending, doc?._id, batchOf, members, hasBatch, inTheBatch, batchFrom, enter, leave]);
   // Moves at once, so the next key is the new row's, or queues it until the
   // image on screen and its batch are read; true when it surely goes
   // somewhere, so the key is taken.
@@ -318,12 +325,13 @@ export function useBatchRows({
   const move = useCallback(
     (down: boolean): boolean => {
       if (!routeId) return false;
-      if (down ? inFeed || inTheBatch : !inTheBatch || !batchFrom) return false;
+      if (down ? inFeed || inTheBatch : !batchFrom) return false;
       if (!settled) {
         setWish({ down, at: routeId });
         return !down;
       }
-      if (!hasBatch) return !down;
+      // Out of a batch with nothing else left in it, too.
+      if (down && !hasBatch) return false;
       if (down) enter(routeId);
       else leave();
       return true;
@@ -331,5 +339,5 @@ export function useBatchRows({
     [routeId, inFeed, inTheBatch, settled, hasBatch, batchFrom, enter, leave],
   );
 
-  return { feedRow, batchRow, inTheBatch, batchKey: batchQuery, batchScope, move };
+  return { feedRow, batchRow, inTheBatch, batchKey: batchQuery, batchScope, move, leave };
 }

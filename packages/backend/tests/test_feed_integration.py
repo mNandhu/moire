@@ -482,12 +482,14 @@ def test_rare_cap_scales_with_the_library():
     assert _rare_cap(30_000, all_rows=True) > _rare_cap(30_000, all_rows=False)
 
 
-def _gen_batch(conn, outputs: list[str], *, test: bool = False) -> int:
+def _gen_batch(
+    conn, outputs: list[str], *, test: bool = False, generator: str = "builtin"
+) -> int:
     """A Generation batch whose one request returned ``outputs``."""
     bid = conn.execute(
         sa.insert(t.generation_batches).values(
             name="b",
-            generator_id="builtin",
+            generator_id=generator,
             inputs={"test": {"generator": "x"}} if test else {},
             state="done",
         )
@@ -536,6 +538,24 @@ async def test_gen_batch_is_one_queue_press_not_the_prompt_group(client, seed):
     assert await _ids(client, gen_batch=third, q="cat") == ["OUT:d.png"]
     groups = (await client.get("/images/groups", params={"gen_batch": third})).json()
     assert [(g["_id"], g["group_count"]) for g in groups] == [("OUT:e.png", 2)]
+
+
+async def test_generator_filter_matches_a_tags_workflow_counts(client, seed):
+    # One signature, three makers: two Generators and something outside Moiré.
+    gen = {"prompt": "x", "workflow_sig": "s"}
+    for name in ("a", "b", "c", "again"):
+        seed(f"OUT:{name}.png", tags=("cat",), gen=gen)
+    seed("L1:mine.png", tags=("cat",), gen=gen)
+    with db.sync_tx() as conn:
+        _gen_batch(conn, ["OUT:a.png", "OUT:b.png", "OUT:again.png"], generator="one")
+        # A path returned again belongs to the newest request alone.
+        _gen_batch(conn, ["OUT:c.png", "OUT:again.png"], generator="two")
+    rows = (await client.get("/tags/detail", params={"tag": "any:cat"})).json()
+    counts = {r["generator"]: r["count"] for r in rows["workflows"]}
+    assert counts == {"one": 2, "two": 2, None: 1}
+    assert set(await _ids(client, generator="one")) == {"OUT:a.png", "OUT:b.png"}
+    assert set(await _ids(client, generator="two")) == {"OUT:c.png", "OUT:again.png"}
+    assert await _ids(client, generator="gone") == []
 
 
 async def test_a_test_run_is_no_batch(client, seed):

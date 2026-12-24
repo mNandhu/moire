@@ -21,6 +21,7 @@ from . import (
     index as tag_index,
     kinds as tag_kinds,
 )
+from ..generate.image_batch import made_by
 from ..images import visibility as image_visibility
 from .browse import source_clause
 
@@ -158,18 +159,24 @@ async def _embeddings(conn, ids) -> list[dict]:
 
 
 async def _workflows(conn, in_ids) -> list[dict]:
+    """Images per workflow signature and the Generator that queued them
+    (``None`` for one Moiré didn't). A signature is only a graph's node types,
+    so several Generators can share one."""
+    made = made_by()
     rows = (
         await conn.execute(
             sa.select(
                 t.images.c.gen_workflow_sig.label("sig"),
+                made.c.generator_id.label("generator"),
                 sa.func.count().label("count"),
             )
+            .select_from(t.images.outerjoin(made, made.c.image_id == t.images.c._id))
             .where(in_ids, t.images.c.gen_workflow_sig.isnot(None))
-            .group_by(t.images.c.gen_workflow_sig)
+            .group_by(t.images.c.gen_workflow_sig, made.c.generator_id)
             .order_by(sa.text("count DESC"))
         )
     ).fetchall()
-    return [{"sig": r.sig, "count": r.count} for r in rows]
+    return [{"sig": r.sig, "generator": r.generator, "count": r.count} for r in rows]
 
 
 async def _weights(conn, ids, bases: list[str]) -> dict | None:

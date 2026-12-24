@@ -157,6 +157,8 @@ class FeedFilter:
     gen_batch: int | None = None
     workflow_id: str | None = None
     workflow_sig: str | None = None
+    # Images Moiré queued with this Generator (a workflow set up in Generate).
+    generator: str | None = None
     # Scored at least this (0..5), or (`unscored=1`) not scored at all.
     min_score: int | None = None
     # Scored at most this (1..5): a rated band, with `min_score`.
@@ -482,6 +484,15 @@ def _workflow_conds(f: FeedFilter) -> list:
         conds.append(t.images.c.gen_workflow_sig.in_(f.family_sigs))
     if f.workflow_sig:
         conds.append(t.images.c.gen_workflow_sig == f.workflow_sig)
+    if f.generator:
+        from ..generate.image_batch import made_by
+
+        made = made_by()
+        conds.append(
+            t.images.c._id.in_(
+                sa.select(made.c.image_id).where(made.c.generator_id == f.generator)
+            )
+        )
     # Drill into one batch's members (used by the grouped view's expand).
     if f.group_id:
         conds.append(t.images.c.gen_group_id == f.group_id)

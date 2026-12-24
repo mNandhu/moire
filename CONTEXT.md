@@ -397,7 +397,9 @@ belongs in this file.
   character's names (the backend resolves its aliases), and an outfit term
   the images that wear it (see Outfit). `library:`, `model:`
   and `workflow:` are no query terms: the box sets the filter's one library,
-  checkpoint or workflow family from them. The grammar is parsed twice, kept
+  checkpoint or workflow family from them (a character's or tag's workflow
+  chip can also set one Generator, `generator`: the images Moiré queued with
+  it). The grammar is parsed twice, kept
   in step by a shared fixture: `services/images/query.py` (the feed's SQL)
   and `features/images/lib/query.ts` (the box). Link builders write a query
   with `term`/`termText`/`allOf`, never by hand.

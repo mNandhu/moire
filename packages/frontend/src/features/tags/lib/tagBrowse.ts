@@ -51,7 +51,9 @@ export type TagDetail = {
   loras: Array<{ name: string; count: number; strength: number | null }>;
   /** Embeddings in the positive prompt, most used first. */
   embeddings: Array<{ name: string; count: number }>;
-  workflows: Array<{ sig: string; count: number }>;
+  /** Images per workflow signature and the Generator that queued them, if
+   * Moiré did. */
+  workflows: Array<{ sig: string; generator?: string | null; count: number }>;
   /** The prompt weights it was written at; null when no prompt weighted it. */
   weights: WeightSpread | null;
   /** Tags on the same images, most shared first, boilerplate included. */
@@ -185,41 +187,45 @@ export function monthLabel(key: string): string {
 export type TagWorkflow = {
   name: string;
   count: number;
-  /** Gallery filter for it: a whole family, or one version without one. */
-  filter: { workflow: string } | { workflowSig: string };
+  /** Gallery filter for it: a whole family, or, without one, the Generator
+   * that made the images or one version. */
+  filter: { workflow: string } | { workflowSig: string } | { generator: string };
 };
 
 /**
- * A tag's per-signature counts as workflows, named the way the Rules page
- * names them: signatures of one family add up; a signature outside every
- * known family stands alone under its family's fallback name.
+ * A tag's per-signature counts as workflows. The images Moiré queued go by
+ * their Generator, which it recorded; a signature is only node types, shared
+ * by unlike workflows. The rest are named the way the Rules page names them:
+ * signatures of one family add up, and one outside every known family stands
+ * alone under the fallback name. Each counts what its gallery filter shows,
+ * so a family that made some of the images counts Moiré's of its signatures
+ * too; one that made none isn't listed.
  */
 export function tagWorkflows(
   rows: TagDetail["workflows"],
   families: readonly WorkflowFamily[],
+  generators?: readonly { _id: string; name: string }[],
 ): TagWorkflow[] {
   const familyOf = new Map<string, WorkflowFamily>();
   for (const f of families) for (const v of f.versions) familyOf.set(v.row.workflow_sig, f);
-  const out = new Map<string, TagWorkflow>();
+  const out = new Map<string, TagWorkflow & { listed: boolean }>();
+  const add = (filter: TagWorkflow["filter"], count: number, listed: boolean) => {
+    const key = JSON.stringify(filter);
+    const was = out.get(key);
+    // Images outside every family can only be filtered one version at a time,
+    // so each is named by what it does, as the gallery chip does.
+    const name = was?.name ?? workflowFilterName(families, filter, generators) ?? "Unnamed workflow";
+    out.set(key, { name, filter, count: (was?.count ?? 0) + count, listed: listed || !!was?.listed });
+  };
   for (const r of rows) {
+    if (r.generator) add({ generator: r.generator }, r.count, true);
     const fam = familyOf.get(r.sig);
-    const key = fam?.id ? `w:${fam.id}` : `s:${r.sig}`;
-    const prev = out.get(key);
-    if (prev) {
-      prev.count += r.count;
-      continue;
-    }
-    out.set(key, {
-      // Images outside every family can only be filtered one version at a
-      // time, so each is named by what it does, as the gallery chip does.
-      name: fam?.id
-        ? fam.name
-        : (workflowFilterName(families, { workflowSig: r.sig }) ?? "Unnamed workflow"),
-      count: r.count,
-      filter: fam?.id ? { workflow: fam.id } : { workflowSig: r.sig },
-    });
+    add(fam?.id ? { workflow: fam.id } : { workflowSig: r.sig }, r.count, !r.generator);
   }
-  return [...out.values()].sort((a, b) => b.count - a.count);
+  return [...out.values()]
+    .filter((w) => w.listed)
+    .map(({ name, count, filter }) => ({ name, count, filter }))
+    .sort((a, b) => b.count - a.count);
 }
 
 /** The stored tags a rename can move: AI tags keep the model's name. */

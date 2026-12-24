@@ -282,6 +282,64 @@ test.describe("at phone width", () => {
   });
 });
 
+test.describe("a finger on the phone's image", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("going up brings the details, from the image or the filmstrip; sideways still steps and scrubs", async ({ page, request }) => {
+    const { _id } = await imageByPath(request, "furina/furina_41.png");
+    await page.goto(viewerUrl(_id));
+    const strip = page.getByRole("navigation", { name: "Filmstrip", exact: true });
+    const current = strip.locator('[aria-current="true"]');
+    await expect(current).toHaveAccessibleName("furina_41.png");
+    const client = await page.context().newCDPSession(page);
+    const touch = (type: string, touchPoints: { x: number; y: number }[]) =>
+      client.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints });
+    const swipe = async (x: number, y: number, dx: number, dy: number, release = true) => {
+      await touch("touchStart", [{ x, y }]);
+      for (let i = 1; i <= 8; i++) await touch("touchMove", [{ x: x + (dx * i) / 8, y: y + (dy * i) / 8 }]);
+      if (release) await touch("touchEnd", []);
+    };
+    const sheet = page.locator("aside[aria-label='Image details']");
+    const top = async () => (await sheet.boundingBox())!.y;
+    const show = page.getByRole("button", { name: "Show details" });
+    const raise = page.getByRole("button", { name: "Raise details" });
+
+    // The sheet follows the finger, the strip still under it.
+    await swipe(195, 600, 0, -280, false);
+    await expect.poll(top).toBeLessThan(620);
+    expect(await top()).toBeGreaterThan(560);
+    await expect(strip).toBeVisible();
+    await touch("touchEnd", []);
+    await expect(show).toHaveCount(0);
+    await expect(raise).toBeInViewport();
+    await expect.poll(top).toBeCloseTo(844 * 0.55, -1);
+    await expect(strip).toBeHidden();
+
+    // Down again on the image puts it away, and the strip is back.
+    await swipe(195, 200, 0, 420);
+    await expect(show).toBeVisible();
+    await expect(strip).toBeVisible();
+    await expect(current).toHaveAccessibleName("furina_41.png");
+
+    // From the filmstrip, drifting sideways: the sheet, not a scrub or a step.
+    const row = (await strip.boundingBox())!;
+    await swipe(195, row.y + 20, 60, -300);
+    await expect(raise).toBeInViewport();
+    await swipe(195, 200, 0, 420);
+    await expect(show).toBeVisible();
+    await expect(current).toHaveAccessibleName("furina_41.png");
+
+    // Along the filmstrip, drifting up: a scrub (a tile is 44 px), no sheet.
+    await swipe(240, row.y + 30, -44, -20);
+    await expect(current).toHaveAccessibleName("furina_63.png");
+    await expect(show).toBeVisible();
+    // Across the image: a step back.
+    await swipe(120, 400, 160, -30);
+    await expect(current).toHaveAccessibleName("furina_41.png");
+    await expect(show).toBeVisible();
+  });
+});
+
 test("pointing at a character lights up their identity tags in the prompt and the tags", async ({ page, request }) => {
   const furina = "furina_(genshin_impact)";
   const made = await request.post(`${API}/tags/characters`, { data: { tag: furina, name: "Furina" } });
