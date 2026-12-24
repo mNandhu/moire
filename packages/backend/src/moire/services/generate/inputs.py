@@ -214,6 +214,7 @@ DERIVED_KEYS = (
     "per_request_asked",
     "test",
     "run",
+    "seeds",
 )
 
 
@@ -234,11 +235,13 @@ def build_batch_inputs(
     *,
     test: bool = False,
     run: dict[str, Any] | None = None,
+    seeds: dict[str, Any] | None = None,
 ) -> BatchPlan:
     """The batch a queue body asks for, as it is kept: every key of its
     ``inputs`` is in :data:`REPLAY_KEYS` or :data:`DERIVED_KEYS`. Pure but
-    for random seeds. ``run``: ``{id, step}`` when a run queues it, never
-    read from the body."""
+    for random seeds. ``run``: ``{id, step}`` when a run queues it;
+    ``seeds``: ``{of, batch}`` when it is More seeds of an image. Neither is
+    ever read from the body."""
     shape = batch_shape(gen, body, settings)
     count = shape["count"]
     sizes = split_requests(count, shape["per_request"])
@@ -248,7 +251,7 @@ def build_batch_inputs(
         if seed.get("mode") == "fixed" and seed.get("value") is not None
         else None
     )
-    seeds = seeds_for(len(sizes), fixed=fixed)
+    drawn = seeds_for(len(sizes), fixed=fixed)
 
     extra = list(body.get("extra") or [])
     characters = _characters_input(body)
@@ -278,6 +281,9 @@ def build_batch_inputs(
         "per_request_asked": shape["per_request_asked"],
         "test": test,
         "run": run,
+        # More seeds: the image it is of, and the batch the first of a chain
+        # of them came from.
+        "seeds": seeds,
     }
     positive = _parts(body.get("positive"))
     if positive is not None:
@@ -308,4 +314,4 @@ def build_batch_inputs(
             inputs["negative_base"], inputs["negative_extra"]
         )
         name_words = extra
-    return BatchPlan(inputs, sizes, seeds, name_words)
+    return BatchPlan(inputs, sizes, drawn, name_words)

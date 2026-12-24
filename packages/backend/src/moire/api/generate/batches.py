@@ -20,6 +20,7 @@ from ...services.generate.limits import (
     PER_REQUEST_MAX,
     STEPS_RANGE,
 )
+from ...services.tags.image_tags import find_image
 from .queue_errors import QUEUE_ERRORS, queue_error
 
 router = APIRouter()
@@ -101,6 +102,11 @@ class RenameIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
 
 
+class MoreSeedsIn(BaseModel):
+    image_id: str = Field(..., min_length=1)
+    count: int = Field(4, ge=1, le=100)
+
+
 class RetryIn(BaseModel):
     single: bool = False
 
@@ -153,6 +159,20 @@ async def rename_batch(batch_id: int, body: RenameIn):
     if not await generation_batches.rename(batch_id, body.name):
         raise HTTPException(status_code=404, detail="Batch not found")
     return await _batch_or_404(batch_id)
+
+
+@router.post("/more-seeds")
+async def more_seeds(body: MoreSeedsIn):
+    """More images exactly as this one was made, each on a new seed."""
+    image = await find_image(body.image_id, ())
+    if image is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    m = get_generation_manager()
+    try:
+        batch_id = await m.more_seeds(image["_id"], body.count)
+    except QUEUE_ERRORS as e:
+        return queue_error(e)
+    return await generation_batches.get_batch(batch_id, m)
 
 
 @router.post("/batches/{batch_id}/requeue")

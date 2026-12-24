@@ -126,6 +126,7 @@ async def get_batch(batch_id: int, manager: GenerationManager) -> dict[str, Any]
             )
         ).fetchall()
         outputs = await _outputs(conn, reqs)
+        original = await _original(conn, batch.inputs)
         ran = dict(
             (
                 await conn.execute(
@@ -179,6 +180,39 @@ async def get_batch(batch_id: int, manager: GenerationManager) -> dict[str, Any]
         "created_at": batch.created_at,
         "state": batch_state([q["state"] for q in requests], manager.connected),
         "requests": requests,
+        # More seeds: the image it is of, while there is one to show.
+        "original": original,
+    }
+
+
+async def _original(conn, inputs: Any) -> dict[str, Any] | None:
+    """The image a More seeds batch is of, as an output of it would be; None
+    for other batches, and when it is gone or hidden by the sensitivity
+    filter."""
+    of = ((inputs or {}).get("seeds") or {}).get("of")
+    if not of:
+        return None
+    row = (
+        await conn.execute(
+            sa.select(
+                _i.c._id, _i.c.quarantined, _i.c.score, _i.c.width, _i.c.height
+            ).where(_i.c._id == of, image_visibility.within_filter())
+        )
+    ).first()
+    if row is None:
+        return None
+    return {
+        "idx": 0,
+        "image_id": row._id,
+        "filename": None,
+        "in_library": True,
+        "arriving": False,
+        "quarantined": bool(row.quarantined),
+        "hidden": False,
+        "score": row.score,
+        "width": row.width,
+        "height": row.height,
+        "thumb_url": (await thumb_version.urls([row._id])).get(row._id),
     }
 
 

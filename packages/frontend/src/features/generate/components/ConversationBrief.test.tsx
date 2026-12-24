@@ -11,7 +11,7 @@ import type { Thread } from "./conversationState";
 
 // Every model answer here comes from a fake: no provider is called.
 const batch = {
-  _id: 27, created_at: 123, name: "Test batch", state: "done",
+  _id: 27, created_at: 123, name: "Test batch", state: "done", inputs: {},
   requests: [{ seed: 42, state: "done", ran: 47, outputs: ["first", "second"].map(image_id => ({
     image_id, in_library: true, width: 768, height: 1152, thumb_url: "/thumb/" + image_id,
   })) }],

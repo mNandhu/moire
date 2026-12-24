@@ -422,6 +422,9 @@ export type BatchInputs = {
   positive_text: string;
   negative_text: string;
   test?: boolean;
+  /** More seeds: the image it is of, and the batch the first of a chain of
+   * them came from. */
+  seeds?: { of: string; batch: number } | null;
 };
 
 export type Batch = {
@@ -433,6 +436,8 @@ export type Batch = {
   created_at: number;
   state: BatchState;
   requests: GenRequest[];
+  /** More seeds: the image it is of, while there is one to show. */
+  original?: Output | null;
 };
 
 export type BatchSummary = {
@@ -610,6 +615,8 @@ export const estimateBatch = (body: EstimateBody, signal?: AbortSignal) =>
   apiJson<NewEstimate>(`${BASE}/estimate`, "POST", body, { signal });
 export const renameBatch = (id: number, name: string) => send<Batch>(`/batches/${id}`, "PATCH", { name });
 export const requeueBatch = (id: number) => send<Batch>(`/batches/${id}/requeue`, "POST");
+/** More images exactly as this one was made, each on a new seed. */
+export const moreSeeds = (imageId: string, count: number) => send<Batch>("/more-seeds", "POST", { image_id: imageId, count });
 /** Null when the batch never ran: it is deleted rather than kept cancelled. */
 export const cancelBatch = (id: number) => send<Batch | null>(`/batches/${id}/cancel`, "POST");
 export const cancelRequest = (batchId: number, requestId: number) =>

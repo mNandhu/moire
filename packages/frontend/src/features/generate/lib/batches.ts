@@ -124,6 +124,10 @@ export function shownImages(
   );
 }
 
+/** The image a More seeds batch is of, as `shownImages` gives its own. */
+export const originalStep = ({ original: o }: Pick<Batch, "original">): StepItem[] =>
+  o ? [{ _id: o.image_id, thumb_url: o.thumb_url, width: o.width, height: o.height }] : [];
+
 /** A cell's identity across renders: cells come and go as requests finish. */
 export const slotKey = (s: ResultSlot, i: number) => (s.kind === "image" ? `${s.req._id}:${s.out.idx}` : `${s.req._id}:${s.kind}:${i}`);
 

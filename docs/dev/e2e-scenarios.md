@@ -108,6 +108,18 @@ Write a Prompt with a tag twice and doubled or trailing commas; click Clean up i
 
 Click + on Images (or a LoRA's strength), then press Right / Up and Left / Down. Expected: each press steps the value on.
 
+## Generate: More seeds
+
+Covered by `more-seeds.spec.ts`; in Conversation, by `Conversation.test.tsx`.
+
+### More of an image Moiré queued
+
+Open the image, Generation tab, More seeds. Expected: four images queued exactly as it was made, each on a new seed, and the draft in Generate left alone; Open batch in the toast shows them with the original first. The arrow beside it queues 8 or 12. An image Moiré didn't queue has no such button.
+
+### In Conversation
+
+More seeds under an output. Expected: a new batch in the chat with the original first in its strip; the draft and the active image stay.
+
 ## Generate: the viewer steps through the output column
 
 Covered by `generate-viewer.spec.ts`.

@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { cn } from "@/lib/cn";
 import { durationWords } from "@/lib/format";
 import type { Batch } from "../lib/generate";
 import { batchProgress } from "../lib/batches";
@@ -12,7 +14,7 @@ import type { CompareOption } from "./ComparePick";
 /** A batch the conversation queued: its state line, then the output shown
  * (the active one, else the one last selected, else the first) with the
  * batch's others under it. */
-export function ConversationBatch({ id, batch, loading, group, active, selected, number, vision, select, fix, take, build, compare, verdict }: {
+export function ConversationBatch({ id, batch, loading, group, active, selected, number, vision, select, fix, take, build, compare, seeds, verdict, original }: {
   id: number;
   batch?: Batch;
   loading: boolean;
@@ -29,9 +31,15 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
   build?: { baseline?: string; run?: (shot: Shot) => void };
   /** Compare an output with another of the thread's. */
   compare?: (shot: Shot) => { options: CompareOption[]; pick: (other: string) => void } | undefined;
+  /** Queue more like an output, on new seeds. */
+  seeds?: { run: (shot: Shot, count: number) => void; pending: boolean };
   verdict?: (shot: Shot) => OutputVerdict;
+  /** More seeds: the output it is of, first in the strip. */
+  original?: Shot;
 }) {
-  const picked = (active && group.includes(active) ? active : undefined)
+  // The original has its own batch: here only while picked here.
+  const [onOriginal, setOnOriginal] = useState(false);
+  const picked = (onOriginal && group.length ? original : undefined) ?? (active && group.includes(active) ? active : undefined)
     ?? group.find(s => s.image._id === selected) ?? group[0];
   // A cancelled request's images won't come: out of the count.
   const asked = (r: Batch["requests"][number]) => Math.max(r.images ?? 1, r.outputs.length);
@@ -62,15 +70,17 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
           take={take && (withPrompt => take(picked, withPrompt))}
           build={build && { baseline: build.baseline === picked.image._id, run: build.run && (() => build.run!(picked)) }}
           compare={compare?.(picked)}
+          seeds={seeds && { run: count => seeds.run(picked, count), pending: seeds.pending }}
           verdict={verdict?.(picked)}
-          strip={group.length > 1 && (
+          strip={(group.length > 1 || original) && (
             <div className="flex flex-wrap gap-2 p-1" role="group" aria-label={`Batch ${id} images`}>
-              {group.map(shot => (
-                <button key={shot.image._id} aria-label={`Select image #${number(shot)}`} aria-pressed={picked === shot}
-                  onClick={() => select(shot)}
-                  className="relative h-16 w-14 shrink-0 overflow-hidden rounded-lg bg-raised aria-pressed:ring-2 aria-pressed:ring-brand-400">
+              {[...(original ? [original] : []), ...group].map(shot => (
+                <button key={shot.image._id} aria-label={shot === original ? `Select the original, #${number(shot)}` : `Select image #${number(shot)}`} aria-pressed={picked === shot}
+                  onClick={() => { setOnOriginal(shot === original); select(shot); }}
+                  className={cn("relative h-16 w-14 shrink-0 overflow-hidden rounded-lg bg-raised aria-pressed:ring-2 aria-pressed:ring-brand-400", shot === original && "mr-2")}>
                   {shot.image.thumb_url && <img loading="lazy" src={shot.image.thumb_url} className="h-full w-full object-cover" alt="" />}
                   <VerdictMark verdict={verdict?.(shot).current?.verdict} />
+                  {shot === original && <span className="absolute inset-x-0 top-0 bg-black/70 text-center text-2xs text-white">Original</span>}
                   <span className="absolute bottom-0 left-0 rounded-tr bg-black/70 px-1 text-2xs text-white">#{number(shot)}</span>
                 </button>
               ))}

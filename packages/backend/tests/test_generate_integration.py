@@ -327,6 +327,70 @@ async def test_rename_and_requeue(client, comfy, seed):
     )
 
 
+async def test_more_seeds_makes_the_image_again_on_new_seeds(client, comfy, seed):
+    await make_ready(client, comfy, seed)
+    b = (
+        await client.post(
+            "/generate/batches",
+            json={
+                "base": "x",
+                "extra": ["a"],
+                "width": 832,
+                "height": 1216,
+                "seed": {"mode": "fixed", "value": 100},
+                "count": 1,
+            },
+        )
+    ).json()
+    made = comfy.prompts[comfy.order[-1]]
+    scanned(seed, comfy.finish(comfy.order[-1]))
+    await tick()
+
+    async def outputs(batch_id):
+        got = (await client.get(f"/generate/batches/{batch_id}")).json()
+        return [o["image_id"] for q in got["requests"] for o in q["outputs"]]
+
+    (image,) = await outputs(b["_id"])
+    r = await client.post("/generate/more-seeds", json={"image_id": image})
+    assert r.status_code == 200, r.text
+    more = r.json()
+    assert more["_id"] != b["_id"]
+    seeds = [q["seed"] for q in more["requests"]]
+    assert sum(q["images"] for q in more["requests"]) == 4
+    assert len(set(seeds)) == len(seeds) and 100 not in seeds
+    assert more["inputs"]["seed"] == {"mode": "random", "value": None}
+    assert more["inputs"]["seeds"] == {"of": image, "batch": b["_id"]}
+    assert more["original"]["image_id"] == image and b["original"] is None
+    # Nothing else in the graph moved.
+    again = comfy.prompts[comfy.order[-1]]
+    assert again["6"] == made["6"]
+    assert again["5"]["inputs"]["width"] == made["5"]["inputs"]["width"]
+
+    # More of one of those: still tied to the batch it all started from.
+    scanned(seed, comfy.finish(comfy.order[-1]))
+    await tick()
+    second = (await outputs(more["_id"]))[0]
+    r = await client.post("/generate/more-seeds", json={"image_id": second, "count": 8})
+    assert r.json()["inputs"]["count"] == 8
+    assert r.json()["inputs"]["seeds"] == {"of": second, "batch": b["_id"]}
+    # Queue again of it is a plain batch.
+    r = await client.post(f"/generate/batches/{more['_id']}/requeue")
+    assert r.json()["inputs"]["seeds"] is None and r.json()["original"] is None
+
+    # Only an image a batch of the user's made.
+    seed("L1:other.png")
+    r = await client.post("/generate/more-seeds", json={"image_id": "L1:other.png"})
+    assert r.status_code == 400
+    r = await client.post("/generate/more-seeds", json={"image_id": "L1:gone.png"})
+    assert r.status_code == 404
+    # Hidden by the sensitivity filter: neither shown nor queued from.
+    await client.post("/sensitivity", json={"max_level": "general"})
+    got = (await client.get(f"/generate/batches/{more['_id']}")).json()
+    assert got["original"] is None
+    r = await client.post("/generate/more-seeds", json={"image_id": image})
+    assert r.status_code == 404
+
+
 async def test_manager_starts_with_comfyui_down(temp_db):
     generation_jobs.reset_for_tests()
     fake = FakeComfy()

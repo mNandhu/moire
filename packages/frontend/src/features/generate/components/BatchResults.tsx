@@ -84,7 +84,8 @@ function SlotCell({ batch, s, ratio, onChanged }: { batch: Batch; s: ResultSlot;
 /**
  * A batch's images. On a page, one grid of every request's cells in order:
  * images, the running and waiting ones, failed ones with Retry; a few images
- * stay big (one row fills the view, more wrap at four). In the output column,
+ * stay big (one row fills the view, more wrap at four). More seeds of an
+ * image start with that image. In the output column,
  * see `PanelResults`.
  */
 export function BatchResults({
@@ -106,11 +107,17 @@ export function BatchResults({
     const made = slots.filter((s) => (s.kind !== "waiting" || s.req.state === "running") && !(hidden && isHiddenSlot(s, hidden)));
     return <PanelResults batch={batch} slots={made} ratio={ratio} onChanged={onChanged} />;
   }
-  const { cols, rows } = resultGrid(slots.length);
+  const { cols, rows } = resultGrid(slots.length + (batch.original ? 1 : 0));
   // Rows fit the view's height.
   const cell = `calc((100vh - 12rem) / ${Math.min(rows, 2)} * ${ratio})`;
   return (
     <div className={cn("grid gap-2", cols === 1 && "justify-center")} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, ${cell}))` }}>
+      {batch.original && (
+        <div role="group" aria-label="Original" className="relative">
+          <ResultTile out={batch.original} ratio={ratio} onChanged={() => onChanged()} />
+          <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs text-neutral-100">Original</span>
+        </div>
+      )}
       {slots.map((s, i) => (
         <div key={slotKey(s, i)}>
           <SlotCell batch={batch} s={s} ratio={ratio} onChanged={onChanged} />

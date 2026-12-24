@@ -17,7 +17,7 @@ import { conversationServer } from "@/test/conversationServer";
 import { TURN_DEADLINE } from "../hooks/useConversationAsk";
 
 const batch = {
-  _id: 27, created_at: 123, name: "Test batch", state: "done",
+  _id: 27, created_at: 123, name: "Test batch", state: "done", inputs: {},
   requests: [{ seed: 42, state: "done", ran: 47, outputs: ["first", "second"].map(image_id => ({
     image_id, in_library: true, width: 768, height: 1152, thumb_url: "/thumb/" + image_id,
   })) }],
@@ -1590,3 +1590,76 @@ it("keeps the recipe of a library image another conversation made privately out 
   expect(await screen.findByText("Using the prompt, settings and seed of this image")).toBeInTheDocument();
   await waitFor(() => expect(heard).toHaveBeenLastCalledWith(true));
 });
+
+const seedsOf = (of: string) => ({
+  ...batch, _id: 28, created_at: 124, inputs: { seeds: { of, batch: 27 } },
+  requests: [{ seed: 7, state: "done", ran: 9, outputs: ["third", "fourth"].map(image_id => ({
+    image_id, in_library: true, width: 768, height: 1152, thumb_url: "/thumb/" + image_id,
+  })) }],
+});
+
+it("queues more seeds of an output beside it, the draft and the active image left alone", async () => {
+  const asked: unknown[] = [];
+  mount((url, body) => {
+    if (url.endsWith("/more-seeds")) { asked.push(body); return seedsOf("second"); }
+    if (url.endsWith("/batches/28")) return seedsOf("second");
+  });
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "A sunset" } });
+  fireEvent.click(screen.getByLabelText("Send"));
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  await screen.findByText("Active image #1");
+  fireEvent.click(screen.getByLabelText("Select image #2"));
+  // Written after a moment.
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].draft.prompt).toBe("sky"));
+  const draft = readThreads(DEFAULT_FORM)[0].draft;
+  fireEvent.click(screen.getByRole("button", { name: "More seeds" }));
+  await screen.findByRole("group", { name: "Batch 28 images" });
+  const strip = () => screen.getByRole("group", { name: "Batch 28 images" });
+  expect(asked).toEqual([{ image_id: "second", count: 4 }]);
+  // The original leads, then the new ones.
+  expect(within(strip()).getAllByRole("button").map(b => b.getAttribute("aria-label")))
+    .toEqual(["Select the original, #2", "Select image #3", "Select image #4"]);
+  expect(screen.getByText("Active image #2")).toBeInTheDocument();
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.slice(-1)[0].batch).toMatchObject({
+    id: 28, recipe: { prompt: "sky", count: 4, seed: { mode: "random", value: null } }, outputs: ["third", "fourth"],
+  }));
+  const now = readThreads(DEFAULT_FORM)[0];
+  expect(now.draft).toEqual(draft);
+  expect(now.turns.slice(-1)[0].batch?.private).toBeUndefined();
+  fireEvent.click(within(strip()).getByRole("button", { name: "Select the original, #2" }));
+  expect(screen.getAllByAltText("Output #2")).toHaveLength(2);
+  fireEvent.click(within(strip()).getByRole("button", { name: "Select image #4" }));
+  expect(screen.getByText("Active image #4")).toBeInTheDocument();
+
+  // Another count, from the arrow beside it.
+  fireEvent.click(screen.getAllByRole("button", { name: "How many more seeds" }).slice(-1)[0]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "8 images" }));
+  await waitFor(() => expect(asked[1]).toEqual({ image_id: "fourth", count: 8 }));
+});
+
+it("still follows the draft's own batch when more seeds land after it", async () => {
+  let land = () => {};
+  const landed = new Promise<void>(done => { land = done; });
+  const next = { ...batch, _id: 29, created_at: 125, requests: [{ ...batch.requests[0], outputs: [{ ...batch.requests[0].outputs[0], image_id: "fifth" }] }] };
+  let ready = false;
+  mount(async url => {
+    if (url.endsWith("/generate/status")) return { active: [], running: 0 };
+    if (url.endsWith("/more-seeds")) { await landed; return seedsOf("first"); }
+    if (url.endsWith("/batches/28")) return seedsOf("first");
+    if (url.endsWith("/batches/29")) return ready ? next : { ...next, state: "running", requests: [{ ...next.requests[0], state: "running", outputs: [] }] };
+  });
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "A sunset" } });
+  fireEvent.click(screen.getByLabelText("Send"));
+  fireEvent.click(await screen.findByText("Apply changes"));
+  fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+  await screen.findByText("Active image #1");
+  fireEvent.click(screen.getByRole("button", { name: "More seeds" }));
+  enqueue.mockResolvedValueOnce(next as Batch);
+  fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.some(t => t.batch?.id === 29)).toBe(true));
+  land();
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.slice(-1)[0].batch?.id).toBe(28));
+  ready = true;
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].active).toBe("fifth"), { timeout: 8000 });
+}, 12_000);

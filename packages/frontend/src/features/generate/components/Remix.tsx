@@ -11,7 +11,7 @@ import type { GenerateForm, RemixFix } from "@/features/generate/lib/generateFor
 import { formatTag } from "@/features/tags/lib/tags";
 import { loadDraft, markDraftPrivate, saveDraft } from "@/features/generate/lib/generateDraft";
 import { readThreads } from "@/features/generate/lib/threadStore";
-import { madePrivately } from "@/features/generate/lib/trials";
+import { imageMadePrivately } from "@/features/generate/lib/trials";
 import { formFromRemix, type SeedChoice } from "@/features/generate/lib/remixForm";
 import { generatorFor, InGenerateBadge } from "./InGenerate";
 import { useToast } from "@/components/ui/Toasts";
@@ -42,8 +42,8 @@ function useRemixInto() {
 function useOpenRemix() {
   const navigate = useNavigate();
   const { into } = useRemixInto();
-  return (form: GenerateForm, image: string, batch: number | undefined) => {
-    const secret = madePrivately(readThreads(form), { image, batch });
+  return (form: GenerateForm, image: string, batch: RemixInfo["batch"]) => {
+    const secret = imageMadePrivately(readThreads(form), image, batch);
     if (into === "manual") {
       saveDraft(form);
       markDraftPrivate(secret);
@@ -95,7 +95,7 @@ export function useStartRemix(imageId: string) {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(imageId, true), queryFn: () => fetchRemix(imageId) });
       const form = edit(formFromRemix(doc, target, own && exact ? "same" : "new", loadDraft(), own));
-      open(form, imageId, doc.batch?.id);
+      open(form, imageId, doc.batch);
     } catch (e) {
       toast.push(e instanceof Error ? e.message : "Couldn't read this image", "error");
     }
@@ -191,7 +191,7 @@ export function RemixButton({ info, words }: {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(info.image_id, true), queryFn: () => fetchRemix(info.image_id) });
       const form = formFromRemix(doc, target, mine ? seedChoice : "new", loadDraft(), mine);
-      open(form, info.image_id, doc.batch?.id);
+      open(form, info.image_id, doc.batch);
       if (doc.prompt_from === "ai_tags") {
         toast.push("This image has no prompt. Remix used AI Tags");
       }

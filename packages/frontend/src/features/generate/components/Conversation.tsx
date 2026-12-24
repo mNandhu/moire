@@ -14,7 +14,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { AssistantContext, SetDraftContext } from "@/features/llm/components/AssistantProvider";
 import { useFeedback, useLlmSettings, useLlmStatus } from "@/features/llm/lib/llmApi";
-import { type Batch, type BatchInputs, fetchRemix, type QueueBody, remixKey, useGenerators } from "../lib/generate";
+import { type Batch, type BatchInputs, fetchRemix, invalidateQueue, moreSeeds, type QueueBody, remixKey, useGenerators } from "../lib/generate";
 import { formFromBatch, formFromRemix } from "../lib/remixForm";
 import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
 import { takeRecipe } from "../lib/takeRecipe";
@@ -22,7 +22,7 @@ import type { BoardLayer } from "../lib/promptBoard";
 import { useThreads, type ThreadPatch } from "../hooks/useThreads";
 import { useStickToBottom } from "../hooks/useStickToBottom";
 import { ACTIVE_RUN_KEY, keepTexts, runAt, runLocks, sameRecipe, withPicked, type Run } from "../lib/runs";
-import { api, isNotFound } from "@/lib/api";
+import { api, errorText, isNotFound } from "@/lib/api";
 import { CalibrationHost } from "./Calibration";
 import { RunCard, type Picked } from "./RunCard";
 import { ContinueButton } from "./RunViewer";
@@ -51,11 +51,12 @@ import { applyProposal, fitting } from "./conversationLocks";
 import { byRecency, finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, threadLabel, type Thread, type Turn } from "./conversationState";
 import { pendingTurn, takeBack, withOpenLast } from "./conversationTurns";
 import { ConversationBrief } from "./ConversationBrief";
-import { appliedChanges, madePrivately, privateOutput, randomKey, restoreBaseline } from "../lib/trials";
+import { appliedChanges, imageMadePrivately, privateOutput, randomKey, restoreBaseline } from "../lib/trials";
 import { fetchBaseline, recordTrial } from "../lib/trialsApi";
 import { frameRatio, orderPair, standingObservations, trialPair, withCard, type CompareCard } from "../lib/compare";
 import { useComparisons } from "../hooks/useComparisons";
 import { CompareCardView } from "./ConversationCompare";
+import { MoreSeedsButton } from "./MoreSeeds";
 import { ComparePick, type CompareOption } from "./ComparePick";
 import { activeBranch, branchesOf, buildFrom, clearVerdict, editBrief, setVerdict, switchBranch, undoBrief, verdictOn, type Brief } from "../lib/brief";
 import { imageLabel } from "../hooks/useConversationAsk";
@@ -153,6 +154,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   });
   // A library image being read into the recipe: claimed at once, like a turn.
   const [taking, setTaking] = useState(false);
+  const [seeding, setSeeding] = useState(false);
   const takingRef = useRef(false);
   // A conversation only listed so far, on its way to be opened.
   const [opening, setOpening] = useState(false);
@@ -177,16 +179,17 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   });
   const timeline = useStickToBottom<HTMLDivElement>([thread.id, turns.length, visible, phoneRecipe]);
 
-  const newest = runs[runs.length - 1];
-  const latestImage = shots.find(s => s.run === newest)?.image._id;
+  // By its id: a batch of more seeds may have been queued after it.
+  const followed = thread.follow ? runs.find(r => r.id === thread.follow) : undefined;
+  const latestImage = followed && shots.find(s => s.run === followed)?.image._id;
   // Queue clears the batch name. Any other change means the user has moved on.
-  const unchanged = newest && JSON.stringify({ ...newest.recipe, name: null }) === JSON.stringify({ ...form, name: null });
+  const unchanged = followed && JSON.stringify({ ...followed.recipe, name: null }) === JSON.stringify({ ...form, name: null });
   useEffect(() => {
-    if (thread.follow && latestImage && newest?.id === thread.follow) {
+    if (thread.follow && latestImage) {
       updateThread(thread.id, t => t.follow !== thread.follow ? {}
         : { active: unchanged && !t.pending ? latestImage : t.active, follow: undefined });
     }
-  }, [thread.follow, thread.id, latestImage, newest?.id, unchanged, updateThread]);
+  }, [thread.follow, thread.id, latestImage, unchanged, updateThread]);
 
   async function switchTo(target: Thread, discard = false) {
     if (busy || target.id === thread.id) return;
@@ -457,7 +460,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
       const next = takeRecipe(recipe, recipe.seed, now, withPrompt);
       setForm(next);
       // Made privately in any conversation: no run may start from it here.
-      const secret = madePrivately(threads, { image: id, batch: doc.batch?.id });
+      const secret = imageMadePrivately(threads, id, doc.batch);
       const took: Turn = { message: "", recipe: true, images: [id], ...(secret ? { kept: "recipe" as const } : {}),
         reply: withPrompt ? "Using the prompt, settings and seed of this image" : "Using the settings and seed of this image" };
       updateThread(owner, logged(took, next, latest.current.edits));
@@ -621,6 +624,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
           return <>
             <ContinueButton baseline={branch.baseline === s.image_id} run={busy ? undefined : () => { shut(); build(shot); }} />
             <ComparePick tall caption="Compare with another image" number={number(shot)} options={compareOptions(shot)} pick={other => { shut(); startCompare(shot, other); }} />
+            {!busy && <MoreSeedsButton tall run={count => { shut(); void queueSeeds(shot, count); }} pending={seeding} />}
             <VerdictControl tall key={s.image_id} number={number(shot)} verdict={verdictFor(shot)} />
           </>;
         }} />
@@ -693,6 +697,30 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
     } catch (e) { setError(llmErrorText(e)); }
   }
 
+  /** More images as `shot` was made, on new seeds: a batch of their own,
+   * the draft and the active image left as they are. */
+  async function queueSeeds(shot: Shot, count: number) {
+    if (busy || seeding) return;
+    setError("");
+    setSeeding(true);
+    try {
+      const batch = await moreSeeds(shot.image._id, count);
+      invalidateQueue(qc);
+      // What a private turn wrote is in them as it is in the image.
+      const secret = privateTurn || privateOutput(turns, shot.image._id, liveRun);
+      const { source, branch: on = branch.id } = shot.run;
+      update(t => ({ turns: [...t.turns, {
+        message: "", reply: "", batch: {
+          id: batch._id, created: batch.created_at,
+          recipe: { ...shot.run.recipe, seed: { mode: "random", value: null }, count },
+          branch: on, ...(source ? { source } : {}), ...(secret ? { private: true } : {}),
+        },
+      }] }));
+    } catch (e) {
+      if (latest.current.id === thread.id) setError(errorText(e));
+    } finally { setSeeding(false); }
+  }
+
   if (!visible) return null;
   const shown = asking?.thread === thread.id ? asking : null;
   // Saved as on its way, with nothing coming: a reload or a close cut it off.
@@ -719,6 +747,12 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
     } : undefined} />;
   }
 
+  /** The output a More seeds batch is of, if loaded. */
+  const seedsOf = (batch: Batch | undefined) => {
+    const of = batch?.inputs.seeds?.of;
+    return of ? shots.find(s => s.image._id === of) : undefined;
+  };
+
   /** One turn of the log, as shown: none before the page shown, nor the
    * one a resend is replacing. */
   function timelineTurn(turn: Turn, i: number) {
@@ -743,7 +777,9 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
           group={groups[j] ?? []} active={active} selected={thread.selections?.[run.id]} number={number}
           vision={!!model?.vision} select={select} fix={fix} take={busy ? undefined : takeImage}
           build={{ baseline: branch.baseline, run: busy ? undefined : build }} verdict={verdictFor}
-            compare={shot => ({ options: compareOptions(shot), pick: other => startCompare(shot, other) })} />
+            compare={shot => ({ options: compareOptions(shot), pick: other => startCompare(shot, other) })}
+          seeds={busy ? undefined : { run: (shot, count) => void queueSeeds(shot, count), pending: seeding }}
+          original={seedsOf(batches[j])} />
       );
     }
     // The newest settled turn offers to render what it left in the recipe.

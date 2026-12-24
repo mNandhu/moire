@@ -38,3 +38,22 @@ it("numbers a run's images after the turns' own, in no group of a batch", async 
   expect(result.current.runs.map(r => r.id)).toEqual([1]);
   expect(result.current.shots.map(s => s.image._id)).toEqual(["lib:own.png", "lib:run.png"]);
 });
+
+it("loads the batch of the image that more seeds shown are of", async () => {
+  const batch = (id: number, image: string, inputs: object) => ({
+    _id: id, created_at: id, state: "done", generator: { _id: "builtin", name: "" }, inputs,
+    requests: [{ seed: 7, state: "done", outputs: [{ image_id: image, in_library: true, hidden: false, thumb_url: "/t", width: 8, height: 8 }] }],
+  });
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const id = Number(/batches\/(\d+)/.exec(url)?.[1]);
+    return Response.json(id === 1 ? batch(1, "old", {}) : id === 2 ? batch(2, "new", { seeds: { of: "old", batch: 1 } }) : []);
+  }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const run = (id: number, image: string) => ({ id, order: id, message: "", reply: "", batch: { id, created: id, recipe: DEFAULT_FORM, outputs: [image] } });
+  const thread: Thread = { ...newThread(1, DEFAULT_FORM), numbers: { old: 1, new: 2 }, turns: [run(1, "old"), run(2, "new")] };
+  const update = vi.fn();
+  // Only the last turn is on show.
+  const { result } = renderHook(() => useConversationRuns(thread, true, update, 1), { wrapper });
+  await waitFor(() => expect(result.current.shots.map(s => s.image._id)).toEqual(["old", "new"]));
+});

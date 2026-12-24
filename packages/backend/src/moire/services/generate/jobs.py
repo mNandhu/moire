@@ -53,7 +53,14 @@ from .comfy_history import (
 )
 from .. import activity
 from .compose import batch_name
-from .image_batch import NOT_RUN, group_outputs, outputs_of, regroup
+from .image_batch import (
+    NOT_RUN,
+    NOT_TEST,
+    group_outputs,
+    image_batch,
+    outputs_of,
+    regroup,
+)
 from .errors import (
     GraphInvalid,
     Invalid,
@@ -838,7 +845,13 @@ class GenerationManager:
             raise Invalid("Set ComfyUI's output folder first")
         return s
 
-    async def queue_batch(self, body: dict[str, Any], *, test: bool = False) -> int:
+    async def queue_batch(
+        self,
+        body: dict[str, Any],
+        *,
+        test: bool = False,
+        seeds: dict[str, Any] | None = None,
+    ) -> int:
         """Create a batch and submit its first request. Raises Unavailable,
         Invalid or Rejected (then nothing is kept)."""
         s = await self._require_connection()
@@ -851,7 +864,7 @@ class GenerationManager:
         if not gen["ready"] and not test:
             raise Invalid("Run the workflow's test first")
 
-        plan = build_batch_inputs(body, gen, s, test=test)
+        plan = build_batch_inputs(body, gen, s, test=test, seeds=seeds)
         async with self._tick_lock:
             batch_id = await self._insert_and_submit(
                 gen, plan, (body.get("name") or "").strip()
@@ -1082,6 +1095,30 @@ class GenerationManager:
             "name": None if row.auto_name else row.name,
         }
         return await self.queue_batch(body)
+
+    async def more_seeds(self, image_id: str, count: int) -> int:
+        """Queue ``count`` more images as the batch of ``image_id`` made it,
+        each on a new seed."""
+        b = t.generation_batches.c
+        async with async_conn() as conn:
+            row = (
+                await conn.execute(
+                    image_batch(
+                        image_id, b._id, b.generator_id, b.inputs, b.name, b.auto_name
+                    ).where(NOT_TEST)
+                )
+            ).first()
+        if row is None:
+            raise Invalid("Moiré didn't queue this image")
+        body = {
+            **replay_body(row.inputs),
+            "generator_id": row.generator_id,
+            "name": None if row.auto_name else row.name,
+            "seed": {"mode": "random", "value": None},
+            "count": count,
+        }
+        first = (row.inputs.get("seeds") or {}).get("batch") or row._id
+        return await self.queue_batch(body, seeds={"of": image_id, "batch": first})
 
     async def retry(
         self, batch_id: int, request_id: int, *, single: bool = False

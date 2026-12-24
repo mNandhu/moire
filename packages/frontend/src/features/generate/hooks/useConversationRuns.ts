@@ -42,6 +42,16 @@ export function useConversationRuns(thread: Thread, visible: boolean, updateThre
   const queries = runs.map((_, i) => visible && needed[i] ? loaded[next++] : undefined);
   // Only the batch the turn queued: same id, same creation time.
   const batches = queries.map((q, i) => q?.data?.created_at === runs[i].created ? q.data : undefined);
+  // More seeds show the image they are of first: its batch too.
+  const originals = batches.flatMap(b => {
+    const of = b?.inputs.seeds?.of;
+    const run = of ? runs.find((r, i) => !needed[i] && r.outputs?.includes(of)) : undefined;
+    return run ? [run.id] : [];
+  });
+  const missing = originals.join(",");
+  useEffect(() => {
+    if (missing) setAsked(a => ({ thread: thread.id, ids: [...new Set([...(a?.thread === thread.id ? a.ids : []), ...missing.split(",").map(Number)])] }));
+  }, [missing, thread.id]);
   const seeds = new Map(batches.flatMap(b => b?.requests.flatMap(r => r.outputs.map(o => [o.image_id, r.seed] as const)) ?? []));
 
   const { data: recovered, isPending: recovering } = useThreadRuns(thread.key, visible);

@@ -12,6 +12,7 @@ import { fitLines } from "@/features/images/lib/fitLines";
 import { useRemix, type RemixInfo } from "@/features/generate/lib/generate";
 import { useToast } from "@/components/ui/Toasts";
 import { ResolvePromptDialog } from "@/features/metadata/components/ResolvePromptDialog";
+import { ImageMoreSeeds } from "@/features/generate/components/MoreSeeds";
 import { RemixButton, WorkflowLine } from "@/features/generate/components/Remix";
 import { BatchStrip } from "./BatchStrip";
 import { stripOf } from "@/features/images/lib/batchStrip";
@@ -445,7 +446,10 @@ export function GenPanel({
       {(info.workflow || editRule) && (
         <div className="space-y-1.5 border-y border-line py-2">
           {info.workflow && <WorkflowLine info={info} imageId={imageId} />}
-          {editRule}
+          <div className="flex items-center justify-between gap-2">
+            {editRule}
+            <ImageMoreSeeds info={info} />
+          </div>
         </div>
       )}
 

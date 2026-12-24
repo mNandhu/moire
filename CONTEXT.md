@@ -319,6 +319,10 @@ belongs in this file.
   the gallery. The server keeps a picture only while a saved turn names it, and
   never a private turn's. (`services/llm/pictures.py`,
   `features/generate/lib/pictures.ts`)
+- **More seeds**: a Generation batch made from one image Moiré queued: its
+  batch's inputs again on random seeds, four images unless asked otherwise.
+  `inputs.seeds` names the image (`of`) and the batch a chain of them began
+  with (`batch`). Queue again of it is a plain batch.
 - **Trial**: a Generation batch queued in Conversation on a branch that
   builds from a baseline image. Its snapshot copies, as values, the recipe the
   baseline actually ran with (its batch, else its file's metadata) and the

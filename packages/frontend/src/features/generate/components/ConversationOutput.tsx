@@ -4,6 +4,7 @@ import { SaveExample } from "./ConversationMemory";
 import { Tilde } from "./Tilde";
 import { TOUCH } from "./Segments";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { MoreSeedsButton } from "./MoreSeeds";
 import { ComparePick, type CompareOption } from "./ComparePick";
 import { fixText } from "../lib/fixText";
 import { useState, type ComponentType, type ReactNode } from "react";
@@ -144,7 +145,7 @@ export function useOutputUrl(id?: string) {
   }).data;
 }
 
-export function ConversationOutput({ image, number, active, select, vision, fix, take, strip, build, compare, verdict }: {
+export function ConversationOutput({ image, number, active, select, vision, fix, take, strip, build, compare, seeds, verdict }: {
   image: StepItem; number: number; active: boolean; select: () => void;
   vision: boolean; fix: (message: string) => void;
   /** Takes the output's settings and seed into the draft, its prompt too when asked. */
@@ -155,6 +156,8 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
   build?: { baseline: boolean; run?: () => void };
   /** Compare this output with another of the thread's. */
   compare?: { options: CompareOption[]; pick: (other: string) => void };
+  /** Queue more like it, on new seeds. */
+  seeds?: { run: (count: number) => void; pending: boolean };
   verdict?: OutputVerdict;
 }) {
   const [saveExample, setSaveExample] = useState(false);
@@ -187,13 +190,14 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
             { label: "Save visual example", onClick: () => setSaveExample(true) },
           ]} /></div>}
         </div>
-        {(build || compare) && <div className="flex flex-wrap items-center gap-x-4">
+        {(build || compare || seeds) && <div className="flex flex-wrap items-center gap-x-4">
           {build && (build.baseline
             ? <p className="flex h-8 items-center gap-1 text-brand-300"><GitBranch size={12} />Continuing from this</p>
             : build.run && <Tooltip content="Takes this image's prompt, settings and seed. What you try next is compared with it, and you can come back to it any time.">
                 <Button size="sm" variant="ghost" className="px-0" onClick={build.run}><GitBranch size={13} />Continue from this</Button>
               </Tooltip>)}
           {compare && <ComparePick number={number} options={compare.options} pick={compare.pick} />}
+          {seeds && <MoreSeedsButton {...seeds} />}
         </div>}
         {saveExample && <SaveExample image={image._id} initialOpen={saveExample} onClose={() => setSaveExample(false)} />}
         {verdict && <VerdictControl key={image._id} number={number} verdict={verdict} />}

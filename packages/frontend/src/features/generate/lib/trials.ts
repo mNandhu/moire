@@ -216,6 +216,17 @@ export const madePrivately = (threads: readonly { turns: AppliedTurn[] }[], what
     return at >= 0 && privacy(turns).batch(at);
   });
 
+/** `madePrivately` for an image and the batch it came from, if known: More
+ * seeds of a private image, which no conversation may list, are private too. */
+export const imageMadePrivately = (
+  threads: Parameters<typeof madePrivately>[0], image: string,
+  batch: { id: number; inputs: { seeds?: { of: string; batch: number } | null } } | null | undefined,
+) => madePrivately(threads, { image, batch: batch?.id }) || seedsMadePrivately(threads, batch?.inputs.seeds);
+
+/** The same of what a More seeds batch is of. */
+export const seedsMadePrivately = (threads: Parameters<typeof madePrivately>[0], seeds: { of: string; batch: number } | null | undefined) =>
+  !!seeds && madePrivately(threads, { image: seeds.of, batch: seeds.batch });
+
 /** What the user applied from proposals since the baseline was made (the
  * turn of the batch holding it; the whole thread when it isn't one of
  * this thread's): what a trial's diff from the baseline tells the user's
