@@ -8,7 +8,7 @@ What M5 is and its acceptance criteria: "M5 runs" in [llm-memory.md](llm-memory.
 | --- | --- | --- |
 | Run engine, sweeps, planner and interface, joined | `t3/m5-experiment-calibration-ui-1` (this branch) | Works. The backend and frontend suites and the linters pass (2026-12-24). Full Playwright: 208 of 210; `avatar-crop` timed out and `discover` (the banner) failed, both pass on their own |
 | Backend fixes from the review (list A) | this branch | Done. The server refuses a private image it knows of; the browser refuses the rest (B1) |
-| Interface fixes from the reviews (list B) | this branch | Done, screens retaken and looked at |
+| Interface fixes from the reviews (list B) | this branch | Done and checked item by item; private marks live in the browser only |
 
 Nothing is merged into `feature/llm` or pushed.
 
