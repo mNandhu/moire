@@ -4,6 +4,8 @@ stopped, at every point a run can be cut."""
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
@@ -827,6 +829,16 @@ async def test_an_image_batch_needs_a_test_of_this_graph(kit):
     assert await one_image(gen) == "Test this workflow again to see how many images it makes"
 
 
+async def test_single_output_through_detailer_and_upscale(kit):
+    from moire.services.generate.runs.single import one_image
+
+    graph = json.loads(
+        (Path(__file__).parent / "fixtures" / "graph_hires_detailer.json").read_text()
+    )
+    gen = {"_id": "untested", "graph": graph, "slots": {"batch_size": ["25", "batch_size"]}}
+    assert await one_image(gen) is None
+
+
 async def test_a_remote_output_download_resumes_after_restart(kit, tmp_path, monkeypatch):
     async with async_tx() as conn:
         await conn.execute(sa.insert(t.libraries).values(_id=OUT, path=str(tmp_path), name="Output"))
@@ -847,3 +859,14 @@ async def test_a_remote_output_download_resumes_after_restart(kit, tmp_path, mon
     await kit.restart()
     await get_generation_manager().tick()
     assert (tmp_path / path).is_file()
+
+
+async def test_a_known_private_batch_cannot_plan_or_start_a_run(kit):
+    image = await _image(
+        kit,
+        positive=[{"kind": "text", "role": "prompt", "text": "fog"}],
+        composer={"private": True},
+    )
+    plan = await kit.client.post("/generate/runs/plan", json={"body": BODY, "image": image})
+    assert plan.status_code == 400
+    assert "private" in (await kit.start(image=image, expect=400))["detail"]

@@ -1032,8 +1032,8 @@ class GenerationManager:
                 running, pending = await self.client.queue()
             if pid in running:
                 await self.client.interrupt(pid)
-                return True
-            if pid in pending:
+                running, pending = await self.client.queue()
+            if pid in pending or pid in running:
                 return False
             if await self.client.history(pid) is not None:
                 return True

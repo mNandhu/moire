@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .. import estimate
+from ..errors import Invalid
 from ..inputs import replay_body
 from . import permit, store, sweeps
 from .engine import get_run_engine, judge
@@ -16,6 +17,8 @@ async def plan(asked: dict[str, Any]) -> dict[str, Any]:
     for the stages asked about (all of them, unless narrowed): the images,
     the baseline's among them, and the seconds from past runs (None with none
     to go by). ``refused`` says why Start would refuse the workflow."""
+    if asked.get("private"):
+        raise Invalid("A private turn can't start a run")
     engine = get_run_engine()
     gen = await engine.workflow(asked["body"])
     baseline, first = await engine.baseline(gen, asked["body"], asked.get("image"))
@@ -53,6 +56,8 @@ async def experiment(asked: dict[str, Any]) -> dict[str, Any]:
     """Whether an experiment can be had on this recipe and why not, an
     image's seconds from past runs (None with none to go by), and whether
     the model may compare the images."""
+    if asked.get("private"):
+        raise Invalid("A private turn can't start a run")
     engine, planner = get_run_engine(), judge()
     gen = await engine.workflow(asked["body"])
     baseline, _ = await engine.baseline(gen, asked["body"], asked.get("image"))

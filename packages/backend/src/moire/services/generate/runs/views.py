@@ -148,6 +148,7 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
         "image_id": run.baseline["image"],
         "allowed": run.allowed,
         "locks": run.locks,
+        "lock_negative": "Negative" in run.locks,
         "images": {"used": model.used(steps), "cap": run.max_images},
         "seconds": {"used": round(run.seconds(), 1), "cap": run.max_seconds},
         "steps": out,

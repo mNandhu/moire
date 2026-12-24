@@ -247,7 +247,9 @@ class Judge(Planner, Protocol):
         model."""
         ...
 
-    async def judged(self, run: Run, step: Step, against: Step, verdict: str) -> None:
+    async def judged(
+        self, conn: Any, run: Run, step: Step, against: Step, verdict: str
+    ) -> None:
         """The user said how ``step`` compares with ``against``. Told once
-        for each word of theirs, after it is kept."""
+        for each word of theirs, in the transaction that keeps it."""
         ...

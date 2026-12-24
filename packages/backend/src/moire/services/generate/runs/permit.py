@@ -112,6 +112,8 @@ def check(
     the ``parent``'s inputs, and nothing but approved ones from the
     baseline's."""
     base = run.baseline["inputs"]
+    if "Negative" in run.locks and base.get("negative_text") != inputs.get("negative_text"):
+        raise Refused("The negative prompt is locked")
     if parent is None:
         if key := _apart(base, inputs, ()):
             raise Refused(f"The baseline changed ({key})")

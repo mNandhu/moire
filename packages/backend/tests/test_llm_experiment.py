@@ -1193,6 +1193,7 @@ async def test_interrupted_outcome_write_does_not_commit_the_verdict(kit, ai, mo
     with pytest.raises(asyncio.CancelledError):
         await get_run_engine().verdict("run-00001", 1, "closer")
     assert (await kit.run())["steps"][1]["reading"]["by"] == "model"
+    assert await _kept(t.llm_trials) == []
     monkeypatch.setattr(trial_store, "record_outcome", original)
     await kit.restart()
     await kit.do("verdict", step=1, verdict="closer")

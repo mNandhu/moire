@@ -52,6 +52,8 @@ def test_asked_alone_the_app_answers(message, said):
         'The sign should read "RUN TESTS BEFORE OPENING"',
         "What does it mean to calibrate a monitor?",
         "How do I calibrate my monitor?",
+        "How do I calibrate monitors?",
+        "Can you run unit tests?",
         "A scientist running tests in a bright lab",
         "Make it look like she is doing experiments.",
         "An engineer calibrating a telescope",

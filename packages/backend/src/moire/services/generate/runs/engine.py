@@ -474,13 +474,10 @@ class RunEngine:
             await self._to(run, model.PAUSED, "outside", str(e))
             return
         if move is not None:
-            if not await store.save(run, move.notes, move.progress):
+            saved = await store.save(run, move.notes, move.progress)
+            if saved is None:
                 return
-            saved_rev = run.rev + int(bool(move.notes or move.progress is not None))
-            now = await store.load(run.id)
-            if now is None or now.rev != saved_rev:
-                return
-            run = now
+            run = saved
             if any(s.state == "skipped" and _same(s, step) for s in steps):
                 await self._to(
                     run, model.PAUSED, "stalled", "It proposed what you skipped"
@@ -638,6 +635,8 @@ class RunEngine:
             raise Invalid("Set ComfyUI's output folder first")
         baseline, first = await self.baseline(gen, asked["body"], asked.get("image"))
         locks = list(asked.get("locks") or [])
+        if asked.get("lock_negative") and "Negative" not in locks:
+            locks.append("Negative")
         approved = await planner.approve(
             model.Asked(
                 plan=asked.get("plan") or {},
@@ -695,6 +694,13 @@ class RunEngine:
         if image:
             async with async_conn() as conn:
                 source = await batch_of_image(conn, image)
+        if source:
+            origin = source["inputs"]
+            composer = origin.get("composer")
+            if origin.get("private") is True or (
+                isinstance(composer, dict) and composer.get("private") is True
+            ):
+                raise Invalid("An image from a private turn can't start a run")
         alone = source is not None and await _alone(image, source)
         seed = fixed % SEED_MAX if fixed is not None else None
         if seed is None:
@@ -835,7 +841,8 @@ class RunEngine:
             raise Invalid("That image can't be seen any more")
 
     async def _changed(
-        self, run: Run, notes: experiments.Notes, progress: dict[str, Any], to: str
+        self, run: Run, notes: experiments.Notes, progress: dict[str, Any], to: str,
+        *, also: store.Also | None = None,
     ) -> None:
         """Keeps what the user said of the images, the run going on to
         ``to``. A step still held for them goes when the best did."""
@@ -845,6 +852,8 @@ class RunEngine:
             await store.note(conn, run.id, notes)
             if moved:
                 await store.withdraw(conn, run.id)
+            if also is not None:
+                await also(conn)
 
         stays = to == run.state
         if not await store.move(
@@ -872,13 +881,16 @@ class RunEngine:
         held = run.state == model.WAITING and run.reason == "approve"
         moved = progress["best"] != experiments.best(run)
         go_on = experiments.asking(run) is not None or (held and moved)
-        # Recorded first: cut short, the run still asks, and the same word
-        # said again is the same record.
         planner, step = judge(), experiments.step_of(steps, n)
         beside = experiments.step_of(steps, against)
-        if planner is not None and step is not None and beside is not None:
-            await planner.judged(run, step, beside, verdict)
-        await self._changed(run, notes, progress, model.RUNNING if go_on else run.state)
+
+        async def record(conn: Any) -> None:
+            if planner is not None and step is not None and beside is not None:
+                await planner.judged(conn, run, step, beside, verdict)
+
+        await self._changed(
+            run, notes, progress, model.RUNNING if go_on else run.state, also=record
+        )
         return await self._after(run_id)
 
     async def make_best(self, run_id: str, n: int) -> dict[str, Any]:

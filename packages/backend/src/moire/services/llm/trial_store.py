@@ -19,10 +19,12 @@ from __future__ import annotations
 import re
 import time
 import uuid
+from contextlib import nullcontext
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
@@ -273,6 +275,7 @@ async def record_trial(
     branch: int | None = None,
     proposed: list[dict[str, Any]] | None = None,
     private: bool = False,
+    connection: AsyncConnection | None = None,
 ) -> dict[str, Any]:
     """Snapshot a trial at queue time; kept only while history is on and
     the turn isn't private. A trial already kept for the thread and batch
@@ -281,7 +284,7 @@ async def record_trial(
     key = thread_key(key)
     keep = not private and await enabled() and not await _gone(key)
     if keep and created is not None:
-        async with async_conn() as conn:
+        async with (nullcontext(connection) if connection is not None else async_conn()) as conn:
             have = await _stored_trial(conn, key, batch_id, created)
         if have:
             return {**_public(have), "stored": True}
@@ -302,7 +305,7 @@ async def record_trial(
         "diff": snap["diff"],
         "created_at": time.time(),
     }
-    async with async_tx() as conn:
+    async with (nullcontext(connection) if connection is not None else async_tx()) as conn:
         await conn.execute(sqlite_insert(_T).values(**row).on_conflict_do_nothing())
         have = await _stored_trial(conn, key, batch_id, snap["batch_created"])
     return {**_public(have or {**snap, "id": row["_id"]}), "stored": True}
@@ -434,6 +437,7 @@ async def record_outcome(
     outputs: list[str] | None = None,
     branch: int | None = None,
     private: bool = False,
+    connection: AsyncConnection | None = None,
 ) -> dict[str, Any]:
     """One explicit judgment: checked, its images' provenance read now,
     what it can teach assessed (:func:`trials.assess`), and kept only while
@@ -452,7 +456,7 @@ async def record_outcome(
         isinstance(trial_copy, dict) and trial_copy.get("private") is True
     )
     keep = not private and await enabled() and not await _gone(key)
-    async with async_conn() as conn:
+    async with (nullcontext(connection) if connection is not None else async_conn()) as conn:
         if keep:
             dup = (
                 await conn.execute(sa.select(_O).where(_O.c._id == event["id"]))
@@ -468,7 +472,7 @@ async def record_outcome(
     for img in (first, second):
         if "batch" not in img and batch is not None and img["image"] in (outputs or []):
             img["batch"] = batch
-    async with async_conn() as conn:
+    async with (nullcontext(connection) if connection is not None else async_conn()) as conn:
         trial = (
             await _stored_trial(conn, key, batch, created)
             if batch is not None
@@ -491,6 +495,7 @@ async def record_outcome(
                     else trial.get("batch_created"),
                     branch=branch,
                     proposed=trial["proposed"],
+                    connection=connection,
                 )
                 trial, trial_id = kept, kept.get("id")
             except NotFound:
@@ -515,7 +520,7 @@ async def record_outcome(
     }
     if not keep:
         return {"outcome": outcome, "evidence": evidence, "stored": False}
-    async with async_tx() as conn:
+    async with (nullcontext(connection) if connection is not None else async_tx()) as conn:
         await conn.execute(
             sqlite_insert(_O)
             .values(
@@ -668,7 +673,8 @@ async def delete_thread_tx(conn, key: str) -> dict[str, int]:
 
 
 async def clear_pair(
-    key: str, a: str, b: str, ids: list[str], branch: int | None = None
+    key: str, a: str, b: str, ids: list[str], branch: int | None = None,
+    *, connection: AsyncConnection | None = None,
 ) -> dict[str, int]:
     """The named outcomes kept for a thread's comparison of images ``a`` and
     ``b`` (either order) on ``branch`` (None: on any): the user cleared
@@ -679,7 +685,7 @@ async def clear_pair(
         raise Invalid("a comparison is of two images")
     one = sa.func.json_extract(_O.c.first, "$.image")
     two = sa.func.json_extract(_O.c.second, "$.image")
-    async with async_tx() as conn:
+    async with (nullcontext(connection) if connection is not None else async_tx()) as conn:
         o = await conn.execute(
             sa.delete(_O).where(
                 _O.c.thread_key == key,

@@ -471,7 +471,8 @@ async def test_a_poll_reads_no_history(kit):
         assert plan and not [p for p in plan if p.startswith("SCAN")], plan
 
 
-async def test_cancel_refuses_while_comfy_still_queues_the_prompt(kit, monkeypatch):
+@pytest.mark.parametrize("running", [False, True])
+async def test_cancel_refuses_while_comfy_still_queues_the_prompt(kit, monkeypatch, running):
     await kit.start()
     await kit.turn()
     pid = kit.fake.order[-1]
@@ -481,6 +482,8 @@ async def test_cancel_refuses_while_comfy_still_queues_the_prompt(kit, monkeypat
         pass
 
     monkeypatch.setattr(get_generation_manager().client, "delete_queued", kept)
+    if running:
+        kit.fake.start(pid)
     r = await kit.client.post(f"/generate/batches/{batch}/cancel")
     assert r.status_code == 503
     assert await _pid() == ("queued", pid)

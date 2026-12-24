@@ -55,11 +55,14 @@ _LEAD = re.compile(
 _CLAUSE = re.compile(r"[,;:]|\b(?:and|then|but)\b", re.I)
 _QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”|(?<!\w)['‘][^'’]*['’](?!\w)")
 _MEANING = re.compile(r"\b(?:means?|meaning|definition)\b", re.I)
+_OTHER_TESTS = re.compile(
+    r"\b(?:unit|integration|regression|smoke|medical|diagnostic)\s+tests?\b", re.I
+)
 #: A calibration of something that isn't Generate's.
 _THING = re.compile(
-    r"\s+(?:(?:a|an|the|my|our|your|his|her|their|its|this|that|of|for)\s+)+"
+    r"\s+(?>(?:(?:a|an|the|my|our|your|his|her|their|its|this|that|of|for)\s+)*)"
     r"(?!(?:checkpoint|model|cfg|steps?|samplers?|schedulers?|settings?|workflow"
-    r"|values?|first|next|me|us|now|again|best|current|new|image|\S*[\d_])\b)\w",
+    r"|values?|first|next|me|us|it|now|again|please|best|current|new|image|\S*[\d_])\b)\w",
     re.I,
 )
 #: What has already run is the comparisons' to tell (:mod:`.results`).
@@ -81,6 +84,8 @@ def _asks(sentence: str) -> re.Match[str] | None:
     if _MEANING.search(said) or not _LEAD.fullmatch(before):
         return None
     if calibrate and _THING.match(said, m.end()):
+        return None
+    if not calibrate and _OTHER_TESTS.search(said):
         return None
     return m
 
