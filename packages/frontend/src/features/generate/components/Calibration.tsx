@@ -67,9 +67,11 @@ const RANGE = { cfg: CFG_RANGE, steps: STEPS_RANGE };
 /** Tried unless taken off. Samplers are there to add. */
 const ON: Setting[] = ["cfg", "steps"];
 
-function Panel({ checkpoint, body: build, checkpoints, blocked, thread, private: secret, where, started, close }: Omit<HostProps, "children"> & { checkpoint: string | null; close: () => void }) {
+function Panel({ checkpoint, body: build, checkpoints, blocked, thread, private: isPrivate, where, started, close }: Omit<HostProps, "children"> & { checkpoint: string | null; close: () => void }) {
   // As it was when opened: the panel is over the draft.
   const [body] = useState(() => build(checkpoint));
+  const [wasSecret] = useState(isPrivate);
+  const secret = isPrivate || wasSecret;
   const touch = useMediaQuery(TOUCH);
   // The rows are still being read: not Cancel first.
   const content = useRef<HTMLDivElement>(null);
@@ -78,14 +80,14 @@ function Panel({ checkpoint, body: build, checkpoints, blocked, thread, private:
   const [error, setError] = useState("");
   const proposed = useQuery({
     queryKey: [...RUNS_KEY, "plan", "sweep", JSON.stringify(body)], queryFn: ({ signal }) => planSweep({ body }, signal),
-    staleTime: 0, gcTime: 0, retry: false,
+    staleTime: 0, gcTime: 0, retry: false, enabled: !secret,
   });
   const entries = (s: Setting): Entry[] => edited[s] ?? (proposed.data?.settings.find(x => x.setting === s)?.values ?? []).map(value => ({ value, on: ON.includes(s) }));
   const rows = (proposed.data?.settings ?? []).filter(s => !s.why && (s.setting !== "checkpoint" || checkpoints.length > 1));
   const stages = rows.map(s => ({ setting: s.setting, values: entries(s.setting).filter(e => e.on).map(e => e.value) })).filter(s => s.values.length);
   const plan = useQuery({
     queryKey: [...RUNS_KEY, "plan", "sweep", JSON.stringify(body), JSON.stringify(stages)], queryFn: ({ signal }) => planSweep({ body, stages }, signal),
-    staleTime: 0, gcTime: 0, retry: false, enabled: stages.length > 0, placeholderData: keepPreviousData,
+    staleTime: 0, gcTime: 0, retry: false, enabled: !secret && stages.length > 0, placeholderData: keepPreviousData,
   });
   const active = useActiveRun(true);
   const going = active.data && active.data.state !== "ended" ? active.data : null;
@@ -96,7 +98,8 @@ function Panel({ checkpoint, body: build, checkpoints, blocked, thread, private:
   const seconds = plan.data?.seconds != null && plan.data.images ? plan.data.seconds / plan.data.images * images : null;
   const max = limit ?? limitFor(seconds);
   const failed = proposed.error ?? plan.error;
-  const why = blocked ?? (secret ? "Not from a private turn or recipe" : going ? "One run at a time" : proposed.data?.refused
+  const refused = secret ? "Not from a private turn or recipe" : proposed.data?.refused;
+  const why = blocked ?? (secret ? refused : going ? "One run at a time" : refused
     ?? (failed ? failed.message : !proposed.data ? "Reading the workflow" : !stages.length ? "Choose a value to try" : null));
   const change = (s: Setting, fn: (e: Entry[]) => Entry[]) => setEdited(all => ({ ...all, [s]: fn(all[s] ?? entries(s)) }));
   const add = (s: Setting, value: SettingValue) => change(s, all => all.some(e => sameValue(e.value, value))
@@ -116,7 +119,7 @@ function Panel({ checkpoint, body: build, checkpoints, blocked, thread, private:
   return (
     <Dialog open onClose={close} className="max-w-md" title={<span className="[overflow-wrap:anywhere]">Calibrate{checkpoint ? ` ${stemOf(checkpoint)}` : ""}</span>} labelledBy="calibrate-title" initialFocusRef={content}>
       <div ref={content} tabIndex={-1} className="text-xs outline-none focus-visible:shadow-none">
-        {!proposed.data && !failed && <div aria-busy="true" aria-label="Reading the workflow" className="h-[10.25rem]" />}
+        {!proposed.data && !failed && !secret && <div aria-busy="true" aria-label="Reading the workflow" className="h-[10.25rem]" />}
         {rows.map(s => {
           const all = entries(s.setting);
           const on = all.filter(e => e.on).length;
@@ -139,12 +142,12 @@ function Panel({ checkpoint, body: build, checkpoints, blocked, thread, private:
           <PanelRow name="Time limit"><LimitPicker value={max} set={setLimit} side="up" /></PanelRow>
         </>}
         {going && <div className="border-t border-line/60 py-2"><ActiveRun run={going} where={where(going.thread)} onClick={close} /></div>}
-        {(error || failed || proposed.data?.refused) && <p role="alert" className="border-t border-line/60 py-2 text-red-300 [overflow-wrap:anywhere]">{error || failed?.message || proposed.data?.refused}</p>}
+        {(error || failed || refused) && <p role="alert" className="border-t border-line/60 py-2 text-red-300 [overflow-wrap:anywhere]">{error || failed?.message || refused}</p>}
         <div className="flex justify-end gap-2 pt-3">
           <Button size="sm" variant="ghost" className={touch ? "h-10" : ""} onClick={close}>Cancel</Button>
           <Tooltip content={why} side="up">
             <Button size="sm" variant="primary" aria-disabled={!!why || pending || undefined} aria-busy={pending || undefined}
-              className={cn(touch && "h-10", (!!why || pending) && "opacity-50")} onClick={() => void go()}>Run up to {images} images</Button>
+              className={cn(touch && "h-10", (!!why || pending) && "opacity-50")} onClick={() => void go()}>{secret ? "Run" : `Run up to ${images} images`}</Button>
           </Tooltip>
         </div>
       </div>

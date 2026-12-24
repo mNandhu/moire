@@ -202,6 +202,29 @@ export function saveDraft(f: GenerateForm, storage: Pick<Storage, "setItem"> | n
   }
 }
 
+const DRAFT_PRIVATE_KEY = "moire.generate.draftPrivate";
+
+/** Whether the saved draft came of a private turn. Kept beside the draft,
+ * never in it: what is in the form goes along with a batch. */
+export function draftIsPrivate(): boolean {
+  try {
+    return safeStorage()?.getItem(DRAFT_PRIVATE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+/** Said with each `saveDraft` that puts another recipe in the draft's place;
+ * one that changes a part of it leaves it as private as it was. */
+export function markDraftPrivate(on: boolean): void {
+  try {
+    if (on) safeStorage()?.setItem(DRAFT_PRIVATE_KEY, "true");
+    else safeStorage()?.removeItem(DRAFT_PRIVATE_KEY);
+  } catch {
+    /* as the draft */
+  }
+}
+
 function safeStorage(): Storage | null {
   try {
     return window.localStorage;

@@ -138,3 +138,18 @@ it("lets a run a link asked for be taken away once it is gone", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(screen.queryByText("Run unavailable")).toBeNull());
 });
+
+it("asks the server nothing about calibrating a private recipe, and says why it can't start", async () => {
+  serve(url => url.includes("/findings") ? { checkpoint: "a.safetensors", workflow: "wf", dismissed: false, offer: true, findings: [] } : null);
+  show(<CalibrationHost workflow="wf" body={() => BODY} checkpoints={["a.safetensors"]} thread={null} private where={() => undefined} started={vi.fn()} use={vi.fn()}>
+    <CheckpointFindings checkpoint="a.safetensors" workflow="wf" />
+  </CalibrationHost>);
+  fireEvent.click(await screen.findByRole("button", { name: "Calibrate" }));
+  const panel = await screen.findByRole("dialog");
+  expect(within(panel).getByText("Not from a private turn or recipe")).toBeInTheDocument();
+  expect(within(panel).queryByLabelText("Reading the workflow")).toBeNull();
+  const start = within(panel).getByRole("button", { name: /^Run/ });
+  expect(start).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(start);
+  expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
+});

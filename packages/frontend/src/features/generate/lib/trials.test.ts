@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { briefPayload, emptyBrief } from "./brief";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import {
-  appliedChanges, baselinePrompt, baselineRest, comparisonsPayload, MAX_SENT, outcomeBody, privateOutput, randomKey, readComparisons, readTrial,
+  appliedChanges, baselinePrompt, baselineRest, comparisonsPayload, madePrivately, MAX_SENT, outcomeBody, privateOutput, randomKey, readComparisons, readTrial,
   restoreBaseline, trialOf, validKey, withComparison, withEvidence, type BaselineInfo, type Comparison, type Trial,
 } from "./trials";
 
@@ -305,4 +305,15 @@ it("excludes private comparisons and saved comparisons of privately made images"
   expect(got.comparisons).toHaveLength(1);
   expect(got.comparisons[0].second).toBe("#visible");
   expect(got.images).not.toHaveProperty("#secret");
+});
+
+it("knows an image or a batch a private turn made in any conversation, and what was built from it", () => {
+  const threads = [{ turns: [] }, { turns: [
+    { batch: { id: 1, created: 5, outputs: ["a"] } },
+    { batch: { id: 2, created: 6, outputs: ["b"], private: true } },
+    { batch: { id: 3, created: 7, outputs: ["c"], source: "b" } },
+  ] }];
+  expect(["a", "b", "c", "elsewhere"].map(image => madePrivately(threads, { image }))).toEqual([false, true, true, false]);
+  expect(madePrivately(threads, { id: 2, created: 6 })).toBe(true);
+  expect(madePrivately(threads, { id: 2, created: 99 })).toBe(false);
 });

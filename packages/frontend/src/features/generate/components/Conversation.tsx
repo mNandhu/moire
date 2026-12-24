@@ -51,7 +51,7 @@ import { applyProposal, fitting } from "./conversationLocks";
 import { byRecency, finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, threadLabel, type Thread, type Turn } from "./conversationState";
 import { pendingTurn, takeBack, withOpenLast } from "./conversationTurns";
 import { ConversationBrief } from "./ConversationBrief";
-import { appliedChanges, randomKey, restoreBaseline } from "../lib/trials";
+import { appliedChanges, privateOutput, randomKey, restoreBaseline } from "../lib/trials";
 import { fetchBaseline, recordTrial } from "../lib/trialsApi";
 import { frameRatio, orderPair, standingObservations, trialPair, withCard, type CompareCard } from "../lib/compare";
 import { useComparisons } from "../hooks/useComparisons";
@@ -64,6 +64,8 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 type Props = RecipeProps & {
   visible: boolean;
+  /** Told whether the draft came of a private turn, while this shows. */
+  tellPrivate?: (secret: boolean) => void;
   openNav?: (() => void) | null;
   phoneTools?: React.ReactNode;
   phoneStatus?: React.ReactNode;
@@ -82,7 +84,7 @@ const TIMELINE_PAGE = 40;
 /** A finger's height on a phone or any touch screen. */
 const TAP = "max-md:h-10 [@media(pointer:coarse)]:h-10";
 
-export function Conversation({ visible, board, blocked, queuePending, enqueue, queueBody, switchDraft, openNav, phoneTools, phoneStatus, ...recipe }: Props) {
+export function Conversation({ visible, tellPrivate, board, blocked, queuePending, enqueue, queueBody, switchDraft, openNav, phoneTools, phoneStatus, ...recipe }: Props) {
   const { form, setForm } = recipe;
   const [showRecipe, setShowRecipe] = useState(true);
   const [folded, setFolded] = useLocalPref("moire.generate.threadsFolded", false);
@@ -529,13 +531,22 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, q
   };
   const usePicked = (values: Picked, checkpoint: string | null) =>
     setForm(f => withPicked(f, values, runBarOf(recipe.gen).checkpoint ? checkpoint : null));
-  const secretRecipe = () => privateTurn || !!thread.privateRecipe || appliedChanges(thread.turns, branch.baseline, liveRun).private;
   /** The image the draft still is the recipe of: the active one, or the
    * one the branch builds from. */
   const builtFrom = () => [active, shots.find(s => s.image._id === branch.baseline)].find(s => s && sameRecipe(takenForm(s, true), form));
+  /** Whether a run would start from anything of a private turn: the recipe,
+   * or the image it still is the recipe of. One of a run's own images has no
+   * turn, and no run is private. */
+  function secretStart() {
+    if (privateTurn || thread.privateRecipe || appliedChanges(turns, branch.baseline, liveRun).private) return true;
+    const from = builtFrom();
+    const made = from && turns.find(t => t.batch?.id === from.run.id && t.batch.created === from.run.created);
+    return !!made && (!!made.private || !!made.kept || privateOutput(turns, from!.image._id, liveRun));
+  }
+  const secret = visible && secretStart();
+  useEffect(() => { if (visible) tellPrivate?.(secret); }, [visible, secret, tellPrivate]);
   function experimentPanel(close: () => void) {
     const from = builtFrom();
-    const secret = secretRecipe() || !!(from && (from.run.private || turns.some(t => t.batch?.id === from.run.id && (t.private || t.kept))));
     return <ExperimentStart close={() => { if (latest.current.id === thread.id) close(); }} goal={text} body={() => queueBody(form)}
       from={from && { id: from.image._id, label: `#${number(from)}`, thumb: from.image.thumb_url ?? undefined }}
       blocked={blocked ?? (secret ? "Not from a private turn or recipe" : pending ? "Settle the suggestion first"
@@ -553,11 +564,11 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, q
         ready={id => !!shotOf(id)}
         takeStep={busy ? undefined : s => { const shot = shotOf(s.image_id); if (shot) takeImage(shot, true, "", true); }}
         continueFrom={busy ? undefined : s => { const shot = shotOf(s.image_id); if (shot) build(shot); }}
-        canUseWorkflow={id => !!generators?.some(g => g._id === id)}
+        canUseWorkflow={id => !generators || generators.some(g => g._id === id)}
         takePicked={busy ? undefined : (values, checkpoint, id) => {
           const gen = generators?.find(g => g._id === id);
           if (!gen) return;
-          setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, gen), values, runBarOf(gen).checkpoint ? checkpoint : null));
+          setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, gen, recipe.models?.checkpoints), values, runBarOf(gen).checkpoint ? checkpoint : null));
         }}
         close={() => update(t => ({ runs: [...(t.runs ?? []).filter(r => r.id !== ref.id), { ...ref, dismissed: true }] }))}
         more={(s, shut) => {
@@ -565,8 +576,8 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, q
           if (!shot) return null;
           return <>
             <ContinueButton baseline={branch.baseline === s.image_id} run={busy ? undefined : () => { shut(); build(shot); }} />
-            <ComparePick caption="Compare with another image" number={number(shot)} options={compareOptions(shot)} pick={other => { shut(); startCompare(shot, other); }} />
-            <VerdictControl key={s.image_id} number={number(shot)} verdict={verdictFor(shot)} />
+            <ComparePick tall caption="Compare with another image" number={number(shot)} options={compareOptions(shot)} pick={other => { shut(); startCompare(shot, other); }} />
+            <VerdictControl tall key={s.image_id} number={number(shot)} verdict={verdictFor(shot)} />
           </>;
         }} />
     );
@@ -735,7 +746,7 @@ export function Conversation({ visible, board, blocked, queuePending, enqueue, q
             edit={changeBrief} undo={() => update(undoBrief)} openBranch={openBranch}
             restore={branch.baseline && !busy ? () => void backToBaseline() : undefined} />} />;
   return (
-    <CalibrationHost workflow={form.workflow} checkpoints={recipe.models?.checkpoints ?? []} thread={thread.key!} private={secretRecipe()}
+    <CalibrationHost workflow={form.workflow} checkpoints={recipe.models?.checkpoints ?? []} thread={thread.key!} private={secret}
       blocked={blocked ?? (busy ? "Wait for the answer" : null)} where={where} use={usePicked} started={run => runStarted(run, false)}
       body={checkpoint => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col text-sm"

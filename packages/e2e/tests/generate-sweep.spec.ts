@@ -105,6 +105,35 @@ test("beside the batches: offered once, narrowed, run, picked, looked at closer,
   await expect(card).toHaveCount(0);
 });
 
+test("not from a private turn: in its conversation, in Manual with the same draft, or after a reload", async ({ page, request }) => {
+  const plans: string[] = [];
+  page.on("request", r => { if (/\/generate\/runs(\/plan)?$/.test(r.url()) && r.method() === "POST") plans.push(r.url()); });
+  const refused = async () => {
+    await (await profile(page)).getByRole("button", { name: "Calibrate" }).click();
+    const panel = page.getByRole("dialog", { name: `Calibrate ${USED}` });
+    await expect(panel.getByRole("alert")).toHaveText("Not from a private turn or recipe");
+    await expect(panel.getByRole("button", { name: "Run", exact: true })).toHaveAttribute("aria-disabled", "true");
+    await panel.getByRole("button", { name: "Cancel" }).click();
+  };
+  await page.goto("/generate?mode=conversation");
+  await page.getByRole("button", { name: "Memory options" }).click();
+  await page.getByRole("menuitem", { name: "Use private turn" }).click();
+  await page.getByLabel("Prompt", { exact: true }).fill("harbour at dawn, boats, mist");
+  await refused();
+  // Off again: the recipe was written under it all the same.
+  await page.getByRole("button", { name: "Memory options (private turn)" }).click();
+  await page.getByRole("menuitem", { name: "Turn off private turn" }).click();
+  await refused();
+  await page.getByRole("button", { name: "Manual", exact: true }).click();
+  await expect(page).not.toHaveURL(/mode=conversation/);
+  await refused();
+  await page.reload();
+  await page.getByLabel("Prompt", { exact: true }).fill("harbour at dawn, boats, mist, gulls");
+  await refused();
+  expect(plans).toEqual([]);
+  expect(await (await request.get(`${RUNS}/active`)).json()).toBeNull();
+});
+
 test("in a conversation: the card in its log, one run at a time, on reload and a phone, and stopped with its conversation", async ({ page, request }) => {
   test.setTimeout(180_000);
   await page.goto("/generate?mode=conversation");

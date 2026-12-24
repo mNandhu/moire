@@ -31,15 +31,15 @@ afterEach(() => {
 });
 
 type SetDraft = Dispatch<SetStateAction<typeof DEFAULT_FORM>>;
-function Harness({ start = DEFAULT_FORM, edit }: { start?: typeof DEFAULT_FORM; edit?: (set: SetDraft) => void }) {
+function Harness({ start = DEFAULT_FORM, edit, heard }: { start?: typeof DEFAULT_FORM; edit?: (set: SetDraft) => void; heard?: (secret: boolean) => void }) {
   const [form, setForm] = useState(start);
   // The user's own hand on the draft, from outside.
   useEffect(() => edit?.(setForm), [edit]);
-  return <Conversation visible form={form} setForm={setForm} switchDraft={setForm}
+  return <Conversation visible tellPrivate={heard} form={form} setForm={setForm} switchDraft={setForm}
     board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
     blocked={null} queuePending={false} enqueue={enqueue} queueBody={f => toQueueBody(f, "builtin", [], undefined, undefined)} autoName="Demo" defaultPerRequest={1} />;
 }
-function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void, confirms = false) {
+function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void, confirms = false, heard?: (secret: boolean) => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["llm", "status"], { configured: true, ok: true, vision, model: "Test" });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -58,7 +58,7 @@ function mount(answer?: (url: string, body: { text?: string }, init?: RequestIni
     return Response.json([]);
   });
   vi.stubGlobal("fetch", fetch);
-  render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider>{confirms ? <ConfirmProvider><Harness start={start} edit={edit} /></ConfirmProvider> : <Harness start={start} edit={edit} />}</ToastProvider></QueryClientProvider></MemoryRouter>);
+  render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider>{confirms ? <ConfirmProvider><Harness start={start} edit={edit} heard={heard} /></ConfirmProvider> : <Harness start={start} edit={edit} heard={heard} />}</ToastProvider></QueryClientProvider></MemoryRouter>);
   return fetch;
 }
 
@@ -1463,4 +1463,39 @@ it("never plans an experiment from a private selected output with Private off", 
   expect(within(panel).getByRole("group", { name: "From" })).toHaveTextContent("#1");
   await act(async () => {});
   expect(fetch.mock.calls.some(([url]) => url.endsWith("/runs/plan"))).toBe(false);
+});
+
+it("never plans an experiment from an image built from a private one", async () => {
+  const draft = { ...DEFAULT_FORM, prompt: "fog" };
+  const turns = [
+    { id: 6, message: "", reply: "", batch: { id: 26, created: 122, outputs: ["older"], private: true } },
+    { id: 7, message: "", reply: "", batch: { id: 27, created: 123, outputs: ["first", "second"], source: "older" } },
+  ];
+  saved({ name: "Original", draft, text: "More fog", active: "first", turns: turns.map(t => ({ ...t, batch: { ...t.batch, recipe: draft } })) });
+  const fetch = mount(url => url.endsWith("/batches/26") ? new Response(null, { status: 404 }) : undefined, false, draft);
+  await screen.findByText(/^Active image #/);
+  fireEvent.click(screen.getByRole("button", { name: /^Experiment$/ }));
+  const panel = screen.getByRole("dialog", { name: "Experiment" });
+  expect(within(panel).getByRole("group", { name: "From" })).toHaveTextContent("#");
+  expect(within(panel).getByRole("button", { name: "Run up to 8 images" })).toHaveAttribute("aria-disabled", "true");
+  await act(async () => {});
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/runs/plan"))).toBe(false);
+});
+
+it("says whether its recipe is private: what Manual goes on with is as private", async () => {
+  const draft = { ...DEFAULT_FORM, prompt: "fog" };
+  const batchTurn = { id: 7, message: "", reply: "", batch: { id: 27, created: 123, recipe: draft, outputs: ["first", "second"], private: true } };
+  // The draft is that image's recipe still, with no turn having taken it.
+  saved({ name: "Original", draft, active: "first", turns: [batchTurn] });
+  const heard = vi.fn();
+  mount(undefined, false, draft, undefined, false, heard);
+  await screen.findByText(/^Active image #/);
+  await waitFor(() => expect(heard).toHaveBeenLastCalledWith(true));
+  cleanup();
+  localStorage.clear();
+  saved({ name: "Original", draft, active: "first", turns: [{ ...batchTurn, batch: { ...batchTurn.batch, private: undefined } }] });
+  heard.mockClear();
+  mount(undefined, false, draft, undefined, false, heard);
+  await screen.findByText(/^Active image #/);
+  expect(heard).toHaveBeenLastCalledWith(false);
 });

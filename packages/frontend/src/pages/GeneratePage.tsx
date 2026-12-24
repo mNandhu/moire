@@ -48,7 +48,7 @@ import {
   type Recipe,
 } from "@/features/generate/lib/generate";
 import { nameWords, onLoras, previewText, toParts, toEstimateBody, toQueueBody, type GenerateForm } from "@/features/generate/lib/generateForm";
-import { loadDraft, rekeyCast, saveDraft } from "@/features/generate/lib/generateDraft";
+import { draftIsPrivate, loadDraft, markDraftPrivate, rekeyCast, saveDraft } from "@/features/generate/lib/generateDraft";
 import { settleFresh, switchWorkflow } from "@/features/generate/lib/composerEdits";
 import { boardLayersOf } from "@/features/generate/lib/boardLayers";
 import { rejectedFields } from "@/features/generate/lib/sampling";
@@ -161,7 +161,10 @@ export default function GeneratePage() {
     }
   }, [form.fresh, startAs, history]);
 
-  useEffect(() => saveDraft(form), [form]);
+  // Whether the draft came of a private turn: Conversation says while it
+  // shows, and Manual goes on with the same draft.
+  const [secret, setSecret] = useState(draftIsPrivate);
+  useEffect(() => { saveDraft(form); markDraftPrivate(secret); }, [form, secret]);
   // A remix made from the viewer while this page sat under it: the page
   // stayed mounted, so the draft it saved isn't read again.
   const location = useLocation();
@@ -173,6 +176,7 @@ export default function GeneratePage() {
     history.reset();
     timeline.current = emptyTimeline();
     setForm(remixed);
+    setSecret(draftIsPrivate());
     navigate(".", { replace: true, state: null });
   }, [remixed, navigate, history]);
 
@@ -585,9 +589,9 @@ export default function GeneratePage() {
           setRejected(null);
           setForm(draft);
         }}
-        visible={conversation} layers={layers} form={form} setForm={setForm}
+        visible={conversation} tellPrivate={setSecret} layers={layers} form={form} setForm={setForm}
         gen={gen} models={models} autoName={autoName} defaultPerRequest={defaultPerRequest} />
-      {!conversation && <CalibrationHost workflow={gen?._id ?? "builtin"} checkpoints={checkpoints} thread={null} private={false} blocked={blocked}
+      {!conversation && <CalibrationHost workflow={gen?._id ?? "builtin"} checkpoints={checkpoints} thread={null} private={secret} blocked={blocked}
         where={(thread) => (thread ? "a conversation" : undefined)} use={usePicked} started={(run) => navigate(runHref(run.id, null), { replace: true })}
         body={(checkpoint) => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}><PageBody width="wide" className="pb-0">
         {/* The output gives way first: the settings need 24rem, more than an
@@ -634,7 +638,7 @@ export default function GeneratePage() {
             className="space-y-4 pb-6 [scrollbar-width:none] lg:sticky lg:top-[5.5rem] lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto [&::-webkit-scrollbar]:hidden"
             aria-label="Output"
           >
-            <CalibrationHere canUseWorkflow={id => !!generators?.some(g => g._id === id)} takePicked={(values, checkpoint, id) => {
+            <CalibrationHere canUseWorkflow={id => !generators || generators.some(g => g._id === id)} takePicked={(values, checkpoint, id) => {
               const workflow = generators?.find(g => g._id === id);
               if (!workflow) return;
               setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, workflow, checkpoints), values, runBarOf(workflow).checkpoint ? checkpoint : null));

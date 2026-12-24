@@ -165,6 +165,7 @@ function privacy(turns: AppliedTurn[], live?: LiveRun) {
     });
   }
   return {
+    batch: batchAt,
     draft: (baseline: string | undefined) => draft(turns.length, baseline),
     output: (image: string) => {
       const at = madeAt(turns, image, live);
@@ -204,6 +205,14 @@ export function sharing<T extends AppliedTurn>(turns: T[], foreign: (t: T) => bo
 /** Whether output `image` was made with anything a private turn wrote:
  * what is said of it stays off the server. */
 export const privateOutput = (turns: AppliedTurn[], image: string, live?: LiveRun) => privacy(turns, live).output(image);
+
+/** Whether one of these conversations made this image, or queued this batch,
+ * with anything a private turn wrote. One none of them knows isn't. */
+export const madePrivately = (threads: readonly { turns: AppliedTurn[] }[], what: { image: string } | { id: number; created: number }) =>
+  threads.some(({ turns }) => {
+    const at = "image" in what ? madeAt(turns, what.image) : turns.findIndex(t => t.batch?.id === what.id && t.batch.created === what.created);
+    return at >= 0 && privacy(turns).batch(at);
+  });
 
 /** What the user applied from proposals since the baseline was made (the
  * turn of the batch holding it; the whole thread when it isn't one of

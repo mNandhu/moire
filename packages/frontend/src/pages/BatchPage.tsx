@@ -10,7 +10,9 @@ import { durationWords } from "@/lib/format";
 import { leftLabel } from "@/features/generate/lib/eta";
 import { renameBatch, requeueBatch, useBatch, type Batch } from "@/features/generate/lib/generate";
 import { useBatchChanged, useCancelBatch, useRetryFailed } from "@/features/generate/hooks/useBatchActions";
-import { saveDraft } from "@/features/generate/lib/generateDraft";
+import { markDraftPrivate, saveDraft } from "@/features/generate/lib/generateDraft";
+import { readThreads } from "@/features/generate/lib/threadStore";
+import { madePrivately } from "@/features/generate/lib/trials";
 import { formFromBatch } from "@/features/generate/lib/remixForm";
 import { BatchInputs } from "@/features/generate/components/BatchInputs";
 import { BatchResults } from "@/features/generate/components/BatchResults";
@@ -104,7 +106,9 @@ export default function BatchPage() {
             <Button
               size="sm"
               onClick={() => {
-                saveDraft(formFromBatch(b.inputs, b.auto_name ? null : b.name, b.generator._id));
+                const form = formFromBatch(b.inputs, b.auto_name ? null : b.name, b.generator._id);
+                saveDraft(form);
+                markDraftPrivate(madePrivately(readThreads(form), { id: b._id, created: b.created_at }));
                 navigate("/generate");
               }}
             >
