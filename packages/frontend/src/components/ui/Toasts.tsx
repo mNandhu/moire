@@ -15,6 +15,7 @@ type ToastType = "info" | "success" | "error";
 
 type Toast = {
   id: number;
+  key?: string;
   message: string;
   type?: ToastType;
   action?: { label: string; onClick: () => void };
@@ -39,12 +40,17 @@ export type ToastOptions = {
   icon?: React.ReactNode;
   /** A notification on one low row, for a narrow screen it would cover. */
   compact?: boolean;
+  /** What it is about: a later one with the same key takes its place, and
+   * `useClearNotice` takes it away. */
+  key?: string;
 };
 
 type ToastCtx = {
   push: (message: string, typeOrOpts?: ToastType | ToastOptions) => void;
   /** Hide routine notifications until the returned function is called. */
   quiet: () => () => void;
+  /** Take away what was pushed with this key. */
+  clear: (key: string) => void;
 };
 
 const Ctx = createContext<ToastCtx | null>(null);
@@ -81,6 +87,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         (opts.title ? NOTICE_MS : opts.action ? ACTION_MS : PLAIN_MS);
       const toast: Toast = {
         id,
+        key: opts.key,
         message,
         type: opts.type ?? "info",
         action: opts.action,
@@ -88,7 +95,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         icon: opts.icon,
         compact: opts.compact,
       };
-      setToasts((list) => [...list, toast]);
+      setToasts((list) => [
+        ...list.filter((x) => !opts.key || x.key !== opts.key),
+        toast,
+      ]);
       timers.current.set(
         id,
         setTimeout(() => dismiss(id), ms),
@@ -120,7 +130,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     return () => setQuieted((n) => n - 1);
   }, []);
 
-  const value = useMemo(() => ({ push, quiet }), [push, quiet]);
+  const clear = useCallback(
+    (key: string) => setToasts((list) => list.filter((x) => x.key !== key)),
+    [],
+  );
+
+  const value = useMemo(() => ({ push, quiet, clear }), [push, quiet, clear]);
 
   return (
     <Ctx.Provider value={value}>
@@ -187,6 +202,11 @@ export function useToast() {
 export function useQuietNotices() {
   const quiet = useContext(Ctx)?.quiet;
   useEffect(() => quiet?.(), [quiet]);
+}
+
+/** Takes a notification away by its key, once what it says is on the screen. */
+export function useClearNotice() {
+  return useContext(Ctx)?.clear;
 }
 
 /** How far below the top notifications start: under the page's pinned band

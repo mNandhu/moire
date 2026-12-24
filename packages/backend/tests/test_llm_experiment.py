@@ -1199,3 +1199,38 @@ async def test_interrupted_outcome_write_does_not_commit_the_verdict(kit, ai, mo
     await kit.do("verdict", step=1, verdict="closer")
     await kit.do("verdict", step=1, verdict="closer")
     assert [o.effect for o in await _kept(t.llm_outcomes)] == ["better"]
+
+
+async def test_a_tag_named_with_spaces_is_the_one_in_the_prompt(kit, ai):
+    """As the history it reads names them."""
+    ai.edits = [
+        {"changes": [swap(after="rose_(flower)")]},
+        {"changes": [swap("rose (flower)", "lantern")]},
+    ]
+    await begin(kit, goal=OPEN)
+    run = await steps_on(kit, 2)
+    assert changes(run) == [
+        ["Prompt +rose_(flower)"],
+        ["Prompt rose_(flower) → lantern"],
+    ]
+    assert prompt_of(kit) == "1girl, solo, night, fog, lantern"
+
+
+async def test_what_clashes_with_a_change_is_no_change_of_its_own(kit, ai, monkeypatch):
+    """Removing the fog for the rain's sake isn't tried by itself later."""
+
+    async def clashes(_cfg, tags, *_a, **_k):
+        return ["fog"] if "rain" in tags else []
+
+    monkeypatch.setattr(writer, "clashes", clashes)
+    ai.edits = [{"changes": [swap(after="rain"), swap(after="mist")]}, {}]
+    ai.closer = ["old"]
+    await begin(kit, goal=OPEN)
+    run = await steps_on(kit, 2)
+    assert changes(run) == [["Prompt +rain"], ["Prompt +mist"]]
+    # Two that didn't help: it stops there, and has nothing left when resumed.
+    await think(kit)
+    await kit.do("resume")
+    run = await think(kit)
+    assert run["detail"] == "The model has nothing new to try"
+    assert len(run["steps"]) == 3

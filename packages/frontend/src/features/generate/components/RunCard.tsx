@@ -14,6 +14,7 @@ import {
   experimentTiles, limitText, pendingStep, picked, runLine, runShape, SETTING, settingWord, stepChange, sweepSections, useRunActions, valueText, viewable,
   type Run, type RunActions, type RunStep, type Section, type Setting, type SettingValue, type Shape,
 } from "../lib/runs";
+import { useRunInView } from "../lib/runInView";
 import { ImageFrame } from "./ImageFrame";
 import { Caption, HeldTile, PickCaption, StepImage, TileGrid, VerdictAsk } from "./RunTiles";
 import { Reading, RunViewer } from "./RunViewer";
@@ -86,6 +87,7 @@ export function RunCard(props: RunCardProps) {
 function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continueFrom, ready, takePicked, canUseWorkflow, opened, close }: RunCardProps & { run: Run; shell: string }) {
   const actions = useRunActions(id);
   const { card, onFocus } = useKeepFocus();
+  useRunInView(id, card);
   const touch = useMediaQuery(TOUCH);
   const [view, setView] = useState<number | "asked" | "ends">();
   const { ratio, shape } = runShape(run);

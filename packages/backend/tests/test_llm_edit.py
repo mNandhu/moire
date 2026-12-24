@@ -601,3 +601,14 @@ def test_a_reply_from_the_edits_alone_reads_as_a_sentence():
     assert writer.suggested([edit("day", "night")], []) == "I'd swap day for night."
     many = [edit("", x) for x in ("a", "b", "c", "d", "e", "f")]
     assert writer.suggested(many, []) == "I'd add a, b, c and 3 more."
+
+
+def test_a_source_named_with_spaces_is_the_tag_in_the_prompt():
+    """Unless the prompt has it as written, or more than once."""
+    vocab = Mock()
+    drop = [{"before": "soft lighting", "after": ""}]
+    assert validated_changes(drop, ["soft_lighting", "forest"], vocab) == [
+        {"before": "soft_lighting", "after": ""}
+    ]
+    assert validated_changes(drop, ["soft_lighting", "soft lighting"], vocab) == drop
+    assert not validated_changes(drop, ["soft_lighting", "soft_lighting"], vocab)

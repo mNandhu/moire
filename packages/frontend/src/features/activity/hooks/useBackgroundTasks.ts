@@ -32,6 +32,7 @@ import type { SensitivityState } from "@/features/tags/lib/sensitivity";
 import { TAG_SAMPLES_KEY } from "@/features/tags/lib/tagSamples";
 import { IMAGE_DOC_PREFIX, invalidateFeeds } from "@/features/images/lib/feedCache";
 
+import { runInView, runNoticeKey } from "@/features/generate/lib/runInView";
 import { ACTIVE_RUN_KEY, RUNS_KEY, RUN_VIEWS_KEY } from "@/features/generate/lib/generateKeys";
 
 export const BACKGROUND_TASKS_KEY = ["activity"] as const;
@@ -216,10 +217,13 @@ export function useActivityNotifications() {
     for (const e of fresh) {
       const notice = noticeOf(e, libraryName);
       if (away && systemOn && showSystem(notice, `moire-${next.boot}-${e.seq}`, navigate)) continue;
+      // On the screen already: the card says it, and the toast would cover it.
+      if (e.kind === "run" && runInView(e.run_id)) continue;
       if (toasts) {
         const phone = window.matchMedia("(max-width: 767px)").matches;
         const brief = compactNoticeOf(e, window.location.pathname, phone);
         push(brief?.body ?? (filtered ? notice.systemBody : notice.body), {
+          key: e.kind === "run" ? runNoticeKey(e.run_id) : undefined,
           compact: !!brief,
           durationMs: brief?.durationMs,
           title: notice.title,

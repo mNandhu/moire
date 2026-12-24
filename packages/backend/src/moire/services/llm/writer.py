@@ -1822,7 +1822,7 @@ class _Edit:
             others = [n for n in names if n not in ops and n not in stay]
             if not others:
                 return None
-            source = "" if change["before"] in stay else change["before"]
+            source = "" if _as_in(change["before"], list(stay)) in stay else change["before"]
             return rest(side, {"before": source, "after": ", ".join(others)})
 
         out = {**out}
@@ -1871,7 +1871,7 @@ class _Edit:
                     why = "it is there already"
                     if tag != canonical_name(name):
                         why = f"it means {display_tag(tag)}, which is there already"
-                elif before and self.tags.count(before) != 1:
+                elif before and self.tags.count(_as_in(before, self.tags)) != 1:
                     why = f"{display_tag(before)} is not a tag that can be changed"
                 else:
                     why = "it doesn't fit the prompt"
@@ -2360,7 +2360,13 @@ class _Edit:
         undone = [
             t for t in drop if t in added and not (direct and _mentions(self.text, t))
         ]
-        removed = [t for t in drop if t not in added and self.tags.count(t) == 1]
+        # A step makes one change: taking a tag out beside it would be another,
+        # and tried by itself later it has nothing to do with the goal.
+        removed = [
+            t
+            for t in drop
+            if not self.step and t not in added and self.tags.count(t) == 1
+        ]
         if undone or removed:
             calls.append(("Removed clashing tags", ", ".join([*undone, *removed])))
             progress.done(*calls[-1])
@@ -3066,6 +3072,15 @@ async def _edit_answer(
     return _short(proposals, tried, chat)
 
 
+def _as_in(name: str, tags: list[str]) -> str:
+    """``name`` as ``tags`` spells it (a model writes ``dynamic angle`` for
+    ``dynamic_angle``), itself when they don't hold it exactly once."""
+    if name in tags:
+        return name
+    meant = [t for t in tags if canonical_name(t) == canonical_name(name)]
+    return meant[0] if len(meant) == 1 else name
+
+
 def validated_changes(
     changes: Any, tags: list[str], g: Grounding, trace: list[str] | None = None
 ) -> list[dict[str, str]]:
@@ -3087,7 +3102,7 @@ def validated_changes(
         if not isinstance(before, str) or not isinstance(after, str):
             reject("invalid fields", change)
             continue
-        before, after = before.strip(), after.strip()
+        before, after = _as_in(before.strip(), tags), after.strip()
         if before and (before in used or tags.count(before) != 1):
             reject("source already changed, ambiguous or not editable", before)
             continue

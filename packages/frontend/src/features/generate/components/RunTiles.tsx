@@ -78,9 +78,9 @@ export function StepImage({ step, tile, ratio, name, tag, best, open, buttonLabe
 /** What is under an image: never cut, one line of it there from the start. */
 export function Caption({ children, end }: { children: ReactNode; end?: ReactNode }) {
   return (
-    <div className="mt-1.5 flex min-h-4 flex-wrap items-baseline justify-between gap-x-2 text-xs leading-4 tabular-nums">
-      <span className="min-w-0 text-neutral-200 [overflow-wrap:anywhere]">{children}</span>
-      {end && <span className="ml-auto shrink-0 text-muted">{end}</span>}
+    <div className="mt-1.5 flow-root min-h-4 text-xs leading-4 tabular-nums">
+      <span className="text-neutral-200 [overflow-wrap:anywhere]">{children}</span>
+      {end && <span className="float-right ml-2 text-muted">{end}</span>}
     </div>
   );
 }
@@ -103,9 +103,9 @@ export function PickCaption({ on, tabbable, pick, children, end }: { on: boolean
       className={cn("mt-0.5 flex w-full items-center gap-x-1.5 rounded-md py-1 text-left text-xs leading-4 tabular-nums outline-none transition-colors hover:text-neutral-50 focus-visible:ring-2 focus-visible:ring-brand-400",
         touch && "min-h-10", on ? "text-brand-100" : "text-neutral-200")}>
       <Icon size={13} className={cn("shrink-0", on ? "text-brand-300" : "text-faint")} />
-      <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2">
-        <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
-        {end && <span className="ml-auto shrink-0 text-muted">{end}</span>}
+      <span className="flow-root min-w-0 flex-1">
+        <span className="[overflow-wrap:anywhere]">{children}</span>
+        {end && <span className="float-right ml-2 text-muted">{end}</span>}
       </span>
     </button>
   );

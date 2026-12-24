@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { runKey, useRuns, type Run, type RunChange, type RunStep } from "../lib/runs";
+import { runInView, runNoticeKey } from "../lib/runInView";
+import { ToastProvider, useToast } from "@/components/ui/Toasts";
 import { RunCard, type RunCardProps } from "./RunCard";
 
 const add = (tag: string): RunChange => ({ field: "prompt", before: null, after: tag, text: "" });
@@ -207,4 +209,37 @@ it("won't use a calibration of a workflow that is gone", () => {
   expect(screen.getByRole("button", { name: "Use" })).toHaveAttribute("aria-disabled", "true");
   click("Use");
   expect(takePicked).not.toHaveBeenCalled();
+});
+
+it("takes its notification away while it is on the screen", () => {
+  let see = (_now: boolean) => {};
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(cb: IntersectionObserverCallback) {
+      see = now => act(() => cb([{ isIntersecting: now } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+    }
+    observe() {}
+    disconnect() {}
+  });
+  function Say() {
+    const { push } = useToast();
+    return <>{["r1", "r2"].map(id => <button key={id} onClick={() => push(`${id} waits`, { title: "Experiment needs you", key: runNoticeKey(id) })}>{id}</button>)}</>;
+  }
+  const { unmount } = render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><ToastProvider>
+    <Say /><RunCard id="r1" run={base} />
+  </ToastProvider></QueryClientProvider></MemoryRouter>);
+  expect(runInView("r1")).toBe(false);
+  click("r1");
+  click("r1");
+  click("r2");
+  // One for each run, however often it asks.
+  expect(screen.getAllByText("r1 waits")).toHaveLength(1);
+  see(true);
+  expect(runInView("r1")).toBe(true);
+  expect(screen.queryByText("r1 waits")).toBeNull();
+  expect(screen.getByText("r2 waits")).toBeInTheDocument();
+  see(false);
+  expect(runInView("r1")).toBe(false);
+  see(true);
+  unmount();
+  expect(runInView("r1")).toBe(false);
 });
