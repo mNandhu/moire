@@ -3,7 +3,7 @@ import { useThumbUrl } from "@/features/images/lib/queries";
 import { imageHref } from "@/features/images/lib/imageFilter";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { Shuffle, Wand2, X } from "lucide-react";
+import { MessagesSquare, Shuffle, SlidersHorizontal, Wand2, X, type LucideIcon } from "lucide-react";
 import { Badge, Button, Picker, type PickerOption } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { fetchRemix, remixKey, useGenerators, useRemix, type Generator, type RemixInfo } from "@/features/generate/lib/generate";
@@ -17,10 +17,40 @@ import { generatorFor, InGenerateBadge } from "./InGenerate";
 import { useToast } from "@/components/ui/Toasts";
 import { TestBadge } from "./TestBadge";
 import { FIX_OP } from "@/features/llm/lib/fixOps";
+import { useLlmStatus } from "@/features/llm/lib/llmApi";
+import { useLocalPref } from "@/hooks/useLocalPref";
 
 /** How Generate is told about a remix made while it is mounted (the viewer
  * can sit over it): router state, read once. */
-export type RemixState = { remixForm: GenerateForm };
+export type RemixState = {
+  remixForm: GenerateForm;
+  /** Set: it starts a conversation of its own, the draft left for the page
+   * to take. `private`: made from what a private turn left. */
+  conversation?: { private: boolean };
+};
+
+/** Where a remix opens, as last chosen: Manual, or a new conversation (only
+ * while there is a model to talk to). */
+function useRemixInto() {
+  const { data: status } = useLlmStatus();
+  const [chosen, choose] = useLocalPref<"manual" | "conversation">("moire.generate.remixInto", "manual");
+  const canChat = !!status?.configured;
+  return { canChat, into: canChat && chosen === "conversation" ? "conversation" : "manual", choose } as const;
+}
+
+/** Opens Generate on a remix of `image`, in Manual or a new conversation. */
+function useOpenRemix() {
+  const navigate = useNavigate();
+  const { into } = useRemixInto();
+  return (form: GenerateForm, image: string, batch: number | undefined) => {
+    const secret = madePrivately(readThreads(form), { image, batch });
+    if (into === "manual") {
+      saveDraft(form);
+      markDraftPrivate(secret);
+    }
+    navigate("/generate", { state: { remixForm: form, ...(into === "conversation" && { conversation: { private: secret } }) } satisfies RemixState });
+  };
+}
 
 /** The image's workflow as set up in Generate, if it is: for an image Moiré
  * queued, the workflow its batch ran. `exact`: that workflow is the very
@@ -53,7 +83,7 @@ function useRemixWorkflow(info: RemixInfo) {
  * seed where that repeats the image, so the edit is the only change. `null`
  * until the image's workflow is known. */
 export function useStartRemix(imageId: string) {
-  const navigate = useNavigate();
+  const open = useOpenRemix();
   const qc = useQueryClient();
   const toast = useToast();
   const { data: info } = useRemix(imageId);
@@ -65,9 +95,7 @@ export function useStartRemix(imageId: string) {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(imageId, true), queryFn: () => fetchRemix(imageId) });
       const form = edit(formFromRemix(doc, target, own && exact ? "same" : "new", loadDraft(), own));
-      saveDraft(form);
-      markDraftPrivate(madePrivately(readThreads(form), { image: imageId, batch: doc.batch?.id }));
-      navigate("/generate", { state: { remixForm: form } satisfies RemixState });
+      open(form, imageId, doc.batch?.id);
     } catch (e) {
       toast.push(e instanceof Error ? e.message : "Couldn't read this image", "error");
     }
@@ -97,24 +125,31 @@ export function WorkflowLine({ info, imageId }: { info: RemixInfo; imageId: stri
   );
 }
 
-function SeedSwitch({ value, onChange }: { value: SeedChoice; onChange: (v: SeedChoice) => void }) {
+/** A small either / or under the Remix list. */
+function Switch<T extends string>({ label, value, onChange, options }: {
+  label: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: readonly { value: T; label: string; Icon?: LucideIcon }[];
+}) {
   return (
     <div className="flex items-center gap-2.5 px-2 py-1">
-      <span className="text-xs font-medium text-muted">Seed</span>
-      <div role="radiogroup" aria-label="Seed" className="inline-flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5">
-        {(["same", "new"] as const).map((v) => (
+      <span className="w-12 shrink-0 text-xs font-medium text-muted">{label}</span>
+      <div role="radiogroup" aria-label={label} className="inline-flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5">
+        {options.map((o) => (
           <button
-            key={v}
+            key={o.value}
             type="button"
             role="radio"
-            aria-checked={value === v}
-            onClick={() => onChange(v)}
+            aria-checked={value === o.value}
+            onClick={() => onChange(o.value)}
             className={cn(
-              "h-6 rounded-md px-2.5 text-xs",
-              value === v ? "bg-raised text-neutral-50" : "text-muted hover:text-neutral-100",
+              "inline-flex h-6 items-center gap-1.5 rounded-md px-2.5 text-xs",
+              value === o.value ? "bg-raised text-neutral-50" : "text-muted hover:text-neutral-100",
             )}
           >
-            {v === "same" ? "Same" : "New"}
+            {o.Icon && <o.Icon size={13} />}
+            {o.label}
           </button>
         ))}
       </div>
@@ -122,10 +157,18 @@ function SeedSwitch({ value, onChange }: { value: SeedChoice; onChange: (v: Seed
   );
 }
 
+const SEEDS = [{ value: "same", label: "Same" }, { value: "new", label: "New" }] as const;
+const PLACES = [
+  { value: "manual", label: "Manual", Icon: SlidersHorizontal },
+  { value: "conversation", label: "Conversation", Icon: MessagesSquare },
+] as const;
+
 /**
  * Remix: start Generate from this image with any workflow, searchable. Its
  * own workflow (if set up) leads, then the others, Built-in last. Same /
  * New seed applies to its own workflow; another one starts on a new seed.
+ * With a model set up, it opens in Manual or a new conversation, as last
+ * chosen.
  * The full read (prompt split, settings checked) happens on the pick.
  */
 export function RemixButton({ info, words }: {
@@ -133,9 +176,10 @@ export function RemixButton({ info, words }: {
   /** On its word (a tight row drops it, keeping the icon). */
   words?: string;
 }) {
-  const navigate = useNavigate();
+  const open = useOpenRemix();
   const qc = useQueryClient();
   const toast = useToast();
+  const { canChat, into, choose } = useRemixInto();
   const { generators, gen, exact } = useRemixWorkflow(info);
   // The same seed only repeats the image on the workflow version that made it.
   const [seed, setSeed] = useState<SeedChoice | null>(null);
@@ -147,9 +191,7 @@ export function RemixButton({ info, words }: {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(info.image_id, true), queryFn: () => fetchRemix(info.image_id) });
       const form = formFromRemix(doc, target, mine ? seedChoice : "new", loadDraft(), mine);
-      saveDraft(form);
-      markDraftPrivate(madePrivately(readThreads(form), { image: info.image_id, batch: doc.batch?.id }));
-      navigate("/generate", { state: { remixForm: form } satisfies RemixState });
+      open(form, info.image_id, doc.batch?.id);
       if (doc.prompt_from === "ai_tags") {
         toast.push("This image has no prompt. Remix used AI Tags");
       }
@@ -165,8 +207,8 @@ export function RemixButton({ info, words }: {
       <Shuffle size={13} /> <span className={words}>Remix</span>
     </>
   );
-  // Built-in alone: nothing to choose.
-  if (ordered.length === 1 && !own) {
+  // Built-in alone, and only Manual to open: nothing to choose.
+  if (ordered.length === 1 && !own && !canChat) {
     return (
       <Button size="sm" variant="primary" className="mx-0.5 px-2" aria-label="Remix" onClick={() => void go(builtin)}>
         {label}
@@ -190,6 +232,7 @@ export function RemixButton({ info, words }: {
       }}
       aria-label="Remix with"
       searchable
+      portal
       checks={false}
       align="right"
       trigger={() => (
@@ -197,7 +240,10 @@ export function RemixButton({ info, words }: {
           {label}
         </span>
       )}
-      footer={own && <SeedSwitch value={seedChoice} onChange={setSeed} />}
+      footer={(own || canChat) && <>
+        {own && <Switch label="Seed" value={seedChoice} onChange={setSeed} options={SEEDS} />}
+        {canChat && <Switch label="Open in" value={into} onChange={choose} options={PLACES} />}
+      </>}
     />
   );
 }

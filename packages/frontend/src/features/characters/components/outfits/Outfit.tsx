@@ -57,10 +57,12 @@ export function OutfitPicker({
   character,
   value,
   onChange,
+  className,
 }: {
   character: string;
   value: OutfitPick | undefined;
   onChange: (pick: OutfitPick | null) => void;
+  className?: string;
 }) {
   const { def, own, shared, unworn } = useCharacterOutfits(character);
   const { data: everyone } = useOutfits();
@@ -93,6 +95,7 @@ export function OutfitPicker({
       value={value?.id ?? NO_OUTFIT}
       options={options}
       aria-label="Outfit"
+      className={className}
       onChange={(v) => {
         if (v === NO_OUTFIT) return onChange(null);
         const o = all.find((x) => x._id === v);
@@ -106,7 +109,7 @@ export function OutfitPicker({
       trigger={() => (
         <span
           className={cn(
-            "group/outfit -mx-1 inline-flex shrink-0 items-center gap-2.5 rounded-md px-1 py-0.5 text-sm hover:bg-line/60",
+            "group/outfit -mx-1 inline-flex max-w-[calc(100%+0.5rem)] items-center gap-2.5 rounded-md px-1 py-0.5 text-sm hover:bg-line/60",
             value ? "font-medium text-neutral-100" : "text-muted",
           )}
         >
@@ -121,7 +124,7 @@ export function OutfitPicker({
               <Shirt size={14} className="text-faint" />
             )}
           </span>
-          <span className="max-w-[14rem] truncate">{value ? value.name : "Not set"}</span>
+          <span className="min-w-0 max-w-[14rem] truncate">{value ? value.name : "Not set"}</span>
           <ChevronDown size={13} className="text-faint opacity-0 transition-opacity group-hover/outfit:opacity-100" />
         </span>
       )}

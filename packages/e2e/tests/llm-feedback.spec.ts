@@ -179,6 +179,32 @@ test("Remix with fixes takes the picked fixes to Generate and each output says w
   await expect(output.locator("[data-region=active]")).toBeVisible();
 });
 
+test("Remix opens a conversation of its own when asked to, and remembers it", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const img = await imageByPath(request, "weighted/weighted.png");
+  const menu = async () => {
+    await page.goto(viewerUrl(img._id));
+    const remix = page.getByRole("button", { name: "Remix with" });
+    if (!(await remix.isVisible())) await page.getByRole("button", { name: /details/i }).first().click();
+    await remix.click();
+  };
+  await menu();
+  const into = page.getByRole("radiogroup", { name: "Open in" });
+  await expect(into.getByRole("radio", { name: "Manual" })).toBeChecked();
+  await into.getByRole("radio", { name: "Conversation" }).click();
+  await page.getByRole("option", { name: "Built-in" }).click();
+  await expect(page).toHaveURL(/\/generate\?mode=conversation/);
+  await expect(page.getByText(/^Using the prompt.* of this image$/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open library image 1" })).toBeVisible();
+
+  await menu();
+  await expect(into.getByRole("radio", { name: "Conversation" })).toBeChecked();
+  await into.getByRole("radio", { name: "Manual" }).click();
+  await page.getByRole("option", { name: "Built-in" }).click();
+  await expect(page.getByText("Remixing an image")).toBeVisible();
+  await expect(page).not.toHaveURL(/mode=conversation/);
+});
+
 test("Use as reference opens Generate with the image attached for Write new", async ({ page, request }) => {
   const img = await imageByPath(request, "weighted/weighted.png");
   await page.goto(viewerUrl(img._id));

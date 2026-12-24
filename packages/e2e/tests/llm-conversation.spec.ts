@@ -457,6 +457,24 @@ test("Phone conversation list keeps the keyboard, and the compact header has a b
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
+test("Phone mode switch is the same control in the same place in both modes", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 780 });
+  await page.goto("/generate");
+  const manual = page.getByRole("button", { name: "Manual", exact: true });
+  const chat = page.getByRole("button", { name: "Conversation", exact: true });
+  await expect(manual).toHaveAttribute("aria-pressed", "true");
+  const before = (await chat.boundingBox())!;
+  await chat.click();
+  await expect(page.getByRole("button", { name: "Recipe", exact: true })).toBeVisible();
+  await expect(chat).toHaveAttribute("aria-pressed", "true");
+  const after = (await chat.boundingBox())!;
+  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(4);
+  await manual.click();
+  await expect(page.getByRole("heading", { name: "Generate" })).toBeVisible();
+  await expect(manual).toHaveAttribute("aria-pressed", "true");
+});
+
 test("Conversation list beside the chat folds away and comes back, remembered", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 900 });

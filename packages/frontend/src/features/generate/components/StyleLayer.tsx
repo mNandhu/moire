@@ -167,19 +167,22 @@ function LoraRow({
     onChange({ ...lora, preset: { id: p._id, text: p.text }, strength: p.strength ?? lora.strength });
   const on = !lora.off;
   const stem = stemOf(lora.name);
+  // Off, it stays as set but isn't sent: dimmed, still editable.
+  const dim = cn("transition-opacity", !on && "opacity-40");
   const name = (
-    <Tooltip content={invalid ? "Not installed in ComfyUI" : undefined} bubble className="w-40 shrink-0">
+    <Tooltip content={invalid ? "Not installed in ComfyUI" : undefined} bubble className={cn("w-40 shrink-0 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1 max-sm:shrink", dim)}>
       <span className={cn("w-full truncate font-mono text-xs", invalid ? "text-red-300" : "text-neutral-100")}>{stem}</span>
     </Tooltip>
   );
   return (
-    <div className="flex items-center gap-2.5 border-t border-line py-1.5 first:border-t-0">
+    <div className="flex items-center gap-2.5 border-t border-line py-1.5 first:border-t-0 max-sm:flex-wrap max-sm:gap-y-1.5">
       <Switch on={on} onChange={(v) => onChange({ ...lora, off: v ? undefined : true })} aria-label={`Use ${stem}`} />
-      {/* Off, it stays as set but isn't sent: dimmed, still editable. */}
-      <div className={cn("flex min-w-0 flex-1 items-center gap-2.5 transition-opacity", !on && "opacity-40")}>
+      {/* On a phone the preset and the strength go on a second line, under the name. */}
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 max-sm:contents">
       {name}
       {/* The preset and its Edit side by side, the words it adds after. */}
-      <div className="flex w-48 shrink-0 items-center gap-1">
+      <span aria-hidden className="order-1 basis-full sm:hidden" />
+      <div className={cn("flex w-48 shrink-0 items-center gap-1 max-sm:order-1 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1", dim)}>
         <div className="min-w-0 flex-1">
           <PresetPicker
             aria-label={`${stemOf(lora.name)} preset`}
@@ -201,7 +204,7 @@ function LoraRow({
           </Button>
         )}
       </div>
-      <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">
+      <span className={cn("min-w-0 flex-1 truncate font-mono text-xs text-muted max-sm:hidden", dim)}>
         {words}
       </span>
       <input
@@ -212,9 +215,9 @@ function LoraRow({
         value={Math.min(Math.max(lora.strength, 0), 1.5)}
         onChange={(e) => onChange({ ...lora, strength: Number(e.target.value) })}
         aria-label={`${stemOf(lora.name)} strength`}
-        className="w-24 shrink-0 accent-brand-500"
+        className={cn("w-24 shrink-0 accent-brand-500 max-sm:hidden", dim)}
       />
-      <div className="shrink-0">
+      <div className={cn("shrink-0 max-sm:order-1", dim)}>
         <NumberStepper
           label={`${stemOf(lora.name)} strength value`}
           value={lora.strength}

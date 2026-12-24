@@ -76,4 +76,17 @@ describe("Picker", () => {
     expect(onChange).toHaveBeenCalledWith("3:4");
     expect(screen.getByRole("listbox")).toBeInTheDocument();
   });
+
+  it("reaches its footer's controls with Tab, and leaves them their keys", () => {
+    const onChange = vi.fn();
+    render(<Picker aria-label="Remix" value="" options={embeddings} onChange={onChange} footer={<button type="button">Conversation</button>} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remix" }));
+    const inFooter = screen.getByRole("button", { name: "Conversation" });
+    fireEvent.keyDown(screen.getByLabelText("Search options"), { key: "Tab" });
+    expect(inFooter).toHaveFocus();
+    fireEvent.keyDown(inFooter, { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(inFooter, { key: "Tab" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
 });

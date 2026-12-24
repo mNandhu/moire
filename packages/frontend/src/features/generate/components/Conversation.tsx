@@ -70,6 +70,8 @@ type Props = RecipeProps & {
   tellPrivate?: (secret: boolean) => void;
   openNav?: (() => void) | null;
   phoneTools?: React.ReactNode;
+  /** Manual or Conversation, where the page header has it. */
+  phoneModes?: React.ReactNode;
   phoneStatus?: React.ReactNode;
   board: BoardLayer[];
   blocked: string | null;
@@ -78,6 +80,9 @@ type Props = RecipeProps & {
   /** A draft as it would be queued. */
   queueBody: (form: GenerateForm) => QueueBody;
   switchDraft: (draft: GenerateForm) => void;
+  /** A remix to start a new conversation with, and what to call once it has. */
+  remix?: { form: GenerateForm; private: boolean };
+  remixStarted?: () => void;
 };
 
 /** Turns shown at a time: the latest, and as many more each time older
@@ -86,7 +91,7 @@ const TIMELINE_PAGE = 40;
 /** A finger's height on a phone or any touch screen. */
 const TAP = "max-md:h-10 [@media(pointer:coarse)]:h-10";
 
-export function Conversation({ visible, draftPrivate = false, tellPrivate, board, blocked, queuePending, enqueue, queueBody, switchDraft, openNav, phoneTools, phoneStatus, ...recipe }: Props) {
+export function Conversation({ visible, draftPrivate = false, tellPrivate, board, blocked, queuePending, enqueue, queueBody, switchDraft, remix, remixStarted, openNav, phoneTools, phoneModes, phoneStatus, ...recipe }: Props) {
   const { form, setForm } = recipe;
   const [showRecipe, setShowRecipe] = useState(true);
   const [folded, setFolded] = useLocalPref("moire.generate.threadsFolded", false);
@@ -244,6 +249,23 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
    * settle it. */
   const logged = (took: Turn, next: GenerateForm, edits = editsTurn) => (t: Thread) => (
     { seen: next, turns: withOpenLast(t.turns, pendingTurn(t)?.id, [...edits, took]) });
+  // A remix opened here from the image view: a conversation of its own, the
+  // one that was open left as it is. Once each (its state can come twice).
+  const begun = useRef<GenerateForm>(undefined);
+  useEffect(() => {
+    if (!remix || begun.current === remix.form) return;
+    begun.current = remix.form;
+    const target = newThread(nextThreadId(threads), restore(remix.form));
+    show(target, false);
+    setPhoneView("chat");
+    const { image, fixes } = remix.form.remix ?? {};
+    const parts = remix.form.seed.mode === "fixed" ? "prompt, settings and seed" : "prompt and settings";
+    const tried = fixes?.length ? `, with ${fixes.length} ${fixes.length === 1 ? "fix" : "fixes"}` : "";
+    updateThread(target.id, logged({ message: "", recipe: true, ...(image ? { images: [image] } : {}),
+      ...(remix.private ? { kept: "recipe" as const } : {}), reply: `Using the ${parts} of this image${tried}` }, target.draft, []));
+    remixStarted?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when it comes
+  }, [remix]);
   /** Take an output's settings and seed into the draft, and its prompt too
    * when asked. Count and batch size stay as they are. */
   function takenForm(shot: Shot, withPrompt: boolean) {
@@ -804,7 +826,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
           phoneRecipe ? "shrink-0 pb-0" : "flex-1")}>
           {phone ? <PhoneConversationHeader nav={openNav}
             away={timeline.away && !phoneRecipe} recipe={phoneRecipe} select={setPhoneView}
-            tools={phoneTools} status={phoneStatus} threads={threads} busy={busy}
+            modes={phoneModes} tools={phoneTools} status={phoneStatus} threads={threads} busy={busy}
             open={switchTo} start={newConversation} rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
             : <div className="flex items-center gap-2 pb-2">
             {folded && <Tooltip content="Show conversations" bubble className={cn("shrink-0", LIST_SHOWS[beside])}>

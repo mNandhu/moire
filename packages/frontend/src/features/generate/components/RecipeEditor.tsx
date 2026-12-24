@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Ban, Check, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui";
@@ -7,7 +7,8 @@ import { cn } from "@/lib/cn";
 import { fewImagesNote } from "@/features/characters/lib/character";
 import { useChipBorderStyle } from "@/features/tags/hooks/useTagMarks";
 import { displayWord } from "@/features/generate/lib/compose";
-import { putRecipe, recipeKey, type Gender, type Recipe, type RecipePatch } from "@/features/generate/lib/generate";
+import { type Gender, type Recipe, type RecipePatch } from "@/features/generate/lib/generate";
+import { flushStrength, saveRecipe, stepStrength } from "@/features/generate/lib/recipeSaves";
 import { toggleDropped } from "@/features/generate/lib/recipe";
 import { FieldLabel } from "./fields";
 import { stemOf } from "@/features/metadata/lib/modelNames";
@@ -134,10 +135,15 @@ function LoraControl({
 /** Saves a change to a character's recipe and puts the result in the cache. */
 export function useRecipePatch(tag: string) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (p: RecipePatch) => putRecipe(tag, p),
-    onSuccess: (r) => qc.setQueryData(recipeKey(r.tag), r),
-  });
+  return useMutation({ mutationFn: (p: RecipePatch) => saveRecipe(qc, tag, p) });
+}
+
+/** Sets a character's LoRA strength: shown at once, a run of clicks saved
+ * once, and what still waits saved on leaving. */
+export function useLoraStrength(tag: string) {
+  const qc = useQueryClient();
+  useEffect(() => () => flushStrength(qc, tag), [qc, tag]);
+  return useCallback((strength: number) => stepStrength(qc, tag, strength), [qc, tag]);
 }
 
 const GENDERS: { value: Gender; label: string }[] = [

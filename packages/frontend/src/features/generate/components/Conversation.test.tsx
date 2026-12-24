@@ -10,6 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Conversation } from "./Conversation";
 import { DEFAULT_FORM, toQueueBody } from "../lib/generateForm";
 import type { Batch } from "../lib/generate";
+import { newThread } from "./conversationState";
 import { applyProposal, protectedBy, writtenProposal } from "./conversationLocks";
 import { OLD_KEY as storageKey, readThreads } from "../lib/threadStore";
 import { conversationServer } from "@/test/conversationServer";
@@ -495,6 +496,31 @@ it("shows library images the model found and takes one into the recipe", async (
   }));
   const asked = JSON.parse(String(fetch.mock.calls.filter(([url]) => url.endsWith("/write"))[0][1]?.body));
   expect(asked.chat).toBe(true);
+});
+
+it("starts a conversation of its own from a remix, leaving the open one's draft as it was", async () => {
+  const open = { ...newThread(1, { ...DEFAULT_FORM, prompt: "my own idea" }), name: "Mine", turns: [{ id: 1, message: "hi", reply: "hello" }] };
+  localStorage.setItem(storageKey, JSON.stringify([open]));
+  const remix = { private: false, form: { ...DEFAULT_FORM, prompt: "lighthouse", seed: { mode: "fixed" as const, value: 7 }, remix: { image: "L1:best.png", seed: 7 } } };
+  const started = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function Page() {
+    // Manual's draft, as the page has it when the remix comes in.
+    const [form, setForm] = useState({ ...DEFAULT_FORM, prompt: "manual's draft" });
+    const [visible, setVisible] = useState(false);
+    const [given] = useState(remix);
+    return <Conversation visible={visible} remix={visible ? undefined : given} remixStarted={() => { started(); setVisible(true); }}
+      form={form} setForm={setForm} switchDraft={setForm} board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
+      blocked={null} queuePending={false} enqueue={enqueue} queueBody={f => toQueueBody(f, "builtin", [], undefined, undefined)} autoName="Demo" defaultPerRequest={1} />;
+  }
+  render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider><Page /></ToastProvider></QueryClientProvider></MemoryRouter>);
+  expect(await screen.findByText("Using the prompt, settings and seed of this image")).toBeInTheDocument();
+  expect(started).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("status")).toHaveTextContent("lighthouse");
+  cleanup();
+  const threads = readThreads(DEFAULT_FORM);
+  expect(threads.map(t => t.draft.prompt).sort()).toEqual(["lighthouse", "my own idea"]);
 });
 
 it("retries the latest turn in its place, hidden while the new answer comes", async () => {

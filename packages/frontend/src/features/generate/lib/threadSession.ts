@@ -104,6 +104,9 @@ export class ThreadSession {
   private entries: Entry[];
   /** The form Generate has, the shown thread's draft. */
   private form: GenerateForm;
+  /** Whether `form` is the shown thread's yet: until Conversation has shown,
+   * it is Manual's. */
+  private formed = false;
   private snapshot!: Snapshot;
   private listeners = new Set<() => void>();
   private saving = 0;
@@ -251,6 +254,7 @@ export class ThreadSession {
 
   /** The form changed while Conversation shows it. */
   setForm(form: GenerateForm) {
+    this.formed = true;
     if (form === this.form) return;
     this.form = form;
     this.changed(this.shown);
@@ -292,7 +296,9 @@ export class ThreadSession {
    * form as its draft, unless `discard`ed (deleted everywhere). */
   switchTo(target: Thread, discard = false): Thread {
     const from = this.shown;
-    from.thread = this.whole(from);
+    // Left before it ever showed (a remix starting its own): its draft is as it was.
+    if (this.formed) from.thread = this.whole(from);
+    this.formed = true;
     let to = this.find(target.key);
     if (to === from) return from.thread;
     if (!to) to = { thread: target, sync: NOT_SYNCED, written: new Map(), unsaved: true, unsent: true, refused: {}, old: false, start: target.draft };

@@ -62,6 +62,7 @@ export function RatingEditor({
       onChange={(next) => void setRating(next)}
       options={RATING_OPTIONS}
       className="inline-block group"
+      portal
       trigger={() => (
         <span
           className={`px-3 py-1 rounded-full text-xs border flex items-center gap-1.5 transition-all duration-200 ${ratingBadgeClass(

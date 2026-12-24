@@ -91,6 +91,16 @@ export function PositiveLayers({
   const [places, setPlaces] = useState<TagPlaces["names"]>();
   const aliases = useMemo(() => swapAliases(form.prompt, places), [form.prompt, places]);
   const aliasTitle = aliasSwapWords(aliases);
+  const noLoras = (
+    <div className="space-y-1.5">
+      <p>This workflow has no place for Moiré's LoRAs, so the Style layer and character LoRAs are off.</p>
+      {setupLink && (
+        <Link to={setupLink.to} className="text-brand-300 hover:text-brand-200">
+          Map a LoRA insertion point in its setup
+        </Link>
+      )}
+    </div>
+  );
   const sections: Record<GenerateForm["blocks"][number]["kind"], InspectorPart> = {
     character: "Characters", prompt: "Prompt", style: "Style", prefix: "Style",
     embedding: "Extras", preset: "Extras", text: "Extras",
@@ -126,6 +136,7 @@ export function PositiveLayers({
               identityOff={form.identityOff}
               onIdentityOff={(character, tag) => setForm((f) => toggleIdentityOff(f, character, tag))}
               loraOff={form.loraOff}
+              loraBlocked={bar.loras ? undefined : noLoras}
               onLoraOff={(character) => setForm((f) => toggleLoraOff(f, character))}
               prompt={form.prompt}
               onPrompt={(v) => set("prompt", v)}
@@ -150,30 +161,35 @@ export function PositiveLayers({
             >
               <div className="mb-1.5 flex items-center gap-2">
                 <span className="text-sm font-semibold text-neutral-50">Prompt</span>
-                <span className="flex-1" />
-                {aliasTitle && (
-                  <Tooltip content={aliasTitle} bubble>
-                    <Button size="sm" variant="ghost" onClick={() => set("prompt", aliases.text)}>
-                      <BookA size={13} /> Use canonical tags
+                <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+                  {aliasTitle && (
+                    <Tooltip content={aliasTitle} bubble>
+                      <Button size="sm" variant="ghost" onClick={() => set("prompt", aliases.text)}>
+                        <BookA size={13} /> Use canonical tags
+                      </Button>
+                    </Tooltip>
+                  )}
+                  {cleanupTitle && (
+                    <Tooltip content={cleanupTitle} bubble>
+                      <Button size="sm" variant="ghost" onClick={() => set("prompt", cleanup.text)}>
+                        <Eraser size={13} /> Clean up
+                      </Button>
+                    </Tooltip>
+                  )}
+                  {gen?.defaults?.base && form.prompt.trim() !== gen.defaults.base.trim() && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="max-w-full"
+                      onClick={() => setForm((f) => ({ ...f, prompt: gen.defaults!.base, negative: gen.defaults!.negative }))}
+                    >
+                      {/* A long workflow name is cut short, never the words around it; a phone has no room for one. */}
+                      <span className="flex min-w-0 whitespace-pre">
+                        Use <span className="truncate max-sm:hidden">{gen.name}</span><span className="sm:hidden">workflow</span>'s prompt
+                      </span>
                     </Button>
-                  </Tooltip>
-                )}
-                {cleanupTitle && (
-                  <Tooltip content={cleanupTitle} bubble>
-                    <Button size="sm" variant="ghost" onClick={() => set("prompt", cleanup.text)}>
-                      <Eraser size={13} /> Clean up
-                    </Button>
-                  </Tooltip>
-                )}
-                {gen?.defaults?.base && form.prompt.trim() !== gen.defaults.base.trim() && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setForm((f) => ({ ...f, prompt: gen.defaults!.base, negative: gen.defaults!.negative }))}
-                  >
-                    Use {gen.name}'s prompt
-                  </Button>
-                )}
+                  )}
+                </div>
               </div>
               <DescribeBox layers={boardLayers} form={form} setForm={setForm} onApply={(next, changes) => {
                 const key = Date.now();
@@ -196,16 +212,7 @@ export function PositiveLayers({
           ) : blk.kind === "style" && !bar.loras ? (
             <LayerRow label="Style" className="opacity-60">
               <Tooltip
-                content={
-                  <div className="space-y-1.5">
-                    <p>This workflow has no place for Moiré's LoRAs, so the Style layer and character LoRAs are off.</p>
-                    {setupLink && (
-                      <Link to={setupLink.to} className="text-brand-300 hover:text-brand-200">
-                        Map a LoRA insertion point in its setup
-                      </Link>
-                    )}
-                  </div>
-                }
+                content={noLoras}
               >
                 <Button size="sm" aria-disabled="true" className="cursor-default" tabIndex={0}>
                   Add LoRA

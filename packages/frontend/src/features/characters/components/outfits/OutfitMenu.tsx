@@ -58,6 +58,7 @@ export function OutfitMenu({
   return (
     <DropdownMenu
       variant="link"
+      portal
       onOpenChange={setOpen}
       label={
         <>

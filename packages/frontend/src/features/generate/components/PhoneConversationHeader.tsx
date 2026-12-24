@@ -9,10 +9,10 @@ import { threadLabel, type Thread } from "./conversationState";
 
 const ICON = "flex size-10 items-center justify-center rounded-lg";
 
-export function PhoneConversationHeader({ nav, away, recipe, select, tools, status, threads, busy, open, start, rename, remove }: {
+export function PhoneConversationHeader({ nav, away, recipe, select, modes, tools, status, threads, busy, open, start, rename, remove }: {
   nav?: (() => void) | null;
   away: boolean; recipe: boolean; select: (view: "chat" | "recipe") => void;
-  tools: ReactNode; status: ReactNode; threads: Thread[]; busy: boolean;
+  modes: ReactNode; tools: ReactNode; status: ReactNode; threads: Thread[]; busy: boolean;
   open: (thread: Thread) => void; start: () => void; rename: (thread: Thread, name: string) => void; remove: (thread: Thread) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -25,7 +25,7 @@ export function PhoneConversationHeader({ nav, away, recipe, select, tools, stat
       {(["chat", "recipe"] as const).map(view => {
         const active = recipe === (view === "recipe");
         return <button key={view} type="button" aria-pressed={active} onClick={() => select(view)}
-          className={cn("px-2 text-sm font-medium", compact ? "h-8 rounded-lg" : "h-10 border-b-2",
+          className={cn("px-2 text-sm font-medium max-[359px]:px-1", compact ? "h-8 rounded-lg" : "h-10 border-b-2",
             compact ? active ? "bg-brand-500/20 text-brand-100" : "text-muted"
               : active ? "border-brand-400 text-brand-200" : "border-transparent text-muted")}>
           {view === "chat" ? "Chat" : "Recipe"}
@@ -60,7 +60,7 @@ export function PhoneConversationHeader({ nav, away, recipe, select, tools, stat
           <SensitivityControl />
         </>}
       </div>
-      {!compact && <div className="flex items-center gap-1">{tabs}<div className="flex-1" />{tools}</div>}
+      {!compact && <div className="flex items-center gap-1 pl-1">{modes}{tabs}<div className="flex-1" />{tools}</div>}
       {listed && <ConversationSheet threads={threads} busy={busy} close={() => setListed(false)}
         open={open} start={start} rename={rename} remove={remove} />}
     </header>

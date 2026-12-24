@@ -251,8 +251,9 @@ export function Picker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, query]);
   useEffect(() => {
-    // On the page body of a touch screen: the keyboard would cover it.
-    if (drawn && withSearch && !(portal && touch)) searchRef.current?.focus();
+    // Not on a touch screen: the keyboard would come up over the list before
+    // anyone asked to type. A tap on the search box brings it.
+    if (drawn && withSearch && !touch) searchRef.current?.focus();
     else if (drawn) listRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawn, withSearch]);
@@ -281,9 +282,12 @@ export function Picker({
     }
     // While open, keys belong to the list, not the page's shortcuts.
     e.stopPropagation();
-    // A panel's own controls are the next stop after the list, and keep
+    // A panel's own controls, and the footer's, are the next stop after the list, and keep
     // their keys.
-    const more = focusables(asideRef.current ?? popRef.current?.querySelector<HTMLElement>("[data-unfolded]") ?? null);
+    const more = [
+      ...focusables(asideRef.current ?? popRef.current?.querySelector<HTMLElement>("[data-unfolded]") ?? null),
+      ...focusables(popRef.current?.querySelector<HTMLElement>("[data-footer]") ?? null),
+    ];
     const at = more.indexOf(e.target as HTMLElement);
     if (more.length && e.key === "Tab") {
       const to = at < 0 && e.shiftKey ? undefined : at === 0 && e.shiftKey ? searchRef.current ?? listRef.current : more[at + (e.shiftKey ? -1 : 1)];
@@ -366,7 +370,9 @@ export function Picker({
           ref={popRef}
           style={portal ? (place ?? undefined) : undefined}
           className={cn(
-            "z-50 rounded-lg border border-line-strong bg-raised shadow-panel",
+            // On the page body it clears the image view (100) and dialogs (950).
+            portal ? "z-[960]" : "z-50",
+            "rounded-lg border border-line-strong bg-raised shadow-panel",
             listClassName?.pop ?? "w-max max-w-[min(32rem,calc(100vw-16px))]",
             !portal && "absolute min-w-full",
             !portal && (side === "up" ? "bottom-full mb-1" : "mt-1"),
@@ -478,7 +484,7 @@ export function Picker({
               );
             })}
           </ul>
-          {footer && <div className="border-t border-line p-1">{footer}</div>}
+          {footer && <div data-footer className="border-t border-line p-1">{footer}</div>}
           {asideBody && asidePlace && (
             <div
               ref={asideRef}

@@ -194,7 +194,9 @@ export function DropdownMenu({
           aria-label={ariaLabel}
           style={portal ? (place ?? undefined) : undefined}
           className={cn(
-            "z-50 rounded-lg border border-line-strong bg-raised shadow-panel py-1 outline-none",
+            // On the page body it clears the image view (100) and dialogs (950).
+            portal ? "z-[960]" : "z-50",
+            "rounded-lg border border-line-strong bg-raised shadow-panel py-1 outline-none",
             portal ? "" : trigger && !below ? (onLeft ? "absolute right-full top-2 mr-2" : "absolute left-full top-2 ml-2") : "absolute right-0 top-full mt-1",
             footer || (trigger && !below) || items.some((x) => x.group) ? "w-max min-w-[16rem] max-w-[min(24rem,calc(100vw-16px))]" : "min-w-[180px]",
           )}

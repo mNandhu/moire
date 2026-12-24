@@ -1,8 +1,8 @@
 import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
-import { useContext, useMemo, useState } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeftRight, ArrowUpRight, Ban, CircleAlert, Pencil, UserRound, X } from "lucide-react";
-import { Button, Card } from "@/components/ui";
+import { Badge, Button, Card } from "@/components/ui";
 import { Dialog } from "@/components/ui/Dialog";
 import { ButtonLink } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -12,14 +12,14 @@ import { useCharacterLookup, useCharacters } from "@/features/characters/lib/que
 import { cn } from "@/lib/cn";
 import { characterHref, displayName } from "@/features/characters/lib/character";
 import { displayWord } from "@/features/generate/lib/compose";
-import { recipeStuck, useRecipe, useStarterOutfits, type Outfit } from "@/features/generate/lib/generate";
+import { recipeStuck, useRecipe, useStarterOutfits, type Outfit, type Recipe } from "@/features/generate/lib/generate";
 import { isNotFound } from "@/lib/api";
 import { characterTags } from "@/features/generate/lib/recipe";
 import { tagRepeats } from "@/features/generate/lib/prompt/promptRepeats";
 import { PromptRepeats } from "./PromptRepeats";
-import { FieldLabel } from "./fields";
+import { FieldLabel, NumberStepper } from "./fields";
 import { ExpandButton } from "./Layers";
-import { GenderPick, RecipeEditor, useRecipePatch } from "./RecipeEditor";
+import { GenderPick, RecipeEditor, useLoraStrength, useRecipePatch } from "./RecipeEditor";
 import { replaceCharacter } from "@/features/generate/lib/generateForm";
 import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
 import { OutfitChips, OutfitPicker } from "@/features/characters/components/outfits/Outfit";
@@ -32,9 +32,14 @@ import { useAttireGroups } from "@/features/tags/lib/queries";
 const WARN_BADGE =
   "inline-flex items-center gap-1.5 rounded-md border border-dashed border-amber-700/70 bg-amber-950/20 px-1.5 py-0.5 text-xs text-amber-200";
 
+/** On a phone, a line of its own at the end of a wrapping row. */
+const OWN_LINE = "max-sm:order-1 max-sm:min-w-0 max-sm:shrink max-sm:basis-full";
+/** Indented past the row's label (4.5rem) and gap, so it starts under the name. */
+const UNDER_NAME = "max-sm:pl-[5.25rem]";
+
 /**
- * The Character layer: one line (avatar, name, the identity tags it adds, its
- * LoRA) that unfolds the recipe editor below it; the pencil opens
+ * The Character layer: a line (avatar, name, the identity tags it adds), its
+ * outfit and its LoRA under it, that unfolds the recipe editor below it; the pencil opens
  * just the recipe. With no character, just the picker.
  */
 function CharacterRow({
@@ -52,6 +57,7 @@ function CharacterRow({
   onPrompt,
   off,
   loraSwitch,
+  loraBlocked,
 }: {
   flat?: boolean;
   value: string | null;
@@ -60,6 +66,8 @@ function CharacterRow({
   off?: { tags: readonly string[]; toggle: (tag: string) => void };
   /** Its LoRA switched off for this batch, and the toggle. */
   loraSwitch?: { off: boolean; toggle: () => void };
+  /** Why this workflow takes no LoRAs, when it doesn't. */
+  loraBlocked?: ReactNode;
   installedLoras: readonly string[];
   rejectedLoras: ReadonlySet<string>;
   taken?: readonly string[];
@@ -81,6 +89,7 @@ function CharacterRow({
   const applied = useContext(AppliedEditContext);
   const recipeState = useRecipe(value);
   const { data: recipe, error } = recipeState;
+  const setStrength = useLoraStrength(value ?? "");
   const genderPatch = useRecipePatch(value ?? "");
   const Frame = flat ? "div" : Card;
   const label = !flat && <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Character</span>;
@@ -98,25 +107,28 @@ function CharacterRow({
   const { name } = displayName(entry ?? { tag: value });
   const kept = recipe?.identity.filter((c) => !c.dropped && !off?.tags.includes(c.tag)).map((c) => displayWord(c.tag)) ?? [];
   const lora = recipe?.lora;
+  const ownLine = cn(OWN_LINE, !flat && UNDER_NAME);
   return (
     <Frame className={flat ? "py-2" : "px-3.5 py-2 hover:border-line-strong"}>
       {/* The same row open or folded, so the chevron stays under the mouse. A
           click on it toggles; its own buttons and the picker keep theirs. */}
       <div
-        className={cn("flex min-h-[2.25rem] items-center gap-3", !flat && "cursor-pointer")}
+        className={cn("flex min-h-[2.25rem] items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1", !flat && "cursor-pointer")}
         onClick={(e) => {
           if (!flat && !(e.target as HTMLElement).closest("button, a, input, [role=listbox], [role=dialog]")) setExpanded((x) => !x);
         }}
       >
       {label}
-      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      {/* On a phone the tags go on a line of their own, under the name and the buttons. */}
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 max-sm:contents">
+        <div className="min-w-0 max-sm:flex-1">
         <CharacterPicker
           value={value}
           onChange={onChange}
           align="left"
           taken={taken}
           trigger={() => (
-            <span className={cn("group/pick -mx-1 inline-flex items-center gap-2.5 rounded-md px-1 py-0.5 hover:bg-line/60", value && applied?.added.includes(value) && "edit-added")}>
+            <span className={cn("group/pick -mx-1 inline-flex max-w-[calc(100%+0.5rem)] items-center gap-2.5 rounded-md px-1 py-0.5 hover:bg-line/60", value && applied?.added.includes(value) && "edit-added")}>
               {entry ? (
                 <CharacterAvatar
                   src={entry.thumb_url}
@@ -129,66 +141,37 @@ function CharacterRow({
               ) : (
                 <UserRound size={18} className="text-faint" />
               )}
-              <span className="shrink-0 font-semibold text-neutral-50">{name}</span>
-              <ArrowLeftRight size={13} className="text-faint opacity-0 transition-opacity group-hover/pick:opacity-100" />
+              <span className="min-w-0 truncate font-semibold text-neutral-50">{name}</span>
+              <ArrowLeftRight size={13} className="shrink-0 text-faint touch:hidden opacity-0 transition-opacity group-hover/pick:opacity-100" />
             </span>
           )}
         />
+        </div>
         {recipe && recipe.gender == null && <GenderPick recipe={recipe} onPick={(gender) => genderPatch.mutate({ gender })} small />}
         {/* Folded, each tag strikes on a click, as the outfit's do; open, the Identity row below has them (and the x). */}
         {recipeStuck(recipeState) ? (
           // Never loads: no such character (a name saved before it changed,
           // or one since deleted), or the request failed. Switch or remove it.
-          <span className="min-w-0 flex-1">
+          <span className={cn("min-w-0 flex-1", ownLine)}>
             <span className={WARN_BADGE}>
               <CircleAlert size={12} />
               {isNotFound(error) ? "Not found" : "Didn't load"}
             </span>
           </span>
         ) : expanded ? (
-          <span className="min-w-0 flex-1" />
+          <span className="min-w-0 flex-1 max-sm:hidden" />
         ) : off && recipe ? (
           <StrikeList
             tags={recipe.identity.filter((c) => !c.dropped).map((c) => c.tag)}
             struck={(tag) => off.tags.includes(tag)}
             onToggle={off.toggle}
+            className={ownLine}
           />
         ) : (
-          <span className="min-w-0 flex-1 truncate text-xs text-faint">
+          <span className={cn("min-w-0 flex-1 truncate text-xs text-faint", ownLine)}>
             {kept.join(", ")}
           </span>
         )}
-        {lora &&
-          (lora.file ? (
-            loraSwitch ? (
-              <Tooltip content={loraSwitch.off ? "Off for this batch" : undefined} bubble className="shrink-0">
-                <button
-                  type="button"
-                  onClick={loraSwitch.toggle}
-                  aria-pressed={!loraSwitch.off}
-                  aria-label={`Use ${lora.stem}`}
-                  className={cn(
-                    "rounded-md px-1 py-0.5 font-mono text-xs hover:bg-line/60",
-                    loraSwitch.off ? "text-faint line-through" : "text-neutral-300",
-                  )}
-                >
-                  {lora.stem} {lora.strength.toFixed(2)}
-                </button>
-              </Tooltip>
-            ) : (
-              <span className="shrink-0 font-mono text-xs text-neutral-300">
-                {lora.stem} {lora.strength.toFixed(2)}
-              </span>
-            )
-          ) : (
-            <Tooltip content="This ComfyUI doesn't have this LoRA, so it is left out of the prompt" bubble className="shrink-0">
-              <span className={WARN_BADGE}>
-                <Ban size={12} />
-                <span className="font-mono line-through">{lora.stem}</span>
-                not used
-              </span>
-            </Tooltip>
-          ))}
       </div>
       <button
         type="button"
@@ -210,6 +193,7 @@ function CharacterRow({
       </button>
       </div>
       {onOutfit && <WearsLine character={value} outfit={outfit} onOutfit={onOutfit} folded={!expanded} />}
+      {lora && <CharacterLora lora={lora} onStrength={setStrength} switched={loraSwitch} blocked={loraBlocked} />}
       {recipe && prompt !== undefined && onPrompt && (
         <PromptRepeats
           repeats={tagRepeats([...characterTags(recipe, off?.tags), ...wornTags(outfit)], prompt)}
@@ -262,11 +246,72 @@ function WearsLine({
 }) {
   const struck = new Set(outfit?.dropped);
   return (
-    <div className="flex min-h-[2.25rem] min-w-0 items-center gap-3">
+    <div className="flex min-h-[2.25rem] min-w-0 items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
       <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Outfit</span>
-      <OutfitPicker character={character} value={outfit} onChange={onOutfit} />
+      <OutfitPicker character={character} value={outfit} onChange={onOutfit} className="min-w-0 max-sm:flex-1" />
       {folded && outfit && (
-        <StrikeList tags={outfit.tags} struck={(tag) => struck.has(tag)} onToggle={(tag) => onOutfit(toggleWorn(outfit, tag))} />
+        <StrikeList tags={outfit.tags} struck={(tag) => struck.has(tag)} onToggle={(tag) => onOutfit(toggleWorn(outfit, tag))} className={cn(OWN_LINE, UNDER_NAME)} />
+      )}
+    </div>
+  );
+}
+
+/** A character's LoRA line: its name (a click switches it off for this
+ * batch) and its strength, saved to the character as Edit does. */
+export function CharacterLora({
+  lora,
+  onStrength,
+  switched,
+  blocked,
+}: {
+  lora: NonNullable<Recipe["lora"]>;
+  onStrength: (n: number) => void;
+  switched?: { off: boolean; toggle: () => void };
+  /** Why this workflow takes no LoRAs, when it doesn't. */
+  blocked?: ReactNode;
+}) {
+  const name = "min-w-0 truncate font-mono text-xs";
+  return (
+    <div className="flex min-h-[2.25rem] min-w-0 items-center gap-3">
+      <span className={cn("w-[4.5rem] shrink-0 text-xs font-medium text-muted", blocked && "opacity-60")}>LoRA</span>
+      {blocked ? (
+        <>
+          <span className={cn(name, "flex-1 text-faint opacity-60")}>{lora.stem}</span>
+          <Tooltip content={blocked} className="shrink-0">
+            <span tabIndex={0} className="rounded-md"><Badge>Off for this workflow</Badge></span>
+          </Tooltip>
+        </>
+      ) : !lora.file ? (
+        <Tooltip content="This ComfyUI doesn't have this LoRA, so it is left out of the prompt" bubble className="min-w-0">
+          <span className={cn(WARN_BADGE, "max-w-full whitespace-nowrap")}>
+            <Ban size={12} className="shrink-0" />
+            <span className="min-w-0 truncate font-mono line-through">{lora.stem}</span>
+            not used
+          </span>
+        </Tooltip>
+      ) : (
+        <>
+          <span className="flex min-w-0 flex-1">
+            {switched ? (
+              <Tooltip content={switched.off ? "Off for this batch" : undefined} bubble className="min-w-0">
+                <button
+                  type="button"
+                  onClick={switched.toggle}
+                  aria-pressed={!switched.off}
+                  aria-label={`Use ${lora.stem}`}
+                  className={cn(name, "-ml-1 rounded-md px-1 py-0.5 hover:bg-line/60", switched.off ? "text-faint line-through" : "text-neutral-300")}
+                >
+                  {lora.stem}
+                </button>
+              </Tooltip>
+            ) : (
+              <span className={cn(name, "text-neutral-300")}>{lora.stem}</span>
+            )}
+          </span>
+          <span className={cn("shrink-0 transition-opacity", switched?.off && "opacity-40")}>
+            <NumberStepper label={`${lora.stem} strength`} value={lora.strength} onChange={onStrength} step={0.05} min={-4} max={4} small hideLabel />
+          </span>
+        </>
       )}
     </div>
   );
@@ -278,13 +323,15 @@ function StrikeList({
   tags,
   struck,
   onToggle,
+  className,
 }: {
   tags: readonly string[];
   struck: (tag: string) => boolean;
   onToggle: (tag: string) => void;
+  className?: string;
 }) {
   return (
-    <span className="min-w-0 flex-1 truncate text-xs text-faint">
+    <span className={cn("min-w-0 flex-1 truncate text-xs text-faint", className)}>
       {tags.map((tag, i) => (
         <span key={tag}>
           {i > 0 && ", "}
@@ -404,6 +451,7 @@ export function CharacterLayer({
   onIdentityOff,
   loraOff,
   onLoraOff,
+  loraBlocked,
 }: {
   flat?: boolean;
   value: readonly string[];
@@ -411,6 +459,7 @@ export function CharacterLayer({
   /** Characters whose LoRA is off for this batch; and the toggle. */
   loraOff?: readonly string[];
   onLoraOff?: (character: string) => void;
+  loraBlocked?: ReactNode;
   /** Per character, identity tags struck for this batch; and the toggle. */
   identityOff?: Record<string, string[]>;
   onIdentityOff?: (character: string, tag: string) => void;
@@ -454,6 +503,7 @@ export function CharacterLayer({
           onPrompt={onPrompt}
           off={onIdentityOff && { tags: identityOff?.[tag] ?? [], toggle: (t) => onIdentityOff(tag, t) }}
           loraSwitch={onLoraOff && { off: !!loraOff?.includes(tag), toggle: () => onLoraOff(tag) }}
+          loraBlocked={loraBlocked}
         />
       ))}
       {(adding || flat) && value.length < MAX_CHARACTERS && (

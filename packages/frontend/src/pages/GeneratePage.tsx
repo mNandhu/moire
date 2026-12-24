@@ -2,7 +2,7 @@ import { AssistantProvider } from "@/features/llm/components/AssistantProvider";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Sparkles, Wand2 } from "lucide-react";
+import { MessagesSquare, SlidersHorizontal, Sparkles, Wand2 } from "lucide-react";
 import { Conversation } from "@/features/generate/components/Conversation";
 import { Button, ButtonLink, EmptyState } from "@/components/ui";
 import { MobileNavContext, PageBody, PageHeader } from "@/app/components/PageHeader";
@@ -10,7 +10,6 @@ import { bareTagPool } from "@/features/tags/lib/tags";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { WorkflowPicker } from "@/features/generate/components/WorkflowPicker";
 import { RemixStrip, type RemixState } from "@/features/generate/components/Remix";
 import { blockedReason, countModeOf, defaultBatchSize, forWorkflow, ownCheckpoint, runBarOf } from "@/features/generate/lib/generatorRunBar";
@@ -168,7 +167,10 @@ export default function GeneratePage() {
   // A remix made from the viewer while this page sat under it: the page
   // stayed mounted, so the draft it saved isn't read again.
   const location = useLocation();
-  const remixed = (location.state as RemixState | null)?.remixForm;
+  const remix = location.state as RemixState | null;
+  // One for a new conversation is Conversation's to start.
+  const remixed = remix?.conversation ? undefined : remix?.remixForm;
+  const forChat = useMemo(() => remix?.remixForm && remix.conversation && { form: remix.remixForm, private: remix.conversation.private }, [remix]);
   useEffect(() => {
     if (!remixed) return;
     // A new start: nothing before it to undo to, the column's steps included.
@@ -423,9 +425,12 @@ export default function GeneratePage() {
   };
   const modes = (
     <div className="flex shrink-0 rounded-xl border border-line bg-surface p-0.5">
-      {["Manual", "Conversation"].map((label, i) => (
-        <Button key={label} size="sm" variant="ghost" active={conversation === !!i}
-          aria-pressed={conversation === !!i} onClick={() => setConversation(!!i)}>{label}</Button>
+      {/* Icons on a phone, so the workflow fits on the same row. */}
+      {([["Manual", SlidersHorizontal], ["Conversation", MessagesSquare]] as const).map(([label, Icon], i) => (
+        <Button key={label} size="sm" variant="ghost" active={conversation === !!i} aria-label={label} className="max-[359px]:px-2"
+          aria-pressed={conversation === !!i} onClick={() => setConversation(!!i)}>
+          <Icon size={16} className="sm:hidden" /><span className="max-sm:hidden">{label}</span>
+        </Button>
       ))}
     </div>
   );
@@ -551,31 +556,33 @@ export default function GeneratePage() {
       <div className={conversation ? "flex h-full flex-col" : "contents"}>
       {/* On the right: which Generator this page runs, then one status, with
           ComfyUI's state and the Generator's test run folded into a word. */}
-      {!(phone && conversation) && <PageHeader title="Generate" width={conversation ? "full" : "wide"}>
+      {!(phone && conversation) && <PageHeader title="Generate" width={conversation ? "full" : "wide"}
+        // On a phone the mode switch sits where Conversation's own header has it.
+        className="max-sm:[&>div]:py-1.5 max-sm:[&>div]:gap-y-1">
         {/* The toolbar slot, not actions: on a phone it is a row of its own,
             the workflow at its start (the name cut short if it must), the
-            status at its end. */}
+            status at its end, just its dot while all is well. */}
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
           {modes}
-          <div className="flex-1" />
+          <div className="flex-1 max-sm:hidden" />
           {generators && generators.length > 0 ? (
-            <WorkflowPicker generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
+            <div className="flex min-w-0 justify-end max-sm:flex-1 max-sm:basis-32">
+              <WorkflowPicker generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
+            </div>
           ) : (
             <span className="text-muted">
               Workflow <span className="font-medium text-neutral-100">Built-in</span>
             </span>
           )}
-          <ComfyStatusLine ready={gen ? ready : undefined} />
+          <ComfyStatusLine short ready={gen ? ready : undefined} />
         </div>
       </PageHeader>}
       {phone && conversation && status?.configured && !status.connected && (
         <div className="px-3 pt-1"><ComfyStatusLine ready={gen ? ready : undefined} /></div>
       )}
       <Conversation openNav={openNav} phoneStatus={<ComfyStatusLine dot ready={gen ? ready : undefined} />}
+        phoneModes={modes}
         phoneTools={<>
-          {/* The narrowest phones have room for this in full or the workflow's name, not both. */}
-          <DropdownMenu label={<><span className="max-[359px]:hidden">Conversation</span><span className="min-[360px]:hidden">Mode</span></>}
-            aria-label="Mode: Conversation" size="sm" variant="link" portal items={[{ label: "Manual", onClick: () => setConversation(false) }]} />
           <ComfyStatusLine dot ready={gen ? ready : undefined} />
           {generators?.length ? <WorkflowPicker generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
             : <span className="text-xs text-muted">Built-in</span>}
@@ -588,6 +595,10 @@ export default function GeneratePage() {
           timeline.current = emptyTimeline();
           setRejected(null);
           setForm(draft);
+        }}
+        remix={forChat || undefined} remixStarted={() => {
+          setSecret(!!forChat && forChat.private);
+          navigate("/generate?mode=conversation", { replace: true, state: null });
         }}
         visible={conversation} draftPrivate={secret} tellPrivate={setSecret} layers={layers} form={form} setForm={setForm}
         gen={gen} models={models} autoName={autoName} defaultPerRequest={defaultPerRequest} />

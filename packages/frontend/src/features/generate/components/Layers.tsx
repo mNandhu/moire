@@ -189,7 +189,7 @@ export function PresetControl({
   const text = presetText(value, presets);
   return (
     <>
-      <div className="w-48 shrink-0">
+      <div className="min-w-0 flex-1 sm:w-48 sm:flex-none">
         <PresetPicker
           aria-label={label}
           presets={mine}
@@ -231,7 +231,8 @@ function PresetPreview({ text, extra, onClick }: { text: string; extra?: string;
       type={onClick ? "button" : undefined}
       onClick={onClick}
       className={cn(
-        "min-w-0 flex-1 truncate text-left font-mono text-xs text-faint",
+        // On a phone the picker takes the row: Edit or the chevron shows the text.
+        "hidden min-w-0 flex-1 truncate text-left font-mono text-xs text-faint sm:block",
         onClick && "self-stretch hover:text-muted",
       )}
     >
