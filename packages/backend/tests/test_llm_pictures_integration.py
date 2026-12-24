@@ -43,7 +43,7 @@ async def post(client, rev, parts, key=KEY):
 
 
 def turn(picture=None, order=1, **kw) -> dict:
-    own = {"attachment": {"picture": picture}} if picture else {}
+    own = {"attachments": [{"picture": picture}]} if picture else {}
     return {"order": order, "message": "like this", "reply": "", **own, **kw}
 
 
@@ -167,7 +167,7 @@ async def test_a_private_turns_image_is_never_kept(client):
         0,
         {
             "turn:1": place,
-            "turn:2": {**place, "attachment": {"picture": pid}},
+            "turn:2": {**place, "attachments": [{"picture": pid}]},
             "turn:3": turn(pid, 3, reopens={"turn": {"private": True}}),
         },
     )
@@ -194,7 +194,7 @@ async def test_only_what_it_says_it_is_and_only_ready_ones(client):
     assert files() == []
     # A turn names an image: it never holds one, nor a path.
     for x in ({"picture": "../../x"}, {"picture": "data:image/png"}, {}, "x"):
-        got = await post(client, 1, {"turn:9": turn(order=9, attachment=x)})
+        got = await post(client, 1, {"turn:9": turn(order=9, attachments=[x])})
         assert got["refused"] == ["turn:9"]
         if not got.get("behind"):
             break
@@ -245,7 +245,7 @@ PROBE = {"model": "m", "provider": "openai_compatible", "vision": True}
 
 def body(route: str, data: bytes, **kw) -> dict:
     got = {"text": "Like this one", "chat": True, "capture": False, **kw}
-    got["picture"] = base64.b64encode(data).decode()
+    got["attachments"] = [{"picture": base64.b64encode(data).decode()}]
     if route == "edit":
         got |= {"current": "rain", "tags": ["rain"], "layers": ""}
     return got
@@ -294,10 +294,37 @@ async def test_one_the_model_cant_have_is_said_never_left_out(
 GONE = "The attached image is no longer here. Remove it, or add it again."
 
 
-def library_body(route: str, image: str, **kw) -> dict:
-    got = body(route, b"", reference_id=image, **kw)
-    del got["picture"]
-    return got
+def library_body(route: str, image: str, attachment=False, **kw) -> dict:
+    """``attachment``: added by hand; else the output being viewed."""
+    got = body(route, b"", **kw)
+    del got["attachments"]
+    own = {"attachments": [{"library": image}]} if attachment else {"reference_id": image}
+    return got | own
+
+
+@pytest.mark.parametrize("route", ["write", "edit"])
+async def test_several_go_in_order_or_none_does(client, seed, seen, route):
+    _, first = await ready(client, png())
+    key = storage_fs.put_thumb("L1", "L1:a.png", png(fmt="WEBP"))
+    seed("L1:a.png", thumb_key=key)
+    _, last = await ready(client, png(color="red"))
+    got = body(route, first)
+    got["attachments"] += [
+        {"library": "L1:a.png"}, {"picture": base64.b64encode(last).decode()}
+    ]  # fmt: skip
+    r = await client.post(f"/llm/{route}", json=got)
+    assert r.status_code == 200, r.text
+    assert shown(seen[0]) == [first, png(fmt="WEBP"), last]
+    said = str(seen[0])
+    assert pictures.NOTE_MANY.format(n=3) in said
+    assert said.index("Attached image 1:") < said.index("Attached image 3:")
+    seen.clear()
+    got["attachments"][1] = {"library": "L1:gone.png"}
+    r = await client.post(f"/llm/{route}", json=got)
+    assert r.status_code == 422 and "no longer here" in r.json()["detail"]
+    got["attachments"] = [got["attachments"][0]] * (pictures.MAX_ATTACHED + 1)
+    assert (await client.post(f"/llm/{route}", json=got)).status_code == 422
+    assert seen == []
 
 
 @pytest.mark.parametrize("route", ["write", "edit"])

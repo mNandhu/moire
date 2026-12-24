@@ -30,6 +30,12 @@ NUMBERS = ("cfg", "steps")
 
 #: What an experiment may be allowed to change.
 CHANGES = ("prompt", "weights")
+#: And one that has reference images to match.
+MATCH_CHANGES = (*CHANGES, "checkpoint", "settings", "seed")
+#: The most tags one step towards a reference changes.
+MAX_TAGS = 6
+#: And the step that writes the prompt anew from it, what it takes out too.
+MAX_DRAFT = 120
 
 # The inputs a prompt is held in, and the composer's own copy of them
 # (``COMPOSER_KEYS`` in the frontend's generateForm.ts).
@@ -106,11 +112,13 @@ def check(
     run: model.Run,
     parent: dict[str, Any] | None,
     inputs: dict[str, Any],
+    draft: bool = False,
 ) -> None:
     """Raises :class:`Refused` unless ``inputs`` is what ``run`` may queue:
     the baseline itself with no ``parent``, else one approved change from
     the ``parent``'s inputs, and nothing but approved ones from the
-    baseline's."""
+    baseline's. A ``draft`` is the prompt written anew from the references:
+    many tags at once, held to the same locks."""
     base = run.baseline["inputs"]
     if "Negative" in run.locks and base.get("negative_text") != inputs.get("negative_text"):
         raise Refused("The negative prompt is locked")
@@ -121,7 +129,7 @@ def check(
     if run.kind == model.SWEEP:
         _sweep(run, base, parent, inputs)
     else:
-        _experiment(run, base, parent, inputs)
+        _experiment(run, base, parent, inputs, MAX_DRAFT if draft else MAX_TAGS * 2)
 
 
 # --- A sweep ------------------------------------------------------------------
@@ -263,13 +271,57 @@ def _composed(side: str, inputs: dict[str, Any], base: dict[str, Any]) -> bool:
     return all(said(text) == said(mine[:8000]) for text in texts)
 
 
+#: What a step towards a reference can change in place of tags.
+_OTHERS = ("checkpoint", "sampling", "seed")
+
+
+def _other(
+    run: model.Run,
+    base: dict[str, Any],
+    parent: dict[str, Any],
+    inputs: dict[str, Any],
+) -> str | None:
+    """The one thing beside the prompt a step towards a reference changed
+    from its ``parent``, None for none. Raises unless it, and all the steps
+    before it changed, was approved."""
+    if inputs.get("seed") != base.get("seed") and "seed" not in run.allowed:
+        raise Refused("The seed may not change")
+    now, was = inputs.get("checkpoint"), base.get("checkpoint")
+    if now != was and now not in (run.plan.get("checkpoints") or []):
+        raise Refused("That checkpoint wasn't approved")
+    sampling, own = inputs.get("sampling") or {}, base.get("sampling") or {}
+    known = {k for s in SETTINGS for k in SETTINGS[s]}
+    if any(sampling.get(k) != own.get(k) for k in {*sampling, *own} - known):
+        raise Refused("A setting outside the experiment changed")
+    for setting in (*NUMBERS, "sampler"):
+        value = value_of(inputs, setting)
+        if value != value_of(base, setting) and {"setting": setting, "value": value} not in (
+            run.plan.get("settings") or []
+        ):
+            raise Refused(f"That {_plain(setting)} wasn't approved")
+    changed = [
+        *(k for k in ("checkpoint", "seed") if inputs.get(k) != parent.get(k)),
+        *(
+            s
+            for s in (*NUMBERS, "sampler")
+            if value_of(inputs, s) != value_of(parent, s)
+        ),
+    ]
+    if len(changed) > 1:
+        raise Unfit("A step changes one setting")
+    return changed[0] if changed else None
+
+
 def _experiment(
     run: model.Run,
     base: dict[str, Any],
     parent: dict[str, Any],
     inputs: dict[str, Any],
+    most: int,
 ) -> None:
-    if key := _apart(base, inputs, _PROMPT):
+    matching = bool(run.plan.get("references"))
+    other = _other(run, base, parent, inputs) if matching else None
+    if key := _apart(base, inputs, (*_PROMPT, *_OTHERS) if matching else _PROMPT):
         raise Refused(f"An experiment doesn't change the {_plain(key)}")
     mine, theirs = inputs.get("composer") or {}, base.get("composer") or {}
     if _apart(theirs, mine, _COMPOSER) or _others(base) != _others(inputs):
@@ -285,6 +337,14 @@ def _experiment(
     if any(name in worn for _, name, _ in _within(run, base, inputs)):
         raise Refused("An experiment doesn't change a character")
     edits = _within(run, parent, inputs)
+    if other:
+        if edits:
+            raise Unfit(f"A step changes the {_plain(other)} or the prompt")
+        return
+    if matching:
+        if not 0 < len(edits) <= most:
+            raise Unfit("A step changes a few tags")
+        return
     kinds = sorted(kind for _, _, kind in edits)
     one_side = len({side for side, _, _ in edits}) == 1
     if not (len(edits) == 1 or (kinds == ["add", "remove"] and one_side)):

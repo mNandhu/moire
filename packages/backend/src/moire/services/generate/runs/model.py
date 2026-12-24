@@ -210,6 +210,9 @@ class Asked:
     generator: dict[str, Any]
     #: An experiment's: what the user wants to stay as it is, in their words.
     keep: list[str] = field(default_factory=list)
+    #: An experiment's: the images it is to match, as the request has them.
+    references: list[dict[str, Any]] = field(default_factory=list)
+    thread: str | None = None
 
 
 @dataclass(frozen=True)

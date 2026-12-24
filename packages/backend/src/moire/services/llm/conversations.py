@@ -257,5 +257,5 @@ async def delete(key: str) -> dict[str, int]:
         runs = await run_store.delete_thread_tx(conn, key)
     if runs:
         engine.wake()
-    await pictures.settle(key)
+    await pictures.let_go(key)
     return gone

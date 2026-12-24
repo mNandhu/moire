@@ -129,6 +129,7 @@ def fresh_locks(monkeypatch):
 
     monkeypatch.setattr(db, "_async_write_lock", asyncio.Lock())
     monkeypatch.setattr(pictures, "_files", asyncio.Lock())
+    monkeypatch.setattr(pictures, "_held", {})
 
 
 @pytest_asyncio.fixture

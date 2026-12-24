@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field
 from ...services.generate.errors import Invalid, Unavailable
 from ...services.generate.runs import calibration, planning, store, sweeps
 from ...services.generate.runs.engine import get_run_engine
+from ...services.llm import matching
+from ..llm import Attached
 from .batches import BatchIn
 
 router = APIRouter(prefix="/runs")
@@ -68,7 +70,13 @@ class StartIn(BaseModel):
         default_factory=list, max_length=12
     )
     mode: Literal["supervised", "auto"] | None = None
-    #: An experiment's: "prompt" and/or "weights".
+    #: The images it is to match: ``{picture}``, prepared and base64, or
+    #: ``{library}``, an image's id.
+    references: list[Attached] = Field(
+        default_factory=list, max_length=matching.MAX_REFERENCES
+    )
+    #: An experiment's: "prompt" and/or "weights"; with ``references`` also
+    #: "checkpoint" (those in ``plan``'s ``checkpoints``), "settings", "seed".
     allowed: list[str] = Field(default_factory=list, max_length=10)
     #: What stays as it is, as the composer names it: ``tag:blue eyes``,
     #: ``Prompt``, ``Negative``.
@@ -93,6 +101,10 @@ class VerdictIn(BaseModel):
 class BestIn(BaseModel):
     #: 0 is the baseline.
     step: int
+
+
+class TraitsIn(BaseModel):
+    traits: list[Annotated[str, Field(max_length=120)]] = Field(max_length=12)
 
 
 class ModeIn(BaseModel):
@@ -215,6 +227,15 @@ async def stop(run_id: str):
 async def set_mode(run_id: str, body: ModeIn):
     try:
         return await get_run_engine().set_mode(run_id, body.mode)
+    except _ERRORS as e:
+        return _error(e)
+
+
+@router.post("/{run_id}/traits")
+async def set_traits(run_id: str, body: TraitsIn):
+    """Put right what an image must have to match the references."""
+    try:
+        return await get_run_engine().set_traits(run_id, body.traits)
     except _ERRORS as e:
         return _error(e)
 

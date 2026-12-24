@@ -77,6 +77,16 @@ def _reading(step: Step, image: dict[str, Any] | None) -> dict[str, Any] | None:
     return reading
 
 
+def _checks(step: Step, image: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Which of the run's traits the image has, under the same rule."""
+    if not (image and image["shown"]):
+        return []
+    return [
+        c if sensitivity_filter.text_allowed(c["shows"]) else {**c, "shows": ""}
+        for c in step.data.get("checks") or []
+    ]
+
+
 def _state(step: Step, image: dict[str, Any] | None) -> str:
     """A made image is shown, hidden or missing as the library has it now."""
     if step.state not in model.MADE:
@@ -105,8 +115,11 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
                 # From the baseline, and from the step it builds on.
                 "changes": _worded(s.changes),
                 "change": _worded(s.change),
-                "data": {k: v for k, v in s.data.items() if k != "reading"},
+                "data": {
+                    k: v for k, v in s.data.items() if k not in ("reading", "checks")
+                },
                 "reading": _reading(s, image),
+                "checks": _checks(s, image),
                 "images": s.images,
                 "batch_id": s.batch_id,
                 "image_id": s.image_id,
@@ -161,6 +174,13 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
         "seed": run.baseline["seed"],
         # The output it started from, if any.
         "image_id": run.baseline["image"],
+        # The images an experiment is to match.
+        "references": run.plan.get("references") or [],
+        # What the model looks for in them, most telling first.
+        "traits": [
+            x if sensitivity_filter.text_allowed(x) else ""
+            for x in run.progress.get("traits") or []
+        ],
         "allowed": run.allowed,
         "locks": run.locks,
         "lock_negative": "Negative" in run.locks,

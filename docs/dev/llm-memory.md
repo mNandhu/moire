@@ -542,6 +542,68 @@ Self-hosted Gemma, real pairs with one seed, "Goal: more <tag>", thumbnails, eac
 
 So "closer" can be wrong when nothing much changed. `experiment.COMPARE` is the first wording, as measured. With one sentence added (that the goal is quoted and no instruction) the model called a foggy and a clear picture the same whenever the foggy one came first. The goal is the user's own text, and all a reply can do here is judge one pair wrongly. The `keep` check hasn't been measured on a real model.
 
+### Matching a reference
+
+An experiment can be given up to four images to go towards: those with the
+message being typed, else the last ones sent (never a private turn's). It then
+runs by itself towards them instead of asking after two misses
+(`services/llm/matching.py`, `_Match` and `_approach` in `experiment.py`).
+
+- **What makes a match** is listed once, from the references and the goal: 6 to
+  8 visible traits, one thing each, the most telling first. The list is kept in
+  the run's progress and shown on its card, where the user can put it right;
+  every image is then checked again on the new list.
+- **Every image is checked on that list**, one request each: yes, partly or no,
+  and what is there instead. That is for the user, and for the next step to work
+  on. It doesn't say which image is closer.
+- **Which is closer** the model says of the two images whole, asked in both
+  orders; without a clear word the tagger's reading of hair, eyes, build and
+  face decides, else it is the same. The user is never asked.
+- **What is tried**: first two whole prompts written from the references (`draft`),
+  how the picture is drawn and a negative included. Medium, colours, shading and
+  bangs are choices it has to make: asked for in a list, the model left out the
+  ones that did the most. A detail may be plain words where no tag fits. Quality
+  words, a rating, locked and kept tags stay. Then the approved checkpoints, once each on that
+  prompt, then on the best of them in turn a few tags (up to six), a CFG or
+  sampler value, a new seed, and once more a whole prompt. The few tags are for
+  the traits it misses and for finer differences the model names: shade, how
+  the hair falls, face, drawing. One that comes closer starts the turns again.
+  The run pauses after all of them came to nothing (`stalled`).
+- The tagger's body tags are never put forward: a build is the traits' to say.
+- Only what was approved at Start is queued (`permit.py`): the checkpoints
+  chosen, the settings the server listed then, a seed when allowed.
+- The checkpoints have to fit the workflow; nothing tells a Start which do.
+  LoRAs aren't tried, and no pixels of a reference go to ComfyUI: it is
+  recreated from words alone.
+
+Measured on Gemma, 27 pairs of library images where one is known to be closer:
+
+| How | Right | Tie | Wrong |
+| --- | --- | --- | --- |
+| A list, colour and shape in one trait | 24 | 3 | 0 |
+| A list, one thing each | 25 | 2 | 0 |
+| The same, the first trait twice | 25 | 2 | 0 |
+
+Those pairs differ in broad traits. Generated images soon share them all, and
+there the list fails. 26 pairs of images of one character, one that is them and
+one that isn't:
+
+| How | Right | Tie | Wrong |
+| --- | --- | --- | --- |
+| Traits counted, the first twice | 7 | 4 | 15 |
+| The two whole, in both orders (used) | 24 | 1 | 1 |
+| The same, the traits named beside the goal | 22 | 3 | 1 |
+
+Why the prompt is written whole first: on real images of one character, a run
+that only changed a few tags a step never left its start prompt behind, though
+it reached every trait. A model of character likeness (CCIP, not part of the
+app) put its images at 0.19 to 0.24 from the reference, past the 0.178 it takes
+for the same character; one whole prompt by the same Gemma was at 0.14 to 0.16
+in its first image. With the choices and the whole look deciding, a run had 8 of
+11 images under it, its pick at 0.08. One reference, one run each: a direction,
+not a proof. After the first draft no step came closer, and the small steps
+asked for much the same poor set again: still open.
+
 ### Running the M5 bench
 
 `bench/llm/run_eval.py` runs the app's own engine and planner over the tests' fake ComfyUI. The images are drawn from each step's prompt, so nothing is generated and nothing comes from the library. Four parts, side by side:

@@ -392,7 +392,7 @@ async def test_the_route_hands_the_suggestion_over(monkeypatch):
             "draft": {"current": "x" * 4000},
         },
     )
-    await llm_api._edit(body, None)
+    await llm_api._edit(body, {})
     assert edit.await_args.kwargs["open_suggestion"].on[0].said() == "+scarf"
 
 

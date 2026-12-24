@@ -467,6 +467,10 @@ class RunEngine:
         body = replay_body(run.baseline["inputs"]) if move is None else move.body
         n = max((s.n for s in steps), default=-1) + 1
         data = {} if move is None else {**move.data, "label": move.label}
+        built_on = experiments.step_of(steps, parent) if parent is not None else None
+        if built_on and "seed" in built_on.data:
+            # A seed the run tried and kept goes on.
+            data = {"seed": built_on.data["seed"], **data}
         step = Step(n, "", parent, {}, data=data, created_at=time.time())
         try:
             step, _, _ = await self._built(run, steps, step, body)
@@ -498,14 +502,16 @@ class RunEngine:
         if gen is None or not store.fits(run, gen):
             raise permit.Refused(_unfit(gen))
         try:
-            plan = one_plan(gen, body, run.baseline["seed"], (run.id, step.n))
+            seed = step.data.get("seed", run.baseline["seed"])
+            plan = one_plan(gen, body, seed, (run.id, step.n))
         except Invalid as e:
             raise permit.Refused(str(e)) from e
         inputs = plan.inputs
         parent = next((s for s in steps if s.n == step.parent), None)
         if step.parent is not None and parent is None:
             raise permit.Refused("It builds on a step that isn't there")
-        permit.check(run, parent.inputs if parent else None, inputs)
+        draft = step.data.get("lever") == "draft"
+        permit.check(run, parent.inputs if parent else None, inputs, draft)
         base = _snapshot(run, gen, run.baseline["inputs"])
         mine = _snapshot(run, gen, inputs)
         step = replace(
@@ -646,6 +652,8 @@ class RunEngine:
                 inputs=baseline["inputs"],
                 generator=gen,
                 keep=list(asked.get("keep") or []),
+                references=list(asked.get("references") or []),
+                thread=thread,
             )
         )
         now = time.time()
@@ -909,6 +917,33 @@ class RunEngine:
         await self._changed(run, *chosen, to)
         return await self._after(run_id)
 
+    async def set_traits(self, run_id: str, traits: list[str]) -> dict[str, Any]:
+        """The user puts right what an image must have to match. The images
+        are looked at again on the new list, and what was held or waited for
+        on the old one goes."""
+        run, steps = await self._experiment(run_id)
+        if run.state in (model.STOPPING, model.ENDED):
+            raise Invalid("This run has ended")
+        if not run.progress.get("traits"):
+            raise Invalid("There is nothing listed to match yet")
+        wanted = list(dict.fromkeys(k for x in traits if (k := " ".join(x.split()))))
+        if not wanted:
+            raise Invalid("Leave at least one")
+        if wanted == run.progress["traits"]:
+            return await self.view(run_id)
+        progress = {
+            **run.progress, "traits": wanted, "recheck": True,
+            "since": max((s.n for s in steps), default=-1),
+        }  # fmt: skip
+
+        async def withdraw(conn: Any) -> None:
+            await store.withdraw(conn, run.id)
+
+        to = model.RUNNING if run.state == model.WAITING else run.state
+        notes = {s.n: {"checks": None} for s in steps if s.data.get("checks")}
+        await self._changed(run, notes, progress, to, also=withdraw)
+        return await self._after(run_id)
+
     async def pick(
         self, run_id: str, stage: int, step: int | None, then: str
     ) -> dict[str, Any]:
@@ -1019,7 +1054,7 @@ def _snapshot(run: Run, gen: dict[str, Any], inputs: dict[str, Any]) -> dict[str
     return from_batch(
         inputs,
         gen,
-        seed=run.baseline["seed"],
+        seed=(inputs.get("seed") or {}).get("value", run.baseline["seed"]),
         index=0,
         images=1,
         generator_id=run.baseline["generator_id"],
@@ -1042,8 +1077,9 @@ def _changes(
 
 
 def _same(a: Step, b: Step) -> bool:
-    """The same change, whichever step it was made to."""
-    return a.change == b.change
+    """The same change, whichever step it was made to. A new seed has none
+    to tell it by."""
+    return bool(a.change) and a.change == b.change
 
 
 def _name(run: Run, step: Step) -> str:

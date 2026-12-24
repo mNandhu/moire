@@ -267,6 +267,20 @@ def _streamed(run: Callable[[], Awaitable[dict]]) -> StreamingResponse:
     return StreamingResponse(lines(), media_type="application/x-ndjson")
 
 
+class Attached(BaseModel):
+    """An image of the user's own, prepared (base64) and never kept, or a
+    library image's id."""
+
+    picture: str | None = Field(default=None, max_length=3_000_000, repr=False)
+    library: str | None = Field(default=None, min_length=1, max_length=4000)
+
+    @model_validator(mode="after")
+    def _one(self) -> Attached:
+        if bool(self.picture) == bool(self.library):
+            raise ValueError("Give one image")
+        return self
+
+
 class WriteBody(BaseModel):
     #: The answer as a stream: lookups as they happen, then the result.
     stream: bool = False
@@ -279,12 +293,12 @@ class WriteBody(BaseModel):
     private: bool = False
     ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
     reference_id: str | None = None
-    #: The user added ``reference_id`` to the message (a chat only): when it
-    #: can't be shown, that is said and nothing is sent.
-    attachment: bool = False
-    #: An image of the user's own, prepared (base64): shown to the model
-    #: with this request, never kept. In place of ``reference_id``.
-    picture: str | None = Field(default=None, max_length=3_000_000, repr=False)
+    #: What the user added to the message, in order, in place of
+    #: ``reference_id``: when one can't be shown, that is said and nothing
+    #: is sent.
+    attachments: list[Attached] = Field(
+        default_factory=list, max_length=pictures.MAX_ATTACHED
+    )
     text: str = Field(min_length=1, max_length=1000)
     current: str | None = Field(default=None, max_length=4000)
     #: ``current`` is the last prompt written, still open: this refines it.
@@ -303,14 +317,21 @@ class WriteBody(BaseModel):
     checkpoint_locked: bool = False
 
 
-async def _picture(text: str | None) -> bytes | None:
-    """The request's image, checked before anything is answered."""
-    if not text:
-        return None
+async def _attached(body: WriteBody | EditBody) -> dict:
+    """The request's images as the writer takes them, checked before anything
+    is answered. A library image alone in a chat is a reference like the
+    output being viewed, only never left out."""
+    given = body.attachments
+    if body.chat and len(given) == 1 and given[0].library:
+        return {"reference_id": given[0].library, "attachment": True}
     try:
-        return await asyncio.to_thread(pictures.decoded, text)
+        images = [
+            x.library or await asyncio.to_thread(pictures.decoded, x.picture or "")
+            for x in given
+        ]
     except pictures.BadPicture as e:
         raise HTTPException(422, str(e)) from e
+    return {"reference_id": body.reference_id, "images": images}
 
 
 async def _target(checkpoint: str | None, workflow: str | None) -> str | None:
@@ -324,16 +345,16 @@ async def _target(checkpoint: str | None, workflow: str | None) -> str | None:
 
 @router.post("/write", response_model=None)
 async def write(body: WriteBody) -> dict | StreamingResponse:
-    picture = await _picture(body.picture)
+    images = await _attached(body)
     if body.stream:
-        return _streamed(lambda: _write(body, picture))
+        return _streamed(lambda: _write(body, images))
     try:
-        return await _write(body, picture)
+        return await _write(body, images)
     except (client.LlmError, httpx.HTTPError) as e:
         raise _fail(e) from e
 
 
-async def _write(body: WriteBody, picture: bytes | None) -> dict:
+async def _write(body: WriteBody, images: dict) -> dict:
     return await writer.write(
         body.text,
         current=body.current,
@@ -345,9 +366,7 @@ async def _write(body: WriteBody, picture: bytes | None) -> dict:
             if body.use_taste is None
             else body.use_taste
         ),
-        reference_id=body.reference_id,
-        attachment=body.attachment,
-        picture=picture,
+        **images,
         characters=body.characters,
         checkpoint=await _target(body.checkpoint, body.workflow),
         workflow=body.workflow,
@@ -375,12 +394,12 @@ class EditBody(BaseModel):
     #: What the user locked: a section ("Prompt") or a tag ("tag:blue eyes").
     locks: tuple[str, ...] = Field(default=(), max_length=1000)
     reference_id: str | None = None
-    #: The user added ``reference_id`` to the message (a chat only): when it
-    #: can't be shown, that is said and nothing is sent.
-    attachment: bool = False
-    #: An image of the user's own, prepared (base64): shown to the model
-    #: with this request, never kept. In place of ``reference_id``.
-    picture: str | None = Field(default=None, max_length=3_000_000, repr=False)
+    #: What the user added to the message, in order, in place of
+    #: ``reference_id``: when one can't be shown, that is said and nothing
+    #: is sent.
+    attachments: list[Attached] = Field(
+        default_factory=list, max_length=pictures.MAX_ATTACHED
+    )
     text: str = Field(min_length=1, max_length=1000)
     #: As long as a prompt may be, and what an open suggestion adds to one.
     current: str = Field(max_length=8000)
@@ -407,18 +426,17 @@ class EditBody(BaseModel):
 
 @router.post("/edit", response_model=None)
 async def edit(body: EditBody) -> dict | StreamingResponse:
-    picture = await _picture(body.picture)
+    images = await _attached(body)
     if body.stream:
-        return _streamed(lambda: _edit(body, picture))
+        return _streamed(lambda: _edit(body, images))
     try:
-        return await _edit(body, picture)
+        return await _edit(body, images)
     except (client.LlmError, httpx.HTTPError) as e:
         raise _fail(e) from e
 
 
-async def _edit(body: EditBody, picture: bytes | None) -> dict:
-    args = body.model_dump(exclude={"stream", "brief", "picture"})
-    args["picture"] = picture
+async def _edit(body: EditBody, images: dict) -> dict:
+    args = body.model_dump(exclude={"stream", "brief", "attachments"}) | images
     args["open_suggestion"] = body.open_suggestion
     args["brief"] = await trial_store.checked(body.brief)
     args["checkpoint"] = await _target(body.checkpoint, body.workflow)

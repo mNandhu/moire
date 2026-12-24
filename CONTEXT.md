@@ -327,9 +327,12 @@ belongs in this file.
   `features/generate/lib/trials.ts`)
 - **Run**: one approved piece of automatic work on the server: a **sweep**
   (calibration: the app tries settings, the user picks) or an **experiment**
-  (one prompt change at a time towards a goal; Supervised holds each for
-  approval, Auto doesn't). It has a budget of images and seconds, and one that
-  isn't ended is the only one. (`services/generate/runs/`,
+  (one prompt change at a time towards a goal, or, given **references**,
+  images to match, whatever of the prompt, checkpoint, settings and seed was
+  allowed; Supervised holds each for approval, Auto doesn't). What an image
+  must have to match the references are the run's **traits**, which the user can
+  edit; its first step is a whole prompt written from them, a **draft**. It has
+  a budget of images and seconds, and one that isn't ended is the only one. (`services/generate/runs/`,
   `api/generate/runs.py`; the design is in `docs/dev/llm-memory.md`, M5)
 - **Step**: one image a run made, or proposes, with its recipe and how that
   differs from the run's **baseline** (step 0). A step has its own Generation

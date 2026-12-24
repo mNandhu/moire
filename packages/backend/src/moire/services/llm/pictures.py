@@ -20,7 +20,7 @@ import hashlib
 import io
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import sqlalchemy as sa
@@ -30,7 +30,7 @@ from ...core.config import settings
 from ...database import schema as t
 from ...database.db import async_conn
 from ..library import storage_fs
-from . import client, memory
+from . import client, feedback, memory
 
 log = logging.getLogger(__name__)
 _P = t.conversation_parts
@@ -44,6 +44,8 @@ MAX_PREPARED = 2_000_000
 #: By what the file holds, never by its name.
 FORMATS = ("PNG", "JPEG", "WEBP", "GIF", "BMP", "AVIF")
 _QUALITY = 85
+#: The most images one message takes (``MAX_ATTACHED`` in the frontend).
+MAX_ATTACHED = 6
 _ID = re.compile(r"[0-9a-f]{32}")
 
 #: Said with the image, in place of what a library one says of its prompt.
@@ -52,6 +54,14 @@ NOTE = (
     "from outside the library and was not made by this recipe: it has no prompt, "
     "and what it shows is not a fault to fix. Use it only for what the request "
     "asks of it."
+)
+
+#: The same for several.
+NOTE_MANY = (
+    "The user attached these {n} images to the message as their own references. "
+    "They were not made by this recipe, and what they show is not a fault to fix. "
+    "They may show one subject several times, or a different thing each: the "
+    "request says what to take from them. Use them only for that."
 )
 
 # A file is written, or dropped as unused, one at a time: neither acts on a
@@ -142,17 +152,20 @@ def decoded(text: str) -> bytes:
 
 async def attach(
     cfg: client.LlmConfig,
-    data: bytes,
+    images: Sequence[bytes | str],
     vision: bool,
     also: Callable[[], Awaitable[None]] | None,
 ) -> tuple[list[dict[str, Any]], Callable[[], Awaitable[None]]]:
-    """The message parts that show ``data`` to the model, and the check to
-    run before each send (``also``, the memory's own, with it). The user's
+    """The message parts that show ``images`` (each the bytes of one of the
+    user's own, or a library image's id) to the model, and the check to run
+    before each send (``also``, the memory's own, with it). The user's
     choice of whether pictures go to this kind of provider holds for these
     too, but nothing is left out in silence."""
+    ctx = memory.Context(hosted=client.hosted(cfg.provider))
+    library = [x for x in dict.fromkeys(images) if isinstance(x, str)]
 
     async def allowed() -> bool:
-        side = "hosted" if client.hosted(cfg.provider) else "local"
+        side = "hosted" if ctx.hosted else "local"
         return (await memory.get_settings())[f"pixels_{side}"]
 
     if not vision:
@@ -161,19 +174,39 @@ async def attach(
         raise client.LlmError(
             "Sending images to this provider is off (Settings, LLM, Memory)."
         )
+    if library and await memory.attachable(library, ctx) != library:
+        raise client.CannotAttach(
+            "An attached image is no longer here. Remove it, or add it again."
+        )
+    shown = [x if isinstance(x, bytes) else await thumbnail(x) for x in images]
+    if None in shown:
+        raise client.CannotAttach(
+            "An attached image is still being scanned. Try again in a moment."
+        )
 
     async def check() -> None:
         if also:
             await also()
-        if not await allowed() or client.config() != cfg:
+        gone = library and await memory.attachable(library, ctx) != library
+        if gone or not await allowed() or client.config() != cfg:
             raise client.ContextChanged(
                 "The model or its image sharing changed. Send the turn again."
             )
 
-    return [
-        client.image_part(data, "image/webp"),
-        {"type": "text", "text": NOTE},
-    ], check
+    parts: list[dict[str, Any]] = []
+    for i, data in enumerate(shown, 1):
+        if len(shown) > 1:
+            parts.append({"type": "text", "text": f"Attached image {i}:"})
+        parts.append(client.image_part(data, "image/webp"))
+    note = NOTE if len(shown) == 1 else NOTE_MANY.format(n=len(shown))
+    return [*parts, {"type": "text", "text": note}], check
+
+
+async def thumbnail(image_id: str) -> bytes | None:
+    """A library image as it is sent: its thumbnail, None without one."""
+    row = await feedback.find_image(image_id, ["thumb_key"])
+    shot = await feedback.thumbnail_snapshot(row.get("thumb_key") if row else None)
+    return shot[1] if shot else None
 
 
 # --- Kept with a conversation -------------------------------------------------
@@ -186,8 +219,11 @@ def attachments(turn: Any) -> list[Any]:
         return []
     before = turn.get("reopens")
     held = attachments(before.get("turn")) if isinstance(before, dict) else []
-    own = turn.get("attachment")
-    return [*([own] if own is not None else []), *held]
+    own = turn.get("attachments")
+    if own is None:
+        # A turn from when a message took one image.
+        own = [turn["attachment"]] if "attachment" in turn else []
+    return [*(own if isinstance(own, list) else [own]), *held]
 
 
 def named(turn: Any) -> set[str]:
@@ -199,14 +235,21 @@ def named(turn: Any) -> set[str]:
 
 
 async def _in_use(key: str) -> set[str]:
+    """Those a turn of ``key`` names, and those its runs work towards."""
     q = sa.select(_P.c.data).where(
         _P.c.conversation_id == key,
         _P.c.part.like("turn:%"),
         sa.func.instr(_P.c.data, '"picture"') > 0,
     )
+    runs = sa.select(t.runs.c.plan).where(t.runs.c.thread_key == key)
     async with async_conn() as conn:
         rows = (await conn.execute(q)).scalars().all()
-    return {i for data in rows for i in named(data)}
+        plans = (await conn.execute(runs)).scalars().all()
+    held = {r.get("picture") for p in plans for r in p.get("references") or []}
+    if starting := _held.get(key):
+        starting -= held
+        held |= starting
+    return {i for data in rows for i in named(data)} | (held - {None})
 
 
 async def missing(key: str) -> list[str]:
@@ -238,6 +281,27 @@ async def keep(key: str, picture: str, data: bytes) -> bool:
             return False
         await asyncio.to_thread(storage_fs.put_chat_image, key, picture, data)
     return True
+
+
+#: Written for a run about to start, which isn't in the database yet.
+_held: dict[str, set[str]] = {}
+
+
+async def hold(key: str, data: bytes) -> str:
+    """Keeps ``data`` for a run of ``key`` that is about to start; its id.
+    Left without one, it goes with the next start of the app."""
+    picture = id_of(data)
+    async with _files:
+        _held.setdefault(key, set()).add(picture)
+        await asyncio.to_thread(storage_fs.put_chat_image, key, picture, data)
+    return picture
+
+
+async def let_go(key: str) -> None:
+    """Drops all of ``key``'s images: its conversation was deleted."""
+    async with _files:
+        _held.pop(key, None)
+    await settle(key)
 
 
 async def sweep() -> None:

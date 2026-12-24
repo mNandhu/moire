@@ -18,7 +18,7 @@ import random
 import re
 import time
 from dataclasses import dataclass, field, replace
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import httpx
@@ -826,7 +826,7 @@ async def write(
     private: bool = False,
     ignore_memories: tuple[str, ...] = (),
     open_suggestion: bool = False,
-    picture: bytes | None = None,
+    images: Sequence[bytes | str] = (),
     attachment: bool = False,
     workflow: str | None = None,
     thread: str = "",
@@ -836,8 +836,8 @@ async def write(
     (``capture``) what the message adds to it read beside the drafts.
     ``open_suggestion``: ``current`` is the last prompt written, not taken yet
     (nothing of it, when all was turned down), and ``text`` refines it, so
-    nothing random is offered. In a chat that is an edit. ``picture``: an image of the user's own
-    (:mod:`.pictures`), in place of ``reference_id``. ``attachment``: the
+    nothing random is offered. In a chat that is an edit. ``images``: what the user added to
+    the message (:func:`.pictures.attach`), in place of ``reference_id``. ``attachment``: the
     user added ``reference_id`` to the message, so it is never left out.
     ``workflow``, ``thread`` (the conversation's key) and
     ``checkpoint_locked``: for :func:`.advice.turn`, in a chat."""
@@ -887,7 +887,7 @@ async def write(
             picked,
             private,
             ignore_memories,
-            reference_id if picture is None else None,
+            None if images else reference_id,
             cap["vision"],
             attachment,
         )
@@ -905,9 +905,9 @@ async def write(
         )
         memories = "\n\n".join(x for x in (memories, turn.text) if x)
         check = turn.check
-    if picture is not None:
-        visual, check = await pictures.attach(cfg, picture, cap["vision"], check)
-    attached = picture is not None or bool(reference_id)
+    if images:
+        visual, check = await pictures.attach(cfg, images, cap["vision"], check)
+    attached = bool(images or reference_id)
 
     weights = _weights(current or "")
     # The same in the message: the history, the recipe, the image, then
@@ -934,7 +934,7 @@ async def write(
     if attached:
         content.extend(
             visual
-            if chat or picture is not None
+            if chat or images
             else await visual_context(reference_id, cap["vision"])
         )
     asked = [f"Request: {text}"]
@@ -2694,7 +2694,7 @@ async def edit(
     capture: bool = True,
     private: bool = False,
     ignore_memories: tuple[str, ...] = (),
-    picture: bytes | None = None,
+    images: Sequence[bytes | str] = (),
     attachment: bool = False,
     workflow: str | None = None,
     thread: str = "",
@@ -2710,8 +2710,8 @@ async def edit(
     answer saying what it made of it (``outcome``);
     never a facet-only shortcut built from the prompt alone. ``capture``: read what
     the message adds to the ``brief`` (not for the app's own messages).
-    ``picture``: an image of the user's own (:mod:`.pictures`), in place of
-    ``reference_id``; ``attachment`` as for :func:`write`. ``negative``: the
+    ``images``: what the user added to the message
+    (:func:`.pictures.attach`), in place of ``reference_id``; ``attachment`` as for :func:`write`. ``negative``: the
     user's own negative prompt, without a preset's text. ``workflow``: the
     Generator it is for, asked only whether it reads tag weights."""
     cfg = client.config()
@@ -2767,11 +2767,11 @@ async def edit(
             negative_tags += weights_of(negative)
     g = _EditGrounding(lists, text, characters)
     note, _ = await checkpoint_note(checkpoint)
-    if picture is not None:
+    if images:
         reference_id = None
     vision = (
         (await client.probe(cfg))["vision"]
-        if reference_id or picture is not None
+        if reference_id or images
         else False
     )
     recalled = check = turn = None
@@ -2805,8 +2805,8 @@ async def edit(
         )
         memories = "\n\n".join(x for x in (memories, turn.text) if x)
         check = turn.check
-    if picture is not None:
-        visual, check = await pictures.attach(cfg, picture, vision, check)
+    if images:
+        visual, check = await pictures.attach(cfg, images, vision, check)
     slots = dict(enumerate(characters, 1))
     # In the recipe, which the facet and cast shortcuts read too.
     block = brief_mod.render(brief) if chat else ""
@@ -2882,7 +2882,7 @@ async def edit(
             layers,
             variants,
             characters,
-            reference_id if picture is None else pictures.id_of(picture),
+            "attached" if images else reference_id,
             negative_tags,
             conversation,
             chat,
