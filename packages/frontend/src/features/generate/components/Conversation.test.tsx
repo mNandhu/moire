@@ -1663,3 +1663,19 @@ it("still follows the draft's own batch when more seeds land after it", async ()
   ready = true;
   await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].active).toBe("fifth"), { timeout: 8000 });
 }, 12_000);
+
+it("drops a look at what gets sent that is answered after the message changed", async () => {
+  let answer = () => {};
+  const held = new Promise<void>(done => { answer = done; });
+  mount(async url => {
+    if (!url.endsWith("/memory/preview")) return;
+    await held;
+    return { hosted: false, notes: [], examples: [], attach: [], observations: [] };
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Memory options" }));
+  fireEvent.click(await screen.findByText("See what gets sent"));
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Another" } });
+  await act(async () => { answer(); await held; await new Promise(r => setTimeout(r, 20)); });
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "" } });
+  expect(screen.queryByRole("dialog", { name: "Sent with your message" })).toBeNull();
+});

@@ -3109,6 +3109,16 @@ def validated_changes(
     result = []
     used: set[str] = set()
     present = set(tags)
+    # What the bundle takes out, wherever it says so: the last person left
+    # is the last one in any order of the edits.
+    leaving = {
+        _as_in(c["before"].strip(), tags)
+        for c in changes
+        if isinstance(c, dict)
+        and isinstance(c.get("before"), str)
+        and isinstance(c.get("after"), str)
+        and not c["after"].strip()
+    }
     for change in changes:
         if not isinstance(change, dict):
             reject("invalid edit", change)
@@ -3157,7 +3167,7 @@ def validated_changes(
             # "put her in a raincoat" as 1girl -> raincoat.
             source = before if index == 0 and not keep else ""
             if source and not _same_kind(
-                source, tag, [t for t in tags if t not in used]
+                source, tag, [t for t in tags if t not in used and t not in leaving]
             ):
                 source = ""
             if source:

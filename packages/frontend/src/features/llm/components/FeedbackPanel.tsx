@@ -54,12 +54,28 @@ function Legend({ c, model, className }: { c: Record<PartId, number>; model: str
 
 const sum = (c: Record<PartId, number>) => PART_IDS.reduce((a, id) => a + c[id], 0);
 
+/** The prompted tags there was no telling about, named on hover; `more`:
+ * beside a count of the rest. */
+function NotJudged({ fb, more = false }: { fb: Feedback; more?: boolean }) {
+  if (!fb.unchecked.length) return null;
+  return (
+    <Tooltip
+      bubble
+      side="up"
+      className="inline-flex"
+      content={<div className="max-w-64 text-xs">{fb.unchecked.map(formatTag).join(", ")}</div>}
+    >
+      <span className="text-xs tabular-nums text-faint">{`${more ? "+" : ""}${fb.unchecked.length} not judged`}</span>
+    </Tooltip>
+  );
+}
+
 /** How much of the prompt made it into the image: the tagger's own matches
  * plus what the LLM found it missed. */
 function Adherence({ fb, model }: { fb: Feedback; model: string }) {
   const c = feedbackCounts(fb);
   const total = sum(c);
-  if (!total) return null;
+  if (!total) return <NotJudged fb={fb} />;
   return (
     <div className="space-y-2">
       <div className="text-sm text-neutral-200">
@@ -69,16 +85,7 @@ function Adherence({ fb, model }: { fb: Feedback; model: string }) {
       <Bar c={c} className="h-2 gap-0.5" />
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
         <Legend c={c} model={model} className="inline-flex" />
-        {fb.unchecked.length > 0 && (
-          <Tooltip
-            bubble
-            side="up"
-            className="inline-flex"
-            content={<div className="max-w-64 text-xs">{fb.unchecked.map(formatTag).join(", ")}</div>}
-          >
-            <span className="tabular-nums text-faint">+{fb.unchecked.length} not judged</span>
-          </Tooltip>
-        )}
+        <NotJudged fb={fb} more />
       </div>
     </div>
   );
@@ -88,8 +95,9 @@ function Adherence({ fb, model }: { fb: Feedback; model: string }) {
 function MiniMeter({ fb, model }: { fb: Feedback; model: string }) {
   const c = feedbackCounts(fb);
   const total = sum(c);
-  if (!total) return null;
+  if (!total) return <NotJudged fb={fb} />;
   return (
+    <div className="space-y-1">
     <Tooltip side="up" className="block" content={<div className="space-y-0.5 text-xs"><Legend c={c} model={model} className="flex" /></div>}>
       <div className="space-y-1.5">
         <Bar c={c} className="h-1 gap-px" />
@@ -99,6 +107,8 @@ function MiniMeter({ fb, model }: { fb: Feedback; model: string }) {
         </div>
       </div>
     </Tooltip>
+    <NotJudged fb={fb} more />
+    </div>
   );
 }
 
@@ -273,6 +283,8 @@ function VerdictsFirst({ fb, model, onRemix, spot }: { fb: Feedback; model: stri
     partial.length && `${partial.length} partly there`,
     fb.unwanted.length && `${fb.unwanted.length} not asked for`,
   ].filter(Boolean);
+  // With nothing judged there is nothing to be pleased about.
+  const judged = !fb.unchecked.length || sum(feedbackCounts(fb)) > 0;
   return (
     <div className="space-y-5">
       <div className="space-y-2">
@@ -281,7 +293,7 @@ function VerdictsFirst({ fb, model, onRemix, spot }: { fb: Feedback; model: stri
             <AlertCircle size={18} className="shrink-0 text-amber-300" />
             {parts.join(" · ")}
           </div>
-        ) : (
+        ) : judged && (
           <div className="flex items-center gap-2 text-lg font-semibold text-emerald-100">
             <CheckCircle2 size={18} className="shrink-0 text-emerald-400" />
             Everything asked for is there

@@ -340,6 +340,13 @@ _LENGTH = re.compile(
 )
 
 
+#: What hair on the head looks like: none of it on a bald character.
+_HAIR = re.compile(
+    r"(?!(?:facial|chest|body|arm|leg|armpit)_).*_hair"
+    r"|ahoge|.*(?:bangs|braids?|ponytail|twintails|sidelocks|hair_buns?|hair_.*eyes?)"
+)
+
+
 def _slot(tag: str) -> str | None:
     """What of a look ``tag`` settles, where one image has one: the colour
     of hair, eyes or skin, the hair's length, the breasts' size."""
@@ -360,8 +367,15 @@ def expected(look: list[str], prompt: str, negative: str) -> list[str]:
     asked = {canonical_name(n) for n, _k, _w in prompt_pieces(prompt)}
     banned = {canonical_name(n) for n, _k, _w in prompt_pieces(negative)}
     changed = {_slot(n) for n in asked if n not in look} - {None}
+    bald = "bald" in asked
     return [
-        x for x in look if x not in banned and (x in asked or _slot(x) not in changed)
+        x
+        for x in look
+        if x not in banned
+        and (
+            x in asked
+            or (_slot(x) not in changed and not (bald and _HAIR.fullmatch(x)))
+        )
     ]
 
 
@@ -567,8 +581,13 @@ async def _run(image_id: str) -> dict[str, Any] | None:
         tag: expected(look, gen.get("prompt") or "", gen.get("negative") or "")
         for tag, look in (await recipes.looks_of(missed)).items()
     }
-    # Nothing to know them by: a verdict would be a guess, so none is asked.
-    unknown = [tag for tag, look in looks.items() if not look]
+    # Nothing to know them by, or not a character of this library: a verdict
+    # would be a guess, so none is asked.
+    unknown = [
+        tag
+        for tag in missed
+        if (not looks[tag] if tag in looks else tag in g.characters)
+    ]
     missed = [tag for tag in missed if tag not in unknown]
     key = doc.get("thumb_key")
     text = prompt_text(

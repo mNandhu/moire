@@ -187,3 +187,13 @@ async def test_a_character_is_judged_by_their_look_or_not_at_all(seed, monkeypat
 
 def test_an_image_without_characters_is_asked_about_as_before():
     assert feedback.characters_text({}) == ""
+
+
+def test_a_bald_character_is_not_judged_by_their_hair():
+    look = ["blonde_hair", "ahoge", "twintails", "facial_hair", "blue_eyes"]
+    assert feedback.expected(look, "bald, smile", "") == ["facial_hair", "blue_eyes"]
+    assert feedback.expected(look, "bald, ahoge", "") == [
+        "ahoge",
+        "facial_hair",
+        "blue_eyes",
+    ]

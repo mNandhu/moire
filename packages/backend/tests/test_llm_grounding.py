@@ -268,6 +268,16 @@ def test_a_count_of_people_only_gives_way_to_another(tags, before, after, swappe
     assert got == [{"before": before if swapped else "", "after": after}]
 
 
+@pytest.mark.parametrize("backwards", [False, True])
+def test_the_last_person_stays_in_any_order_of_the_edits(backwards):
+    changes = [{"before": "1girl", "after": "solo"}, {"before": "1boy", "after": ""}]
+    got = writer.validated_changes(
+        changes[::-1] if backwards else changes, ["1girl", "1boy"], _grounding()
+    )
+    assert {"before": "", "after": "solo"} in got
+    assert {"before": "1boy", "after": ""} in got
+
+
 def test_the_lookup_reads_plural_words_as_singular():
     g = _real_grounding({"hair_ribbon": (0, 5000), "smile": (0, 9000)})
     assert "hair_ribbon" in writer.tag_options(g, ["ribbons_in_her_hair"])

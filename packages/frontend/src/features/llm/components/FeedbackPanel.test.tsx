@@ -13,3 +13,10 @@ it("lists the prompted tags the tagger saw, leaving out suggested removals", () 
   expect(screen.getByText("Seen by the tagger")).toBeTruthy();
   expect(screen.getByText("blue eyes, long hair")).toBeTruthy();
 });
+
+it("says what wasn't judged when nothing was", () => {
+  const fb = { image_id: "x", model: "local", secs: 1, summary: "", matched: [], missed: [], unwanted: [], unchecked: ["stranger"], fixes: [] } as unknown as Feedback;
+  render(<Results fb={fb} />);
+  expect(screen.getByText("1 not judged")).toBeTruthy();
+  expect(screen.queryByText("Everything asked for is there")).toBeNull();
+});

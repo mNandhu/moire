@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowUp, Brain, ChevronUp, Play, Square } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
@@ -72,11 +72,20 @@ export function ConversationComposer({
   const statusQuery = useLlmStatus();
   const [preview, setPreview] = useState<{ key?: string; sent?: MemoryPreview }>();
   const [focused, setFocused] = useState(false);
-  const currentPreview = preview?.key === memoryPreviewKey ? preview : undefined;
   const small = compact && !focused && !trying && !image.staged;
   const state = modelState(statusQuery);
   const blocked = model ? null : sendBlock(state);
   const { data: connections } = useLlmConnection();
+  // Another connection may run a model of the same name, elsewhere.
+  const previewKey = `${connections?.active ?? ""} ${memoryPreviewKey ?? ""}`;
+  const currentPreview = preview?.key === previewKey ? preview : undefined;
+  const keyNow = useRef(previewKey);
+  useEffect(() => { keyNow.current = previewKey; });
+  const seePreview = async () => {
+    const sent = await memoryPreview!().catch(() => undefined);
+    // Asked before the message (or where it goes) changed: of no use now.
+    if (keyNow.current === previewKey) setPreview({ key: previewKey, sent });
+  };
   return (
     <form ref={box} className={cn("shrink-0 rounded-xl border border-line-strong bg-surface shadow-panel",
         small ? "flex items-center gap-2 p-2" : "p-3")}
@@ -108,9 +117,7 @@ export function ConversationComposer({
               ...(setPrivateTurn ? [{ label: privateTurn ? "Turn off private turn" : "Use private turn",
                 onClick: () => setPrivateTurn(!privateTurn) }] : []),
               ...(memoryPreview ? [{ label: "See what gets sent",
-                onClick: () => void memoryPreview().then(
-                  sent => setPreview({ key: memoryPreviewKey, sent }),
-                  () => setPreview({ key: memoryPreviewKey })) }] : []),
+                onClick: () => void seePreview() }] : []),
             ]} />
           <Popover anchor={memory} open={!!currentPreview} onClose={() => setPreview(undefined)} label="Sent with your message" above end takeFocus className="w-80 p-3">
             {currentPreview && <SentWith sent={currentPreview.sent} model={model?.model} close={() => setPreview(undefined)} />}
