@@ -18,10 +18,19 @@ The live M5 bench passes in every case after the list A fixes (3 or 5 runs each)
 
 ## Next steps
 
-1. Show the new screens to the owner, above all landscape and portrait in the narrow and phone widths.
-2. Run the live M5 bench again.
-3. Trial on a fresh copy of a real library. Before a backend starts on the copy: point its ComfyUI setting at the fake server and clear unfinished requests. Report what is found before fixing it.
-4. Write the M5 report, then merge into `feature/llm` and push when the owner says so.
+1. Fix list C below when the owner says so, each with a test, then repeat those cases on the library copy.
+2. Write the M5 report, then merge into `feature/llm` and push when the owner says so. A full Playwright run once more before that.
+
+Done 2026-12-24: the live M5 bench again (every case passes, 3 or 5 runs each), and the trial on a copy of a real library with a fake ComfyUI that answers with library images.
+
+## List C: found in the trial
+
+1. `writer.validated_changes` compares `before` with the prompt's tags letter for letter. The planner's history names tags with spaces, so from the second step on the model often answers with "dynamic angle" for `dynamic_angle`, is told it isn't a tag that can be changed, and the run pauses with "nothing new to try" after one image. Read `before` with `canonical_name`.
+2. An answer's cleanup of clashing tags (`-snow` beside `+night`) is kept as an idea and later tried by itself, without the change it belonged to. It can take away something the goal never mentioned, and Auto may then keep it.
+3. On a phone the "Experiment needs you" notice covers the run's header while the user is looking at that very run, and stays after the run ended.
+4. Where a tile's change takes two lines, "Best" drops to a line of its own.
+
+By design: a workflow whose graph doesn't show that it makes one image needs its test run once more, since requests made before M5 don't say which graph made them. One test clears it.
 
 ## List A: backend fixes (done; line numbers at `ba95bc90`)
 Reproduce each with a test first, then fix. Line numbers are at ba95bc90.
