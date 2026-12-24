@@ -184,6 +184,7 @@ def test_part_ids():
     assert ok("advice:3", {"current": {"key": "hazel_v1"}, "other": None, "tags": []})
     assert not ok("advice:3", {"private": True})
     assert ok("run:0f3c", {"after": 3, "at": 9}) and ok("run:0f3c", {"at": 9})
+    assert ok("run:0f3c", {"after": 3, "at": 9, "dismissed": True})
     # The run itself is the server's: none of it is taken from a page.
     assert not ok("run:0f3c", {"at": 9, "goal": "dusk"})
     # A kind no longer written is only taken back.

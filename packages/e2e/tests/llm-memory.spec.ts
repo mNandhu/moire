@@ -294,8 +294,11 @@ for (const phone of [false, true]) {
 
     await message.fill("A smiling person in a garden");
     await page.getByRole("button", { name: /Memory options/ }).click();
-    await page.getByRole("menuitem", { name: "Preview memory sharing" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "leave ample empty space" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "See what gets sent" }).click();
+    const sent = page.getByRole("dialog", { name: "Sent with your message" });
+    await expect(sent).toContainText("leave ample empty space");
+    await page.keyboard.press("Escape");
+    await expect(sent).toHaveCount(0);
     await send.click();
     await expect(page.getByText("Used memories (1)", { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByText("Used memories (1)", { exact: true }).click();
@@ -308,8 +311,10 @@ for (const phone of [false, true]) {
     await expect(page.getByRole("button", { name: "Memory options (private turn)" })).toBeVisible();
     await message.fill("Describe the current draft");
     await page.getByRole("button", { name: /Memory options/ }).click();
-    await page.getByRole("menuitem", { name: "Preview memory sharing" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "No memory text" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "See what gets sent" }).click();
+    await expect(sent).toContainText("None, this turn is private");
+    await sent.getByRole("button", { name: "Close" }).click();
+    await expect(sent).toHaveCount(0);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.poll(async () => (await (await request.get(MEMORY)).json()).items.length).toBe(0);
   });

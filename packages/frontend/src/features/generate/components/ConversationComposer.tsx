@@ -9,7 +9,6 @@ import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import { useLlmConnection, useLlmStatus } from "@/features/llm/lib/llmApi";
-import { changesLine } from "@/features/llm/lib/advice";
 import type { MemoryPreview } from "@/features/llm/lib/memoryApi";
 import { modelState, sendBlock } from "@/features/llm/lib/llmState";
 import { AddImage, StagedImages } from "./ConversationAttachment";
@@ -17,6 +16,7 @@ import { pastedImage, type Attachment, type Given } from "../lib/pictures";
 import { Popover } from "./Popover";
 import { TOUCH } from "./Segments";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { SentWith } from "./SentWith";
 import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 
 /** The message box and what goes with a message: the model, the image to
@@ -62,6 +62,7 @@ export function ConversationComposer({
   const more = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLFormElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const memory = useRef<HTMLDivElement>(null);
   const touch = useMediaQuery(TOUCH);
   const closePanel = () => {
     // Back to the button, unless the press that closed it went elsewhere.
@@ -69,10 +70,10 @@ export function ConversationComposer({
     setTrying(false);
   };
   const statusQuery = useLlmStatus();
-  const [preview, setPreview] = useState<{ key?: string; text: string }>();
+  const [preview, setPreview] = useState<{ key?: string; sent?: MemoryPreview }>();
   const [focused, setFocused] = useState(false);
   const currentPreview = preview?.key === memoryPreviewKey ? preview : undefined;
-  const small = compact && !focused && !trying && !currentPreview && !image.staged;
+  const small = compact && !focused && !trying && !image.staged;
   const state = modelState(statusQuery);
   const blocked = model ? null : sendBlock(state);
   const { data: connections } = useLlmConnection();
@@ -99,21 +100,21 @@ export function ConversationComposer({
             send();
           }}
           placeholder={waiting ? "Refine the suggestion…" : hasPrompt ? "What should change?" : "Describe an image…"} />
-        {!busy && (setPrivateTurn || memoryPreview) && <div className="absolute right-0 top-0">
+        {!busy && (setPrivateTurn || memoryPreview) && <div ref={memory} className="absolute right-0 top-0">
           <DropdownMenu size="sm" variant="link"
             aria-label={privateTurn ? "Memory options (private turn)" : "Memory options"}
             icon={<Brain size={16} className={privateTurn ? "text-brand-300" : "text-muted"} />}
             items={[
               ...(setPrivateTurn ? [{ label: privateTurn ? "Turn off private turn" : "Use private turn",
                 onClick: () => setPrivateTurn(!privateTurn) }] : []),
-              ...(memoryPreview ? [{ label: "Preview memory sharing",
-                onClick: () => void memoryPreview().then(result => setPreview({
-                  key: memoryPreviewKey,
-                  text: [result.hosted ? "Hosted provider" : "Local provider", result.text || (result.observations?.length ? "" : "No memory text"),
-                    ...(result.observations?.length ? ["Earlier trials:", ...result.observations.map(o => `${changesLine(o)}: ${o.summary}`)] : []),
-                    result.attach.length ? "Selected image pixels" : "No reference pixels"].filter(Boolean).join("\n"),
-                }), () => setPreview({ key: memoryPreviewKey, text: "Couldn’t load the memory preview." })) }] : []),
+              ...(memoryPreview ? [{ label: "See what gets sent",
+                onClick: () => void memoryPreview().then(
+                  sent => setPreview({ key: memoryPreviewKey, sent }),
+                  () => setPreview({ key: memoryPreviewKey })) }] : []),
             ]} />
+          <Popover anchor={memory} open={!!currentPreview} onClose={() => setPreview(undefined)} label="Sent with your message" above end takeFocus className="w-80 p-3">
+            {currentPreview && <SentWith sent={currentPreview.sent} model={model?.model} close={() => setPreview(undefined)} />}
+          </Popover>
         </div>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -156,8 +157,6 @@ export function ConversationComposer({
           </Tooltip>
         )}
       </div>
-      {currentPreview &&
-        <p role="status" className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words text-xs text-muted">{currentPreview.text}</p>}
       {!small && (state.kind === "unreachable" || state.kind === "unknown") && (
         <p role="alert" className="mt-2 flex items-center gap-2 text-xs text-red-300">
           {state.kind === "unreachable" ? state.error : "Couldn't check the model."}

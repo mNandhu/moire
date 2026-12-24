@@ -194,12 +194,15 @@ it("says how much of the prompt a comparison is of, and shows none with nothing 
 });
 
 it("previews the trials memory would send, for this conversation and workflow", async () => {
-  const fetch = mount(url => !url.endsWith("/memory/preview") ? undefined : { hosted: false, text: "", attach: [],
+  const fetch = mount(url => !url.endsWith("/memory/preview") ? undefined : { hosted: false, notes: [], examples: [], attach: [],
     observations: [{ id: "obs_a", changes: ["Prompt fog → fog:1.2"], summary: "helped in 2 of 3", aspect: null, workflow: "wf", helped: 2, hurt: 1, total: 3 }] });
   fireEvent.click(await screen.findByRole("button", { name: "Memory options" }));
-  fireEvent.click(await screen.findByText("Preview memory sharing"));
+  fireEvent.click(await screen.findByText("See what gets sent"));
   expect(await screen.findByText(/fog 1\.0 → 1\.2: helped in 2 of 3/)).toBeInTheDocument();
-  expect(screen.queryByText(/No memory text/)).toBeNull();
+  const panel = screen.getByRole("dialog", { name: "Sent with your message" });
+  expect(panel).toHaveTextContent("(local)");
+  fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog", { name: "Sent with your message" })).toBeNull();
   const body = JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/memory/preview"))![1]?.body));
   expect(body).toMatchObject({ thread: expect.stringMatching(/^[0-9a-f]{32}$/), workflow: DEFAULT_FORM.workflow });
 });

@@ -948,7 +948,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
               text, characters: form.characters, checkpoint: form.checkpoint ?? "", workflow: form.workflow,
               private: privateTurn, ignore_memories: ignoreMemories, thread: thread.key, attach: staged ? staged.flatMap(a => "library" in a ? [a.library] : []) : include && reference && model.vision ? [reference] : [],
               // One of the user's own goes with the message, whatever memory shares.
-            }).then(got => staged && (privateTurn || staged.some(a => "picture" in a)) && !block ? { ...got, attach: ["own"] } : got) : undefined}
+            }).then(got => staged && (privateTurn || staged.some(a => "picture" in a)) && !block ? { ...got, attach: staged.map((_, i) => `own ${i}`) } : got) : undefined}
             memoryPreviewKey={JSON.stringify([thread.id, text, form.characters, form.checkpoint, form.workflow, privateTurn, ignoreMemories, include, reference, staged, block, model?.model])}
             image={{ thread: thread.key!, staged, block, pending: adding.pending, add: adding.add, remove: a => update(t => { const left = t.staged?.filter(x => !sameAttachment(x, a)); return { staged: left?.length ? left : undefined }; }) }}
             attach={model?.vision && reference && !privateTurn ? {

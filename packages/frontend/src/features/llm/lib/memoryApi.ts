@@ -79,7 +79,7 @@ export const useExampleSave = () =>
     apiJson<Memory & { created: boolean }>(`${BASE}/example`, "POST", body));
 
 /** What a message would carry: the notes, and what earlier trials showed. */
-export type MemoryPreview = { text: string; attach: string[]; hosted: boolean; withheld?: string; observations?: Observation[] };
+export type MemoryPreview = { notes: { text: string }[]; examples: { text: string }[]; attach: string[]; hosted: boolean; withheld?: string; observations?: Observation[] };
 
 export function previewTurnMemory(body: {
   text: string; characters: string[]; checkpoint: string; workflow: string;
