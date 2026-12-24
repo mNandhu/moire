@@ -97,6 +97,7 @@ describe("useLibraryWrites", () => {
   };
   const all = [
     ["libraries"],
+    ["generate", "runs", "run"],
     ["images"],
     ["batch-strip"],
     ["image-groups"],
