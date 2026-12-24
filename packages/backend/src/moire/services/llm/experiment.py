@@ -456,7 +456,12 @@ class _Search:
         if change.weighs and (tried := self._tried_to(change, change.up)):
             return tried
         if change.key() in self.changes:
-            return "it was tried or skipped"
+            why = "it was tried or skipped"
+            if not change.before:
+                return why
+            # Told no more than that, the model swaps the same tag again.
+            name = display_tag(_tags(change.before)[0][0])
+            return f"{why}: leave {name} as it is and change another tag"
         return "it doesn't fit the prompt"
 
     def _used_up(self, change: Change) -> str | None:

@@ -1234,3 +1234,17 @@ async def test_what_clashes_with_a_change_is_no_change_of_its_own(kit, ai, monke
     run = await think(kit)
     assert run["detail"] == "The model has nothing new to try"
     assert len(run["steps"]) == 3
+
+
+async def test_a_swap_proposed_again_points_at_another_tag(kit, ai):
+    ai.edits = [
+        {"changes": [swap("fog", "mist")]},
+        {"changes": [swap("fog", "mist")]},
+        {"changes": [swap("night", "dusk")]},
+    ]
+    ai.closer = ["old"]
+    await begin(kit, goal=OPEN)
+    run = await steps_on(kit, 2)
+    assert changes(run) == [["Prompt fog → mist"], ["Prompt night → dusk"]]
+    told = [text for name, text in ai.asked if name == "edit_prompt"][-1]
+    assert "leave fog as it is and change another tag" in told
