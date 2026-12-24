@@ -18,17 +18,18 @@ The live M5 bench passes in every case after the list A fixes (3 or 5 runs each)
 
 ## Next steps
 
-1. Fix list C below when the owner says so, each with a test, then repeat those cases on the library copy.
-2. Write the M5 report, then merge into `feature/llm` and push when the owner says so. A full Playwright run once more before that.
+1. Write the M5 report, then merge into `feature/llm` and push when the owner says so. A full Playwright run once more before that.
 
 Done 2026-12-24: the live M5 bench again (every case passes, 3 or 5 runs each), and the trial on a copy of a real library with a fake ComfyUI that answers with library images.
 
-## List C: found in the trial
+## List C: found in the trial (done 2026-12-24)
 
-1. `writer.validated_changes` compares `before` with the prompt's tags letter for letter. The planner's history names tags with spaces, so from the second step on the model often answers with "dynamic angle" for `dynamic_angle`, is told it isn't a tag that can be changed, and the run pauses with "nothing new to try" after one image. Read `before` with `canonical_name`.
-2. An answer's cleanup of clashing tags (`-snow` beside `+night`) is kept as an idea and later tried by itself, without the change it belonged to. It can take away something the goal never mentioned, and Auto may then keep it.
-3. On a phone the "Experiment needs you" notice covers the run's header while the user is looking at that very run, and stays after the run ended.
-4. Where a tile's change takes two lines, "Best" drops to a line of its own.
+1. An edit's `before` is matched to the prompt's tags with `canonical_name` (`writer._as_in`), so "dynamic angle" finds `dynamic_angle`. A swap proposed again is now seen as one, and the model is told to leave that tag and change another (`_Search._none_left`): without that it returned the same swap three times and the run paused.
+2. In a step, the cleanup of clashing tags takes nothing out of the prompt, so no removal is kept as an idea.
+3. A run's notice isn't shown while its card is on the screen, and goes when the card comes into view (`features/generate/lib/runInView.ts`). A later notice of the same run replaces it.
+4. "Best" stays at the end of a tile caption's last line.
+
+Checked on the live model and the library copies: every M5 case passes; "a wider shot" and "a calmer mood" make a second change in 9 of 9 runs each; the ordinary chat cases do as before the fixes.
 
 By design: a workflow whose graph doesn't show that it makes one image needs its test run once more, since requests made before M5 don't say which graph made them. One test clears it.
 
