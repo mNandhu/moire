@@ -1,4 +1,4 @@
-# M5 progress (paused 2026-12-23)
+# M5 progress (2026-12-24)
 
 What M5 is and its acceptance criteria: "M5 runs" in [llm-memory.md](llm-memory.md). This file says how far it is and what comes next. Delete it when M5 is merged.
 
@@ -6,9 +6,9 @@ What M5 is and its acceptance criteria: "M5 runs" in [llm-memory.md](llm-memory.
 
 | Part | Where | State |
 | --- | --- | --- |
-| Run engine, sweeps, planner and interface, joined | `t3/m5-experiment-calibration-ui-1` (this branch) | Works. The whole backend suite and the run specs in Playwright (real backend, fake ComfyUI and LLM) pass. The full frontend and Playwright suites have not been run |
-| Backend fixes from the review (list A) | this branch | Done, except A13: the server doesn't know which images are private, so B1 covers it. A12 needed no new field: `locks: ["Negative"]` already locks the whole negative |
-| Interface fixes from the reviews | list B below | Not started |
+| Run engine, sweeps, planner and interface, joined | `t3/m5-experiment-calibration-ui-1` (this branch) | Works. The backend and frontend suites and the linters pass (2026-12-24). Full Playwright: 208 of 210; `avatar-crop` timed out and `discover` (the banner) failed, both pass on their own |
+| Backend fixes from the review (list A) | this branch | Done. The server refuses a private image it knows of; the browser refuses the rest (B1) |
+| Interface fixes from the reviews (list B) | this branch | Done, screens retaken and looked at |
 
 Nothing is merged into `feature/llm` or pushed.
 
@@ -18,11 +18,10 @@ The live M5 bench passes in every case after the list A fixes (3 or 5 runs each)
 
 ## Next steps
 
-1. Do list B on this branch (B3 is probably done by the join: check that the Negative lock is sent as `Negative`).
-2. Look at the new screens, above all landscape and portrait in the narrow and phone widths, and show them to the owner.
-3. Run the full suites once (backend, frontend, Playwright, linters) and the live M5 bench again.
-4. Trial on a fresh copy of a real library. Before a backend starts on the copy: point its ComfyUI setting at the fake server and clear unfinished requests. Report what is found before fixing it.
-5. Write the M5 report, then merge into `feature/llm` and push when the owner says so.
+1. Show the new screens to the owner, above all landscape and portrait in the narrow and phone widths.
+2. Run the live M5 bench again.
+3. Trial on a fresh copy of a real library. Before a backend starts on the copy: point its ComfyUI setting at the fake server and clear unfinished requests. Report what is found before fixing it.
+4. Write the M5 report, then merge into `feature/llm` and push when the owner says so.
 
 ## List A: backend fixes (done; line numbers at `ba95bc90`)
 Reproduce each with a test first, then fix. Line numbers are at ba95bc90.
@@ -44,7 +43,7 @@ Reproduce each with a test first, then fix. Line numbers are at ba95bc90.
 Not wanted: the review's "pre-migration calibration" finding (no such rows exist; no compatibility code).
 Also update docs/dev/llm-memory.md or CONTEXT.md only where behaviour written there changed.
 
-## List B: interface fixes (line numbers at `b88c1598`)
+## List B: interface fixes (done; line numbers at `b88c1598`)
 Reproduce the code findings with a test first.
 
 ### Code
