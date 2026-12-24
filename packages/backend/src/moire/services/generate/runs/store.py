@@ -417,20 +417,22 @@ async def note(conn: AsyncConnection, run_id: str, notes: dict[int, dict]) -> No
             await conn.execute(sa.update(_S).where(at).values(data={**data, **more}))
 
 
-async def save(run: Run, notes: dict[int, dict], progress: dict | None) -> bool:
+async def save(run: Run, notes: dict[int, dict], progress: dict | None) -> Run | None:
     """What the planner keeps while the run goes on. Nothing once the run
     changed: it was worked out from what was there before."""
     if not notes and progress is None:
-        return True
+        return run
     async with async_tx() as conn:
         same = await conn.execute(
             sa.update(_R)
             .where(_R.c._id == run.id, _R.c.rev == run.rev)
             .values(progress=_R.c.progress if progress is None else progress, rev=_R.c.rev + 1)
+            .returning(_R)
         )
-        if same.rowcount:
+        if (row := same.first()) is not None:
             await note(conn, run.id, notes)
-        return bool(same.rowcount)
+            return _run(row)
+        return None
 
 
 async def withdraw(conn: AsyncConnection, run_id: str) -> None:
@@ -492,18 +494,18 @@ async def reserve(conn: AsyncConnection, run: Run, step: Step, batch_id: int) ->
     the run is as it was when the step was decided, running, with an image
     and time left. Raises :class:`NotReserved`, which undoes the batch."""
     now = time.monotonic()
+    where = [
+        _R.c._id == run.id,
+        _R.c.state == model.RUNNING,
+        _R.c.rev == run.rev,
+        _R.c.deleted_at.is_(None),
+    ]
+    if run.kind == model.EXPERIMENT and step.parent is not None and step.state != "approved":
+        where.append(_R.c.mode == model.AUTO)
     left = await conn.execute(
         # A write first: from here on no other change of the run gets in.
         sa.update(_R)
-        .where(
-            _R.c._id == run.id,
-            _R.c.state == model.RUNNING,
-            _R.c.rev == run.rev,
-            _R.c.deleted_at.is_(None),
-            *([_R.c.mode == model.AUTO] if
-              run.kind == model.EXPERIMENT and step.parent is not None
-              and step.state != "approved" else []),
-        )
+        .where(*where)
         .values(seconds_used=_R.c.seconds_used)
         .returning(
             (_R.c.seconds_used + now - _R.c.clock_at) < _R.c.max_seconds,

@@ -397,7 +397,21 @@ async def test_held_text_matches_the_graph_with_text_loras(kit, script, monkeypa
 async def test_the_full_negative_can_be_locked(kit, script, negative):
     body = {**BODY, "negative_base": "mist"}
     script.moves = [model.Next(body={**body, "negative_base": negative}, parent=0)]
-    await begin(kit, body=body, locks=["Negative"])
+    run = await begin(kit, body=body, lock_negative=True)
+    assert run["lock_negative"] is True
     await get_run_engine().tick()
     assert await kit.at() == ("paused", "outside")
     assert await kit.states() == ["done"]
+
+
+async def test_the_negative_lock_includes_preset_tags(kit, script):
+    prompt = {"kind": "text", "role": "prompt", "text": BODY["base"]}
+    negative = {"kind": "text", "role": "negative", "text": "mist"}
+    preset = {"kind": "text", "role": "preset", "text": "rain"}
+    body = {**BODY, "positive": [prompt], "negative": [negative]}
+    script.moves = [
+        model.Next(body={**body, "negative": [negative, preset]}, parent=0)
+    ]
+    await begin(kit, body=body, lock_negative=True)
+    await get_run_engine().tick()
+    assert (await kit.run())["detail"] == "The negative prompt is locked"

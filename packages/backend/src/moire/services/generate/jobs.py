@@ -1031,6 +1031,7 @@ class GenerationManager:
                 await self.client.delete_queued([pid])
                 running, pending = await self.client.queue()
             if pid in running:
+                # Accepted: it takes a moment to stop, and its history ends it.
                 await self.client.interrupt(pid)
                 return True
             if pid in pending:

@@ -41,6 +41,8 @@ class PlanIn(BaseModel):
     body: BatchIn
     #: The output it would start from.
     image: str | None = None
+    private: bool = False
+    lock_negative: bool = False
     #: The checkpoints the user wants compared.
     checkpoints: list[str] = Field(
         default_factory=list, max_length=sweeps.MAX_VALUES + 1
@@ -71,6 +73,7 @@ class StartIn(BaseModel):
     #: What stays as it is, as the composer names it: ``tag:blue eyes``,
     #: ``Prompt``, ``Negative``.
     locks: list[str] = Field(default_factory=list, max_length=200)
+    lock_negative: bool = False
     max_images: int
     max_seconds: float
 

@@ -199,12 +199,10 @@ def checker(
     same counts may still go to the same provider, else the turn is dropped."""
 
     async def check() -> None:
+        same = (await retrieve(ask)).fingerprint == found.fingerprint
         if also:
             await also()
-        if (
-            (await retrieve(ask)).fingerprint != found.fingerprint
-            or client.config() != cfg
-        ):
+        if not same or client.config() != cfg:
             raise client.ContextChanged(
                 "Trial history or its sharing changed. Send the turn again."
             )

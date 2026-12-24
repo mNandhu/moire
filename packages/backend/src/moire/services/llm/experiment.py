@@ -101,10 +101,12 @@ def _guard(cfg: client.LlmConfig, images: list[str]) -> Callable[[], Awaitable[N
     ctx = memory.Context(hosted=client.hosted(cfg.provider))
 
     async def check() -> None:
-        if images and (
-            await memory.attachable(images, ctx) != images or not await _shares(cfg)
-        ):
-            raise client.ContextChanged("An image may not be sent any more")
+        if images:
+            if await memory.attachable(images, ctx) != images:
+                raise client.ContextChanged("An image may not be sent any more")
+            generation = memory.generation()
+            if not await _shares(cfg) or memory.generation() != generation:
+                raise client.ContextChanged("An image may not be sent any more")
         # Last, with nothing awaited after it.
         if client.config() != cfg:
             raise client.ContextChanged("The model changed")
@@ -215,12 +217,17 @@ async def _lost(
         temperature=0,
     )
     rows = out.get("things")
-    rows = [x for x in rows if isinstance(x, dict)] if isinstance(rows, list) else []
-    if sorted(str(x.get("n")) for x in rows) != sorted(
-        str(i) for i in range(1, len(keep) + 1)
-    ) or any(type(x.get(k)) is not bool for x in rows for k in ("in_first", "in_second")):
+    if not isinstance(rows, list) or len(rows) != len(keep) or any(
+        not isinstance(row, dict)
+        or type(row.get("n")) is not int
+        or type(row.get("in_first")) is not bool
+        or type(row.get("in_second")) is not bool
+        for row in rows
+    ):
         return None
-    gone = {int(x["n"]) for x in rows if x["in_first"] and not x["in_second"]}
+    if {row["n"] for row in rows} != set(range(1, len(keep) + 1)):
+        return None
+    gone = {row["n"] for row in rows if row["in_first"] and not row["in_second"]}
     return [k for i, k in enumerate(keep, 1) if i in gone]
 
 
@@ -907,6 +914,21 @@ class ExperimentPlanner:
         weighs = (idea.pop("weigh"),) if idea and "weigh" in idea else ()
         inputs = hunt.parent.inputs
         keep = [brief_mod.Item(text=k) for k in run.plan.get("keep") or []]
+        remarks = []
+        for step in _tried(run, hunt.steps):
+            remark = (step.data.get("reading") or {}).get("remark")
+            if remark and sensitivity_filter.text_allowed(remark):
+                remarks.append((step, remark))
+
+        async def check() -> None:
+            for step, _ in remarks:
+                if await self._told(step) is not step:
+                    raise client.ContextChanged("An image remark may not be sent any more")
+            if any(not sensitivity_filter.text_allowed(remark) for _, remark in remarks):
+                raise client.ContextChanged("An image remark may not be sent any more")
+            if client.config() != cfg:
+                raise client.ContextChanged("The model changed")
+
         out = await writer.edit(
             run.goal,
             hunt.prompt,
@@ -923,7 +945,7 @@ class ExperimentPlanner:
             workflow=hunt.gen["_id"],
             negative=hunt.negative,
             step=writer.RunStep(
-                check=_guard(cfg, []),
+                check=check,
                 weigh=hunt.may_weigh,
                 words=hunt.may_edit,
                 idea=idea,
@@ -934,7 +956,9 @@ class ExperimentPlanner:
 
     # -- the user's word -------------------------------------------------------
 
-    async def judged(self, run: Run, step: Step, against: Step, verdict: str) -> None:
+    async def judged(
+        self, conn: Any, run: Run, step: Step, against: Step, verdict: str
+    ) -> None:
         """Recorded like any comparison of a trial with its baseline, under
         the same conditions. A word they changed replaces the one before."""
         if run.thread is None or step.batch_id is None:
@@ -952,11 +976,17 @@ class ExperimentPlanner:
         try:
             if not await trial_store.enabled():
                 return
-            await trial_store.record_trial(
-                run.thread, first, step.batch_id, proposed=step.data.get("proposed")
-            )
-            await trial_store.clear_pair(run.thread, first, second, [event["id"]])
-            await trial_store.record_outcome(run.thread, event, batch=step.batch_id)
+            async with conn.begin_nested():
+                await trial_store.record_trial(
+                    run.thread, first, step.batch_id, proposed=step.data.get("proposed"),
+                    connection=conn,
+                )
+                await trial_store.clear_pair(
+                    run.thread, first, second, [event["id"]], connection=conn
+                )
+                await trial_store.record_outcome(
+                    run.thread, event, batch=step.batch_id, connection=conn
+                )
         except (trial_store.Invalid, trial_store.NotFound):
             log.warning("A verdict on run %s wasn't recorded", run.id, exc_info=True)
 
