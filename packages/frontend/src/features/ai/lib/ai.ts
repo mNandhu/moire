@@ -22,6 +22,9 @@ export type AISettings = {
   /** Lift what an AI insight points at off the picture, once the outline
    * model is downloaded. */
   insight_outlines: boolean;
+  /** Let the likeness model break a tie in an experiment towards an image,
+   * once it is downloaded. */
+  character_likeness: boolean;
   /** Tag new images as they arrive, and the backlog when switched on. */
   auto_tag: boolean;
 };
@@ -34,7 +37,8 @@ export type AiEstimate = {
   seconds_per_image: number | null;
 };
 
-/** A small model that is downloaded only when asked for (faces, outlines). */
+/** A small model that is downloaded only when asked for (faces, outlines,
+ * likeness). */
 export type OptionalModelStatus = {
   model: string;
   enabled: boolean;
@@ -338,6 +342,11 @@ export function fetchOutlineModel(signal?: AbortSignal): Promise<OptionalModelSt
   return api<OptionalModelStatus>("/api/v1/ai/outlines", { signal });
 }
 
+/** The model that says how alike two characters are. */
+export function fetchLikenessModel(signal?: AbortSignal): Promise<OptionalModelStatus> {
+  return api<OptionalModelStatus>("/api/v1/ai/likeness", { signal });
+}
+
 /** One image's face (null without one, or with face detection off) and
  * shape (width / height): where the avatar crop editor starts. */
 export type ImageFace = { face: [number, number, number, number] | null; aspect: number | null };
@@ -360,6 +369,7 @@ export function fetchAiSettings(): Promise<AISettings> {
 export const AI_STATUS_KEY = ["aiStatus"] as const;
 export const FACES_KEY = ["ai", "faces"] as const;
 export const OUTLINE_MODEL_KEY = ["ai", "outlines"] as const;
+export const LIKENESS_MODEL_KEY = ["ai", "likeness"] as const;
 export const aiJobKey = (jobId: string | null) => ["aiJob", jobId] as const;
 
 const POST = { method: "POST" } as const;
@@ -440,6 +450,11 @@ export function postFaces(command: OptionalModelCommand): Promise<FaceStatus> {
 /** The same for the outline model. */
 export function postOutlineModel(command: OptionalModelCommand): Promise<OptionalModelStatus> {
   return api<OptionalModelStatus>(`/api/v1/ai/outlines/${command}`, POST);
+}
+
+/** The same for the likeness model. */
+export function postLikenessModel(command: OptionalModelCommand): Promise<OptionalModelStatus> {
+  return api<OptionalModelStatus>(`/api/v1/ai/likeness/${command}`, POST);
 }
 
 /** Queue AI tagging for the images that have no AI tags yet, newest first:

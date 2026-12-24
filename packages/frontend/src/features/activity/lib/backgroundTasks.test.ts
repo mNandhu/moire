@@ -51,6 +51,7 @@ it("names the optional model that downloads", () => {
     title: "Downloading the outline model",
     pct: 25,
   });
+  expect(describeTask({ key: "l", kind: "likeness_download" }).title).toBe("Downloading the likeness model");
 });
 
 it("never reads past 100%", () => {

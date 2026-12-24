@@ -13,8 +13,9 @@ import { Dot } from "@/features/onboarding/components/parts";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { getSettings } from "@/features/generate/lib/generate";
-import { AI_STATUS_KEY, canOffer, fetchAiStatus, postAiSettingsPatch, postFaces, postOutlineModel } from "@/features/ai/lib/ai";
+import { AI_STATUS_KEY, canOffer, fetchAiStatus, postAiSettingsPatch, postFaces, postLikenessModel, postOutlineModel } from "@/features/ai/lib/ai";
 import { useFaceStatus } from "@/features/ai/hooks/useFaceStatus";
+import { useLikenessModel } from "@/features/ai/hooks/useLikenessModel";
 import { useOutlineModel } from "@/features/ai/hooks/useOutlineModel";
 import { discoverLibraries } from "@/features/library/lib/libraryPlan";
 import {
@@ -148,13 +149,16 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
   const { data: faceStatus } = useFaceStatus();
   const [outlines, setOutlines] = useState(false);
   const { data: outlineModel } = useOutlineModel();
+  const [likeness, setLikeness] = useState(false);
+  const { data: likenessModel } = useLikenessModel();
   // No switch once the model is there (or downloading).
   const facesOffered = canOffer(faceStatus);
   const outlinesOffered = canOffer(outlineModel);
+  const likenessOffered = canOffer(likenessModel);
   const [finishing, setFinishing] = useState(false);
   // What Open Moiré couldn't save; a retry only redoes those.
   const [finishError, setFinishError] = useState<string | null>(null);
-  const saved = useRef({ autoTag: false, faces: false, outlines: false });
+  const saved = useRef({ autoTag: false, faces: false, outlines: false, likeness: false });
   const { data: aiStatus } = useQuery({ queryKey: AI_STATUS_KEY, queryFn: ({ signal }) => fetchAiStatus(signal) });
   useEffect(() => {
     let live = true;
@@ -264,6 +268,13 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
           "outlines",
           () => postAiSettingsPatch({ insight_outlines: true }).then(() => postOutlineModel("download")),
           "The outline model couldn't start downloading",
+        );
+      }
+      if (likeness && likenessOffered) {
+        await save(
+          "likeness",
+          () => postAiSettingsPatch({ character_likeness: true }).then(() => postLikenessModel("download")),
+          "The likeness model couldn't start downloading",
         );
       }
       if (failed.length) {
@@ -389,6 +400,8 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
               onFacesChange={setFaces}
               outlines={outlinesOffered ? outlines : null}
               onOutlinesChange={setOutlines}
+              likeness={likenessOffered ? likeness : null}
+              onLikenessChange={setLikeness}
             />
           )}
           {at === 2 && finishError && (

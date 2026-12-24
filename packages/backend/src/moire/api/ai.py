@@ -12,6 +12,7 @@ from ..services.ai import (
     coverage as ai_coverage_service,
     face_detect,
     fetch_image,
+    likeness_model,
     outline_model,
 )
 from ..services.characters import attire
@@ -186,6 +187,25 @@ async def outlines_download():
 async def outlines_download_cancel():
     ok = await outline_model.cancel_download()
     return {"ok": ok, **(await outline_model.status())}
+
+
+@router.get("/likeness")
+async def likeness_status():
+    """The character likeness model (experiments towards an image): switched
+    on, downloaded, and the download's progress."""
+    return await likeness_model.status()
+
+
+@router.post("/likeness/download")
+async def likeness_download():
+    await likeness_model.start_download()
+    return await likeness_model.status()
+
+
+@router.post("/likeness/download-cancel")
+async def likeness_download_cancel():
+    ok = await likeness_model.cancel_download()
+    return {"ok": ok, **(await likeness_model.status())}
 
 
 @router.post("/model/unload")

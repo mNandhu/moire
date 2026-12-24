@@ -557,8 +557,9 @@ runs by itself towards them instead of asking after two misses
   and what is there instead. That is for the user, and for the next step to work
   on. It doesn't say which image is closer.
 - **Which is closer** the model says of the two images whole, asked in both
-  orders; without a clear word the tagger's reading of hair, eyes, build and
-  face decides, else it is the same. The user is never asked.
+  orders. Without a clear word the character likeness model decides, if the user
+  has it and it sees the character in either image; else the tagger's reading of
+  hair, eyes, build and face; else it is the same. The user is never asked.
 - **What is tried**: first two whole prompts written from the references (`draft`),
   how the picture is drawn and a negative included. Medium, colours, shading and
   bangs are choices it has to make: asked for in a list, the model left out the
@@ -596,8 +597,7 @@ one that isn't:
 
 Why the prompt is written whole first: on real images of one character, a run
 that only changed a few tags a step never left its start prompt behind, though
-it reached every trait. A model of character likeness (CCIP, not part of the
-app) put its images at 0.19 to 0.24 from the reference, past the 0.178 it takes
+it reached every trait. The character likeness model (CCIP) put its images at 0.19 to 0.24 from the reference, past the 0.178 it takes
 for the same character; one whole prompt by the same Gemma was at 0.14 to 0.16
 in its first image. With the choices and the whole look deciding, a run had 8 of
 11 images under it, its pick at 0.08. One reference, one run each: a direction,

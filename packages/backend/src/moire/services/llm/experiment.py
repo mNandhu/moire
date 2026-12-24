@@ -1157,8 +1157,8 @@ class ExperimentPlanner:
         attempt: bytes,
     ) -> str:
         """The one that looks more like the references as a whole is closer, by
-        the model and then by the tagger; with no clear word they are as
-        close. The traits don't decide: images of somebody else had as many
+        the model, then by the likeness model, or the tagger without it; with
+        no clear word they are as close. The traits don't decide: images of somebody else had as many
         (docs/dev/llm-memory.md). The run goes on by itself, the user is
         never asked."""
         old = await pictures.thumbnail(best.image_id or "")
@@ -1177,7 +1177,9 @@ class ExperimentPlanner:
             way = 0
         finally:
             client.before_send.reset(guard)
-        way = way or await matching.leaning(shown, old, attempt)
+        if not way:
+            near = await matching.nearer(shown, old, attempt)
+            way = near if near is not None else await matching.leaning(shown, old, attempt)
         return {1: CLOSER, -1: WORSE, 0: SAME}[way]
 
     async def _approach(

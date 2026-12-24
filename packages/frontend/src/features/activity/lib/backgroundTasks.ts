@@ -18,6 +18,7 @@ type TaskKind =
   | "face_download"
   | "faces"
   | "outline_download"
+  | "likeness_download"
   | "generate";
 
 export type BackgroundTask = {
@@ -111,6 +112,8 @@ export function describeTask(
       return { title: "Downloading the face model", detail: count(t, ""), pct };
     case "outline_download":
       return { title: "Downloading the outline model", detail: count(t, ""), pct };
+    case "likeness_download":
+      return { title: "Downloading the likeness model", detail: count(t, ""), pct };
     case "faces":
       return { title: "Centering avatars on faces", detail: count(t, "images"), pct };
     case "generate":

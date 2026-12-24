@@ -13,7 +13,7 @@ import {
 import { AI_COVERAGE_KEY } from "@/features/images/lib/queries";
 import { LIBRARIES_KEY, LIBRARY_SHOWN_KEY } from "@/features/library/lib/libraries";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
-import { AI_STATUS_KEY, OUTLINE_MODEL_KEY, cancelJobMessage, postAiJobCancel } from "@/features/ai/lib/ai";
+import { AI_STATUS_KEY, LIKENESS_MODEL_KEY, OUTLINE_MODEL_KEY, cancelJobMessage, postAiJobCancel } from "@/features/ai/lib/ai";
 import { INSIGHT_OUTLINES_KEY } from "@/features/llm/lib/outlines";
 import { SENSITIVITY_KEY, useSensitivity } from "@/features/tags/lib/sensitivityQueries";
 import { useLibraries } from "@/features/library/lib/libraries";
@@ -139,6 +139,7 @@ export function useRefreshOnFinish() {
       invalidateFeeds(qc);
       void qc.invalidateQueries({ queryKey: TAG_SAMPLES_KEY });
     }
+    if (ended.has("likeness_download")) void qc.invalidateQueries({ queryKey: LIKENESS_MODEL_KEY });
     if (ended.has("outline_download")) {
       // An insight open now swaps its soft window for the real outline.
       void qc.invalidateQueries({ queryKey: OUTLINE_MODEL_KEY });

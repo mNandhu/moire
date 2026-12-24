@@ -7,7 +7,8 @@ Two readers look. The model names the traits once and says which of them each
 image has: that is for the user and for the next step, which works on what is
 missing. Which of two images is closer is asked of the two as a whole, in both
 orders: images of somebody else had as many traits. The model also says what
-still makes an image look like somebody else. The tagger, when it is there,
+still makes an image look like somebody else. Without a clear word the likeness model has it
+(:mod:`..ai.likeness_model`), when it is there. The tagger, when that is there,
 reads how much of the references' own look (hair, eyes, build, face) each
 image has: its word counts last.
 """
@@ -19,7 +20,7 @@ import json
 import logging
 from typing import Any
 
-from ..ai import settings as ai_settings
+from ..ai import likeness_model, settings as ai_settings
 from ..ai.tagger import (
     TagParams,
     decode_image,
@@ -47,6 +48,9 @@ LOOK = frozenset({"hair", "eyes", "body", "expression"})
 OFFERED = LOOK - {"body"}
 #: So much apart, of 1, before the tagger's reading tells two images apart.
 APART = 0.08
+#: The same for the likeness model's distance: less than this is noise, a new
+#: seed alone moved it by twice as much.
+NEARER = 0.01
 #: A tag the references have for sure, and one an image doesn't.
 THERE, NOT_THERE = 0.5, 0.2
 #: One the model is told of when it writes the whole prompt.
@@ -560,6 +564,24 @@ async def _look(
 ) -> dict[str, float]:
     g = await vocab.grounding()
     return {n: p for n, p in reading.items() if g.section(n) in sections}
+
+
+async def nearer(references: list[bytes], old: bytes, new: bytes) -> int | None:
+    """Which way the likeness model leans: 1 the new image, -1 the old, 0 as
+    close. None without the model, or when it sees the references' character
+    in neither: it knows characters, and says nothing of a lamp."""
+    try:
+        if not await likeness_model.ready():
+            return None
+        before, after = await likeness_model.distances(references, [old, new])
+    except Exception:
+        log.warning("The likeness model couldn't read a run's images", exc_info=True)
+        return None
+    if min(before, after) >= likeness_model.SAME:
+        return None
+    if abs(after - before) < NEARER:
+        return 0
+    return 1 if after < before else -1
 
 
 async def leaning(references: list[bytes], old: bytes, new: bytes) -> int:

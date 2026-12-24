@@ -35,6 +35,10 @@ DEFAULT_AI_SETTINGS: dict[str, Any] = {
     # Lift what an AI insight found off the picture once the outline model is
     # downloaded (services/ai/outline_model.py). On by default, like faces.
     "insight_outlines": True,
+    # Let the likeness model break a tie between two images an experiment
+    # holds against a reference, once it is downloaded
+    # (services/ai/likeness_model.py). On by default, like faces.
+    "character_likeness": True,
     # Tag images with AI as they arrive (after a scan, or a file the watcher
     # picks up), and the ones still untagged when it is switched on.
     "auto_tag": False,
@@ -85,6 +89,8 @@ def clean_settings_patch(patch: dict[str, Any]) -> dict[str, Any]:
         clean["face_detect"] = bool(clean["face_detect"])
     if "insight_outlines" in clean:
         clean["insight_outlines"] = bool(clean["insight_outlines"])
+    if "character_likeness" in clean:
+        clean["character_likeness"] = bool(clean["character_likeness"])
     if "auto_tag" in clean:
         clean["auto_tag"] = bool(clean["auto_tag"])
 

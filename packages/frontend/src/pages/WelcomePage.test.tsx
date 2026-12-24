@@ -10,7 +10,7 @@ import WelcomePage from "./WelcomePage";
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[];
 /** Models the server holds already: no switch for those on the AI step. */
-let downloaded: { faces: boolean; outlines: boolean };
+let downloaded: { faces: boolean; outlines: boolean; likeness: boolean };
 /** A path that fails once with a 500. */
 let failOnce: string | null;
 
@@ -28,7 +28,7 @@ const source = (path: string, ok = true) => ({
 
 beforeEach(() => {
   calls = [];
-  downloaded = { faces: true, outlines: true };
+  downloaded = { faces: true, outlines: true, likeness: true };
   failOnce = null;
   vi.stubGlobal(
     "fetch",
@@ -52,7 +52,7 @@ beforeEach(() => {
         failOnce = null;
         return new Response(JSON.stringify({ detail: "Disk is full" }), { status: 500 });
       }
-      const model = /\/ai\/(faces|outlines)(\/download)?$/.exec(url);
+      const model = /\/ai\/(faces|outlines|likeness)(\/download)?$/.exec(url);
       if (model) {
         const has = downloaded[model[1] as keyof typeof downloaded];
         const status = model[2] ? "downloading" : has ? "done" : "idle";
@@ -187,6 +187,18 @@ describe("WelcomePage setup", () => {
     expect(sent("/ai/faces")).toHaveLength(0);
   });
 
+  it("downloads the likeness model only when switched on", async () => {
+    downloaded.likeness = false;
+    await openAiStep();
+    const row = await screen.findByRole("switch", { name: /Compare characters in experiments/ });
+    expect(row.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(row);
+    fireEvent.click(screen.getByRole("button", { name: "Open Moiré" }));
+    await waitFor(() => expect(sent("/ai/likeness/download")).toHaveLength(1));
+    expect(sent("/ai/settings").map((c) => c.body)).toEqual([{ character_likeness: true }]);
+    expect(sent("/ai/outlines")).toHaveLength(0);
+  });
+
   it("leaves the outline model alone when its switch stays off", async () => {
     downloaded.outlines = false;
     await openAiStep();
@@ -204,7 +216,7 @@ describe("WelcomePage setup", () => {
   });
 
   it("says a download that couldn't start, and a retry redoes only that", async () => {
-    downloaded = { faces: false, outlines: false };
+    downloaded = { faces: false, outlines: false, likeness: true };
     failOnce = "/ai/outlines/download";
     await openAiStep();
     fireEvent.click(await screen.findByRole("switch", { name: /Crop character avatars/ }));

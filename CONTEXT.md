@@ -110,6 +110,11 @@ belongs in this file.
   nothing, so it is tried again. The sensitivity filter hides a finding's
   outline with the finding. (`services/ai/outline_model.py`,
   `services/llm/outlines.py`, `features/llm/lib/outlines.ts`)
+- **Character likeness**: an optional model (CCIP, ONNX, offered like the
+  insight outlines) that measures how alike two anime characters are. It
+  breaks a tie between two images of an experiment with references, and only
+  when it sees their character in one of them.
+  (`services/ai/likeness_model.py`, `services/llm/matching.py` `nearer`)
 - **Rating**: one of `-`, `general`, `sensitive`, `questionable`, `explicit`.
   Normalized in one place (`image_tags.normalize_rating`) and written only
   through `image_tags.set_rating` (with `set_score` / `set_quarantine` for the

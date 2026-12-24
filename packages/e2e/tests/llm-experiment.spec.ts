@@ -78,6 +78,23 @@ test("goes towards attached images in Auto until nothing comes closer, and shows
   await expect.poll(conversationImageFiles).toEqual([]);
 });
 
+test("Settings offers and downloads the character likeness model", async ({ page }) => {
+  const idle = { status: "idle", error: null, cancel_requested: false, done: null, total: null };
+  let state: { downloaded: boolean; download: object } = { downloaded: false, download: idle };
+  await page.route("**/api/v1/ai/likeness**", (route) => route.fulfill({ json: { model: "m", enabled: true, ...state } }));
+  await page.route("**/api/v1/ai/likeness/download", (route) => {
+    state = { downloaded: true, download: { ...idle, status: "done" } };
+    return route.fulfill({ json: { model: "m", enabled: true, ...state } });
+  });
+  await page.goto("/settings?section=tagging#character-likeness");
+  const part = page.locator("#settings-character-likeness");
+  await expect(part.getByText(/^Not downloaded/)).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/likeness-settings.png`, animations: "disabled" });
+  await part.getByRole("button", { name: "Download" }).click();
+  await expect(part.getByText("Downloaded", { exact: true })).toBeVisible();
+  await expect(part.getByRole("checkbox", { name: /^Compare characters in experiments/ })).toBeChecked();
+});
+
 test("approve and skip in Supervised, switch to Auto, answer a verdict, resume and use the best recipe at the cap", async ({ page, request }) => {
   test.setTimeout(150_000);
   const { open, message, start, panel, card } = await draft(page);

@@ -122,6 +122,17 @@ def no_outline_model(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_likeness_model(monkeypatch):
+    """The same for the character likeness model."""
+    from moire.services.ai import likeness_model
+
+    likeness_model.reset_for_tests()
+    monkeypatch.setattr(likeness_model, "downloaded", lambda cache_dir: False)
+    yield
+    likeness_model.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def fresh_locks(monkeypatch):
     """Locks made at import belong to the first event loop that waits on them,
     and each test runs its own."""
