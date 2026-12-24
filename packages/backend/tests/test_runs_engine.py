@@ -753,6 +753,20 @@ async def test_a_conversations_runs_are_listed(kit):
     assert [r["id"] for r in listed] == ["run-00001"]
 
 
+@pytest.mark.parametrize("active", [True, False])
+async def test_run_disappears_while_reading_collection(kit, monkeypatch, active):
+    await kit.start(thread=KEY)
+
+    async def gone(_run_id):
+        raise store.NotFound("No such run")
+
+    monkeypatch.setattr(get_run_engine(), "view", gone)
+    path = "/generate/runs/active" if active else f"/generate/runs?thread={KEY}"
+    answer = await kit.client.get(path)
+    assert answer.status_code == 200
+    assert answer.json() == (None if active else [])
+
+
 async def test_deleting_a_conversation_stops_and_deletes_its_run(kit):
     await kit.start(thread=KEY)
     await kit.make()

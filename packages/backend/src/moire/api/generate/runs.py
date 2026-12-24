@@ -125,14 +125,24 @@ async def start(body: StartIn):
 async def list_runs(thread: str):
     """A conversation's runs, oldest first."""
     engine = get_run_engine()
-    return [await engine.view(run.id) for run in await store.of_thread(thread)]
+    found = []
+    for run in await store.of_thread(thread):
+        try:
+            found.append(await engine.view(run.id))
+        except store.NotFound:
+            # A conversation can be deleted between reads.
+            continue
+    return found
 
 
 @router.get("/active")
 async def active():
     """The run that isn't ended, or null."""
     run = await store.active()
-    return await get_run_engine().view(run.id) if run else None
+    try:
+        return await get_run_engine().view(run.id) if run else None
+    except store.NotFound:
+        return None
 
 
 @router.get("/findings")
