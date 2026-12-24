@@ -11,12 +11,13 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { focusables } from "@/hooks/useModalKeys";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import {
-  experimentTiles, limitText, pendingStep, picked, runLine, runShape, SETTING, settingWord, stepChange, sweepSections, useRunActions, valueText, viewable,
+  experimentTiles, limitText, pendingStep, picked, runLine, runShape, SETTING, settingWord, stepChange, stepText, sweepSections, useRunActions, valueText, viewable,
   type Run, type RunActions, type RunStep, type Section, type Setting, type SettingValue, type Shape,
 } from "../lib/runs";
 import { useRunInView } from "../lib/runInView";
+import { AttachedImage } from "./ConversationAttachment";
 import { ImageFrame } from "./ImageFrame";
-import { Caption, HeldTile, PickCaption, StepImage, TileGrid, VerdictAsk } from "./RunTiles";
+import { Caption, HeldTile, PickCaption, StepImage, TileGrid, Traits, VerdictAsk } from "./RunTiles";
 import { Reading, RunViewer } from "./RunViewer";
 import { IconButton, TOUCH } from "./Segments";
 
@@ -166,19 +167,26 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
         </p>}
         {actions.error && <p role="alert" className="text-xs text-red-300 [overflow-wrap:anywhere]">{actions.error}</p>}
         {end && viewable(candidate) && <div className="space-y-2">
-          <p className="text-neutral-100 [overflow-wrap:anywhere]">{end.changes.map(stepChange).join(", ")}</p>
+          <p className="text-neutral-100 [overflow-wrap:anywhere]">{end.changes.map(stepChange).join(", ") || stepText(candidate)}</p>
           <div className="flex flex-wrap gap-2">
             {takeStep && <Button size="sm" variant="primary" disabled={ready && !ready(candidate.image_id)} className={small} onClick={() => takeStep(candidate)}>Use recipe</Button>}
             {continueFrom && <Button size="sm" disabled={ready && !ready(candidate.image_id)} className={small} onClick={() => continueFrom(candidate)}>Continue from this</Button>}
             {viewable(start) && <Button size="sm" className={small} onClick={() => setView("ends")}>Compare with start</Button>}
           </div>
         </div>}
+        {run.references.length > 0 && <div className="flex items-start gap-3">
+          <div className="flex shrink-0 gap-1.5">
+            {run.references.map((r, i) => <AttachedImage key={i} thread={run.thread ?? ""} attachment={r} mine={false} alt="Reference"
+              className={run.references.length > 1 ? "h-14 max-w-20" : "h-20 max-w-32"} />)}
+          </div>
+          {run.traits.length > 0 && <div className="min-w-0 flex-1"><Traits run={run} step={step(run.best)} change={live && run.state !== "stopping" ? t => void actions.traits(t) : undefined} /></div>}
+        </div>}
         {experiment ? (
           <>
           <TileGrid shape={shape} dense={dense} label="Images">
             {tiles.map(t => {
               if (t.kind === "held" && run.held) {
-                return <HeldTile key={t.key} held={run.held} off={actions.busy}
+                return <HeldTile key={t.key} held={run.held} step={step(run.held.n)} off={actions.busy}
                   approve={() => void actions.approve(run.held!.n)} skip={() => void actions.skip(run.held!.n)} />;
               }
               const isBest = !!best && t.step?.n === best.n;
@@ -211,7 +219,7 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
       )}
       {view === "ends" && viewable(start) && viewable(candidate) && (
         <ImageFrame label="Start and best, larger" onClose={shut} start={1} images={[frame(start, "Start"), frame(candidate, "Best")]}>
-          <p className="text-sm text-neutral-100">{end?.changes.map(stepChange).join(", ")}</p>
+          <p className="text-sm text-neutral-100">{end?.changes.map(stepChange).join(", ") || stepText(candidate)}</p>
         </ImageFrame>
       )}
     </section>

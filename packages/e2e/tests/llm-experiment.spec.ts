@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { API, FAKE_LLM, connectFakeLlm, resetLlm } from "./helpers";
+import { API, conversationImageFiles, drawnImage, FAKE_LLM, connectFakeLlm, giveImage, resetLlm } from "./helpers";
 import { batches, FAKE_COMFY, prepareRunWorkflow, resetRun, RUNS } from "./runs";
 
 const PROMPT = "street at night, fog, lanterns";
@@ -40,6 +40,43 @@ async function chooseSize(page: Page, size: string) {
   }).toPass({ timeout: 15_000 });
   await option.click();
 }
+
+test("goes towards attached images in Auto until nothing comes closer, and shows it beside them", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const { open, message, start, panel, card } = await draft(page);
+  await message.fill("Recreate this character");
+  await giveImage(page, "paste", await drawnImage(page));
+  await expect(page.getByRole("button", { name: "Remove image" })).toBeVisible();
+  await open.click();
+  await expect(panel.getByRole("button", { name: "Match the image" })).toHaveAttribute("aria-pressed", "true");
+  await panel.getByRole("button", { name: "Seed" }).click();
+  await panel.getByRole("radio", { name: "Auto", exact: true }).click();
+  await expect(start).toHaveText("Run up to 16 images");
+  await expect(start).not.toHaveAttribute("aria-disabled", "true");
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/match-panel.png`, animations: "disabled" });
+  await start.click();
+  await expect(message).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Remove image" })).toHaveCount(0);
+  await expect(card.getByRole("img", { name: "Reference" })).toBeVisible(timeout);
+  await expect(card.getByText("Paused. Nothing it tried last came closer.")).toBeVisible({ timeout: 90_000 });
+  await expect(card.getByText("Best", { exact: true })).toBeVisible();
+  await expect(card.getByRole("list", { name: "To match" }).getByRole("img", { name: "Matches" })).toHaveCount(4);
+  await card.getByRole("button", { name: "Open #1 larger" }).click();
+  const viewer = page.getByRole("dialog", { name: "#1, larger" });
+  await expect(viewer.getByRole("img", { name: "Missing" })).toHaveCount(2);
+  await viewer.getByRole("button", { name: "Compare with reference" }).click();
+  await expect(viewer.getByText("Reference", { exact: true })).toBeVisible();
+  if (process.env.SHOTS) await viewer.screenshot({ path: `${process.env.SHOTS}/match-viewer.png`, animations: "disabled" });
+  // It began with a whole prompt of its own.
+  const { steps } = await (await request.get(`${RUNS}/active`)).json();
+  expect(steps[1].data).toMatchObject({ lever: "draft", label: "Prompt from the reference" });
+  expect(JSON.stringify(steps[1].change)).toContain("flat_color");
+  // The run keeps its reference as long as its conversation is there.
+  const { thread } = await (await request.get(`${RUNS}/active`)).json();
+  expect(conversationImageFiles()).toHaveLength(1);
+  expect((await request.delete(`${API}/llm/conversations/${thread}`)).ok()).toBe(true);
+  await expect.poll(conversationImageFiles).toEqual([]);
+});
 
 test("approve and skip in Supervised, switch to Auto, answer a verdict, resume and use the best recipe at the cap", async ({ page, request }) => {
   test.setTimeout(150_000);

@@ -39,7 +39,7 @@ export type Turn = {
   reference?: string;
   /** The image the user added to the message by hand. A library one is its
    * `reference` too, but on a private turn. */
-  attachment?: Attachment;
+  attachments?: Attachment[];
   /** What the reply proposed: applied, or only suggested when `dismissed`. */
   changes?: Suggestion[];
   dismissed?: boolean;
@@ -107,7 +107,7 @@ export type Thread = {
   draft: GenerateForm;
   text: string;
   /** The image added to the message being typed. */
-  staged?: Attachment;
+  staged?: Attachment[];
   locks: string[];
   turns: Turn[];
   active?: string;
@@ -128,7 +128,7 @@ export type Thread = {
   privateRecipe?: boolean;
   /** A typed message on its way, saved so that a reload doesn't lose it:
    * found with no answer coming, it was interrupted. */
-  sending?: { message: string; private?: boolean; reference?: string; attachment?: Attachment; ignoreMemories?: string[];
+  sending?: { message: string; private?: boolean; reference?: string; attachments?: Attachment[]; ignoreMemories?: string[];
     /** The turn (id) whose suggestion it was sent over. */
     over?: number };
   /** When its latest turn was added (ms), else when it was started. */
@@ -388,7 +388,7 @@ function turnText(turn: Turn, before?: string) {
   const changes = changeList(turn.changes);
   const declined = changeList(turn.declined);
   const held = changeList(turn.held);
-  return clip([turn.message && (turn.auto ? "(Insights arrived) " : "User: ") + turn.message + (turn.attachment ? " (with an image attached, shown then only)" : ""),
+  return clip([turn.message && (turn.auto ? "(Insights arrived) " : "User: ") + turn.message + (turn.attachments ? ` (with ${turn.attachments.length > 1 ? `${turn.attachments.length} images` : "an image"} attached, shown then only)` : ""),
     !turn.changes && turn.reply && "Assistant: " + replyText(turn),
     turn.edits?.length && "User edited the recipe: " + turn.edits.join("; "),
     turn.images?.length && "Shown from the library: " + turn.images.map(imageName).join(", "),

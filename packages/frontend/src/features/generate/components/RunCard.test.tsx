@@ -10,11 +10,11 @@ import { RunCard, type RunCardProps } from "./RunCard";
 const add = (tag: string): RunChange => ({ field: "prompt", before: null, after: tag, text: "" });
 const step = (n: number, over: Partial<RunStep> = {}): RunStep => ({
   n, state: "done", parent: n ? 0 : null, baseline: n === 0, changes: [], change: n ? [add(`tag_${n}`)] : [], data: {}, images: 1, batch_id: null, image_id: `lib:${n}.png`, thumb_url: `/t/${n}`,
-  width: 832, height: 1216, seconds: 10, loading: false, error: null, progress: null, elapsed: null, created_at: 1, settled_at: 2, reading: null, ...over,
+  width: 832, height: 1216, seconds: 10, loading: false, error: null, progress: null, elapsed: null, created_at: 1, settled_at: 2, reading: null, checks: [], ...over,
 });
 const base: Run = {
   id: "r1", kind: "experiment", mode: "supervised", thread: "t", state: "running", reason: null, detail: "", goal: "More fog", generator: { _id: "builtin", name: null }, seed: 1, checkpoint: null,
-  image_id: null, allowed: [], locks: [], images: { used: 2, cap: 8 }, seconds: { used: 80, cap: 600 }, steps: [step(0), step(1)], stages: [], pick: null, held: null, unstopped: null,
+  image_id: null, references: [], traits: [], allowed: [], locks: [], images: { used: 2, cap: 8 }, seconds: { used: 80, cap: 600 }, steps: [step(0), step(1)], stages: [], pick: null, held: null, unstopped: null,
   best: 1, asking: null, summary: null, created_at: 1, ended_at: null,
 };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -242,4 +242,52 @@ it("takes its notification away while it is on the screen", () => {
   see(true);
   unmount();
   expect(runInView("r1")).toBe(false);
+});
+
+it("shows what it is to match, which of it the best has, and what each image shows", () => {
+  const checks = [{ match: "yes", shows: "blonde hair" }, { match: "partly", shows: "straight hair" }] as const;
+  mount({
+    references: [{ library: "lib:ref.png" }], traits: ["blonde hair", "long wavy hair"],
+    steps: [step(0, { checks: [{ match: "no", shows: "red hair" }, checks[1]] }), step(1, { change: [], data: { label: "New seed" }, checks: [...checks] })],
+  });
+  const list = within(screen.getByRole("list", { name: "To match" })).getAllByRole("listitem");
+  expect(within(list[0]).getByRole("img", { name: "Matches" })).toBeInTheDocument();
+  expect(within(list[1]).getByRole("img", { name: "Partly" })).toBeInTheDocument();
+  expect(screen.getByText("Best")).toBeInTheDocument();
+  expect(screen.getByText("New seed")).toBeInTheDocument();
+  // Larger, with what is there instead, and the reference beside it.
+  click(/Open Image 2 larger/);
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent("long wavy hair · straight hair");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Compare with reference" }));
+  expect(within(screen.getByRole("dialog")).getByText("Reference")).toBeInTheDocument();
+});
+
+it("says which step waits when it changes nothing of the recipe", () => {
+  const held = { n: 2, change: [], positive: "street", negative: null, before_positive: "street", before_negative: null };
+  mount({ state: "waiting", reason: "approve", held, steps: [...base.steps, step(2, { state: "proposed", image_id: null, change: [], data: { label: "New seed" } })] });
+  expect(screen.getByText("New seed")).toBeInTheDocument();
+});
+
+it("lets what it is to match be put right, one kept, dropped or added at a time", async () => {
+  const { sent } = mount({ references: [{ library: "lib:ref.png" }], traits: ["blonde hair", "white headband"] });
+  const type = (text: string, key: string) => {
+    const box = screen.getByRole("textbox", { name: "To match" });
+    fireEvent.change(box, { target: { value: text } });
+    fireEvent.keyDown(box, { key });
+  };
+  click("Change white headband");
+  type("nothing", "Escape");
+  expect(sent).toEqual([]);
+  click("Change white headband");
+  type("silver circlet", "Enter");
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await waitFor(() => { click("Add"); type("ahoge", "Enter"); expect(sent).toHaveLength(2); });
+  await waitFor(() => { click("Change white headband"); type("", "Enter"); expect(sent).toHaveLength(3); });
+  expect(sent.map(x => x.body)).toEqual([{ traits: ["blonde hair", "silver circlet"] }, { traits: ["blonde hair", "white headband", "ahoge"] }, { traits: ["blonde hair"] }]);
+});
+
+it("keeps what an ended run was to match as it was", () => {
+  mount({ state: "ended", references: [{ library: "lib:ref.png" }], traits: ["blonde hair"] });
+  expect(screen.queryByRole("button", { name: "Change blonde hair" })).toBeNull();
 });

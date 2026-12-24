@@ -28,6 +28,10 @@ fields).
 - ``compare_images`` (its image against the best so far, asked in both
   orders): the new one is closer, unless ``compare`` says otherwise.
   ``kept_things``: all still there, unless ``lost``.
+- ``reference_traits``: four plain traits. ``check_traits``: the first image
+  has two of them, each one after it one more, up to all.
+  ``compare_to_reference`` finds the new one closer until then.
+  ``draft_from_reference`` always writes the same short prompt.
 - Any other schema gets the smallest reply that fits it.
 
 ``POST /fake/mode`` switches behaviour for the specs that need it:
@@ -70,6 +74,9 @@ OUTDOORS = [0]
 PAIRS: dict[frozenset[str], str] = {}
 # Asked so often of two images that are the same file.
 ALIKE = [0]
+# Images checked against a reference's traits so far.
+CHECKED = [0]
+TRAITS = ["blonde hair", "long wavy hair", "blue eyes", "round face"]
 
 
 @app.post("/fake/mode")
@@ -87,6 +94,7 @@ def reset():
     OUTDOORS[0] = 0
     PAIRS.clear()
     ALIKE[0] = 0
+    CHECKED[0] = 0
     return MODE
 
 
@@ -221,6 +229,18 @@ def _kept(text: str) -> dict:
     }
 
 
+def _checked() -> dict:
+    """One trait more than the image before had."""
+    CHECKED[0] += 1
+    return {
+        "traits": [
+            {"n": n, "shows": x if has else "something else", "match": "yes" if has else "no"}
+            for n, x in enumerate(TRAITS, 1)
+            for has in [n <= CHECKED[0] + 1]
+        ]
+    }
+
+
 def _experiment(text: str, asked: str, weights: bool) -> dict:
     """One change towards an experiment's goal, none left when all of them
     were tried."""
@@ -306,7 +326,7 @@ async def chat(request: Request):
     elif name == "edit_prompt":
         # Conversation asks for a reply too; a question is just answered.
         asked = text.lower().rsplit("request:", 1)[-1]
-        if "This is one step of an experiment" in text:
+        if "This is one step of a" in text:
             return _answer(body, _experiment(text, asked, "weights" in props))
         # A library request: search first, then show the first image found.
         if "my best" in asked and "find_images" in props:
@@ -409,6 +429,28 @@ async def chat(request: Request):
         reply = _feedback(text)
     elif name == "compare_images":
         reply = _compared(_images(messages))
+    elif name == "reference_traits":
+        reply = {"traits": TRAITS}
+    elif name == "draft_from_reference":
+        reply = {
+            "medium": "illustration",
+            "colours": "natural",
+            "shading": "flat_color",
+            "bangs": "no_bangs",
+            "hair": ["blonde hair"],
+            "face": ["1girl", "solo"],
+            "details": [],
+            "clothes": [],
+            "scene": ["night"],
+            "avoid": ["realistic"],
+        }
+    elif name == "compare_to_reference":
+        # Nearer for as long as it gains traits (:func:`_checked`).
+        reply = _compared(_images(messages)[1:])
+        if CHECKED[0] + 1 > len(TRAITS):
+            reply["closer"] = "same"
+    elif name == "check_traits":
+        reply = _checked()
     elif name == "kept_things":
         reply = _kept(text)
     else:

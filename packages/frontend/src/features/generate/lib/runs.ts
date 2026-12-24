@@ -10,6 +10,7 @@ import type { BriefItem } from "./brief";
 import type { GenerateForm } from "./generateForm";
 import { restore } from "../components/conversationState";
 import { promptTerms } from "./prompt/promptOutline";
+import type { Attachment } from "./pictures";
 import { randomKey, validKey } from "./trials";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
@@ -29,6 +30,9 @@ export type Setting = "cfg" | "steps" | "sampler" | "checkpoint";
 type SamplerPair = { sampler: string | null; scheduler: string | null };
 export type SettingValue = number | string | SamplerPair | null;
 
+/** One of a run's traits in one image, and what is there. */
+type TraitCheck = { match: "yes" | "partly" | "no"; shows: string };
+
 export type RunStep = {
   n: number;
   state: "proposed" | "approved" | "skipped" | "queued" | "made" | "done" | "hidden" | "missing" | "failed" | "cancelled";
@@ -37,7 +41,7 @@ export type RunStep = {
   /** From the baseline, and from the step it builds on. */
   changes: RunChange[];
   change: RunChange[];
-  data: { stage?: number; setting?: Setting; value?: SettingValue; label?: string; against?: number };
+  data: { stage?: number; setting?: Setting; value?: SettingValue; label?: string; lever?: string; against?: number };
   images: number;
   batch_id: number | null;
   image_id: string | null;
@@ -53,6 +57,8 @@ export type RunStep = {
   created_at: number;
   settled_at: number | null;
   reading: { by: "model" | "user"; verdict: RunVerdict | "unsure"; remark: string } | null;
+  /** The run's `traits` in this image, in their order; empty when nobody looked. */
+  checks: TraitCheck[];
 };
 
 export type RunStage = {
@@ -73,6 +79,9 @@ export type Run = {
   checkpoint: string | null;
   seed: number;
   image_id: string | null;
+  /** What an experiment is to match, and what makes a match. */
+  references: Attachment[];
+  traits: string[];
   allowed: string[];
   locks: string[];
   images: { used: number; cap: number };
@@ -112,7 +121,9 @@ export type Findings = { checkpoint: string | null; workflow: string; findings: 
 
 export type StartBody = {
   id: string; kind: RunKind; thread: string | null; private: boolean; body: QueueBody; image?: string;
-  plan?: { stages: { setting: Setting; values: SettingValue[] }[] };
+  plan?: { stages: { setting: Setting; values: SettingValue[] }[] } | { checkpoints: string[] };
+  /** Images to match: the user's own as pixels, a library one's id. */
+  references?: Attachment[];
   goal?: string; lock_negative?: boolean; keep?: string[]; mode?: RunMode; allowed?: string[]; locks?: string[];
   max_images: number; max_seconds: number;
 };
@@ -286,6 +297,7 @@ export function useRunActions(id: string) {
     approve: (n: number) => act(`steps/${n}/approve`), skip: (n: number) => act(`steps/${n}/skip`),
     verdict: (step: number, verdict: RunVerdict) => act("verdict", { step, verdict }),
     best: (step: number) => act("best", { step }),
+    traits: (traits: string[]) => act("traits", { traits }),
     pick: (stage: number, step: number | null, then: "next" | "closer" | "finish") => act("pick", { stage, step, then }),
   };
 }
@@ -357,6 +369,11 @@ export function stepChange(c: RunChange): string {
   return a.name === b.name ? `${head}${a.name.replace(/_/g, " ")} ${a.weight} → ${b.weight}` : `${head}${said(before)} → ${said(after)}`;
 }
 
+/** What a step tried: "Start", its changes, or a name for what isn't a
+ * change of the recipe ("New seed"). Pure. */
+export const stepText = (s: Pick<RunStep, "baseline" | "change" | "data">) =>
+  s.baseline ? "Start" : s.data.lever === "draft" ? s.data.label || "" : s.change.map(stepChange).join(", ") || s.data.label || "";
+
 export const sameValue = (a: SettingValue | undefined, b: SettingValue | undefined) =>
   typeof a === "object" && a && typeof b === "object" && b ? a.sampler === b.sampler && a.scheduler === b.scheduler : a === b;
 /** A setting's value in words: "7", "euler a karras", a checkpoint's name. Pure. */
@@ -400,7 +417,7 @@ export type Tile = {
 export function experimentTiles(run: Run): Tile[] {
   const out = run.steps.flatMap((step): Tile[] => {
     if (step.state === "skipped" || step.state === "proposed") return [];
-    const caption = step.baseline ? "Start" : step.change.map(stepChange).join(", ");
+    const caption = stepText(step);
     return [{ key: `s${step.n}`, kind: "step", step, caption }];
   });
   if (run.asking) out.push({ key: "asked", kind: "asked", caption: "" });

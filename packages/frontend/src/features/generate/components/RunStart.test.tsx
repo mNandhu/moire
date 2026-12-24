@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
+import type { Attachment } from "../lib/pictures";
 import type { QueueBody } from "../lib/generate";
 import { CalibrationHost, CheckpointFindings } from "./Calibration";
 import { CalibrationHere } from "./CalibrationHere";
@@ -62,6 +63,48 @@ it.each([
   await waitFor(() => expect(go()).toHaveAttribute("aria-disabled", "true"));
   fireEvent.click(go());
   expect(posts).toEqual([]);
+});
+
+const A = { library: "lib:a.png" }, B = { library: "lib:b.png" };
+const match = { thread: "t", images: [A, B], sent: async (all: Attachment[]) => all };
+
+it("goes towards the images with it, on what may change, and none of that once they are off", async () => {
+  const posts = serve(url => url.endsWith("/plan") ? PLAN : url.includes("/runs") && !url.endsWith("/active") ? { id: "r", state: "running" } : null);
+  const { go, started } = experiment({ match, checkpoint: { now: "one.safetensors", all: ["one.safetensors", "two.safetensors", "three.safetensors"] } });
+  fireEvent.click(screen.getByRole("button", { name: "Match image 2" }));
+  expect(go()).toHaveTextContent("Run up to 16 images");
+  fireEvent.click(screen.getByRole("button", { name: "CFG and sampler" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add a checkpoint" }));
+  fireEvent.mouseDown(await screen.findByRole("option", { name: "two" }));
+  await waitFor(() => expect(go()).not.toHaveAttribute("aria-disabled"));
+  fireEvent.click(go());
+  await waitFor(() => expect(started).toHaveBeenCalled());
+  expect(posts[0].body).toMatchObject({ goal: "More fog", references: [A], plan: { checkpoints: ["two.safetensors"] }, allowed: ["prompt", "weights", "checkpoint", "seed"], max_images: 16, max_seconds: 1800 });
+  fireEvent.click(screen.getByRole("button", { name: "Match image 1" }));
+  expect(screen.queryByRole("button", { name: "Seed" })).toBeNull();
+  expect(go()).toHaveTextContent("Run up to 8 images");
+  await waitFor(() => expect(go()).not.toHaveAttribute("aria-disabled"));
+  fireEvent.click(go());
+  await waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts[1].body.references).toBeUndefined();
+  expect(posts[1].body.allowed).toEqual(["prompt", "weights"]);
+});
+
+it("takes an earlier message's words for the goal, and only offers its images once something else is typed", async () => {
+  serve(url => url.endsWith("/plan") ? PLAN : null);
+  const { go } = experiment({ goal: "", match: { ...match, goal: "Recreate this character" } });
+  expect(within(screen.getByRole("group", { name: "Goal" })).getByText("Recreate this character")).toBeInTheDocument();
+  await waitFor(() => expect(go()).not.toHaveAttribute("aria-disabled"));
+  cleanup();
+  experiment({ goal: "More fog", match: { ...match, goal: "Recreate this character" } });
+  expect(screen.getByRole("button", { name: "Match image 1" })).toHaveAttribute("aria-pressed", "false");
+});
+
+it("can't go towards images the model isn't shown", async () => {
+  serve(url => url.endsWith("/plan") ? { ...PLAN, vision: "no_vision" } : null);
+  const { go } = experiment({ match });
+  await waitFor(() => expect(screen.getByText(/about/)).toBeInTheDocument());
+  expect(go()).toHaveAttribute("aria-disabled", "true");
 });
 
 it("names the conversation that has the run, with the way to it", async () => {

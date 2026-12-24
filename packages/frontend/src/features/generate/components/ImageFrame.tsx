@@ -12,7 +12,17 @@ import { Gone, Tag, useThumb } from "./CompareImage";
 import { IconButton, PHONE, Segments, TOUCH, type Icon } from "./Segments";
 
 /** The image as the larger view shows it: the original, else its thumbnail. */
-function Full({ id, known, hidden }: { id: string; known?: string; hidden?: boolean }) {
+function Full({ src, ...image }: { id: string; known?: string; src?: string; hidden?: boolean }) {
+  // Not in the library: this is all there is of it.
+  if (src != null) return (
+    <span className={cn("absolute inset-0", image.hidden && "invisible")}>
+      {src ? <img src={src} alt="" className="h-full w-full object-contain" draggable={false} /> : <Gone />}
+    </span>
+  );
+  return <FromLibrary {...image} />;
+}
+
+function FromLibrary({ id, known, hidden }: { id: string; known?: string; hidden?: boolean }) {
   const original = useOutputUrl(id);
   const { src, gone } = useThumb(id, known);
   // The original failing (deleted, moved), its thumbnail; that failing too, the tile.
@@ -67,8 +77,9 @@ function Zoom({ zoom, set }: { zoom: number; set: (z: number) => void }) {
 const TAP_SLOP = 8;
 
 /** An image of the frame: `text` its name there, `known` its thumbnail when
- * at hand, `baseline` marked with the branch icon. */
-export type FrameImage = { id: string; text: string; known?: string; baseline?: boolean };
+ * at hand, `baseline` marked with the branch icon. `src`, for one that isn't
+ * in the library, its address (empty when it is gone). */
+export type FrameImage = { id: string; text: string; known?: string; src?: string; baseline?: boolean };
 
 /** Images over the chat, as large as fits: one, or two side by side or
  * flipped in one place (Space, or a tap) at the same zoom, with the caller's
@@ -115,7 +126,7 @@ export function ImageFrame({ label, images, start = 0, onClose, step, children }
     boxes.current.forEach((el, i) => { if (el && i !== from) { el.scrollLeft = src.scrollLeft; el.scrollTop = src.scrollTop; } });
     requestAnimationFrame(() => { syncing.current = false; });
   };
-  const box = (i: number, located: string, children: ReactNode, tap?: () => void) => (
+  const box = (i: number, located: string | null, children: ReactNode, tap?: () => void) => (
     <div data-insight-scope className="flex h-full min-h-0 flex-col">
       <div ref={el => { boxes.current[i] = el; }} onScroll={() => sync(i)}
         className="relative flex-1 min-h-0 overflow-auto rounded-lg bg-black/30 [scrollbar-width:thin]">
@@ -127,7 +138,7 @@ export function ImageFrame({ label, images, start = 0, onClose, step, children }
             if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP) tap();
           })}>{children}</div>
       </div>
-      <CompareLocations id={located} />
+      {located && <CompareLocations id={located} />}
     </div>
   );
   // Space flips, unless a control has focus: that one is pressed.
@@ -151,8 +162,8 @@ export function ImageFrame({ label, images, start = 0, onClose, step, children }
     e.preventDefault();
     root.current?.focus();
   };
-  const single = (i: number, x: FrameImage) => box(i, x.id, <>
-    <Full key={x.id} id={x.id} known={x.known} />
+  const single = (i: number, x: FrameImage) => box(i, x.src == null ? x.id : null, <>
+    <Full key={x.id} id={x.id} known={x.known} src={x.src} />
     <Tag text={x.text} baseline={x.baseline} className="absolute left-2 top-2 text-xs" />
   </>);
   const showing = (x: FrameImage) => (
@@ -179,9 +190,9 @@ export function ImageFrame({ label, images, start = 0, onClose, step, children }
           </div>
         </div>
         <div className={cn("min-h-0 flex-1 p-2", second && !flip && "grid grid-cols-2 gap-2")}>
-          {second && flip ? box(0, images[shown]!.id, <>
-            <Full id={first.id} known={first.known} hidden={shown !== 0} />
-            <Full id={second.id} known={second.known} hidden={shown !== 1} />
+          {second && flip ? box(0, images[shown]!.src == null ? images[shown]!.id : null, <>
+            <Full id={first.id} known={first.known} src={first.src} hidden={shown !== 0} />
+            <Full id={second.id} known={second.known} src={second.src} hidden={shown !== 1} />
           </>, other) : <>
             {single(0, first)}
             {second && single(1, second)}

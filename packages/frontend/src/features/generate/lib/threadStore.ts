@@ -7,7 +7,7 @@ import { browserStorage, newThread, NEW_THREAD_NAME, quiet, readThread, type Des
 import type { ToolCall } from "@/features/llm/lib/llmApi";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import { hashOf, omit } from "./ids";
-import { pictureOf, readAttachment } from "./pictures";
+import { pictureOf, readAttachments } from "./pictures";
 import { fromParts, kindOf, plain, readDesk, toParts, type Parts } from "./threadParts";
 import { NOT_SYNCED, sameDesk, type Sync } from "./threadSync";
 import { stillHere, tabName, tabNote, TABS } from "./tabs";
@@ -97,8 +97,8 @@ export const writtenElsewhere = (store: Storage, key: string, tab: string) =>
 export function tabPictures(store: Storage | null, key: string): string[] {
   if (!store) return [];
   return keysOf(store, key).filter(k => isTabbed(storedAt(k)!.part)).flatMap(k => {
-    const x = parsed(store.getItem(k)) as { staged?: unknown; attachment?: unknown } | null;
-    return [x?.staged, x?.attachment].flatMap(a => pictureOf(readAttachment(a)) ?? []);
+    const x = parsed(store.getItem(k)) as { staged?: unknown; attachments?: unknown } | null;
+    return [x?.staged, x?.attachments].flatMap(all => readAttachments(all) ?? []).flatMap(a => pictureOf(a) ?? []);
   });
 }
 
@@ -158,7 +158,7 @@ export function readStored(store: Storage, key: string, tab: string, adopting = 
   const view = parts.view as Pick<Thread, "follow" | "elsewhere"> | undefined;
   const thread = fromParts(parts, {
     // Without a recipe of its own, it has none: not the one on screen.
-    ...newThread(head.id, DEFAULT_FORM), key, last: head.last, text: box?.text ?? "", staged: readAttachment(box?.staged), draftMemory: box?.draftMemory,
+    ...newThread(head.id, DEFAULT_FORM), key, last: head.last, text: box?.text ?? "", staged: readAttachments(box?.staged), draftMemory: box?.draftMemory,
     sending: parts[`sending:${tab}`] as Thread["sending"], follow: view?.follow, elsewhere: view?.elsewhere, gone: head.gone,
   });
   if (box?.privateRecipe) thread.privateRecipe = true;

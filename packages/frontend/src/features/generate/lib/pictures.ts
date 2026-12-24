@@ -18,17 +18,28 @@ export function readAttachment(x: unknown): Attachment | undefined {
   return typeof library === "string" && library ? { library } : undefined;
 }
 
+/** A message's images as saved: a list, or the one a message took once. */
+export function readAttachments(x: unknown): Attachment[] | undefined {
+  const all = (Array.isArray(x) ? x : [x]).flatMap(a => readAttachment(a) ?? []).slice(0, MAX_ATTACHED);
+  return all.length ? all : undefined;
+}
+/** The most images one message takes (`MAX_ATTACHED` on the server). */
+export const MAX_ATTACHED = 6;
+export const sameAttachment = (a: Attachment, b: Attachment) =>
+  "picture" in a ? "picture" in b && a.picture === b.picture : "library" in b && a.library === b.library;
+
 export const pictureOf = (a: Attachment | undefined) => a && "picture" in a ? a.picture : undefined;
+
+const picturesOf = (all: Attachment[] | undefined) => (all ?? []).flatMap(a => pictureOf(a) ?? []);
 
 /** The user's own images `turn` names, those of the turn it keeps for taking
  * it back too. */
 export function turnPictures(turn: Partial<Turn>): string[] {
-  const own = pictureOf(turn.attachment);
-  return [...(own ? [own] : []), ...(turn.reopens?.turn ? turnPictures(turn.reopens.turn) : [])];
+  return [...picturesOf(turn.attachments), ...(turn.reopens?.turn ? turnPictures(turn.reopens.turn) : [])];
 }
 /** All of them in `t`, what is typed or on its way included. */
 export const threadPictures = (t: Thread) => new Set([
-  ...t.turns.flatMap(turnPictures), ...[t.staged, t.sending?.attachment].flatMap(a => pictureOf(a) ?? []),
+  ...t.turns.flatMap(turnPictures), ...picturesOf(t.staged), ...picturesOf(t.sending?.attachments),
 ]);
 
 // Getting one ready.
@@ -71,8 +82,8 @@ export function libraryImage(url: string, origin = window.location.origin): stri
   } catch { return undefined; }
 }
 
-export type Given = { library: string } | { file: File; more: boolean } | "unreadable";
-/** The image pasted or dropped: a library one by its address, else a file.
+export type Given = { library: string } | { files: File[] } | "unreadable";
+/** What was pasted or dropped: a library image by its address, else files.
  * "unreadable": there is one, but its page gave no more than a link. Null
  * for anything else. */
 export function givenImage(data: DataTransfer): Given | null {
@@ -85,7 +96,8 @@ export function givenImage(data: DataTransfer): Given | null {
   }
   const files = Array.from(data.files ?? []);
   const images = files.filter(f => f.type.startsWith("image/"));
-  if (files.length) return { file: images[0] ?? files[0], more: images.length > 1 };
+  // A file of another kind is still tried: the server says what it is.
+  if (files.length) return { files: images.length ? images : files.slice(0, 1) };
   return shown ? "unreadable" : null;
 }
 const baseName = (path: string) => {
@@ -223,7 +235,7 @@ export async function sendPicture(key: string, id: string) {
   }
 }
 
-const GONE = "The attached image is no longer here. Remove it, or add it again.";
+const GONE = "An attached image is no longer here. Remove it, or add it again.";
 /** A library image's thumbnail, when the library still shows it: the address
  * alone answers for a hidden one too. */
 async function libraryThumb(id: string): Promise<Blob> {
@@ -239,7 +251,7 @@ async function libraryThumb(id: string): Promise<Blob> {
  * is. On a private turn a library one goes the same way, as nothing on the
  * server is to know which it was; on any other the server shows it, or says
  * why it can't. */
-export async function picturePixels(a: Attachment, key: string, isPrivate: boolean): Promise<string | undefined> {
+async function picturePixels(a: Attachment, key: string, isPrivate: boolean): Promise<string | undefined> {
   if ("library" in a) {
     if (!isPrivate) return undefined;
     return (await preparePicture(await libraryThumb(a.library))).data;
@@ -249,12 +261,19 @@ export async function picturePixels(a: Attachment, key: string, isPrivate: boole
   return data;
 }
 
-/** Why the model can't be shown `a`, in words for the composer. */
-export function attachmentBlock(a: Attachment | undefined, isPrivate: boolean, model: { vision: boolean } | null,
+/** `all` as a request carries them: each its pixels, or a library image's id. */
+export const sentAttachments = (all: Attachment[] | undefined, key: string, isPrivate: boolean) =>
+  Promise.all((all ?? []).map(async (a): Promise<Attachment> => {
+    const picture = await picturePixels(a, key, isPrivate);
+    return picture ? { picture } : a;
+  }));
+
+/** Why the model can't be shown `all`, in words for the composer. */
+export function attachmentBlock(all: Attachment[] | undefined, isPrivate: boolean, model: { vision: boolean } | null,
   sharing?: { paused: boolean; hosted: boolean; pixels_local: boolean; pixels_hosted: boolean }): "vision" | "sharing" | null {
-  if (!a || !model) return null;
+  if (!all?.length || !model) return null;
   if (!model.vision) return "vision";
   if (!sharing) return null;
   const on = sharing.hosted ? sharing.pixels_hosted : sharing.pixels_local;
-  return on && !("library" in a && !isPrivate && sharing.paused) ? null : "sharing";
+  return on && !(!isPrivate && sharing.paused && all.some(a => "library" in a)) ? null : "sharing";
 }

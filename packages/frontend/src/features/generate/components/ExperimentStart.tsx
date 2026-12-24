@@ -1,14 +1,18 @@
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
+import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { etaLabel } from "@/lib/format";
+import { stemOf } from "@/features/metadata/lib/modelNames";
 import { cn } from "@/lib/cn";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { QueueBody } from "../lib/generate";
 import { planExperiment, RUN_IMAGES_MAX, RunActiveError, RUNS_KEY, useActiveRun, useStartRun, type Run, type RunMode, type StartBody } from "../lib/runs";
+import { sameAttachment, type Attachment } from "../lib/pictures";
+import { AttachedImage } from "./ConversationAttachment";
 import { NumberStepper } from "./fields";
-import { ActiveRun, Chip, LimitPicker, PanelRow } from "./RunParts";
+import { ActiveRun, AddMark, Chip, LimitPicker, PanelRow } from "./RunParts";
 import { TOUCH } from "./Segments";
 
 export type ExperimentProps = {
@@ -17,6 +21,11 @@ export type ExperimentProps = {
   /** The image the draft still is the recipe of. */
   from?: { id: string; label: string; thumb?: string };
   goal: string;
+  /** The images it can go towards. */
+  match?: Match;
+  /** The checkpoint of the draft and those there are, when the workflow lets
+   * them change. */
+  checkpoint?: { now: string; all: readonly string[] };
   /** Why it can't start, before the server is asked. */
   blocked?: string | null;
   /** Why the weights can't be changed. */
@@ -28,13 +37,33 @@ export type ExperimentProps = {
   started: (run: Run) => void;
 };
 
+export type Match = {
+  thread: string; images: Attachment[];
+  /** What their message said, when it isn't in the box any more. */
+  goal?: string;
+  /** As a request carries them. */
+  sent: (images: Attachment[]) => Promise<Attachment[]>;
+};
+
+/** The most images a run takes (`MAX_REFERENCES` on the server), and
+ * checkpoints before they are all it tries. */
+const REFERENCES = 4, CHECKPOINTS = 6;
+
 /** An experiment's rows and its Start. Nothing is queued before that. */
-export function ExperimentStart({ body: build, from, goal, blocked, weights, given, where, started, close }: ExperimentProps & { close: () => void }) {
+export function ExperimentStart({ body: build, from, goal: typed, match, checkpoint, blocked, weights, given, where, started, close }: ExperimentProps & { close: () => void }) {
   const [prompt, setPrompt] = useState(true);
   const [weigh, setWeigh] = useState(true);
   const [mode, setMode] = useState<RunMode>("supervised");
-  const [images, setImages] = useState(8);
-  const [limit, setLimit] = useState(600);
+  // With something else typed, an earlier message's images are only offered.
+  const [towards, setTowards] = useState<Attachment[]>(() => !match || (match.goal != null && typed.trim()) ? [] : match.images.slice(0, REFERENCES));
+  const [others, setOthers] = useState<string[]>([]);
+  const [settings, setSettings] = useState(true);
+  const [seed, setSeed] = useState(true);
+  const [chosenImages, setImages] = useState<number>();
+  const [chosenLimit, setLimit] = useState<number>();
+  const matching = towards.length > 0;
+  const images = chosenImages ?? (matching ? 16 : 8), limit = chosenLimit ?? (matching ? 1800 : 600);
+  const goal = typed.trim() ? typed : matching ? match?.goal ?? "" : "";
   const [error, setError] = useState("");
   const touch = useMediaQuery(TOUCH);
   const body = build();
@@ -46,11 +75,13 @@ export function ExperimentStart({ body: build, from, goal, blocked, weights, giv
   const active = useActiveRun(true);
   const { start, pending } = useStartRun();
   const going = active.data && active.data.state !== "ended" ? active.data : null;
-  const allowed = [...(prompt ? ["prompt"] : []), ...(weigh && !weights ? ["weights"] : [])];
+  const allowed = [...(prompt ? ["prompt"] : []), ...(weigh && !weights ? ["weights"] : []),
+    ...(matching ? [...(others.length ? ["checkpoint"] : []), ...(settings ? ["settings"] : []), ...(seed ? ["seed"] : [])] : [])];
   const why = going ? "One run at a time"
     : blocked ?? (!goal.trim() ? "Say what to go for in the message box" : !allowed.length ? "Choose what may change"
     : goal.trim().length > 1000 ? "Use up to 1,000 characters for the goal"
-    : plan.error?.message ?? (!plan.data || plan.isPlaceholderData ? "Reading the workflow" : !plan.data.available ? plan.data.why : null));
+    : plan.error?.message ?? (!plan.data || plan.isPlaceholderData ? "Reading the workflow" : !plan.data.available ? plan.data.why
+    : !matching ? null : plan.data.vision === "no_vision" ? "This model can't see images" : plan.data.vision === "no_sharing" ? "This model isn't allowed your images" : null));
   const seconds = plan.data?.seconds_per_image;
   // What it will be like, when it can start.
   const note = plan.data?.vision === "no_vision" ? "This model can't see images, so you judge each one"
@@ -59,7 +90,8 @@ export function ExperimentStart({ body: build, from, goal, blocked, weights, giv
     if (why || pending) return;
     setError("");
     try {
-      const run = await start({ kind: "experiment", ...given, body, ...(from ? { image: from.id } : {}), goal: goal.trim(), mode, allowed, max_images: images, max_seconds: limit });
+      const more = matching ? { references: await match!.sent(towards), plan: { checkpoints: others } } : {};
+      const run = await start({ kind: "experiment", ...given, ...more, body, ...(from ? { image: from.id } : {}), goal: goal.trim(), mode, allowed, max_images: images, max_seconds: limit });
       if (run) { close(); started(run); }
     } catch (e) {
       // The one that is going is shown with the way to it.
@@ -70,6 +102,20 @@ export function ExperimentStart({ body: build, from, goal, blocked, weights, giv
   return (
     <div className="px-1.5 pb-1">
       <h3 className="py-1.5 text-sm font-medium text-neutral-100">Experiment</h3>
+      {match && <PanelRow name="Match">
+        {match.images.map((a, i) => {
+          const on = towards.some(x => sameAttachment(x, a));
+          const off = !on && towards.length >= REFERENCES;
+          return (
+            <button key={i} type="button" aria-pressed={on} aria-disabled={off || undefined} aria-label={match.images.length > 1 ? `Match image ${i + 1}` : "Match the image"}
+              onClick={() => { if (!off) setTowards(t => on ? t.filter(x => !sameAttachment(x, a)) : [...t, a]); }}
+              className={cn("rounded-lg outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-brand-400", on ? "ring-2 ring-brand-500/70" : "opacity-40 hover:opacity-70")}>
+              <AttachedImage thread={match.thread} attachment={a} mine={false} className="h-14 max-w-24" />
+            </button>
+          );
+        })}
+      </PanelRow>}
+      {matching && !typed.trim() && goal && <PanelRow name="Goal"><span className="line-clamp-3 py-1 text-neutral-100 [overflow-wrap:anywhere]">{goal}</span></PanelRow>}
       <PanelRow name="From">
         {from ? <>
           {from.thumb && <img src={from.thumb} alt="" className="h-8 max-w-12 rounded object-cover" />}
@@ -79,7 +125,18 @@ export function ExperimentStart({ body: build, from, goal, blocked, weights, giv
       <PanelRow name="May change">
         <Chip on={prompt} toggle={() => setPrompt(v => !v)}>Prompt</Chip>
         <Tooltip content={weights ?? undefined}><Chip on={weigh && !weights} off={!!weights} toggle={() => setWeigh(v => !v)}>Tag weights</Chip></Tooltip>
+        {matching && <>
+          <Chip on={settings} toggle={() => setSettings(v => !v)}>CFG and sampler</Chip>
+          <Chip on={seed} toggle={() => setSeed(v => !v)}>Seed</Chip>
+        </>}
       </PanelRow>
+      {matching && checkpoint && checkpoint.all.length > 1 && <PanelRow name="Checkpoints">
+        <span className="min-w-0 px-1 text-neutral-200 [overflow-wrap:anywhere]">{stemOf(checkpoint.now)} <span className="text-faint">now</span></span>
+        {others.map(c => <Chip key={c} on name={`Checkpoint ${stemOf(c)}`} toggle={() => setOthers(all => all.filter(x => x !== c))}>{stemOf(c)}</Chip>)}
+        {others.length < CHECKPOINTS && <Picker aria-label="Add a checkpoint" value="" searchable portal onChange={c => setOthers(all => [...all, c])}
+          options={checkpoint.all.filter(c => c !== checkpoint.now && !others.includes(c)).map(c => ({ value: c, label: stemOf(c) }))}
+          trigger={() => <AddMark />} />}
+      </PanelRow>}
       <PanelRow name="Mode">
         <div role="radiogroup" aria-label="Mode" className={cn("flex overflow-hidden rounded-lg border border-line/70 bg-canvas/60", touch ? "h-10" : "h-7")}>
           {(["supervised", "auto"] as const).map((m, i) => (

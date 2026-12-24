@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { Picker } from "@/components/ui/Picker";
@@ -29,6 +29,12 @@ export function Chip({ on, toggle, children, off, name }: { on: boolean; toggle:
       {children}
     </button>
   );
+}
+
+/** The mark of a control that adds a value to a row of chips. */
+export function AddMark() {
+  const touch = useMediaQuery(TOUCH);
+  return <span className={cn("grid place-items-center rounded-md border border-dashed border-line-strong text-muted hover:text-neutral-100", touch ? "size-10" : "size-6")}><Plus size={12} /></span>;
 }
 
 export function LimitPicker({ value, set, side }: { value: number; set: (s: number) => void; side?: "up" | "down" }) {

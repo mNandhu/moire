@@ -167,9 +167,9 @@ export async function giveImage(page: Page, how: "paste" | "drop", image: Buffer
   if (how === "drop") {
     const log = page.getByRole("region", { name: "Conversation history" });
     await log.dispatchEvent("dragover", { dataTransfer: data });
-    await expect(page.getByText("Drop image")).toBeVisible();
+    await expect(page.getByText("Drop images")).toBeVisible();
     await log.dispatchEvent("drop", { dataTransfer: data });
-    await expect(page.getByText("Drop image")).toHaveCount(0);
+    await expect(page.getByText("Drop images")).toHaveCount(0);
   } else {
     await page.getByLabel("Message", { exact: true }).evaluate((box, clipboardData) => {
       box.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));

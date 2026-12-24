@@ -16,8 +16,8 @@ export function conversationServer() {
   const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status });
 
   const named = (key: string) => [...rows.get(key)?.parts ?? []].flatMap(([id, p]) => {
-    const own = id.startsWith("turn:") && (p.data as { attachment?: { picture?: string } } | null)?.attachment?.picture;
-    return own ? [own] : [];
+    const own = id.startsWith("turn:") && (p.data as { attachments?: { picture?: string }[] } | null)?.attachments?.flatMap(a => a.picture ?? []);
+    return own || [];
   });
   /** What no turn names goes; what one does and isn't here is asked for. */
   function settled(key: string) {

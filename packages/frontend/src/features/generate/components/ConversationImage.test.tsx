@@ -64,7 +64,7 @@ it("shows a pasted image before it is sent, takes it off again, and sends it wit
   send();
   expect(await within(log()).findByAltText("Attached image")).toBeInTheDocument();
   await within(log()).findByText("A calm lake.");
-  expect(asked[0].body).toMatchObject({ text: "Like this", picture: DATA });
+  expect(asked[0].body).toMatchObject({ text: "Like this", attachments: [{ picture: DATA }] });
   expect(asked[0].body.reference_id).toBeUndefined();
   expect(screen.queryByLabelText("Remove image")).toBeNull();
   await waitFor(() => expect(server.pictures.size).toBe(1), { timeout: 4000 });
@@ -72,7 +72,7 @@ it("shows a pasted image before it is sent, takes it off again, and sends it wit
   type("Softer light");
   send();
   await waitFor(() => expect(asked).toHaveLength(2));
-  expect(asked[1].body.picture).toBeUndefined();
+  expect(asked[1].body.attachments).toBeUndefined();
   expect(asked[1].body.conversation).toContain("Like this (with an image attached");
 });
 
@@ -91,7 +91,7 @@ it("keeps the image through a failed send, Retry and Edit", async () => {
   await within(log()).findByText("A calm lake.");
   fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
   await waitFor(() => expect(asked).toHaveLength(3));
-  expect(asked[2].body.picture).toBe(DATA);
+  expect(asked[2].body.attachments).toEqual([{ picture: DATA }]);
   fireEvent.click(await screen.findByLabelText("Edit message"));
   await removable();
   expect(box().value).toBe("Like this");
@@ -124,7 +124,7 @@ it("sends a private turn's image to the model alone", async () => {
   type("Between us");
   send();
   await within(log()).findByText("A calm lake.");
-  expect(asked[0].body).toMatchObject({ private: true, picture: DATA });
+  expect(asked[0].body).toMatchObject({ private: true, attachments: [{ picture: DATA }] });
   await waitFor(() => expect(server.rows.size).toBe(1), { timeout: 4000 });
   expect(server.pictures.size).toBe(0);
   expect(JSON.stringify(vi.mocked(fetch).mock.calls.filter(([url]) => !/write$/.test(String(url))))).not.toContain(ID);
@@ -152,15 +152,14 @@ it("takes a library image dropped on the conversation as the library's", async (
   const library = `${window.location.origin}/api/v1/images/${encodeURIComponent("lib:a.png")}/thumb?v=1`;
   const dataTransfer = clip({ "text/uri-list": library }, [file]);
   fireEvent.dragOver(log(), { dataTransfer });
-  expect(screen.getByText("Drop image")).toBeInTheDocument();
+  expect(screen.getByText("Drop images")).toBeInTheDocument();
   fireEvent.drop(log(), { dataTransfer });
-  expect(screen.queryByText("Drop image")).toBeNull();
+  expect(screen.queryByText("Drop images")).toBeNull();
   await removable();
   type("Like this");
   send();
   await waitFor(() => expect(asked).toHaveLength(1));
-  expect(asked[0].body.reference_id).toBe("lib:a.png");
-  expect(asked[0].body.picture).toBeUndefined();
+  expect(asked[0].body.attachments).toEqual([{ library: "lib:a.png" }]);
 });
 
 it("says a model can't see the image, and sends nothing until that is settled", async () => {
@@ -194,12 +193,12 @@ it("says so when what is dropped is only a link", () => {
   mount();
   const dataTransfer = clip({ "text/uri-list": "https://example.com/a" });
   fireEvent.dragOver(log(), { dataTransfer });
-  expect(screen.getByText("Drop image")).toBeInTheDocument();
+  expect(screen.getByText("Drop images")).toBeInTheDocument();
   expect(fireEvent.drop(log(), { dataTransfer })).toBe(false);
   expect(screen.getByText(/only gave a link/)).toBeInTheDocument();
 });
 
-const GONE = "The attached image is no longer here. Remove it, or add it again.";
+const GONE = "An attached image is no longer here. Remove it, or add it again.";
 const dropLibrary = async () => {
   fireEvent.drop(log(), { dataTransfer: clip({ "text/uri-list": `${window.location.origin}/image/${encodeURIComponent("lib:a.png")}` }) });
   await removable();
@@ -218,14 +217,14 @@ it("says so when a library image is gone, on Send, Retry and an interrupted Retr
   await waitFor(() => expect(box().value).toBe("Like this"));
   await removable();
   // Asked to say so, never to leave it out.
-  expect(asked[0].body).toMatchObject({ reference_id: "lib:a.png", attachment: true });
+  expect(asked[0].body).toMatchObject({ attachments: [{ library: "lib:a.png" }] });
   state.answer = works;
   send();
   await within(log()).findByText("A calm lake.");
   state.answer = gone;
   fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
   expect(await screen.findByText(GONE)).toBeInTheDocument();
-  expect(asked[2].body).toMatchObject({ reference_id: "lib:a.png", attachment: true });
+  expect(asked[2].body).toMatchObject({ attachments: [{ library: "lib:a.png" }] });
   // The answer it had stays.
   expect(within(log()).getByText("A calm lake.")).toBeInTheDocument();
 
@@ -240,7 +239,7 @@ it("says so when a library image is gone, on Send, Retry and an interrupted Retr
   const line = () => screen.getByRole("group", { name: "Interrupted message" });
   fireEvent.click(within(line()).getByRole("button", { name: "Retry" }));
   expect(await screen.findByText(GONE)).toBeInTheDocument();
-  expect(asked[4].body).toMatchObject({ text: "And this", reference_id: "lib:a.png", attachment: true });
+  expect(asked[4].body).toMatchObject({ text: "And this", attachments: [{ library: "lib:a.png" }] });
   expect(within(line()).getByRole("button", { name: "Edit" })).toBeInTheDocument();
 });
 
@@ -259,7 +258,24 @@ it.each([["hidden", { status: 403 }], ["deleted", { status: 404 }], ["quarantine
     await waitFor(() => expect(box().value).toBe("Between us"));
     send();
     await waitFor(() => expect(asked).toHaveLength(1));
-    expect(asked[0].body).toMatchObject({ private: true, picture: DATA });
+    expect(asked[0].body).toMatchObject({ private: true, attachments: [{ picture: DATA }] });
     expect(asked[0].body.reference_id).toBeUndefined();
-    expect(asked[0].body.attachment).toBeUndefined();
   });
+
+it("takes several images at once, says what is too many, and sends those left", async () => {
+  const { asked } = mount();
+  let n = 0;
+  const serve = fetch;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => url.endsWith("/images/prepare")
+    ? Response.json({ id: String(n).repeat(32), data: btoa(`webp${n++}`) }) : serve(url, init)));
+  type("Like these");
+  paste(Array.from({ length: 7 }, (_, i) => new File(["png"], `${i}.png`, { type: "image/png" })));
+  await screen.findByLabelText("Remove image 6");
+  expect(await screen.findByText("A message takes up to 6 images. The first 6 were added.")).toBeInTheDocument();
+  for (let i = 0; i < 3; i++) fireEvent.click(screen.getByLabelText("Remove image 1"));
+  send();
+  await waitFor(() => expect(asked).toHaveLength(1));
+  expect(asked[0].body.attachments).toEqual([3, 4, 5].map(i => ({ picture: btoa(`webp${i}`) })));
+  await within(log()).findByText("A calm lake.");
+  expect(within(log()).getAllByAltText("Attached image")).toHaveLength(3);
+});

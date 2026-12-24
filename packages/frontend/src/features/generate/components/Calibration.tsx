@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Picker, type PickerList } from "@/components/ui/Picker";
@@ -15,7 +15,7 @@ import {
   deleteFinding, dismissOffer, findingsKey, limitFor, planSweep, RunActiveError, RUNS_KEY, sameValue, SETTING, useActiveRun, useFindings, useStartRun, valueText,
   type Finding, type Run, type Setting, type SettingValue,
 } from "../lib/runs";
-import { ActiveRun, Chip, LimitPicker, PanelRow } from "./RunParts";
+import { AddMark, ActiveRun, Chip, LimitPicker, PanelRow } from "./RunParts";
 import type { Picked } from "./RunCard";
 import { IconButton, TOUCH } from "./Segments";
 
@@ -153,11 +153,6 @@ function Panel({ checkpoint, body: build, checkpoints, blocked, thread, private:
       </div>
     </Dialog>
   );
-}
-
-function AddMark() {
-  const touch = useMediaQuery(TOUCH);
-  return <span className={cn("grid place-items-center rounded-md border border-dashed border-line-strong text-muted hover:text-neutral-100", touch ? "size-10" : "size-6")}><Plus size={12} /></span>;
 }
 
 /** A value of the user's own: typed, kept with Enter or on leaving. */

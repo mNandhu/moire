@@ -342,8 +342,11 @@ type Target = {
   checkpoint?: string | null; workflow?: string;
 };
 
+/** An image the user added to the message: their own (base64), or a library one's id. */
+type Attached = { picture: string } | { library: string };
+
 export type WriteRequest = Target & {
-  text: string; reference_id?: string; attachment?: boolean; picture?: string; current?: string; variants?: number; characters?: string[];
+  text: string; reference_id?: string; attachments?: Attached[]; current?: string; variants?: number; characters?: string[];
   /** The last prompt written is not taken yet and this refines it: what is
    * left on of it is `current`. */
   open_suggestion?: boolean;
@@ -383,10 +386,8 @@ type OpenChange = Change & { field: "Prompt" | "Negative" | "Characters" };
 export type EditRequest = Target & {
   text: string;
   reference_id?: string;
-  /** The user added `reference_id` to the message: not sent without it. */
-  attachment?: boolean;
-  /** An image of the user's own (base64), in place of `reference_id`. */
-  picture?: string;
+  /** In place of `reference_id`: not sent without them. */
+  attachments?: Attached[];
   current: string;
   tags: string[];
   /** The user's own negative prompt; `negative_tags` has the preset's too. */

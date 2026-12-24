@@ -97,7 +97,7 @@ export function withOpenLast(turns: Turn[], id: number | undefined, notes: Turn[
 export function takeBack(t: Thread, id: number): Partial<Thread> {
   const i = turnAt(t.turns, id);
   if (i < 0) return {};
-  const { message, private: privateTurn, ignoredMemories, attachment: staged } = t.turns[i];
+  const { message, private: privateTurn, ignoredMemories, attachments: staged } = t.turns[i];
   const draftMemory = privateTurn || ignoredMemories?.length || t.draftMemory ? {
     private: privateTurn || t.draftMemory?.private,
     ignoreMemories: [...new Set([...(ignoredMemories ?? []), ...(t.draftMemory?.ignoreMemories ?? [])])].slice(0, 100),

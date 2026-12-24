@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Circle, CircleCheck } from "lucide-react";
+import { Check, Circle, CircleCheck, Minus, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { markedPrompt, viewable, type Run, type RunStep, type RunVerdict, type Shape, type Tile } from "../lib/runs";
+import { markedPrompt, stepText, viewable, type Run, type RunStep, type RunVerdict, type Shape, type Tile } from "../lib/runs";
 import { Gone, Tag } from "./CompareImage";
 import { TOUCH } from "./Segments";
 
@@ -131,8 +131,8 @@ function Marks({ text, held, field, before }: { text: string; held: NonNullable<
 
 /** The next change, waiting for the user's word: in the next image's place,
  * or a row of its own when compact. */
-export function HeldTile({ held, approve, skip, off }: {
-  held: NonNullable<Run["held"]>; approve: () => void; skip: () => void; off: boolean;
+export function HeldTile({ held, step, approve, skip, off }: {
+  held: NonNullable<Run["held"]>; step?: RunStep; approve: () => void; skip: () => void; off: boolean;
 }) {
   const touch = useMediaQuery(TOUCH);
   const change = held.change.map(({ field, before, after, text }) => {
@@ -148,7 +148,7 @@ export function HeldTile({ held, approve, skip, off }: {
       return say(`“${plain(left?.[1] ?? before)}” ${left?.[2] ?? 1} to ${right?.[2] ?? 1}`);
     }
     return say(`Replace “${plain(before)}” with “${plain(after)}”`);
-  }).join(", ");
+  }).join(", ") || (step ? stepText(step) : "");
   return (
     <li data-asks className="col-span-2 min-w-0 self-start space-y-2 rounded-lg border border-amber-400/50 bg-canvas/40 p-2.5 [@container_(max-width:26.9rem)]:col-span-full">
       <p className="text-sm font-medium text-neutral-100 [overflow-wrap:anywhere]">{change}</p>
@@ -167,6 +167,65 @@ export function HeldTile({ held, approve, skip, off }: {
       </details>
     </li>
   );
+}
+
+const MATCH = {
+  yes: { icon: Check, name: "Matches", tone: "text-brand-300", text: "text-neutral-200" },
+  partly: { icon: Minus, name: "Partly", tone: "text-muted", text: "text-neutral-200" },
+  no: { icon: X, name: "Missing", tone: "text-faint", text: "text-muted" },
+};
+
+/** What an image must have to match the run's references, and which of it
+ * `step`'s has. `shows`: with what is there where it doesn't match. */
+export function Traits({ run, step, shows, change }: { run: Run; step?: RunStep; shows?: boolean; change?: (traits: string[]) => void }) {
+  const touch = useMediaQuery(TOUCH);
+  // The one being typed; past the last, a new one.
+  const [at, setAt] = useState<number>();
+  const keep = (i: number, text: string) => {
+    setAt(undefined);
+    const next = [...run.traits];
+    if (text.trim() === (next[i] ?? "")) return;
+    next[i] = text.trim();
+    if (next.some(Boolean)) change?.(next.filter(Boolean));
+  };
+  return (
+    <ul aria-label="To match" className={cn("grid gap-x-4 gap-y-1 text-xs leading-4 grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]", shows && "max-h-[22dvh] overflow-y-auto")}>
+      {run.traits.map((trait, i) => {
+        const check = step?.checks[i];
+        const m = check && MATCH[check.match];
+        if (at === i) return <li key={i}><TraitBox text={trait} keep={text => keep(i, text)} cancel={() => setAt(undefined)} /></li>;
+        return trait && (
+          <li key={i} className="flex min-w-0 gap-1.5">
+            {m ? <m.icon size={13} role="img" aria-label={m.name} className={cn("mt-px shrink-0", m.tone)} /> : <span className="mt-[7px] size-1 shrink-0 rounded-full bg-line-strong" />}
+            <span className={cn("min-w-0 [overflow-wrap:anywhere]", m ? m.text : "text-muted")}>
+              {change ? <button type="button" aria-label={`Change ${trait}`} onClick={() => setAt(i)}
+                className={cn("rounded text-left outline-none hover:text-neutral-50 hover:underline hover:decoration-line-strong hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-brand-400", touch && "min-h-8")}>{trait}</button> : trait}{shows && check && check.match !== "yes" && check.shows && <span className="text-faint"> · {check.shows}</span>}
+            </span>
+          </li>
+        );
+      })}
+      {change && run.traits.length < TRAITS && (at === run.traits.length
+        ? <li><TraitBox text="" keep={text => keep(run.traits.length, text)} cancel={() => setAt(undefined)} /></li>
+        : <li><button type="button" onClick={() => setAt(run.traits.length)}
+          className={cn("flex items-center gap-1.5 rounded text-faint outline-none hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-brand-400", touch && "min-h-8")}><Plus size={13} />Add</button></li>)}
+    </ul>
+  );
+}
+
+/** The most a run is to match (`TraitsIn` on the server). */
+const TRAITS = 12;
+
+/** A trait being typed: Enter or leaving it keeps it, empty takes it off. */
+function TraitBox({ text, keep, cancel }: { text: string; keep: (text: string) => void; cancel: () => void }) {
+  const [value, setValue] = useState(text);
+  const done = useRef(false);
+  const end = (then: () => void) => { if (!done.current) { done.current = true; then(); } };
+  return <input autoFocus aria-label="To match" value={value} maxLength={120} onChange={e => setValue(e.target.value)} onBlur={() => end(() => keep(value))}
+    onKeyDown={e => {
+      if (e.key === "Enter") { e.preventDefault(); end(() => keep(value)); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); end(cancel); }
+    }}
+    className="w-full rounded border border-brand-500/60 bg-canvas px-1.5 py-0.5 text-xs text-neutral-100 outline-none" />;
 }
 
 export const VERDICTS: { value: RunVerdict; text: string; name: string }[] = [

@@ -12,7 +12,7 @@ import { useLlmConnection, useLlmStatus } from "@/features/llm/lib/llmApi";
 import { changesLine } from "@/features/llm/lib/advice";
 import type { MemoryPreview } from "@/features/llm/lib/memoryApi";
 import { modelState, sendBlock } from "@/features/llm/lib/llmState";
-import { AddImage, StagedImage } from "./ConversationAttachment";
+import { AddImage, StagedImages } from "./ConversationAttachment";
 import { pastedImage, type Attachment, type Given } from "../lib/pictures";
 import { Popover } from "./Popover";
 import { TOUCH } from "./Segments";
@@ -40,11 +40,11 @@ export function ConversationComposer({
   /** The image a message would carry, `number` its place in the
    * conversation (else a library or Remix image). */
   attach?: { checked: boolean; number?: number; set: (checked: boolean) => void };
-  /** The image added by hand, in place of that one: `block`, why the model
-   * can't be shown it. */
+  /** The images added by hand, in place of that one: `block`, why the model
+   * can't be shown them. */
   image: {
-    thread: string; staged?: Attachment; block: "vision" | "sharing" | null; pending: boolean;
-    add: (given: Given) => void; remove: () => void;
+    thread: string; staged?: Attachment[]; block: "vision" | "sharing" | null; pending: boolean;
+    add: (given: Given) => void; remove: (a: Attachment) => void;
   };
   privateTurn?: boolean;
   setPrivateTurn?: (value: boolean) => void;
@@ -87,7 +87,7 @@ export function ConversationComposer({
         image.add(given);
       }}
       onSubmit={e => { e.preventDefault(); send(); }}>
-      {image.staged && <StagedImage thread={image.thread} attachment={image.staged} block={image.block} disabled={busy} remove={image.remove} />}
+      {image.staged && <StagedImages thread={image.thread} attachments={image.staged} block={image.block} disabled={busy} remove={image.remove} />}
       <div className={cn("relative min-w-0", small && "flex-1")}>
         <AutoTextarea ref={input} onFocus={() => setFocused(true)} aria-label="Message" maxLength={1000} disabled={busy}
           className={cn("block min-w-0 w-full bg-transparent p-1 focus-visible:shadow-none", (setPrivateTurn || memoryPreview) && "pr-10", small ? "max-h-7" : "mb-3")} value={text}
@@ -124,7 +124,7 @@ export function ConversationComposer({
         <span className="inline-flex items-center gap-1">
           {attach && !image.staged && <Checkbox className="text-xs" checked={attach.checked} onChange={attach.set}
             label={"Attach image" + (attach.number ? ` #${attach.number}` : "")} />}
-          <AddImage add={file => image.add({ file, more: false })} pending={image.pending} disabled={busy} />
+          <AddImage add={files => image.add({ files })} pending={image.pending} disabled={busy} />
         </span>
         <Picker aria-label="Drafts" current={String(variants)} className="w-24" side="up" value={String(variants)} onChange={v => setVariants(Number(v))}
           options={[1, 2, 3].map(n => ({ value: String(n), label: `${n} draft${n > 1 ? "s" : ""}` }))} />

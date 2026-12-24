@@ -11,7 +11,7 @@ import { readAdvice } from "@/features/llm/lib/advice";
 import { readCards } from "./compare";
 import { canonical, hashOf, omit } from "./ids";
 import type { GenerateForm } from "./generateForm";
-import { readAttachment } from "./pictures";
+import { readAttachments } from "./pictures";
 import { readRuns } from "./runs";
 import { readComparisons } from "./trials";
 
@@ -109,7 +109,9 @@ function readTurn(id: number, raw: Raw): Turn {
   }
   const turn = { ...raw, id, message: text(raw.message), reply: text(raw.reply) } as Turn;
   if (turn.batch && !isRaw(turn.batch.recipe)) delete turn.batch;
-  if (turn.attachment && !readAttachment(turn.attachment)) delete turn.attachment;
+  delete (turn as Raw).attachment;
+  turn.attachments = readAttachments(raw.attachments ?? raw.attachment);
+  if (!turn.attachments) delete turn.attachments;
   if (turn.open && (!Array.isArray(turn.open.options) || !turn.open.options.length || !isRaw(turn.open.base))) delete turn.open;
   return readTurnTrial(turn);
 }

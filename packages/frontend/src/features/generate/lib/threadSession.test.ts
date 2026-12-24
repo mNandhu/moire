@@ -987,7 +987,7 @@ describe("images of one's own", () => {
   // Each test its own: this browser's copies outlive a conversation server.
   let n = 0;
   const image = () => (++n).toString(16).padStart(32, "0");
-  const add = async (device: Device, picture: string) => { await keepPicture(device.thread.key!, picture, btoa("webp")); return { attachment: { picture } }; };
+  const add = async (device: Device, picture: string) => { await keepPicture(device.thread.key!, picture, btoa("webp")); return { attachments: [{ picture }] }; };
 
   it("follow the turn that names them to the server, and go with it", async () => {
     const { a, b } = await pair();
@@ -995,7 +995,7 @@ describe("images of one's own", () => {
     await a.say("like this", await add(a, id));
     expect([...server.pictures]).toEqual([`${a.thread.key}/${id}`]);
     await b.sync();
-    expect(b.thread.turns[1].attachment).toEqual({ picture: id });
+    expect(b.thread.turns[1].attachments).toEqual([{ picture: id }]);
     await b.update(t => ({ turns: t.turns.slice(0, 1) }));
     expect(server.pictures.size).toBe(0);
   });
@@ -1020,7 +1020,7 @@ describe("images of one's own", () => {
     const applied = { recipe: true, changes: [{ field: "Prompt" as const, before: "", after: "rain" }] };
     await a.say("hush", { private: true, ...applied, ...await add(a, first) });
     await a.say("and this", await add(a, then));
-    await a.update({ staged: (await add(a, typed)).attachment });
+    await a.update({ staged: (await add(a, typed)).attachments });
     await b.sync();
     expect(b.messages()).toEqual(["a harbour", "(private)", "(private)"]);
     expect(server.pictures.size).toBe(0);
@@ -1032,8 +1032,8 @@ describe("images of one's own", () => {
     }
     // Here still, after a reload too.
     await a.load();
-    expect(a.thread.turns.map(t => t.attachment)).toEqual([undefined, { picture: first }, { picture: then }]);
-    expect(a.thread.staged).toEqual({ picture: typed });
+    expect(a.thread.turns.map(t => t.attachments)).toEqual([undefined, [{ picture: first }], [{ picture: then }]]);
+    expect(a.thread.staged).toEqual([{ picture: typed }]);
   });
 
   it("leave the server when their turn turns private", async () => {

@@ -3,15 +3,16 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { SETTING, stepChange, valueText, viewable, type Run, type RunActions, type RunStep } from "../lib/runs";
+import { SETTING, stepText as triedText, valueText, viewable, type Run, type RunActions, type RunStep } from "../lib/runs";
+import { useAttachmentUrl } from "./ConversationAttachment";
 import { ImageFrame, type FrameImage } from "./ImageFrame";
 import { Segments, TOUCH } from "./Segments";
-import { VERDICTS } from "./RunTiles";
+import { Traits, VERDICTS } from "./RunTiles";
 
 /** What a step changed, as the larger view says it: a setting named. */
 function stepText(step: RunStep): string {
   if (step.data.setting) return `${SETTING[step.data.setting]} ${valueText(step.data.value)}`;
-  return step.baseline ? "Start" : step.change.map(stepChange).join(", ");
+  return triedText(step);
 }
 
 const READ = { closer: "closer", same: "about the same", worse: "worse", unsure: "couldn't tell" };
@@ -28,6 +29,17 @@ export function Reading({ step }: { step: RunStep }) {
   );
 }
 
+const NONE = { library: "" };
+
+/** What a run is to match, its first image, as the larger view takes it. */
+function useReference(run: Run): FrameImage | undefined {
+  const first = run.references[0];
+  const { url, gone } = useAttachmentUrl(run.thread ?? "", first ?? NONE, false);
+  if (!first) return undefined;
+  if ("library" in first) return { id: first.library, text: "Reference", known: url ?? undefined };
+  return url || gone ? { id: first.picture, text: "Reference", src: url ?? "" } : undefined;
+}
+
 /** One of a run's images, larger: its change, what the model saw, and what
  * can be done with it. The arrows go through the run. */
 export function RunViewer({ run, step, best, label, actions, show, onClose, more }: {
@@ -42,7 +54,8 @@ export function RunViewer({ run, step, best, label, actions, show, onClose, more
   /** The conversation's own controls for the image. */
   more?: ReactNode;
 }) {
-  const [beside, setBeside] = useState(false);
+  const [beside, setBeside] = useState<"best" | "reference">();
+  const reference = useReference(run);
   const touch = useMediaQuery(TOUCH);
   const seen = run.steps.filter(viewable);
   const at = seen.findIndex(s => s.n === step.n);
@@ -55,19 +68,22 @@ export function RunViewer({ run, step, best, label, actions, show, onClose, more
   const judged = run.kind === "experiment" && (run.asking ? run.asking.step === step.n
     : newest?.n === step.n && (run.state === "waiting" || run.state === "paused") && (step.data.against ?? run.best) !== step.n);
   const size = touch ? "h-11" : "";
+  const pair = beside === "reference" ? reference : beside === "best" && other ? image(other) : undefined;
+  const flip = (to: "best" | "reference") => () => setBeside(b => b === to ? undefined : to);
   return (
-    <ImageFrame key={beside && other ? "pair" : "one"} label={`${label(step)}, larger`} onClose={onClose}
-      images={beside && other ? [image(other), image(step)] : [image(step)]} start={1}
+    <ImageFrame key={pair ? beside : "one"} label={`${label(step)}, larger`} onClose={onClose}
+      images={pair ? [pair, image(step)] : [image(step)]} start={1}
       step={{ previous: go(-1), next: go(1) }}>
       <p className="text-sm text-neutral-100 [overflow-wrap:anywhere]">{stepText(step)}</p>
-      <Reading step={step} />
+      {step.checks.length ? <Traits run={run} step={step} shows /> : <Reading step={step} />}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         {judged && <Segments label="Closer to the goal?" options={VERDICTS} pick={v => { if (!actions.busy) void actions.verdict(step.n, v); }}
           value={step.reading && step.reading.verdict !== "unsure" ? step.reading.verdict : undefined} />}
         {run.kind === "experiment" && (isBest
           ? <span className={cn("inline-flex h-8 items-center gap-1.5 text-xs text-brand-200", size)}><Star size={13} fill="currentColor" />Best</span>
           : run.state !== "stopping" && <Button size="sm" className={size} onClick={() => void actions.best(step.n)}><Star size={13} />Make this the best</Button>)}
-        {other && <Button size="sm" variant="ghost" className={size} aria-pressed={beside} active={beside} onClick={() => setBeside(v => !v)}>Compare with best</Button>}
+        {reference && <Button size="sm" variant="ghost" className={size} aria-pressed={beside === "reference"} active={beside === "reference"} onClick={flip("reference")}>Compare with reference</Button>}
+        {other && <Button size="sm" variant="ghost" className={size} aria-pressed={beside === "best"} active={beside === "best"} onClick={flip("best")}>Compare with best</Button>}
         {more}
       </div>
       {actions.error && <p role="alert" className="text-xs text-red-300">{actions.error}</p>}

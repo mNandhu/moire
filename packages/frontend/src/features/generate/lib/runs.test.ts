@@ -8,11 +8,11 @@ import { DEFAULT_FORM } from "./generateForm";
 const change = (field: string, before: string | null, after: string | null, text = ""): RunChange => ({ field, before, after, text });
 const step = (n: number, over: Partial<RunStep> = {}): RunStep => ({
   n, state: "done", parent: n ? 0 : null, baseline: n === 0, changes: [], change: [], data: {}, images: 1, batch_id: n + 1, image_id: `lib:${n}.png`, thumb_url: null,
-  width: 832, height: 1216, seconds: 10, loading: false, error: null, progress: null, elapsed: null, created_at: 1, settled_at: 2, reading: null, ...over,
+  width: 832, height: 1216, seconds: 10, loading: false, error: null, progress: null, elapsed: null, created_at: 1, settled_at: 2, reading: null, checks: [], ...over,
 });
 const run = (over: Partial<Run> = {}): Run => ({
   id: "r1", kind: "experiment", mode: "supervised", thread: "t", state: "running", reason: null, detail: "", goal: "More fog", generator: { _id: "builtin", name: null }, seed: 1, checkpoint: null,
-  image_id: null, allowed: [], locks: [], images: { used: 1, cap: 8 }, seconds: { used: 1, cap: 600 }, steps: [step(0)], stages: [], pick: null, held: null, unstopped: null,
+  image_id: null, references: [], traits: [], allowed: [], locks: [], images: { used: 1, cap: 8 }, seconds: { used: 1, cap: 600 }, steps: [step(0)], stages: [], pick: null, held: null, unstopped: null,
   best: null, asking: null, summary: null, created_at: 1, ended_at: null, ...over,
 });
 const stage = (over: Partial<RunStage>): RunStage => ({ setting: "cfg", start: 6, values: [], base: null, pick: null, closer: false, of: null, begun: true, ...over });

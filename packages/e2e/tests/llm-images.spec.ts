@@ -23,9 +23,21 @@ const shot = (page: Page, name: string) => process.env.SHOTS ? page.screenshot({
 
 async function pick(page: Page, name: string, buffer: Buffer, mimeType = "image/png") {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Add image" }).click();
+  await page.getByRole("button", { name: "Add images" }).click();
   await (await chooser).setFiles({ name, mimeType, buffer });
 }
+
+test("Several images are picked at once and go with one message", async ({ page, request }) => {
+  const image = await drawnImage(page), other = await drawnImage(page, 640, 640);
+  await message(page).fill("Something like these");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add images" }).click();
+  await (await chooser).setFiles([{ name: "a.png", mimeType: "image/png", buffer: image }, { name: "b.png", mimeType: "image/png", buffer: other }]);
+  await expect(page.getByRole("button", { name: "Remove image 2" })).toBeVisible();
+  await send(page).click();
+  await expect(sent(page)).toHaveCount(2);
+  await expect.poll(async () => ((await (await request.get(`${FAKE_LLM}/fake/images`)).json()) as string[][]).some(x => x.length === 2)).toBe(true);
+});
 
 test("An image is added by paste, drop and the picker, shown and removable, and goes with its message", async ({ page, request }) => {
   test.setTimeout(90_000);
@@ -97,7 +109,7 @@ test("A library image dropped in is the library's own", async ({ page, request }
   await message(page).fill("A smiling person in a garden");
   const asked = page.waitForRequest(/\/llm\/write$/);
   await send(page).click();
-  expect((await asked).postDataJSON()).toMatchObject({ reference_id: _id });
+  expect((await asked).postDataJSON()).toMatchObject({ attachments: [{ library: _id }] });
   await expect(sent(page)).toBeVisible();
   expect(conversationImageFiles()).toEqual([]);
 });
@@ -160,10 +172,10 @@ test("A load clears the browser's copies that nothing uses, but no fresh one and
 for (const width of [320, 360, 412]) {
   test(`On a ${width} px phone an image is picked, previewed whole and sent`, async ({ page }) => {
     await page.setViewportSize({ width, height: 740 });
-    await expect(page.getByRole("button", { name: "Add image" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Add images" })).toBeInViewport({ ratio: 1 });
     await pick(page, "lamp.png", await drawnImage(page));
     await message(page).fill("A smiling person in a garden");
-    for (const at of [remove(page), page.getByRole("img", { name: "Attached image", exact: true }), send(page), page.getByRole("button", { name: "Add image" })]) {
+    for (const at of [remove(page), page.getByRole("img", { name: "Attached image", exact: true }), send(page), page.getByRole("button", { name: "Add images" })]) {
       await expect(at).toBeInViewport({ ratio: 1 });
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
