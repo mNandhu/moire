@@ -2,7 +2,7 @@ import { switchWorkflow } from "../lib/composerEdits";
 import { SavedMemory, UsedMemories } from "./ConversationMemory";
 import { useChatMemorySave, useMemory, previewTurnMemory } from "@/features/llm/lib/memoryApi";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
-import { ArrowDown, ChevronUp, ImagePlus, Lock, PanelLeftOpen, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, ChevronUp, ImagePlus, Lock, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
@@ -42,7 +42,7 @@ import { ConversationBatch } from "./ConversationBatch";
 import { ConversationProposal } from "./ConversationProposal";
 import { ConversationReview, VerdictsIn } from "./ConversationReview";
 import { PhoneConversationHeader } from "./PhoneConversationHeader";
-import { ConversationThreadPicker, ConversationThreads, LIST_HIDES, LIST_SHOWS, ROW } from "./ConversationThreads";
+import { ConversationListButton, ConversationThreads, LIST_HIDES, ROW } from "./ConversationThreads";
 import { ConversationComposer } from "./ConversationComposer";
 import { SentMessage } from "./ConversationAttachment";
 import { useAddImage } from "../hooks/useAddImage";
@@ -820,20 +820,17 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
       }}>
       <div className={cn("flex min-h-0 flex-1 flex-col", ROW)}>
       <div className="flex min-h-0 flex-1 flex-col gap-1 md:pt-3 md:flex-row">
-        {!folded && <ConversationThreads beside={beside} hide={() => setFolded(true)} threads={threads} busy={busy} open={switchTo} start={newConversation}
+        {!phone && <ConversationThreads beside={beside} folded={folded} threads={threads} busy={busy} open={switchTo} start={newConversation}
           rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />}
-        <section {...adding.drop} className={cn("relative mx-auto flex min-h-0 w-full min-w-0 flex-col px-3 pb-4", folded ? "max-w-3xl lg:max-w-[62rem]" : "max-w-3xl",
+        <section {...adding.drop} className={cn("relative mx-auto flex min-h-0 w-full min-w-0 flex-col px-3 pb-4 motion-safe:transition-[max-width] motion-safe:duration-200 motion-safe:ease-out", folded ? "max-w-3xl lg:max-w-[62rem]" : "max-w-3xl",
           phoneRecipe ? "shrink-0 pb-0" : "flex-1")}>
           {phone ? <PhoneConversationHeader nav={openNav}
             away={timeline.away && !phoneRecipe} recipe={phoneRecipe} select={setPhoneView}
             modes={phoneModes} tools={phoneTools} status={phoneStatus} threads={threads} busy={busy}
             open={switchTo} start={newConversation} rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
             : <div className="flex items-center gap-2 pb-2">
-            {folded && <Tooltip content="Show conversations" bubble className={cn("shrink-0", LIST_SHOWS[beside])}>
-              <Button size="iconSm" variant="ghost" aria-label="Show conversations"
-                onClick={() => setFolded(false)}><PanelLeftOpen size={16} /></Button>
-            </Tooltip>}
-            {threads.length > 1 && <ConversationThreadPicker threads={threads} busy={busy} open={switchTo} folded={folded} beside={beside} />}
+            <ConversationListButton folded={folded} setFolded={setFolded} beside={beside} threads={threads} busy={busy} open={switchTo} start={newConversation}
+              rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />
             <InlineRename className="min-w-0" textClassName="truncate font-semibold" label="conversation" value={threadLabel(thread)}
               onCommit={name => { if (name) update({ name }); }} />
             <Tooltip content="New conversation" bubble className={cn("shrink-0", !folded && LIST_HIDES[beside])}>

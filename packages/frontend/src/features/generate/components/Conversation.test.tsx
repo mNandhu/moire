@@ -1323,6 +1323,16 @@ it("folds the list beside the chat away, and remembers it", () => {
   expect(screen.getByRole("complementary", { name: "Conversation list" })).toBeInTheDocument();
 });
 
+it("opens the list over the page where it has no room beside the chat", () => {
+  saved({ name: "Older" }, { name: "Newer" });
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+  const list = screen.getByRole("dialog", { name: "Conversations" });
+  fireEvent.click(within(list).getByRole("button", { name: "Newer" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "Rename conversation" }).parentElement).toHaveTextContent("Newer");
+});
+
 it("shows a run of another device's private turns as one row, and leaves them out of the model's history", async () => {
   const place = (id: number) => ({ id, message: "", reply: "", private: true, elsewhere: true });
   saved({ name: "Shared", turns: [{ id: 1, message: "Before", reply: "Yes" }, place(2), place(3), { id: 4, message: "Between", reply: "Yes" }, place(5)] });

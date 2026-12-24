@@ -66,6 +66,7 @@ module.exports = {
         shimmer: {
           "100%": { transform: "translateX(100%)" },
         },
+        "drawer-in": { from: { transform: "translateX(-100%)" } },
         "fade-in": {
           from: { opacity: "0", transform: "translateY(4px)" },
           to: { opacity: "1", transform: "translateY(0)" },
@@ -93,6 +94,7 @@ module.exports = {
       },
       animation: {
         shimmer: "shimmer 1.6s infinite",
+        "drawer-in": "drawer-in 200ms ease-out",
         "fade-in": "fade-in 240ms ease both",
         aurora: "aurora 14s ease-in-out infinite",
         stripes: "stripes 0.8s linear infinite",

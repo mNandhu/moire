@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Ellipsis, MessageSquarePlus, MessagesSquare, PanelLeftClose, Pencil, Trash2, X } from "lucide-react";
+import { Ellipsis, MessageSquarePlus, MessagesSquare, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { InlineRename } from "@/components/ui/InlineRename";
-import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { onModalKeyDown, useModalKeys } from "@/hooks/useModalKeys";
 import { cn } from "@/lib/cn";
 import { byRecency, threadLabel, type Thread } from "./conversationState";
 
-type Props = { threads: Thread[]; busy: boolean; open: (thread: Thread) => void };
-type ListProps = Props & {
+type ListProps = {
+  threads: Thread[];
+  busy: boolean;
+  open: (thread: Thread) => void;
   start: () => void;
   rename: (thread: Thread, name: string) => void;
   remove: (thread: Thread) => void;
@@ -93,36 +94,43 @@ export const LIST_HIDES = { alone: "lg:hidden", recipe: "lg:[@container_(min-wid
 export const LIST_SHOWS = { alone: "hidden lg:inline-flex", recipe: "hidden lg:[@container_(min-width:62.1rem)]:inline-flex" };
 type Beside = keyof typeof LIST_HIDES;
 
-/** The conversations beside the one shown, where there is room; `hide` folds
- * them away. */
-export function ConversationThreads({ hide, beside, ...list }: ListProps & { hide: () => void; beside: Beside }) {
+/** The conversations beside the one shown, where there is room. `folded`, it
+ * slides shut and stays mounted, out of reach, to slide open again. */
+export function ConversationThreads({ beside, folded, ...list }: ListProps & { beside: Beside; folded: boolean }) {
   return (
-    <aside aria-label="Conversation list" className={cn("hidden w-56 shrink-0 flex-col gap-1 border-r border-line px-3", LIST_SHOWN[beside])}>
-      <div className="mb-1.5 flex shrink-0 items-center gap-1">
-        <NewConversation busy={list.busy} start={list.start} className="h-9 flex-1 text-sm" />
-        <Tooltip content="Hide conversations" bubble>
-          <Button size="iconSm" variant="ghost" className="shrink-0" aria-label="Hide conversations" onClick={hide}><PanelLeftClose size={16} /></Button>
-        </Tooltip>
+    <aside aria-label="Conversation list" aria-hidden={folded || undefined}
+      className={cn("hidden shrink-0 justify-end overflow-hidden motion-safe:transition-[width,opacity,visibility] motion-safe:duration-200 motion-safe:ease-out",
+        LIST_SHOWN[beside], folded ? "invisible w-0 opacity-0" : "w-56")}>
+      <div className="flex w-56 shrink-0 flex-col gap-1 border-r border-line px-3">
+        <NewConversation busy={list.busy} start={list.start} className="mb-1.5 h-9 text-sm" />
+        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"><ThreadRows {...list} /></div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"><ThreadRows {...list} /></div>
     </aside>
   );
 }
 
-/** The same as a menu, where the list beside isn't shown: without the room
- * for it, or `folded` away. */
-export function ConversationThreadPicker({ threads, busy, open, folded, beside }: Props & { folded: boolean; beside: Beside }) {
+/** Opens and shuts the list, from the chat's header: the one beside it, or,
+ * without the room for that, one over the page. */
+export function ConversationListButton({ folded, setFolded, beside, ...list }: ListProps & {
+  folded: boolean; setFolded: (folded: boolean) => void; beside: Beside;
+}) {
+  const [over, setOver] = useState(false);
+  const label = folded ? "Show conversations" : "Hide conversations";
   return (
-    <Tooltip content="Switch conversation" bubble className={cn("shrink-0", !folded && LIST_HIDES[beside])}>
-      <Picker aria-label="Conversations" value={String(threads[0].id)} disabled={busy}
-        options={byRecency(threads).map(t => ({ value: String(t.id), label: threadLabel(t) }))}
-        onChange={id => { const t = threads.find(t => String(t.id) === id); if (t) open(t); }}
-        trigger={() => <span className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-raised"><MessagesSquare size={16} /></span>} />
-    </Tooltip>
+    <>
+      <Tooltip content={label} bubble className={cn("shrink-0", LIST_SHOWS[beside])}>
+        <Button size="iconSm" variant="ghost" active={!folded} aria-label={label} aria-expanded={!folded} onClick={() => setFolded(!folded)}><MessagesSquare size={16} /></Button>
+      </Tooltip>
+      <Tooltip content="Conversations" bubble className={cn("shrink-0", LIST_HIDES[beside])}>
+        <Button size="iconSm" variant="ghost" active={over} aria-label="Conversations" aria-haspopup="dialog" aria-expanded={over} onClick={() => setOver(true)}><MessagesSquare size={16} /></Button>
+      </Tooltip>
+      {over && <ConversationSheet {...list} close={() => setOver(false)} />}
+    </>
   );
 }
 
-/** The same on a phone: a sheet over the page, closed by opening one, the
+/** The same over the page: a sheet on a phone, a drawer from the left on a
+ * wider screen, closed by opening one, the
  * backdrop or Escape. Under the menus and dialogs its rows open (z-50 up). */
 export function ConversationSheet({ close, open, start, ...list }: ListProps & { close: () => void }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -134,9 +142,9 @@ export function ConversationSheet({ close, open, start, ...list }: ListProps & {
     return () => opener?.focus?.();
   }, []);
   return createPortal(
-    <div className="fixed inset-0 z-[49] flex animate-fade-in flex-col justify-end bg-black/60" onKeyDown={onModalKeyDown(close)} onClick={e => { if (e.target === e.currentTarget) close(); }}>
+    <div className="fixed inset-0 z-[49] flex animate-fade-in flex-col justify-end bg-black/60 md:items-start" onKeyDown={onModalKeyDown(close)} onClick={e => { if (e.target === e.currentTarget) close(); }}>
       <div ref={panel} role="dialog" aria-modal="true" aria-label="Conversations" tabIndex={-1}
-        className="flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-line-strong bg-surface shadow-panel outline-none">
+        className="flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-line-strong bg-surface shadow-panel outline-none md:h-full md:max-h-none md:w-80 md:rounded-none md:border-r md:border-t-0 motion-safe:md:animate-drawer-in">
         <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
           <NewConversation busy={list.busy} start={() => { close(); start(); }} className="h-12 flex-1 text-base" />
           <Tooltip bubble content="Close" className="shrink-0">

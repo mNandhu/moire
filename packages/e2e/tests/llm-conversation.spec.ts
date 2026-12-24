@@ -483,20 +483,20 @@ test("Conversation list beside the chat folds away and comes back, remembered", 
   const list = page.getByRole("complementary", { name: "Conversation list" });
   const chat = page.getByRole("region", { name: "Conversation history" });
   const before = (await chat.boundingBox())!.width;
-  await list.getByRole("button", { name: "Hide conversations" }).click();
-  await expect(list).toHaveCount(0);
-  expect((await chat.boundingBox())!.width).toBeGreaterThan(before);
+  await page.getByRole("button", { name: "Hide conversations" }).click();
+  await expect(list).toBeHidden();
+  await expect.poll(async () => (await chat.boundingBox())!.width).toBeGreaterThan(before);
   await page.reload();
-  await expect(page.getByRole("button", { name: "Show conversations" })).toBeVisible();
-  await expect(list).toHaveCount(0);
-  // Starting one and switching stay in reach.
+  await expect(page.getByRole("button", { name: "Show conversations" })).toHaveAttribute("aria-expanded", "false");
+  await expect(list).toBeHidden();
+  // Starting one stays in reach.
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   await expect(page.getByText("Describe the image you want to make.")).toBeVisible();
-  await page.getByRole("button", { name: "Conversations", exact: true }).click();
-  await page.getByRole("option", { name: "Garden scene" }).click();
-  await expect(page.getByText("A smiling person in a garden")).toBeVisible();
   await page.getByRole("button", { name: "Show conversations" }).click();
-  await expect(list.getByRole("button", { name: "Garden scene", exact: true })).toBeVisible();
+  await list.getByRole("button", { name: "Garden scene", exact: true }).click();
+  await expect(page.getByText("A smiling person in a garden")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hide conversations" })).toHaveAttribute("aria-expanded", "true");
+  await page.screenshot({ path: test.info().outputPath("open.png") });
 });
 
 test("Conversation list gives way to the chat beside an open sidebar and recipe, and comes back with room", async ({ page }) => {
@@ -514,10 +514,13 @@ test("Conversation list gives way to the chat beside an open sidebar and recipe,
   await expect(recipe).toBeVisible();
   await expect(list).toBeHidden();
   expect(await room()).toBeGreaterThanOrEqual(360);
-  // Switching, starting and deleting one are in the header instead.
+  // Starting and deleting one are in the header instead, the list a drawer.
   await expect(page.getByRole("button", { name: "Delete conversation" })).toBeVisible();
   await picker.click();
-  await page.getByRole("option", { name: "Garden scene" }).click();
+  const drawer = page.getByRole("dialog", { name: "Conversations" });
+  await page.screenshot({ path: test.info().outputPath("drawer.png") });
+  await drawer.getByRole("button", { name: "Garden scene", exact: true }).click();
+  await expect(drawer).toBeHidden();
   await expect(page.getByText("A smiling person in a garden")).toBeVisible();
 
   // With the recipe away there is room for it, and on a wider screen for both.
@@ -534,7 +537,7 @@ test("Conversation list gives way to the chat beside an open sidebar and recipe,
     expect(await room()).toBeGreaterThanOrEqual(360);
   }
   // Folded away by hand, nothing offers it where it has no room.
-  await list.getByRole("button", { name: "Hide conversations" }).click();
+  await page.getByRole("button", { name: "Hide conversations" }).click();
   await expect(page.getByRole("button", { name: "Show conversations" })).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(page.getByRole("button", { name: "Show conversations" })).toBeHidden();
