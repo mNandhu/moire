@@ -76,7 +76,7 @@ function Adherence({ fb, model }: { fb: Feedback; model: string }) {
             className="inline-flex"
             content={<div className="max-w-64 text-xs">{fb.unchecked.map(formatTag).join(", ")}</div>}
           >
-            <span className="tabular-nums text-faint">+{fb.unchecked.length} style words</span>
+            <span className="tabular-nums text-faint">+{fb.unchecked.length} not judged</span>
           </Tooltip>
         )}
       </div>

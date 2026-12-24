@@ -62,6 +62,18 @@ Shares are of the tags given a verdict. On 8.6% of planted present tags (39 of 4
 - **Prompt fixes:** 99.5% of the suggested fix tags are grounded.
 - **Latency:** 3.5 s median per check, 4.6 s at the 95th percentile.
 
+### Characters (`character_eval.py`)
+
+A character's name in the prompt used to be one more missed tag: the model often took it for an artist's style and called it there. Now the request says it names a character and lists their usual look. 20 images of 20 characters, 2026-12:
+
+| Asked about | Without the look | With it |
+|---|---|---|
+| The right character: there | 19 of 20 | 19 of 20 |
+| Another character's name, nothing else said of them: absent | 16 of 20 | 20 of 20 |
+| A usual look the prompt changes on purpose (hair colour): there | not asked | 18 of 20, 1 partial |
+
+The other missed tags kept their verdict in 345 of 373 cases, against 359 when the old request was simply asked again; the changes went both ways about equally, mostly on style words. An image without a character the tagger missed is asked about exactly as before.
+
 ### Adherence and looks (`look_eval.py`)
 
 The user's rule: a good-looking image that misses a couple of prompted tags or adds some arbitrary ones beats a faithful, mediocre one. Their ratings (1 to 5 stars) are the only ground truth for "better", so both judges were measured against them.

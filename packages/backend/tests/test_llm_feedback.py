@@ -121,3 +121,69 @@ def test_locations_are_optional_and_independently_validated():
     expected = [[0.4, 0, 1, 0.5], [0.1, 0.3, 0.25, 0.45]]
     assert out["missed"] == [{**old, "regions": expected}, absent]
     assert out["unwanted"][0]["regions"] == expected
+
+
+def test_an_image_may_change_a_characters_look():
+    look = ["blonde_hair", "blue_eyes", "very_long_hair", "ahoge", "large_breasts"]
+    at = feedback.expected
+    assert at(look, "miko, 1girl, blonde hair", "") == look
+    # Another colour or length for once; what has no other stays.
+    assert at(look, "miko, (red_hair:1.2), short hair", "") == [
+        "blue_eyes",
+        "ahoge",
+        "large_breasts",
+    ]
+    assert at(look, "miko, flat chest", "blue eyes") == look[:1] + look[2:4]
+    # Two colours asked for, one of them theirs.
+    assert "blonde_hair" in at(look, "miko, blonde_hair, red_hair", "")
+
+
+async def test_a_character_is_judged_by_their_look_or_not_at_all(seed, monkeypatch):
+    seed(
+        "L1:sub/a.png",
+        tags=["prompt:miko", "prompt:stranger", "prompt:hat"],
+        thumb_key="L1/a.webp",
+        gen={"prompt": "1girl, miko, stranger, hat, red hair", "negative": ""},
+    )
+    asked = []
+
+    async def judge(_cfg, _image, _mime, text):
+        asked.append(text)
+        return {
+            "missed": [
+                {"tag": x, "verdict": "tagger_missed", "note": "", "boxes": []}
+                for x in ("miko", "stranger")
+            ],
+            "unwanted": [],
+            "fixes": [],
+            "summary": "",
+        }
+
+    async def looks(tags):
+        known = {"miko": ["blonde_hair", "ahoge"], "stranger": []}
+        return {x: known[x] for x in tags if x in known}
+
+    async def probe(_cfg):
+        return {"vision": True, "model": "m"}
+
+    async def thumbnail(_key):
+        return "1", b"webp"
+
+    monkeypatch.setattr(feedback.client, "config", lambda: object())
+    monkeypatch.setattr(feedback.client, "probe", probe)
+    monkeypatch.setattr(feedback, "thumbnail_snapshot", thumbnail)
+    monkeypatch.setattr(feedback, "fingerprint", lambda _doc, _version=None: "x")
+    monkeypatch.setattr(feedback, "judge", judge)
+    monkeypatch.setattr(feedback.recipes, "looks_of", looks)
+    monkeypatch.setattr(feedback.outlines, "make_soon", lambda _r: None)
+    out = await feedback.run("L1:sub/a.png")
+    # Red hair was asked for: the blonde they usually have isn't.
+    assert "- miko: ahoge\n" in asked[0]
+    assert "stranger" not in asked[0].split("MISSED")[1]
+    assert [m["tag"] for m in out["missed"]] == ["miko"]
+    # Nothing to know them by: neither there nor missing.
+    assert set(out["unchecked"]) == {"stranger", "hat"}
+
+
+def test_an_image_without_characters_is_asked_about_as_before():
+    assert feedback.characters_text({}) == ""

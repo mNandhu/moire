@@ -298,6 +298,25 @@ def _split(look: characters.Look) -> tuple[list[str], list[str]]:
     return split_signature([tag for tag, _ in look.signature])
 
 
+async def looks_of(tags: list[str]) -> dict[str, list[str]]:
+    """The identity tags of those of ``tags`` that are characters, as their
+    recipe has them: the user's own additions in, what they dropped out.
+    Empty for one with no look to speak of. The tags as given."""
+    gen = tag_index.current_generation()
+    out: dict[str, list[str]] = {}
+    for tag in dict.fromkeys(tags):
+        found = await character_key(tag)
+        if found is None:
+            continue
+        key, names, key_of, rows = found
+        look = await characters.look_of(gen, key, names, key_of, rows)
+        chips, *_ = apply_edits(
+            _split(look)[0], [], await _edit(key), await _added(key)
+        )
+        out[tag] = [c["tag"] for c in chips if not c["dropped"]]
+    return out
+
+
 async def recipe(tag: str) -> dict | None:
     """The Character block for ``tag`` (any of the character's names), or
     ``None`` when it isn't a character in the library."""

@@ -30,6 +30,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import sys
 import time
 from typing import Any
@@ -40,7 +41,8 @@ from sqlalchemy.exc import IntegrityError
 
 from ...database import schema as t
 from ...database.db import async_conn, async_tx, sync_tx
-from ..characters import attire
+from ..characters import attire, look as character_look
+from ..generate import recipes
 from ..library import storage_fs, thumb_version
 from ..tags import sensitivity_filter
 from ..tags.image_tags import find_image
@@ -333,6 +335,54 @@ def prompt_text(
     )
 
 
+_LENGTH = re.compile(
+    r"(?:(?:very|absurdly)_long|long|medium|short|very_short)_hair|bald"
+)
+
+
+def _slot(tag: str) -> str | None:
+    """What of a look ``tag`` settles, where one image has one: the colour
+    of hair, eyes or skin, the hair's length, the breasts' size."""
+    if _LENGTH.fullmatch(tag):
+        return "length"
+    if tag.endswith("_breasts") or tag == "flat_chest":
+        return "breasts"
+    if tag.endswith("_skin"):
+        return "skin"
+    if character_look.colour_of(tag):
+        return tag.rsplit("_", 1)[1]
+    return None
+
+
+def expected(look: list[str], prompt: str, negative: str) -> list[str]:
+    """Of a character's usual ``look``, what this image should show: without
+    what its own prompt changes (red hair for once) or keeps out. Pure."""
+    asked = {canonical_name(n) for n, _k, _w in prompt_pieces(prompt)}
+    banned = {canonical_name(n) for n, _k, _w in prompt_pieces(negative)}
+    changed = {_slot(n) for n in asked if n not in look} - {None}
+    return [
+        x for x in look if x not in banned and (x in asked or _slot(x) not in changed)
+    ]
+
+
+def characters_text(looks: dict[str, list[str]]) -> str:
+    """What the request says of the prompted characters the tagger didn't
+    see, by their usual look; "" for none. Kept out of :data:`SYSTEM`: an
+    image without one is asked about exactly as before. Pure."""
+    if not looks:
+        return ""
+    lines = "\n".join(f"- {tag}: {', '.join(look)}" for tag, look in looks.items())
+    return (
+        "\n\nCHARACTERS (these prompted tags name characters, not artists or styles), "
+        f"each with their usual look:\n{lines}\n"
+        "Judge a character tag by the person in the image, never by the prompt: "
+        "tagger_missed when they have that look, partial when only some of it, absent "
+        "when they look like someone else. In the note say which features fit or don't. "
+        "Whatever the prompt asks for differently is on purpose: it doesn't count "
+        "against the character."
+    )
+
+
 async def judge(
     cfg: client.LlmConfig, image: bytes, mime: str, text: str
 ) -> dict[str, Any]:
@@ -513,13 +563,20 @@ async def _run(image_id: str) -> dict[str, Any] | None:
     g = await grounding()
     seen, matched, missed = _split(doc, g)
     gen = doc.get("gen") or {}
+    looks = {
+        tag: expected(look, gen.get("prompt") or "", gen.get("negative") or "")
+        for tag, look in (await recipes.looks_of(missed)).items()
+    }
+    # Nothing to know them by: a verdict would be a guess, so none is asked.
+    unknown = [tag for tag, look in looks.items() if not look]
+    missed = [tag for tag in missed if tag not in unknown]
     key = doc.get("thumb_key")
     text = prompt_text(
         gen.get("prompt") or "",
         gen.get("negative") or "",
         [(t, c) for t, c in seen if not g.boilerplate(t)],
         missed,
-    )
+    ) + characters_text({tag: look for tag, look in looks.items() if look})
     started = time.time()
     thumbnail = await thumbnail_snapshot(key)
     if thumbnail is None:
@@ -550,7 +607,10 @@ async def _run(image_id: str) -> dict[str, Any] | None:
         "missed": verdicts,
         "unwanted": out["unwanted"],
         "fixes": fixes,
-        "unchecked": [t for t in missed if t not in {v["tag"] for v in verdicts}],
+        "unchecked": [
+            *(t for t in missed if t not in {v["tag"] for v in verdicts}),
+            *unknown,
+        ],
         # Prompted tags the tagger saw itself: the rest of the adherence bar.
         "matched": matched,
     }

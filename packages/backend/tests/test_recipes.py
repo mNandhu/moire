@@ -183,6 +183,9 @@ async def test_recipe_edit_and_queue(client, comfy, seed, monkeypatch):  # noqa:
         )
     ).json()
     assert r["identity"][-1] == {"tag": "hair_flower", "dropped": False, "added": True}
+    # What a check of an image knows them by: their look as the user has it.
+    looks = await recipes.looks_of(["hu_tao_(genshin_impact)", "porkpie_hat"])
+    assert looks == {"hu_tao_(genshin_impact)": ["red_eyes", "hair_flower"]}
     assert r["lora"]["strength"] == 0.6 and r["strength_edited"] is True
     r = (
         await client.put("/generate/recipes/hu_tao_(genshin_impact)", json={"lora": ""})
