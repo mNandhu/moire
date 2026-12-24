@@ -298,7 +298,7 @@ export const settingWord = (s: Setting) => s === "cfg" ? "CFG" : s;
 
 /** Why a run isn't going on, in one short line, and whether that needs the
  * user; null when nothing has to be said. Pure. */
-export function runLine(run: Pick<Run, "kind" | "state" | "reason" | "detail" | "images">): { text: string; needs: boolean } | null {
+export function runLine(run: Pick<Run, "kind" | "state" | "reason" | "detail">): { text: string; needs: boolean } | null {
   const { state, reason } = run;
   const detail = run.detail.trim().replace(/\.$/, "");
   const because = (text: string) => detail ? `${text}: ${detail}` : text;
@@ -325,7 +325,7 @@ export function runLine(run: Pick<Run, "kind" | "state" | "reason" | "detail" | 
   }
   if (state === "ended") {
     switch (reason) {
-      case "budget": return { text: `Ended, ${run.images.cap === 1 ? "its one image is" : `all ${run.images.cap} images are`} used`, needs: false };
+      case "budget": return { text: "Ended, the image limit is up", needs: false };
       case "time": return { text: "Ended, the time limit is up", needs: false };
       case "stopped": return { text: "Stopped", needs: false };
       case "error": return { text: because("Ended by an error"), needs: false };

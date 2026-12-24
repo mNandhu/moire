@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { runKey, type Run, type RunChange, type RunStep } from "../lib/runs";
+import { runKey, useRuns, type Run, type RunChange, type RunStep } from "../lib/runs";
 import { RunCard, type RunCardProps } from "./RunCard";
 
 const add = (tag: string): RunChange => ({ field: "prompt", before: null, after: tag, text: "" });
@@ -156,4 +156,55 @@ it("says a run the server no longer has is gone, and can be taken away", () => {
   expect(screen.getByText("Run unavailable")).toBeInTheDocument();
   click("Remove");
   expect(close).toHaveBeenCalled();
+});
+
+it("names the negative when the next change is to it", () => {
+  const held = { n: 2, change: [{ ...add("low_visibility"), field: "negative" }], positive: "street", negative: "low visibility", before_positive: null, before_negative: null };
+  mount({ state: "waiting", reason: "approve", held });
+  expect(screen.getByText("Negative: add “low visibility”")).toBeInTheDocument();
+});
+
+it("counts only what the run made, not the image it started from", async () => {
+  const { card, answer } = mount({ images: { used: 1, cap: 1 }, steps: [step(0, { images: 0 }), step(1)] });
+  expect(card).toHaveTextContent("1 of 1 ·");
+  answer({ state: "ended", reason: "budget", images: { used: 1, cap: 1 }, steps: [step(0, { images: 0 }), step(1)] });
+  await waitFor(() => expect(card).toHaveTextContent("1 image · 1m 20s"));
+});
+
+it("folds a long ended strip to the start, the best and the last two, in order", () => {
+  mount({ state: "ended", reason: "finished", best: 3, steps: Array.from({ length: 8 }, (_, n) => step(n)) });
+  const compact = () => screen.getAllByRole("listitem").filter(li => !/max-width:26\.9rem\)\]:hidden/.test(li.className))
+    .map(li => within(li).getByRole("button").getAttribute("aria-label"));
+  expect(compact()).toEqual(["Open Start larger", "Open Image 4 larger", "Open Image 7 larger", "Open Image 8 larger"]);
+  click("Show all 8 images");
+  expect(compact()).toHaveLength(8);
+});
+
+it("keeps an answer over a read begun before it", async () => {
+  let old!: (r: Response) => void;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST"
+    ? Response.json({ ...base, state: "paused", reason: "user" }) : new Promise<Response>(resolve => { old = resolve; })));
+  client.setQueryData(runKey("r1"), base, { updatedAt: 1 });
+  function Card() {
+    const [q] = useRuns(["r1"]);
+    return <RunCard id="r1" run={q.data} />;
+  }
+  render(<MemoryRouter><QueryClientProvider client={client}><Card /></QueryClientProvider></MemoryRouter>);
+  await waitFor(() => expect(old).toBeDefined());
+  click("Pause");
+  expect(await screen.findByRole("button", { name: "Resume" })).toBeInTheDocument();
+  await act(async () => old(Response.json(base)));
+  expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
+});
+
+it("won't use a calibration of a workflow that is gone", () => {
+  const takePicked = vi.fn();
+  mount({
+    kind: "sweep", mode: null, goal: "", state: "ended", reason: "finished", best: null, steps: [step(0), step(1, { change: [], data: { stage: 0, setting: "cfg", value: 4 } })],
+    stages: [{ setting: "cfg", start: 6, values: [4], base: null, pick: 1, closer: false, of: null, begun: true }],
+  }, { takePicked, canUseWorkflow: () => false });
+  expect(screen.getByRole("button", { name: "Use" })).toHaveAttribute("aria-disabled", "true");
+  click("Use");
+  expect(takePicked).not.toHaveBeenCalled();
 });

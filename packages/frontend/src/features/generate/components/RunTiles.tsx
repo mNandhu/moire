@@ -135,17 +135,19 @@ export function HeldTile({ held, approve, skip, off }: {
   held: NonNullable<Run["held"]>; approve: () => void; skip: () => void; off: boolean;
 }) {
   const touch = useMediaQuery(TOUCH);
-  const change = held.change.map(({ before, after, text }) => {
+  const change = held.change.map(({ field, before, after, text }) => {
     const plain = (v: string | number) => String(v).replace(/_/g, " ");
-    if (before == null && after != null) return `Add “${plain(after)}”`;
-    if (before != null && after == null) return `Remove “${plain(before)}”`;
+    const negative = field === "negative";
+    const say = (words: string) => negative ? `Negative: ${words[0].toLowerCase()}${words.slice(1)}` : words;
+    if (before == null && after != null) return say(`Add “${plain(after)}”`);
+    if (before != null && after == null) return say(`Remove “${plain(before)}”`);
     if (before == null || after == null) return text;
     const weight = (v: string | number) => /^(.*?):(-?[\d.]+)$/.exec(String(v));
     const left = weight(before), right = weight(after);
     if ((left || right) && (left?.[1] ?? before) === (right?.[1] ?? after)) {
-      return `“${plain(left?.[1] ?? before)}” ${left?.[2] ?? 1} to ${right?.[2] ?? 1}`;
+      return say(`“${plain(left?.[1] ?? before)}” ${left?.[2] ?? 1} to ${right?.[2] ?? 1}`);
     }
-    return `Replace “${plain(before)}” with “${plain(after)}”`;
+    return say(`Replace “${plain(before)}” with “${plain(after)}”`);
   }).join(", ");
   return (
     <li data-asks className="col-span-2 min-w-0 self-start space-y-2 rounded-lg border border-amber-400/50 bg-canvas/40 p-2.5 [@container_(max-width:26.9rem)]:col-span-full">
@@ -155,7 +157,7 @@ export function HeldTile({ held, approve, skip, off }: {
         <Button size="sm" aria-disabled={off || undefined} className={cn(touch && "h-11")} onClick={() => { if (!off) skip(); }}>Skip</Button>
       </div>
       <details>
-        <summary className="cursor-pointer text-xs text-muted">Full prompt</summary>
+        <summary className={cn("cursor-pointer text-xs text-muted", touch && "py-3.5")}>Full prompt</summary>
         <div className="mt-1 flex max-h-40 flex-col gap-1 overflow-auto">
         {(held.positive || held.change.some(c => c.field === "prompt")) &&
           <Marks text={held.positive ?? ""} held={held} field="prompt" before={held.before_positive} />}

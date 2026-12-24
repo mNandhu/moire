@@ -49,9 +49,8 @@ it("says why it isn't going on, with colour only for what needs the user", () =>
   expect(needs("user")).toEqual({ text: "Paused", needs: false });
   expect(needs("failures", "ComfyUI: out of memory.")).toEqual({ text: "Paused after two failed images: ComfyUI: out of memory", needs: true });
   for (const r of ["restart", "stalled", "provider", "comfyui", "outside"] as const) expect(needs(r)?.needs, r).toBe(true);
-  const ended = (reason: Run["reason"], cap = 8) => runLine(run({ state: "ended", reason, images: { used: cap, cap } }));
-  expect(ended("budget")).toEqual({ text: "Ended, all 8 images are used", needs: false });
-  expect(ended("budget", 1)?.text).toBe("Ended, its one image is used");
+  const ended = (reason: Run["reason"]) => runLine(run({ state: "ended", reason }));
+  expect(ended("budget")).toEqual({ text: "Ended, the image limit is up", needs: false });
   expect(ended("time")?.text).toBe("Ended, the time limit is up");
   expect(ended("stopped")?.text).toBe("Stopped");
   expect(ended("finished")?.text).toBe("Finished");

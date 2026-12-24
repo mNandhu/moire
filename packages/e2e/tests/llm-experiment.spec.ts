@@ -131,7 +131,7 @@ test("approve and skip in Supervised, switch to Auto, answer a verdict, resume a
 
   await compare("new");
   await resume.click();
-  await expect(card.getByText("Ended, all 4 images are used")).toBeVisible(timeout);
+  await expect(card.getByText("Ended, the image limit is up")).toBeVisible(timeout);
   expect(await read(path)).toMatchObject({ reason: "budget", summary: { images: 4, unsure: 1 } });
   expect(await batches(request)).toBe(before + 4);
   await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue(PROMPT);
@@ -170,7 +170,7 @@ for (const [width, height, wide, compact] of [[832, 1216, 4, 2], [1024, 1024, 3,
     await expect(start).toHaveText("Run up to 2 images");
     await expect(start).not.toHaveAttribute("aria-disabled", "true");
     await start.click();
-    await expect(card.getByText("Ended, all 2 images are used")).toBeVisible(timeout);
+    await expect(card.getByText("Ended, the image limit is up")).toBeVisible(timeout);
     const list = card.getByRole("list", { name: "Images" });
     await expect(list.getByRole("listitem")).toHaveCount(2);
     for (const [viewport, columns] of [[1400, wide], [900, compact], [390, compact]]) {
@@ -180,6 +180,22 @@ for (const [width, height, wide, compact] of [[832, 1216, 4, 2], [1024, 1024, 3,
       expect(tile.width / tile.height).toBeCloseTo(width / height, 1);
       expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport);
+    }
+    // The run's name and controls stay while its images scroll under them,
+    // and the card ends where the message box begins.
+    await page.setViewportSize({ width: 390, height: 560 });
+    const history = page.getByRole("region", { name: "Conversation history" });
+    await history.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    const [log, title, box] = await Promise.all([history, card.getByRole("heading", { name: GOAL }), message].map(async l => (await l.boundingBox())!));
+    expect(title.y).toBeGreaterThanOrEqual(log.y);
+    expect(title.y - log.y).toBeLessThan(20);
+    expect(log.y + log.height).toBeLessThanOrEqual(box.y);
+    // Everything in the larger view is a finger tall (44 px, less a border).
+    await list.getByRole("button").first().click();
+    const larger = page.getByRole("dialog", { name: /larger$/ });
+    await expect(larger.getByRole("button", { name: "Continue from this" })).toBeVisible();
+    for (const button of await larger.getByRole("button").all()) {
+      expect((await button.boundingBox())!.height, await button.innerText()).toBeGreaterThan(41);
     }
   });
 }
@@ -201,17 +217,12 @@ if (process.env.M5_CAPTURE && process.env.SHOTS_DIR) {
       const viewports = [["desktop", 1400], ["narrow", 900], ["phone", 390]] as const;
       const capture = async (state: string, pageToo = false) => {
         for (const [layout, width] of viewports) {
-          await page.setViewportSize({ width, height: 1000 });
-          const height = await card.evaluate(el => Math.ceil(el.getBoundingClientRect().height));
-          if (height > 680) await page.setViewportSize({ width, height: height + 320 });
-          await card.scrollIntoViewIfNeeded();
-          await card.screenshot({
-            path: `${dir}/run-${state}-${shape}-${layout}.png`,
-            animations: "disabled",
-            style: '[aria-label="Conversation history"] { overflow: visible !important; }',
-          });
+          // Tall enough for the log to hold the whole card unscrolled.
+          await page.setViewportSize({ width, height: 2400 });
+          await card.screenshot({ path: `${dir}/run-${state}-${shape}-${layout}.png`, animations: "disabled" });
           if (pageToo) {
-            if (layout === "phone") await page.setViewportSize({ width, height: 844 });
+            await page.setViewportSize({ width, height: layout === "phone" ? 844 : 1000 });
+            await card.evaluate(el => el.scrollIntoView({ block: "end" }));
             await page.screenshot({ path: `${dir}/page-${state}-${shape}-${layout}.png`, animations: "disabled" });
           }
         }
@@ -255,8 +266,57 @@ if (process.env.M5_CAPTURE && process.env.SHOTS_DIR) {
       await expect(approve).toBeVisible(timeout);
       await request.post(`${FAKE_LLM}/fake/mode`, { data: { compare: "new" } });
       await approve.click();
-      await expect(card.getByText("Ended, all 3 images are used")).toBeVisible(timeout);
-      await capture("ended");
+      await expect(card.getByText("Ended, the image limit is up")).toBeVisible(timeout);
+      await capture("ended", true);
+    });
+
+    test(`capture M5 ${shape} long run`, async ({ page, request }) => {
+      test.setTimeout(180_000);
+      const dir = process.env.SHOTS_DIR!;
+      await page.addInitScript(() => localStorage.setItem("moire.notify.toasts", "false"));
+      const { open, message, start, panel, card } = await draft(page);
+      await chooseSize(page, size);
+      await message.fill(GOAL);
+      await open.click();
+      await panel.getByRole("radio", { name: "Auto", exact: true }).click();
+      await request.post(`${FAKE_LLM}/fake/mode`, { data: { compare: "new" } });
+      await expect(start).toHaveText("Run up to 8 images");
+      await expect(start).not.toHaveAttribute("aria-disabled", "true");
+      await start.click();
+      await expect(card.getByText(/^(Ended|Paused)/)).toBeVisible({ timeout: 120_000 });
+      for (const [layout, width] of [["desktop", 1400], ["phone", 390]] as const) {
+        await page.setViewportSize({ width, height: 3600 });
+        await card.screenshot({ path: `${dir}/run-long-${shape}-${layout}.png`, animations: "disabled" });
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await card.evaluate(el => el.scrollIntoView({ block: "end" }));
+      await page.screenshot({ path: `${dir}/page-long-${shape}-phone.png`, animations: "disabled" });
+      await card.getByRole("button", { name: "Open #2 larger" }).click();
+      const viewer = page.getByRole("dialog", { name: "#2, larger" });
+      await expect(viewer.getByRole("button", { name: "Compare with another image" })).toBeVisible();
+      await viewer.screenshot({ path: `${dir}/viewer-${shape}-phone.png`, animations: "disabled" });
+      await page.keyboard.press("Escape");
+
+      // Ended with more images than the fake LLM has changes for: the last
+      // ones stand in for the rest.
+      await card.getByRole("button", { name: "Stop", exact: true }).click();
+      await expect(card.getByText("Stopped", { exact: true })).toBeVisible(timeout);
+      await page.route(/\/generate\/runs\/[^/?]+$/, async route => {
+        const res = await route.fetch();
+        const run = await res.json();
+        if (run?.steps) {
+          const last = run.steps[run.steps.length - 1];
+          for (let n = last.n + 1; run.steps.length < 8; n++) run.steps.push({ ...last, n });
+        }
+        await route.fulfill({ response: res, json: run });
+      });
+      await page.reload();
+      await page.setViewportSize({ width: 390, height: 3600 });
+      const all = card.getByRole("button", { name: "Show all 8 images" });
+      await expect(all).toBeVisible();
+      await card.screenshot({ path: `${dir}/run-folded-${shape}-phone.png`, animations: "disabled" });
+      await all.click();
+      await card.screenshot({ path: `${dir}/run-unfolded-${shape}-phone.png`, animations: "disabled" });
     });
   }
 }

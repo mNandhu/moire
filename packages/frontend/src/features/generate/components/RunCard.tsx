@@ -115,7 +115,8 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
   const short = !live && images.length > 6;
   const [expanded, setExpanded] = useState(false);
   const lastImages = new Set(images.slice(-2).map(t => t.key));
-  const made = run.steps.reduce((n, s) => ["made", "done", "hidden", "missing"].includes(s.state) ? n + Math.max(1, s.images) : n, 0);
+  // What it made: an image it started from isn't (`images` 0).
+  const made = run.steps.reduce((n, s) => ["made", "done", "hidden", "missing"].includes(s.state) ? n + s.images : n, 0);
   const failed = run.steps.filter(s => s.state === "failed").length;
   const question = asked && against ? `Is ${name(asked)} closer to your goal than ${name(against)}?` : "";
 
@@ -189,7 +190,7 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
               );
             })}
           </TileGrid>
-          {short && !expanded && <Button size="sm" variant="ghost" className="hidden self-start [@container_(max-width:26.9rem)]:inline-flex" onClick={() => setExpanded(true)}>Show all {images.length} images</Button>}
+          {short && !expanded && <Button size="sm" variant="ghost" className={cn("hidden self-start [@container_(max-width:26.9rem)]:inline-flex", touch && "h-11")} onClick={() => setExpanded(true)}>Show all {images.length} images</Button>}
           {asked && against && <div className="space-y-2">
             <VerdictAsk text={question} off={actions.busy || !viewable(asked)} give={v => void actions.verdict(asked.n, v)}
               compare={viewable(asked) && viewable(against) ? () => setView("asked") : undefined} />
