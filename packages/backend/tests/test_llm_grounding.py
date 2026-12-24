@@ -248,6 +248,26 @@ def test_a_subject_tag_is_never_replaced_by_another_kind():
     ]
 
 
+@pytest.mark.parametrize(
+    "tags, before, after, swapped",
+    [
+        (["1girl", "solo"], "1girl", "cowboy_shot", False),
+        (["1girl", "solo"], "solo", "close-up", False),
+        (["1girl", "cowboy_shot"], "cowboy_shot", "close-up", True),
+        (["1girl", "cowboy_shot"], "cowboy_shot", "2girls", False),
+        (["1girl", "solo"], "1girl", "2girls", True),
+        (["1girl", "1boy"], "1boy", "solo", True),
+        (["1girl", "smile"], "1girl", "solo", False),
+        (["1girl", "1boy"], "1boy", "", True),
+    ],
+)
+def test_a_count_of_people_only_gives_way_to_another(tags, before, after, swapped):
+    got = writer.validated_changes(
+        [{"before": before, "after": after}], tags, _grounding()
+    )
+    assert got == [{"before": before if swapped else "", "after": after}]
+
+
 def test_the_lookup_reads_plural_words_as_singular():
     g = _real_grounding({"hair_ribbon": (0, 5000), "smile": (0, 9000)})
     assert "hair_ribbon" in writer.tag_options(g, ["ribbons_in_her_hair"])

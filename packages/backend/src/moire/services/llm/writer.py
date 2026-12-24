@@ -1101,9 +1101,26 @@ def _kept(got: list) -> list:
     return ok
 
 
-def _same_kind(before: str, after: str) -> bool:
-    """Whether ``after`` may replace ``before``: a subject or framing tag
-    only by another, otherwise unless both have a facet and they differ."""
+#: Tags for how many people are in the image, filed with framing.
+_COUNT = re.compile(r"(?:\d\+?|multiple_)(?:girl|boy|other)s?|solo")
+_ONE = re.compile(r"1(?:girl|boy|other)")
+
+
+def _same_kind(before: str, after: str, tags: Sequence[str]) -> bool:
+    """Whether ``after`` may replace ``before`` in a prompt of ``tags``: a
+    count of people only by another, and the only person not by ``solo``; a
+    framing tag only by another; otherwise unless both have a facet and they
+    differ."""
+    old, new = canonical_name(before), canonical_name(after)
+    if _COUNT.fullmatch(old) or _COUNT.fullmatch(new):
+        if not (_COUNT.fullmatch(old) and _COUNT.fullmatch(new)):
+            return False
+        others = {canonical_name(t) for t in tags} - {old, "solo"}
+        return not (
+            new == "solo"
+            and _ONE.fullmatch(old)
+            and not any(_COUNT.fullmatch(t) for t in others)
+        )
     a, b = attire.facet_of(before), attire.facet_of(after)
     if a == "framing":
         return b == "framing"
@@ -1822,7 +1839,9 @@ class _Edit:
             others = [n for n in names if n not in ops and n not in stay]
             if not others:
                 return None
-            source = "" if _as_in(change["before"], list(stay)) in stay else change["before"]
+            source = (
+                "" if _as_in(change["before"], list(stay)) in stay else change["before"]
+            )
             return rest(side, {"before": source, "after": ", ".join(others)})
 
         out = {**out}
@@ -2230,7 +2249,7 @@ class _Edit:
                         source
                         and section not in {"other", "unknown", "library"}
                         and section == g.section(tag)
-                        and _same_kind(source, tag)
+                        and _same_kind(source, tag, self.tags)
                     )
                     candidate = {"before": source if replace else "", "after": tag}
                     if not positive or brief_mod.check([candidate], rules)[0]:
@@ -2769,11 +2788,7 @@ async def edit(
     note, _ = await checkpoint_note(checkpoint)
     if images:
         reference_id = None
-    vision = (
-        (await client.probe(cfg))["vision"]
-        if reference_id or images
-        else False
-    )
+    vision = (await client.probe(cfg))["vision"] if reference_id or images else False
     recalled = check = turn = None
     visual = []
     memories = ""
@@ -3141,7 +3156,9 @@ def validated_changes(
             # never let a tag stand in for one of another kind: a small model reads
             # "put her in a raincoat" as 1girl -> raincoat.
             source = before if index == 0 and not keep else ""
-            if source and not _same_kind(source, tag):
+            if source and not _same_kind(
+                source, tag, [t for t in tags if t not in used]
+            ):
                 source = ""
             if source:
                 used.add(source)
