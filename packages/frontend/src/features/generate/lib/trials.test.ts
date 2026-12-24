@@ -316,4 +316,9 @@ it("knows an image or a batch a private turn made in any conversation, and what 
   expect(["a", "b", "c", "elsewhere"].map(image => madePrivately(threads, { image }))).toEqual([false, true, true, false]);
   expect(madePrivately(threads, { id: 2, created: 6 })).toBe(true);
   expect(madePrivately(threads, { id: 2, created: 99 })).toBe(false);
+  // Its outputs not on the turn yet: Conversation was left before it settled.
+  const left = [{ turns: [{ batch: { id: 1, created: 5 } }, { batch: { id: 4, created: 8, private: true } }] }];
+  expect(madePrivately(left, { image: "d", batch: 4 })).toBe(true);
+  expect(madePrivately(left, { image: "d", batch: 1 })).toBe(false);
+  expect(madePrivately(left, { image: "elsewhere" })).toBe(false);
 });

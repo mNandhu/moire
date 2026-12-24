@@ -207,10 +207,12 @@ export function sharing<T extends AppliedTurn>(turns: T[], foreign: (t: T) => bo
 export const privateOutput = (turns: AppliedTurn[], image: string, live?: LiveRun) => privacy(turns, live).output(image);
 
 /** Whether one of these conversations made this image, or queued this batch,
- * with anything a private turn wrote. One none of them knows isn't. */
-export const madePrivately = (threads: readonly { turns: AppliedTurn[] }[], what: { image: string } | { id: number; created: number }) =>
+ * with anything a private turn wrote. One none of them knows isn't. `batch`
+ * is the image's own: a turn left before its batch settled lists no outputs. */
+export const madePrivately = (threads: readonly { turns: AppliedTurn[] }[], what: { image: string; batch?: number } | { id: number; created: number }) =>
   threads.some(({ turns }) => {
-    const at = "image" in what ? madeAt(turns, what.image) : turns.findIndex(t => t.batch?.id === what.id && t.batch.created === what.created);
+    const named = "image" in what ? madeAt(turns, what.image) : -1;
+    const at = named >= 0 ? named : "image" in what ? turns.findIndex(t => what.batch != null && t.batch?.id === what.batch) : turns.findIndex(t => t.batch?.id === what.id && t.batch.created === what.created);
     return at >= 0 && privacy(turns).batch(at);
   });
 

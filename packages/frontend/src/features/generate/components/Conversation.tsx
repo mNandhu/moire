@@ -51,7 +51,7 @@ import { applyProposal, fitting } from "./conversationLocks";
 import { byRecency, finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, threadLabel, type Thread, type Turn } from "./conversationState";
 import { pendingTurn, takeBack, withOpenLast } from "./conversationTurns";
 import { ConversationBrief } from "./ConversationBrief";
-import { appliedChanges, privateOutput, randomKey, restoreBaseline } from "../lib/trials";
+import { appliedChanges, madePrivately, privateOutput, randomKey, restoreBaseline } from "../lib/trials";
 import { fetchBaseline, recordTrial } from "../lib/trialsApi";
 import { frameRatio, orderPair, standingObservations, trialPair, withCard, type CompareCard } from "../lib/compare";
 import { useComparisons } from "../hooks/useComparisons";
@@ -64,6 +64,8 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 type Props = RecipeProps & {
   visible: boolean;
+  /** Whether the draft the page brings came of a private turn. */
+  draftPrivate?: boolean;
   /** Told whether the draft came of a private turn, while this shows. */
   tellPrivate?: (secret: boolean) => void;
   openNav?: (() => void) | null;
@@ -84,7 +86,7 @@ const TIMELINE_PAGE = 40;
 /** A finger's height on a phone or any touch screen. */
 const TAP = "max-md:h-10 [@media(pointer:coarse)]:h-10";
 
-export function Conversation({ visible, tellPrivate, board, blocked, queuePending, enqueue, queueBody, switchDraft, openNav, phoneTools, phoneStatus, ...recipe }: Props) {
+export function Conversation({ visible, draftPrivate = false, tellPrivate, board, blocked, queuePending, enqueue, queueBody, switchDraft, openNav, phoneTools, phoneStatus, ...recipe }: Props) {
   const { form, setForm } = recipe;
   const [showRecipe, setShowRecipe] = useState(true);
   const [folded, setFolded] = useLocalPref("moire.generate.threadsFolded", false);
@@ -432,7 +434,9 @@ export function Conversation({ visible, tellPrivate, board, blocked, queuePendin
       const recipe = formFromRemix(doc, remix.target, "same", now, remix.own);
       const next = takeRecipe(recipe, recipe.seed, now, withPrompt);
       setForm(next);
-      const took = { message: "", recipe: true, images: [id],
+      // Made privately in any conversation: no run may start from it here.
+      const secret = madePrivately(threads, { image: id, batch: doc.batch?.id });
+      const took: Turn = { message: "", recipe: true, images: [id], ...(secret ? { kept: "recipe" as const } : {}),
         reply: withPrompt ? "Using the prompt, settings and seed of this image" : "Using the settings and seed of this image" };
       updateThread(owner, logged(took, next, latest.current.edits));
     } catch (e) {
@@ -544,7 +548,17 @@ export function Conversation({ visible, tellPrivate, board, blocked, queuePendin
     return !!made && (!!made.private || !!made.kept || privateOutput(turns, from!.image._id, liveRun));
   }
   const secret = visible && secretStart();
-  useEffect(() => { if (visible) tellPrivate?.(secret); }, [visible, secret, tellPrivate]);
+  // A private draft that comes in from outside (Manual's, or a remix) makes
+  // the conversation taking it over private. Only as it comes: the page's
+  // mark is still the last conversation's just after a switch to another.
+  const brought = useRef(false);
+  useEffect(() => {
+    const came = visible && draftPrivate && !brought.current;
+    brought.current = visible && draftPrivate;
+    if (!visible) return;
+    if (came && !secret) updateThread(thread.id, { privateRecipe: true });
+    else tellPrivate?.(secret);
+  }, [visible, draftPrivate, secret, thread.id, updateThread, tellPrivate]);
   function experimentPanel(close: () => void) {
     const from = builtFrom();
     return <ExperimentStart close={() => { if (latest.current.id === thread.id) close(); }} goal={text} body={() => queueBody(form)}

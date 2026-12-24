@@ -1,6 +1,6 @@
 import { ConversationReply } from "./ConversationReply";
 import { VERDICT_SETTLE } from "../hooks/useAutoReview";
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
 import { ToastProvider } from "@/components/ui/Toasts";
@@ -31,15 +31,19 @@ afterEach(() => {
 });
 
 type SetDraft = Dispatch<SetStateAction<typeof DEFAULT_FORM>>;
-function Harness({ start = DEFAULT_FORM, edit, heard }: { start?: typeof DEFAULT_FORM; edit?: (set: SetDraft) => void; heard?: (secret: boolean) => void }) {
+type Heard = (secret: boolean) => void;
+/** `came`: the page's draft is marked private as Conversation opens. */
+function Harness({ start = DEFAULT_FORM, edit, heard, came = false }: { start?: typeof DEFAULT_FORM; edit?: (set: SetDraft) => void; heard?: Heard; came?: boolean }) {
   const [form, setForm] = useState(start);
+  const [secret, setSecret] = useState(came);
+  const tell = useCallback((s: boolean) => { heard?.(s); setSecret(s); }, [heard]);
   // The user's own hand on the draft, from outside.
   useEffect(() => edit?.(setForm), [edit]);
-  return <Conversation visible tellPrivate={heard} form={form} setForm={setForm} switchDraft={setForm}
+  return <Conversation visible draftPrivate={secret} tellPrivate={tell} form={form} setForm={setForm} switchDraft={setForm}
     board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
     blocked={null} queuePending={false} enqueue={enqueue} queueBody={f => toQueueBody(f, "builtin", [], undefined, undefined)} autoName="Demo" defaultPerRequest={1} />;
 }
-function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void, confirms = false, heard?: (secret: boolean) => void) {
+function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void, confirms = false, heard?: Heard, came = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["llm", "status"], { configured: true, ok: true, vision, model: "Test" });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -58,7 +62,7 @@ function mount(answer?: (url: string, body: { text?: string }, init?: RequestIni
     return Response.json([]);
   });
   vi.stubGlobal("fetch", fetch);
-  render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider>{confirms ? <ConfirmProvider><Harness start={start} edit={edit} heard={heard} /></ConfirmProvider> : <Harness start={start} edit={edit} heard={heard} />}</ToastProvider></QueryClientProvider></MemoryRouter>);
+  render(<MemoryRouter><QueryClientProvider client={client}><ToastProvider>{confirms ? <ConfirmProvider><Harness start={start} edit={edit} heard={heard} came={came} /></ConfirmProvider> : <Harness start={start} edit={edit} heard={heard} came={came} />}</ToastProvider></QueryClientProvider></MemoryRouter>);
   return fetch;
 }
 
@@ -1498,4 +1502,52 @@ it("says whether its recipe is private: what Manual goes on with is as private",
   mount(undefined, false, draft, undefined, false, heard);
   await screen.findByText(/^Active image #/);
   expect(heard).toHaveBeenLastCalledWith(false);
+});
+
+it("takes over a private draft as private, though its own conversation is clean", async () => {
+  const draft = { ...DEFAULT_FORM, prompt: "fog" };
+  saved({ name: "Clean", draft: { ...DEFAULT_FORM, prompt: "sky" }, turns: [] });
+  const heard = vi.fn();
+  const fetch = mount(undefined, false, draft, undefined, false, heard, true);
+  await waitFor(() => expect(heard).toHaveBeenLastCalledWith(true));
+  expect(heard).not.toHaveBeenCalledWith(false);
+  fireEvent.click(screen.getByRole("button", { name: /^Experiment$/ }));
+  const panel = screen.getByRole("dialog", { name: "Experiment" });
+  expect(within(panel).getByRole("button", { name: "Run up to 8 images" })).toHaveAttribute("aria-disabled", "true");
+  await act(async () => {});
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/runs/plan"))).toBe(false);
+});
+
+it("leaves a clean conversation clean when it is opened from a private one", async () => {
+  const draft = { ...DEFAULT_FORM, prompt: "fog" };
+  saved({ name: "Kept here", draft, privateRecipe: true, turns: [] });
+  const heard = vi.fn();
+  mount(undefined, false, draft, undefined, false, heard, true);
+  await waitFor(() => expect(heard).toHaveBeenLastCalledWith(true));
+  fireEvent.click(screen.getAllByRole("button", { name: "New conversation" })[0]);
+  await waitFor(() => expect(heard).toHaveBeenLastCalledWith(false));
+  await act(async () => {});
+  expect(heard).toHaveBeenLastCalledWith(false);
+});
+
+it("keeps the recipe of a library image another conversation made privately out of runs", async () => {
+  const remix = {
+    image_id: "L1:best.png", source: "comfyui", workflow: null, seed: 7, batch: { id: 27, generator_id: "gone", inputs: {} },
+    prompt: "lighthouse, dusk", prompt_from: "image", negative: "", characters: [], width: 832, height: 1216,
+    sampling: { steps: 30 }, checkpoint: "b.safetensors", loras: [],
+  };
+  saved({ name: "Here", draft: DEFAULT_FORM, turns: [{ id: 3, message: "", reply: "Your best one.", images: ["L1:best.png"] }] },
+    { name: "Elsewhere", draft: DEFAULT_FORM, turns: [{ id: 7, message: "", reply: "", batch: { id: 27, created: 123, recipe: DEFAULT_FORM, private: true } }] });
+  const heard = vi.fn();
+  mount(url => url.includes("/remix") ? remix
+    : url.endsWith("/generators") ? [{ _id: "builtin", kind: "builtin", name: "Built-in", ready: true, slots: {} }]
+    : url.includes("thumb-url") ? { thumb_url: "/t/best.png" } : undefined, false, DEFAULT_FORM, undefined, false, heard);
+  const use = await screen.findByRole("button", { name: "Use library image 1" });
+  // The workflows are read by then.
+  await act(() => new Promise(done => setTimeout(done, 50)));
+  fireEvent.click(use);
+  expect(heard).toHaveBeenLastCalledWith(false);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Settings, seed and prompt" }));
+  expect(await screen.findByText("Using the prompt, settings and seed of this image")).toBeInTheDocument();
+  await waitFor(() => expect(heard).toHaveBeenLastCalledWith(true));
 });

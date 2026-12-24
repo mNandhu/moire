@@ -589,7 +589,7 @@ export default function GeneratePage() {
           setRejected(null);
           setForm(draft);
         }}
-        visible={conversation} tellPrivate={setSecret} layers={layers} form={form} setForm={setForm}
+        visible={conversation} draftPrivate={secret} tellPrivate={setSecret} layers={layers} form={form} setForm={setForm}
         gen={gen} models={models} autoName={autoName} defaultPerRequest={defaultPerRequest} />
       {!conversation && <CalibrationHost workflow={gen?._id ?? "builtin"} checkpoints={checkpoints} thread={null} private={secret} blocked={blocked}
         where={(thread) => (thread ? "a conversation" : undefined)} use={usePicked} started={(run) => navigate(runHref(run.id, null), { replace: true })}
