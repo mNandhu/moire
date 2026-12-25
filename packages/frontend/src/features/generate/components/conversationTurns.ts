@@ -81,12 +81,19 @@ export function before(t: Thread, id: number): Pick<Thread, "turns" | "pending">
   };
 }
 
+/** Where the first message after turn `id` is; none, undefined. Pure. */
+export function nextMessage(turns: Turn[], id: number | undefined): number | undefined {
+  const at = turnAt(turns, id);
+  const next = at < 0 ? -1 : turns.findIndex((t, i) => i > at && !!t.message);
+  return next < 0 ? undefined : next;
+}
+
 /** `turns` and then `notes`, with turn `id`, whose proposal waits, last of
  * all; it keeps its place once a message came after it (a question, which
  * reads after what it asks about). Pure. */
 export function withOpenLast(turns: Turn[], id: number | undefined, notes: Turn[] = []): Turn[] {
   const at = turnAt(turns, id);
-  if (at < 0 || turns.slice(at + 1).some(t => t.message)) return [...turns, ...notes];
+  if (at < 0 || nextMessage(turns, id) != null) return [...turns, ...notes];
   return [...turns.filter((_, i) => i !== at), ...notes, turns[at]];
 }
 

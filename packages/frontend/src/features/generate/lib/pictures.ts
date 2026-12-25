@@ -28,6 +28,12 @@ export const MAX_ATTACHED = 6;
 export const sameAttachment = (a: Attachment, b: Attachment) =>
   "picture" in a ? "picture" in b && a.picture === b.picture : "library" in b && a.library === b.library;
 
+/** Those staged that `sent` didn't take, undefined for none. */
+export const leftOf = (staged: Attachment[] | undefined, sent: readonly Attachment[]) => {
+  const left = staged?.filter(a => !sent.some(b => sameAttachment(a, b)));
+  return left?.length ? left : undefined;
+};
+
 export const pictureOf = (a: Attachment | undefined) => a && "picture" in a ? a.picture : undefined;
 
 const picturesOf = (all: Attachment[] | undefined) => (all ?? []).flatMap(a => pictureOf(a) ?? []);

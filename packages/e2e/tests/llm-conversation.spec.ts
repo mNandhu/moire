@@ -142,6 +142,9 @@ test("Conversation: a message over an open proposal refines it, a question leave
   await send.click();
   await expect(page.getByText("Softer light would help the face read better.")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/· not applied/)).toHaveCount(0);
+  // The question reads after what it was asked over.
+  const top = async (l: Locator) => (await l.boundingBox())!.y;
+  expect(await top(page.getByRole("button", { name: "+ frost" }))).toBeLessThan(await top(page.getByRole("region", { name: "Conversation history" }).getByText("How can we improve this?", { exact: true })));
   await apply.click();
   await expect(prompt).toHaveValue(/frost/);
 });

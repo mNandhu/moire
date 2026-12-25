@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { newThread } from "../components/conversationState";
 import { DEFAULT_FORM } from "./generateForm";
-import { attachmentBlock, copyPictures, givenImage, keepPicture, libraryImage, MAX_ATTACHED, pastedImage, readAttachment, readAttachments, readPicture, threadPictures } from "./pictures";
+import { attachmentBlock, copyPictures, givenImage, keepPicture, leftOf, libraryImage, MAX_ATTACHED, pastedImage, readAttachment, readAttachments, readPicture, threadPictures } from "./pictures";
 
 const origin = window.location.origin;
 const A = "a".repeat(32), B = "b".repeat(32), C = "c".repeat(32);
@@ -91,4 +91,11 @@ it("says why the model can't be shown an image", () => {
   // A library image goes by memory's rules, but on a private turn as one's own.
   expect(attachmentBlock([library], false, { vision: true }, local)).toBe("sharing");
   expect(attachmentBlock([library], true, { vision: true }, local)).toBeNull();
+});
+
+it("keeps the staged images a run didn't take", () => {
+  const [a, b] = [{ library: "lib:a.png" }, { library: "lib:b.png" }];
+  expect(leftOf([a, b], [{ ...a }])).toEqual([b]);
+  expect(leftOf([a], [a])).toBeUndefined();
+  expect(leftOf(undefined, [a])).toBeUndefined();
 });

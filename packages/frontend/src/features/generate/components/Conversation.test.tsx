@@ -240,9 +240,9 @@ it("refines an open proposal with a message: its answer replaces it", async () =
 it.each([
   ["", {}, true],
   [" of a private turn", { private: true }, false],
-  [" with an image attached", { reference: "first" }, false],
+  [" with an image attached", { reference: "first" }, true],
   [" answered with memories", { usedMemories: ["m1"] }, false],
-])("sends a first draft not applied to be refined, never one the history leaves out%s: %j", async (_, turn, refines) => {
+])("sends a first draft not applied to be refined, never a private one or one with memories%s: %j", async (_, turn, refines) => {
   const option = writtenProposal({ title: "Sunset", terms: ["sky", "red_hair"].map(tag => ({ tag, status: "known" })), characters: [], dropped: [] } as never);
   saved({ name: "First", turns: [{ id: 1, message: "A sunset", reply: "", ...turn }],
     pending: { options: [option], base: DEFAULT_FORM, option: 0, skipped: [1], turn: 1 } });
@@ -260,8 +260,8 @@ it.each([
       draft: { current: "", tags: [], negative: "", negative_tags: [], characters: [] },
     });
   } else expect(body.open_suggestion).toBe(false);
-  // What the history leaves out isn't named as open either.
-  expect(/still open \(not applied\)/.test(body.conversation)).toBe(refines);
+  // What the history leaves out isn't told of there either.
+  expect(/still open \(not applied\)/.test(body.conversation)).toBe(refines && !("reference" in turn));
   if (!refines) expect(JSON.stringify(body)).not.toMatch(/sky|red.hair/);
   await screen.findByText("Apply changes");
 });
@@ -277,8 +277,8 @@ it("asks a refinement again over the suggestion it was sent over", async () => {
   await screen.findByText("Fog could help.");
   const asked = () => fetch.mock.calls.filter(([url]) => url.endsWith("/edit")).map(([, init]) => JSON.parse(String(init?.body)));
   const again = screen.getAllByRole("button", { name: /Retry/ });
-  // The last is the open suggestion's own.
-  fireEvent.click(again[again.length - 2]);
+  // The question's, under the open suggestion's own.
+  fireEvent.click(again[again.length - 1]);
   await waitFor(() => expect(asked()).toHaveLength(3));
   expect(asked()[2]).toMatchObject({ text: "Would fog do?", current: "sky, rain", open_suggestion: { on: [{ after: "rain" }], off: [] } });
   expect(asked()[2].conversation).toBe(asked()[1].conversation);
@@ -354,6 +354,14 @@ it("shows each lookup while the answer is on its way", async () => {
   expect(await screen.findByText("Found it.")).toBeInTheDocument();
 });
 
+/** The texts, each shown once, read down the page in this order. */
+function inOrder(...texts: string[]) {
+  const at = texts.map(text => screen.getByText(text));
+  for (let i = 1; i < at.length; i++) {
+    expect(at[i - 1].compareDocumentPosition(at[i]) & Node.DOCUMENT_POSITION_FOLLOWING, texts[i]).toBeTruthy();
+  }
+}
+
 it("answers a question sent over an open proposal, leaving the proposal open", async () => {
   mount((url, body) => !url.endsWith("/edit") ? undefined
     : /generic/.test(body.text ?? "") ? said("The plain sky reads as stock.")
@@ -365,6 +373,8 @@ it("answers a question sent over an open proposal, leaving the proposal open", a
   sendAs("What makes this image generic?");
   expect(await screen.findByText("The plain sky reads as stock.")).toBeInTheDocument();
   expect(screen.queryByText(/not applied/)).toBeNull();
+  // In the order it was said: the proposal, the question, its answer.
+  inOrder("Rain could suit it.", "What makes this image generic?", "The plain sky reads as stock.");
   fireEvent.click(screen.getByText("Apply changes"));
   // Applied from under the reply, it still offers to render.
   expect(await screen.findByRole("button", { name: "Generate" })).toBeInTheDocument();
@@ -1071,6 +1081,7 @@ it("holds an open proposal still while a message refining it is on its way", asy
   await screen.findByText("Rain could suit it.");
   sendAs("Make her blush instead of smiling");
   await screen.findByLabelText("Waiting for the reply");
+  inOrder("Anything else?", "Rain could suit it.", "Make her blush instead of smiling");
   expect(screen.getByText("Apply changes")).toBeDisabled();
   expect(screen.getByText("Dismiss")).toBeDisabled();
   expect(screen.getByRole("button", { name: "+ smile" })).toBeDisabled();
@@ -1420,6 +1431,20 @@ it("tells the model a suggestion is open only where it is in what is sent", asyn
     .toEqual({ on: [{ field: "Prompt", before: "", after: "rain" }], off: [], draft: { current: "sky", tags: ["sky"], negative: "", negative_tags: [], characters: [] } });
 });
 
+it("sends the changes alone of an open suggestion made with an image attached", async () => {
+  localStorage.setItem(storageKey, JSON.stringify([{ id: 1, name: "First", draft: { ...DEFAULT_FORM, prompt: "sky" }, text: "", locks: [],
+    turns: [{ id: 5, message: "SAID WITH IT", reply: "", reference: "L1:x.png" }],
+    pending: { ...openRain(5), options: [{ ...openRain(5).options[0], reply: "SEEN IN IT" }] } }]));
+  const fetch = mount(undefined, false, { ...DEFAULT_FORM, prompt: "sky" });
+  sendAs("not rain");
+  const sent = () => fetch.mock.calls.filter(([url]) => url.endsWith("/edit"));
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  const raw = String(sent()[0][1]!.body);
+  expect(JSON.parse(raw).open_suggestion.on).toEqual([{ field: "Prompt", before: "", after: "rain" }]);
+  // Neither what was said with it nor its reply.
+  expect(raw).not.toMatch(/SAID WITH IT|SEEN IN IT/);
+});
+
 it("keeps the keyboard in the phone's sheet and its row menus, and gives the focus back", async () => {
   screenOf(390);
   saved({ name: "Harbour" }, { name: "Rooftop" });
@@ -1523,6 +1548,19 @@ it("never plans an experiment from an image built from a private one", async () 
   expect(within(panel).getByRole("button", { name: "Run up to 8 images" })).toHaveAttribute("aria-disabled", "true");
   await act(async () => {});
   expect(fetch.mock.calls.some(([url]) => url.endsWith("/runs/plan"))).toBe(false);
+});
+
+it("doesn't offer an image a private turn made for an experiment to match", async () => {
+  const draft = { ...DEFAULT_FORM, prompt: "fog" };
+  const recipe = { ...draft, prompt: "lamp" };
+  saved({ name: "Original", draft, text: "More fog", turns: [
+    { id: 6, message: "", reply: "", batch: { id: 26, created: 122, outputs: ["secret"], private: true, recipe } },
+    { id: 7, message: "Like these", reply: "Yes", attachments: [{ library: "secret" }, { library: "lib:open.png" }] },
+  ] });
+  mount(url => url.endsWith("/batches/26") ? new Response(null, { status: 404 }) : undefined, true, draft);
+  fireEvent.click(screen.getByRole("button", { name: /^Experiment$/ }));
+  const panel = screen.getByRole("dialog", { name: "Experiment" });
+  expect(await within(panel).findAllByRole("button", { name: /^Match / })).toHaveLength(1);
 });
 
 it("says whether its recipe is private: what Manual goes on with is as private", async () => {

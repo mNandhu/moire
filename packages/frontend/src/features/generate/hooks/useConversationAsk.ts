@@ -176,9 +176,10 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         // Each lookup shown as it happens, in the reply's place.
         onCall: (call: LiveCall) => setAsking(a => a && { ...a, calls: withCall(a.calls ?? [], call) }),
       };
-      // Never of a turn the history leaves out (private, with an image
-      // attached, or answered with memories), nor for the app's own message.
-      const open = waiting && !auto && history.some(t => t.id === over && inHistory(t))
+      // Also of a turn the history leaves out for its image: only the changes
+      // go, which Apply would put in the prompt, never its words. Never of a
+      // private one or one that used memories, nor for the app's own message.
+      const open = waiting && !auto && history.some(t => t.id === over && inHistory({ ...t, reference: undefined }))
         ? openSuggestion(waiting, form, locks) : undefined;
       let options: Proposal[];
       // What the user's message adds to the brief: one answer's (the first

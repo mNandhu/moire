@@ -46,12 +46,12 @@ import { ConversationListButton, ConversationThreads, LIST_HIDES, ROW } from "./
 import { ConversationComposer } from "./ConversationComposer";
 import { SentMessage } from "./ConversationAttachment";
 import { useAddImage } from "../hooks/useAddImage";
-import { attachmentBlock, pictureOf, readPicture, sameAttachment, sentAttachments } from "../lib/pictures";
+import { attachmentBlock, leftOf, pictureOf, readPicture, sameAttachment, sentAttachments } from "../lib/pictures";
 import { applyProposal, fitting } from "./conversationLocks";
 import { byRecency, finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, threadLabel, type Thread, type Turn } from "./conversationState";
-import { pendingTurn, takeBack, withOpenLast } from "./conversationTurns";
+import { nextMessage, pendingTurn, takeBack, withOpenLast } from "./conversationTurns";
 import { ConversationBrief } from "./ConversationBrief";
-import { appliedChanges, imageMadePrivately, privateOutput, randomKey, restoreBaseline } from "../lib/trials";
+import { appliedChanges, imageMadePrivately, madePrivately, privateOutput, randomKey, restoreBaseline } from "../lib/trials";
 import { fetchBaseline, recordTrial } from "../lib/trialsApi";
 import { frameRatio, orderPair, standingObservations, trialPair, withCard, type CompareCard } from "../lib/compare";
 import { useComparisons } from "../hooks/useComparisons";
@@ -522,7 +522,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
     const after = turns[turns.length - 1]?.id;
     updateThread(owner, t => ({
       runs: [...(t.runs ?? []).filter(r => r.id !== run.id), { id: run.id, after, at: run.created_at * 1000 }],
-      ...(said && t.text === text ? { text: "", ...(run.references.length ? { staged: undefined } : {}) } : {}),
+      ...(said && t.text === text ? { text: "", ...(run.references.length ? { staged: leftOf(t.staged, run.references) } : {}) } : {}),
     }));
     if (latest.current.id === owner) setShownRun(run.id);
   };
@@ -588,8 +588,9 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
    * typed, else the last ones sent. Never a private turn's. */
   function toMatch(): Match | undefined {
     const last = staged ? undefined : turns.filter(t => t.attachments && !t.private && !t.kept).pop();
-    const images = staged ?? last?.attachments;
-    return images && !privateTurn ? { thread: thread.key!, images, goal: last?.message, sent: all => sentAttachments(all, thread.key!, false) } : undefined;
+    // Nothing a private turn made: a run is kept on the server.
+    const images = (staged ?? last?.attachments)?.filter(a => !("library" in a) || !madePrivately(threads, { image: a.library }));
+    return images?.length && !privateTurn ? { thread: thread.key!, images, goal: last?.message, sent: all => sentAttachments(all, thread.key!, false) } : undefined;
   }
   function experimentPanel(close: () => void) {
     const from = builtFrom();
@@ -814,6 +815,14 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
     );
   }
 
+  const proposalCard = pending && !(shown?.replaces != null && shown.replaces === openTurn?.id) && (
+    <ConversationProposal pending={pending} locks={locks} selected={selected} form={form} busy={busy} advice={adviceOf(openTurn)}
+      setPending={next => { if (!busy) update({ pending: next }); }} takeLibrary={takeLibrary}
+      retry={() => { if (openTurn) retry(openTurn); }} finish={finish} />
+  );
+  // Before the message sent over it, as it was said; last while there is none.
+  const askedOver = nextMessage(turns, openTurn?.id);
+
   const recipeShown = phone ? phoneRecipe : showRecipe;
   const beside = recipeShown ? "recipe" : "alone";
   const recipePanel = recipeShown && <ConversationRecipe
@@ -899,10 +908,11 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
                   </div>
                 )}
                 {from === 0 && auto.filter(a => runAt(a.ref, turns) < 0).map(runCard)}
+                {askedOver != null && askedOver < from && proposalCard}
                 {turns.map((turn, i) => {
                   const cards = (thread.compares ?? []).filter(c => c.after === turn.id);
                   const el = timelineTurn(turn, i);
-                  return <Fragment key={turn.id ?? `at${i}`}>{el}{i >= from && auto.filter(a => runAt(a.ref, turns) === i).map(runCard)}{i >= from && cards.map(compareCard)}</Fragment>;
+                  return <Fragment key={turn.id ?? `at${i}`}>{i >= from && i === askedOver && proposalCard}{el}{i >= from && auto.filter(a => runAt(a.ref, turns) === i).map(runCard)}{i >= from && cards.map(compareCard)}</Fragment>;
                 })}
                 {(thread.compares ?? []).filter(c => !turns.some(t => t.id === c.after)).map(compareCard)}
                 {edits.length > 0 && <EditsNote edits={edits} live />}
@@ -911,6 +921,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
                   <ConversationReview number={number(review.target)} checked={review.checked} checkFailed={review.checkFailed}
                     readFailed={review.readFailed} refresh={review.refresh} failed={review.failed} busy={busy} recheck={review.recheck} reviewAgain={review.reviewAgain} />
                 )}
+                {askedOver == null && proposalCard}
                 {shown && (
                   <div className="space-y-2" aria-busy="true" aria-label="Waiting for the reply">
                     {shown.message && <div className="flex justify-end"><SentMessage message={shown.message} attachments={shown.attachments} thread={thread.key!} mine={shown.private} /></div>}
@@ -942,11 +953,6 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
                       }}><Pencil size={13} />Edit</Button>
                     </div>
                   </div>
-                )}
-                {pending && !(shown?.replaces != null && shown.replaces === openTurn?.id) && (
-                  <ConversationProposal pending={pending} locks={locks} selected={selected} form={form} busy={busy} advice={adviceOf(openTurn)}
-                    setPending={next => { if (!busy) update({ pending: next }); }} takeLibrary={takeLibrary}
-                    retry={() => { if (openTurn) retry(openTurn); }} finish={finish} />
                 )}
               </div>
             </div>

@@ -223,6 +223,9 @@ def _refined(rec: dict, v: dict) -> dict:
     gone, may_go = set(spec["gone"]), set(spec["may_go"])
     asked = {x for group in spec["asked"] for x in group}
     landed = all(now & set(group) for group in spec["asked"]) and not now & gone
+    # What is turned down was never drawn: nothing to keep out of a picture.
+    kept_out = {c.get("after") for c in v.get("negative") or []}
+    named = {w for x in gone for w in (x, x.removeprefix("holding_"))}
     new = spec["want"] == "new"
     must = set(spec["start"] if new else spec["open"]) - gone - may_go
     lost = sorted(must - now)
@@ -230,6 +233,8 @@ def _refined(rec: dict, v: dict) -> dict:
     spec["lost"] = lost
     spec["extra"] = sorted(now - set(spec["open"]) - asked - set(spec["start"]))
     c = {"asked": landed, "all kept": not lost}
+    if gone:
+        c["not in the negative"] = not kept_out & named
     if new:
         # A whole new prompt may share a few plain tags with the old one.
         left = now & set(spec["added"]) - asked

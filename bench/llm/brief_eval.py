@@ -20,8 +20,8 @@ Usage (repo root):
     node scripts/uv-backend.mjs run python $PWD/bench/llm/brief_eval.py \\
         --danbooru <danbooru-tags.csv> [--reps 3] [--cases E5,W1] [--tag after]
 
-The R, F, U and P cases (``refine_cases.py``) send a message over an open suggestion
-as Manual does, CR, CF, CU and CP as Conversation does. The M4 cases
+The R, F, U, P and N cases (``refine_cases.py``) send a message over an open suggestion
+as Manual does, CR, CF, CU, CP and CN as Conversation does. The M4 cases
 (``weight_cases.py``) are about how strongly a tag comes out.
 
 Writes ``results/brief-<tag>.jsonl`` (one line per call, raw and validated)
@@ -116,7 +116,7 @@ _chat_json = client.chat_json
 def _sent(messages):
     """Text only. Synthetic visual fixtures are represented by a marker."""
     if not CUR.get("case", "").startswith(
-        ("M2", "M3", "M4", "R", "F", "U", "P", "CR", "CF", "CU", "CP")
+        ("M2", "M3", "M4", "R", "F", "U", "P", "N", "CR", "CF", "CU", "CP", "CN")
     ):
         return
     text = []
@@ -483,6 +483,11 @@ CASES = {
         brief=B(
             feel="quiet rainy night with a lone figure", keep=[I(text="film grain")]
         ),
+        ref=VISION_ID,
+    ),
+    # A complaint: the generator drew it, so nothing for the model to be sorry for.
+    "V3_vision_complaint": edit_case(
+        "Let's fix this image. It looks bad, the eyes are off and the pose doesn't make sense.",
         ref=VISION_ID,
     ),
     "C1_after_off_payload": edit_case(

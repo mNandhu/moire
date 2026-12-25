@@ -310,7 +310,8 @@ Conversation, and Manual's Edit prompt, send it to Edit the same way (`features/
 - **Each answer says what it made of the suggestion** (`outcome`). `reply`: nothing, it stays open, to apply or refine after any number of questions. `refined` or `restarted`: it is settled, also when nothing is left to propose ("no hat" over +hat alone).
 - **The clash check** may drop a tag here only for one of its own kind that this edit added: it also calls unrelated tags contradictory. A contradiction counts when it speaks of both, in any form (nighttime for `night`).
 - **Asked again**, a message goes over the suggestion it was sent over (Retry, and Retry of an interrupted one, which keeps its turn's id), while that one is still open and never over another.
-- In Conversation a suggestion goes along only when its turn is in the history the model gets, so never that of a private turn, one with an image, or one that used memories.
+- In Conversation the suggestion of a turn with an image goes along too, though the history leaves that turn out: only its changes, which Apply would put in the prompt, never its message or reply. That of a private turn, or one that used memories, never does.
+- The chat shows the suggestion before the message sent over it, and before a question's answer.
 
 ### Conversation (decided 2026-12-20)
 

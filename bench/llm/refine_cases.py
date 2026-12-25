@@ -871,4 +871,39 @@ FOLLOW: dict[str, Case] = {
     ),
 }
 
-CASES = {**TUNED, **FRESH, **UNSEEN, **FOLLOW}
+# ---- TURNED: a part of the suggestion turned down, no fault of a picture ----
+
+TURNED: dict[str, Case] = {
+    "N1_edit_not_that": Case(
+        [
+            "hmm, not staff.",
+            "not a staff",
+            "no staff please",
+            "hmm, I don't want a staff",
+            "a staff doesn't fit",
+        ],
+        split(
+            "1girl, solo, light_smile, bottle, sunset, orange_sky, backlighting, "
+            "flower_field, standing"
+        ),
+        ["bottle → holding_staff", "+wind"],
+        said="Let's fix this image, it's unremarkable",
+        gone=["holding_staff", "staff"],
+        may_go=["bottle"],
+    ),
+    "N2_edit_not_added": Case(
+        [
+            "hmm, not the umbrella.",
+            "no umbrella",
+            "an umbrella? no",
+            "I'd rather not have an umbrella",
+            "everything but the umbrella",
+        ],
+        split("1boy, solo, coat, standing, street, night, city_lights"),
+        ["+umbrella", "+rain", "+from_side"],
+        said="Give it more mood",
+        gone=["umbrella", "holding_umbrella"],
+    ),
+}
+
+CASES = {**TUNED, **FRESH, **UNSEEN, **FOLLOW, **TURNED}

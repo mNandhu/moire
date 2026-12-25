@@ -9,9 +9,9 @@ Proposed design, 2026-12-21. Extends the preference notes in [G7](llm-audit.md).
 | M1 | Chat keeps a brief for each conversation: what to keep, change and avoid, and your verdict on each image. | Done |
 | M1.1 | Makes the brief reliable: long chats, branches, one-off exceptions and checked edits. | Done |
 | M2 | Remembers what you ask it to across conversations, as notes and visual examples you can edit, forget or keep private. | Done |
-| M3 | Compares a new image with the one it came from, records what helped, and takes you back to the earlier one. | Built, being tested and refined |
-| M4 | Learns what each checkpoint is good at, suggests which to use, and adjusts tag weights as edits you can see. | In progress |
-| M5 | Runs a small experiment or a model calibration on its own, only when you start it and within a budget you set. | In progress |
+| M3 | Compares a new image with the one it came from, records what helped, and takes you back to the earlier one. | Built and tested |
+| M4 | Learns what each checkpoint is good at, can suggest which to use (switched off for now), and adjusts tag weights as edits you can see. | Built and tested |
+| M5 | Runs a small experiment, towards a goal or reference images, or a model calibration on its own, only when you start it and within a budget you set. | Built and tested |
 | M6 | Notices patterns in your choices and offers to remember them, never saving one by itself. | Not started |
 
 The details are in the [implementation sequence](#implementation-sequence).
@@ -147,7 +147,7 @@ M2a and M2b use the same request and exchange the saved preference. Further case
 
 The browser stores an interrupted send's private flag and memory exclusions with the message. Edit restores those options with the draft, including after another reload. Retry uses the interrupted send's options directly. The composer shows the options before sending and lets the user explicitly change them.
 
-Conversation omits private turns, memory-assisted turns and turns with an image the user attached from model history, including after compact serialization. Reviews of the conversation's own outputs normally stay. A comment that includes a private verdict or a verdict on an output made with a private turn's changes stays in the visible conversation and is omitted from model history. This also keeps earlier replies that used a subsequently forgotten memory out of future requests. Private mode still sends the current message to the selected LLM. A recipe the user applies becomes current recipe state and can be sent by later requests. Forget deletes the saved note and stops its retrieval. It cannot retract earlier provider calls or remove text the user copies into a recipe or sends again.
+Conversation omits private turns, memory-assisted turns and turns with an image the user attached from model history, including after compact serialization. Reviews of the conversation's own outputs normally stay. A comment that includes a private verdict or a verdict on an output made with a private turn's changes stays in the visible conversation and is omitted from model history. The changes of a suggestion made with an image attached are the exception: while it is open, a message over it sends them, as applying them would. This also keeps earlier replies that used a subsequently forgotten memory out of future requests. Private mode still sends the current message to the selected LLM. A recipe the user applies becomes current recipe state and can be sent by later requests. Forget deletes the saved note and stops its retrieval. It cannot retract earlier provider calls or remove text the user copies into a recipe or sends again.
 
 The API accepts caller-authored `conversation`, recipe, brief and request text. The server enforces permission on its own memory lookup and reference attachments, while the caller is responsible for the provenance and redaction of the text it supplies. The server cannot reliably distinguish an old copy of a note or a private message from newly authored text. It forwards that text as conversation context so legitimate historical references still work.
 
