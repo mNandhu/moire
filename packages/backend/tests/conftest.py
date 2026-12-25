@@ -22,6 +22,7 @@ from moire.database import db
 from moire.database import schema as t
 from moire.services.ai import estimate as ai_estimate
 from moire.services.tags import (
+    danbooru,
     image_tags,
     sensitivity_filter,
     index as tag_index,
@@ -45,7 +46,10 @@ def isolated_storage(tmp_path_factory):
     `temp_db` points the engines at a per-test file, but a test that writes
     without it (or code that builds an engine before it runs) used the
     configured paths, so fixture rows like `L1:a` ended up in the real
-    gallery. Logs go with them. The session DB gets the schema, since tests
+    gallery. Logs go with them, and so does the model folder: a checkout in
+    use holds a downloaded Danbooru list there, whose aliases (mist is fog)
+    change what the tests see. The LLM connection a `.env` names is left out
+    for the same reason. The session DB gets the schema, since tests
     without `temp_db` read it; the engines are dropped again after, so none
     stays bound to this setup's event loop.
 
@@ -57,6 +61,11 @@ def isolated_storage(tmp_path_factory):
     settings.sqlite_path = str(root / "session.db")
     settings.thumb_root = str(root / "thumbs")
     settings.log_dir = str(root / "logs")
+    settings.model_cache_dir = str(root / "models")
+    # An empty folder would start the real download partway through the run.
+    danbooru.ensure_fresh = lambda: None
+    for name in ("provider", "base_url", "model", "api_key", "ca_bundle"):
+        setattr(settings, f"llm_{name}", "")
 
     async def _setup():
         await db.reset_engines()
