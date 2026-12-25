@@ -49,7 +49,7 @@ from .open_suggestion import (
 from .recommend import recommend
 from .creative import alternatives, open_facet, open_request, scene_request
 from .tools import SPECS as TOOL_SPECS, Session
-from ..characters import attire, pages
+from ..characters import attire, look as character_look, pages
 from ..library import storage_fs
 from ..metadata.model_names import ckpt_key
 from ..metadata.prompt_parse import without_terms
@@ -282,6 +282,26 @@ async def _identity(session: Session, keys: list[str]) -> set[str]:
     return out
 
 
+#: Under the picked characters' own lines ("Name: tags", "Name outfit: tags").
+CAST = (
+    "What the Character slot already puts in the prompt (their look, and the outfit "
+    "the user picked):\n{layers}\n"
+    "Write a scene for this person in these clothes. Leave all of it out of the prompt, "
+    "and add no other hair, eyes, body or clothes beside it, unless the request itself "
+    "asks for something else on them, or for less."
+)
+
+
+def _layer_tags(layers: str) -> set[str]:
+    """The tags of read-only layers (``"Label: tag, tag"`` lines)."""
+    return {
+        canonical_name(n)
+        for line in layers.splitlines()
+        for n, kind, _ in prompt_pieces(line.partition(":")[2])
+        if kind == "tag"
+    }
+
+
 async def _one(
     cfg,
     g: Grounding,
@@ -293,8 +313,10 @@ async def _one(
     weights: dict[str, float] | None = None,
     chat: bool = False,
     intent: str = "",
+    layers: str = "",
 ) -> dict[str, Any]:
-    """One variant. ``intent`` is the request, for the count and clash
+    """One variant. ``layers``: what the ``picked`` characters bring, never
+    written again. ``intent`` is the request, for the count and clash
     checks. ``render(tag)`` is the target checkpoint's record for a tag
     (:meth:`.strengths.Strengths.rate`), when there is one. ``weights`` are
     the starting prompt's: a tag the model kept without its weight gets it
@@ -333,6 +355,14 @@ async def _one(
     shown = _shown(out, session.found, wrote) if chat else []
     out = await _real_tags(cfg, g, msgs, out, temperature)
     drop = await _identity(session, session.selected)
+    brought = _layer_tags(layers)
+    drop |= brought
+    # One person has one hair colour, one hair length: theirs, unless asked.
+    settled = (
+        {character_look.slot_of(x) for x in brought} - {None}
+        if len(session.selected) == 1
+        else set()
+    )
     look = session.looks.get(session.selected[0], {}) if session.selected else {}
     prompt = one_person(
         str(out.get("prompt", "")), session.selected, look.get("gender"), intent, g
@@ -356,7 +386,10 @@ async def _one(
             hidden += 1
             continue
         # The Character layer adds a selected character's name and look.
-        if st["tag"] in drop:
+        if st["tag"] in drop or (
+            character_look.slot_of(st["tag"]) in settled
+            and not _named_in(intent, st["tag"])
+        ):
             continue
         if st["tag"] in seen:
             continue
@@ -818,6 +851,7 @@ async def write(
     use_taste: bool = True,
     reference_id: str | None = None,
     characters: list[str] | None = None,
+    layers: str = "",
     conversation: str = "",
     checkpoint: str | None = None,
     chat: bool = False,
@@ -836,7 +870,8 @@ async def write(
     (``capture``) what the message adds to it read beside the drafts.
     ``open_suggestion``: ``current`` is the last prompt written, not taken yet
     (nothing of it, when all was turned down), and ``text`` refines it, so
-    nothing random is offered. In a chat that is an edit. ``images``: what the user added to
+    nothing random is offered. In a chat that is an edit. ``layers``: what
+    ``characters`` bring, their look and outfit. ``images``: what the user added to
     the message (:func:`.pictures.attach`), in place of ``reference_id``. ``attachment``: the
     user added ``reference_id`` to the message, so it is never left out.
     ``workflow``, ``thread`` (the conversation's key) and
@@ -922,6 +957,8 @@ async def write(
             + ", ".join(picked)
             + ". Leave their names and identity tags out."
         )
+    if layers.strip():
+        lines.append(CAST.format(layers=layers.strip()))
     if current and (open_suggestion or not attached):
         lines.append(
             f"Current prompt:\n{current}\nChange it as asked and return the whole revised prompt."
@@ -967,7 +1004,17 @@ async def write(
                 _drafted(
                     i,
                     _one(
-                        cfg, g, system, content, t, picked, render, weights, chat, text
+                        cfg,
+                        g,
+                        system,
+                        content,
+                        t,
+                        picked,
+                        render,
+                        weights,
+                        chat,
+                        text,
+                        layers,
                     ),
                 )
                 for i, t in enumerate(temps)

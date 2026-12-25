@@ -187,6 +187,39 @@ async def test_a_character_is_judged_by_their_look_or_not_at_all(seed, monkeypat
 
 def test_an_image_without_characters_is_asked_about_as_before():
     assert feedback.characters_text({}) == ""
+    assert feedback.picked_text([]) == ""
+
+
+async def test_a_check_knows_the_character_and_outfit_picked(seed):
+    seed("L1:sub/a.png")
+    seed("L1:sub/b.png")
+    outfit = {"id": "o1", "name": "Beach day", "tags": ["sun_hat", "sandals"]}
+    who = {"tag": "miko", "label": "Miko", "tags": ["miko", "blue eyes"]}
+    with db.sync_tx() as conn:
+        batch = conn.execute(
+            sa.insert(t.generation_batches).values(
+                name="b",
+                generator_id="builtin",
+                inputs={"characters": [{**who, "outfit": outfit}]},
+                state="done",
+                created_at=1.0,
+            )
+        ).inserted_primary_key[0]
+        request = conn.execute(
+            sa.insert(t.generation_requests).values(
+                batch_id=batch, idx=0, seed=1, state="done"
+            )
+        ).inserted_primary_key[0]
+        conn.execute(
+            sa.insert(t.generation_outputs).values(
+                request_id=request, idx=0, filename="a", image_id="L1:sub/a.png"
+            )
+        )
+    text = feedback.picked_text(await feedback.picked_for("L1:sub/a.png"))
+    assert "- miko, their look: blue_eyes\n" in text
+    assert "- miko, the outfit picked (Beach day): sun_hat, sandals\n" in text
+    # Not one of Moiré's own: nothing was picked for it.
+    assert await feedback.picked_for("L1:sub/b.png") == []
 
 
 def test_a_bald_character_is_not_judged_by_their_hair():

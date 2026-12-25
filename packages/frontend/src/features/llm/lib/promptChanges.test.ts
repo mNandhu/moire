@@ -38,6 +38,12 @@ it("keeps scheduled edits and active outfit context separate from editable tags"
   expect(ctx.layers).toBe("Cast: hat");
 });
 
+it("says which of a character's tags are the outfit, and its name", () => {
+  const miko = { key: "m", label: "Miko: SF", tags: [{ tag: "miko", self: true }, { tag: "ahoge" }, { tag: "dress", worn: true }, { tag: "hat", worn: true, dropped: true }] };
+  expect(editContext("", [{ ...miko, outfit: "Summer: day" }]).layers).toBe("Miko SF: miko, ahoge\nMiko SF outfit (Summer day): dress");
+  expect(editContext("", [{ ...miko, tags: miko.tags.slice(0, 2) }]).layers).toBe("Miko SF: miko, ahoge");
+});
+
 it("reads a proposed cast as swaps, removals and additions", () => {
   expect(castChanges(["a", "b"], ["a", "c"])).toEqual([{ before: "b", after: "c" }]);
   expect(castChanges(["a", "b"], ["b"])).toEqual([{ before: "a", after: "" }]);

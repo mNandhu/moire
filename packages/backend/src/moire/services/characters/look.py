@@ -252,3 +252,22 @@ def gender(counts: dict[str, int], images: int) -> str | None:
     if n * 2 >= images and n >= 2 * runner:
         return top
     return None
+
+
+_LENGTH = re.compile(
+    r"(?:(?:very|absurdly)_long|long|medium|short|very_short)_hair|bald"
+)
+
+
+def slot_of(tag: str) -> str | None:
+    """What of a look ``tag`` settles, where one image has one: the colour
+    of hair, eyes or skin, the hair's length, the breasts' size."""
+    if _LENGTH.fullmatch(tag):
+        return "length"
+    if tag.endswith("_breasts") or tag == "flat_chest":
+        return "breasts"
+    if tag.endswith("_skin"):
+        return "skin"
+    if colour_of(tag):
+        return tag.rsplit("_", 1)[1]
+    return None

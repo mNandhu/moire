@@ -36,7 +36,7 @@ const CLEARABLE = new Set<BoxKey>([...ADDABLE, "library", "unknown"]);
 
 /** One of a layer's tags. `onToggle` strikes it out (or brings it back)
  * where the layer keeps it: a recipe's identity, an outfit pick. */
-export type LayerTag = { tag: string; dropped?: boolean; onToggle?: () => void; self?: boolean };
+export type LayerTag = { tag: string; dropped?: boolean; onToggle?: () => void; self?: boolean; /** Of what they wear. */ worn?: boolean };
 
 /** A layer other than the Prompt: a character (their recipe's tags, shown
  * in each box beside their avatar) or a text layer (prefix, preset). What
@@ -46,6 +46,8 @@ export type BoardLayer = {
   label: string;
   character?: CharacterEntry;
   text?: string;
+  /** The outfit a character wears, by name. */
+  outfit?: string;
   tags?: LayerTag[];
   /** Strikes several of its tags at once (one state update, so none is lost); returns the undo. */
   onStrike?: (tags: string[]) => () => void;

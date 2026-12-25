@@ -347,6 +347,8 @@ type Attached = { picture: string } | { library: string };
 
 export type WriteRequest = Target & {
   text: string; reference_id?: string; attachments?: Attached[]; current?: string; variants?: number; characters?: string[];
+  /** What the characters bring, their look and outfit (`layersText`). */
+  layers?: string;
   /** The last prompt written is not taken yet and this refines it: what is
    * left on of it is `current`. */
   open_suggestion?: boolean;

@@ -33,7 +33,7 @@ import math
 import re
 import sys
 import time
-from typing import Any
+from typing import Any, NamedTuple
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.sqlite import insert
@@ -43,6 +43,8 @@ from ...database import schema as t
 from ...database.db import async_conn, async_tx, sync_tx
 from ..characters import attire, look as character_look
 from ..generate import recipes
+from ..generate.image_batch import image_batch
+from ..generate.inputs import characters_of, outfit_tags
 from ..library import storage_fs, thumb_version
 from ..tags import sensitivity_filter
 from ..tags.image_tags import find_image
@@ -335,11 +337,6 @@ def prompt_text(
     )
 
 
-_LENGTH = re.compile(
-    r"(?:(?:very|absurdly)_long|long|medium|short|very_short)_hair|bald"
-)
-
-
 #: What hair on the head looks like: none of it on a bald character.
 _HAIR = re.compile(
     r"(?!(?:facial|chest|body|arm|leg|armpit)_).*_hair"
@@ -347,26 +344,12 @@ _HAIR = re.compile(
 )
 
 
-def _slot(tag: str) -> str | None:
-    """What of a look ``tag`` settles, where one image has one: the colour
-    of hair, eyes or skin, the hair's length, the breasts' size."""
-    if _LENGTH.fullmatch(tag):
-        return "length"
-    if tag.endswith("_breasts") or tag == "flat_chest":
-        return "breasts"
-    if tag.endswith("_skin"):
-        return "skin"
-    if character_look.colour_of(tag):
-        return tag.rsplit("_", 1)[1]
-    return None
-
-
 def expected(look: list[str], prompt: str, negative: str) -> list[str]:
     """Of a character's usual ``look``, what this image should show: without
     what its own prompt changes (red hair for once) or keeps out. Pure."""
     asked = {canonical_name(n) for n, _k, _w in prompt_pieces(prompt)}
     banned = {canonical_name(n) for n, _k, _w in prompt_pieces(negative)}
-    changed = {_slot(n) for n in asked if n not in look} - {None}
+    changed = {character_look.slot_of(n) for n in asked if n not in look} - {None}
     bald = "bald" in asked
     return [
         x
@@ -374,7 +357,10 @@ def expected(look: list[str], prompt: str, negative: str) -> list[str]:
         if x not in banned
         and (
             x in asked
-            or (_slot(x) not in changed and not (bald and _HAIR.fullmatch(x)))
+            or (
+                character_look.slot_of(x) not in changed
+                and not (bald and _HAIR.fullmatch(x))
+            )
         )
     ]
 
@@ -394,6 +380,65 @@ def characters_text(looks: dict[str, list[str]]) -> str:
         "when they look like someone else. In the note say which features fit or don't. "
         "Whatever the prompt asks for differently is on purpose: it doesn't count "
         "against the character."
+    )
+
+
+class Wearer(NamedTuple):
+    """A character the user picked for an image: the look and the clothes its
+    batch sent for them (what they struck for it already out)."""
+
+    tag: str
+    look: list[str]
+    outfit: str
+    wears: list[str]
+
+
+def _names(words: list[str]) -> list[str]:
+    return list(
+        dict.fromkeys(
+            canonical_name(n) for n, _k, _w in prompt_pieces(", ".join(words))
+        )
+    )
+
+
+async def picked_for(image_id: str) -> list[Wearer]:
+    """The characters and outfits picked for the image Moiré queued; none for
+    any other."""
+    async with async_conn() as conn:
+        inputs = (
+            await conn.execute(image_batch(image_id, t.generation_batches.c.inputs))
+        ).scalar()
+    return [
+        Wearer(
+            c["tag"],
+            [n for n in _names(c.get("tags") or []) if n != c["tag"]],
+            (c.get("outfit") or {}).get("name") or "",
+            _names(outfit_tags(c)),
+        )
+        for c in characters_of(inputs or {})
+        if c.get("tag")
+    ]
+
+
+def picked_text(cast: list[Wearer]) -> str:
+    """What the request says of who the user picked and what they wear; ""
+    for nobody. Pure."""
+    lines = []
+    for c in cast:
+        if c.look:
+            lines.append(f"- {c.tag}, their look: {', '.join(c.look)}")
+        if c.wears:
+            name = f" ({c.outfit})" if c.outfit else ""
+            lines.append(f"- {c.tag}, the outfit picked{name}: {', '.join(c.wears)}")
+    if not lines:
+        return ""
+    return (
+        "\n\nPICKED BY THE USER (all of it is in the prompt already):\n"
+        + "\n".join(lines)
+        + "\nThese belong together: this person in these clothes. Clothes that replace or "
+        "clash with the outfit are unwanted, unless the rest of the prompt asks for "
+        "them or for less. When a piece is missing or came out wrong, a fix raises its "
+        "weight or keeps out what took its place; it never adds a tag listed here."
     )
 
 
@@ -577,9 +622,15 @@ async def _run(image_id: str) -> dict[str, Any] | None:
     g = await grounding()
     seen, matched, missed = _split(doc, g)
     gen = doc.get("gen") or {}
+    cast = await picked_for(doc["_id"])
+    # As it was sent for this image, else as their recipe has it.
+    sent = {c.tag: c.look for c in cast if c.look}
     looks = {
         tag: expected(look, gen.get("prompt") or "", gen.get("negative") or "")
-        for tag, look in (await recipes.looks_of(missed)).items()
+        for tag, look in {
+            **await recipes.looks_of(missed),
+            **{tag: sent[tag] for tag in missed if tag in sent},
+        }.items()
     }
     # Nothing to know them by, or not a character of this library: a verdict
     # would be a guess, so none is asked.
@@ -595,7 +646,9 @@ async def _run(image_id: str) -> dict[str, Any] | None:
         gen.get("negative") or "",
         [(t, c) for t, c in seen if not g.boilerplate(t)],
         missed,
-    ) + characters_text({tag: look for tag, look in looks.items() if look})
+    )
+    text += characters_text({tag: look for tag, look in looks.items() if look})
+    text += picked_text(cast)
     started = time.time()
     thumbnail = await thumbnail_snapshot(key)
     if thumbnail is None:

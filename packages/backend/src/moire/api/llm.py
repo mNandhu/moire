@@ -308,6 +308,8 @@ class WriteBody(BaseModel):
     use_taste: bool | None = None
     #: Characters already in Generate's Character layer.
     characters: list[str] = Field(default_factory=list, max_length=8)
+    #: What they bring, their look and outfit: "Name: tag, tag" lines.
+    layers: str = Field(default="", max_length=16000)
     #: The draft's checkpoint, else its Generator (whose default it runs).
     checkpoint: str | None = Field(default=None, max_length=400)
     workflow: str | None = Field(default=None, max_length=200)
@@ -368,6 +370,7 @@ async def _write(body: WriteBody, images: dict) -> dict:
         ),
         **images,
         characters=body.characters,
+        layers=body.layers,
         checkpoint=await _target(body.checkpoint, body.workflow),
         workflow=body.workflow,
         thread=body.thread,

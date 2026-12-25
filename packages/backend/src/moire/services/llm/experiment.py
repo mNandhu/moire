@@ -224,12 +224,16 @@ async def _lost(
         temperature=0,
     )
     rows = out.get("things")
-    if not isinstance(rows, list) or len(rows) != len(keep) or any(
-        not isinstance(row, dict)
-        or type(row.get("n")) is not int
-        or type(row.get("in_first")) is not bool
-        or type(row.get("in_second")) is not bool
-        for row in rows
+    if (
+        not isinstance(rows, list)
+        or len(rows) != len(keep)
+        or any(
+            not isinstance(row, dict)
+            or type(row.get("n")) is not int
+            or type(row.get("in_first")) is not bool
+            or type(row.get("in_second")) is not bool
+            for row in rows
+        )
     ):
         return None
     if {row["n"] for row in rows} != set(range(1, len(keep) + 1)):
@@ -725,12 +729,18 @@ class _Match(_Search):
         said = {n for n, _ in _tags(inputs.get("positive_text") or "")}
         against = set(self.negative_tags)
         new = [n for n in wants if n not in said and not stays(n)]
-        fit = [Change("prompt", n, "") for n in self.tags if n not in wants and not stays(n)]
+        fit = [
+            Change("prompt", n, "")
+            for n in self.tags
+            if n not in wants and not stays(n)
+        ]
         fit += [Change("prompt", "", display_tag(n)) for n in new]
         if "negative_text" not in self.sides:
             own = {n for n, _ in _tags(self.negative)}
             stay = said - {c.before for c in fit}
-            fit += [Change("negative", n, "") for n in wants if n in own and not stays(n)]
+            fit += [
+                Change("negative", n, "") for n in wants if n in own and not stays(n)
+            ]
             fit += [
                 Change("negative", "", display_tag(n))
                 for n in avoid
@@ -845,7 +855,8 @@ def _untried(run: Run, steps: list[Step], best: Step, lever: str) -> list[dict]:
     setting once on the recipe it would change."""
     if lever == "checkpoint":
         wanted = [
-            {"setting": "checkpoint", "value": c} for c in run.plan.get("checkpoints") or []
+            {"setting": "checkpoint", "value": c}
+            for c in run.plan.get("checkpoints") or []
         ]
         done = [s for s in steps if model.spent(s, run)]
     else:
@@ -899,7 +910,13 @@ def _layers(inputs: dict[str, Any]) -> str:
         if p.get("kind") == "text" and p.get("role") != "prompt" and p.get("text")
     ]
     for c in characters_of(inputs):
-        lines.append(f"{c['tag']}: {', '.join([*c['tags'], *outfit_tags(c)])}")
+        lines.append(f"{c['tag']}: {', '.join(c['tags'])}")
+        worn = outfit_tags(c)
+        if worn:
+            # A label ends at its first colon.
+            name = " ".join((c["outfit"].get("name") or "").replace(":", " ").split())
+            label = f"{c['tag']} outfit" + (f" ({name})" if name else "")
+            lines.append(f"{label}: {', '.join(worn)}")
     return "\n".join(lines)
 
 
@@ -1179,7 +1196,11 @@ class ExperimentPlanner:
             client.before_send.reset(guard)
         if not way:
             near = await matching.nearer(shown, old, attempt)
-            way = near if near is not None else await matching.leaning(shown, old, attempt)
+            way = (
+                near
+                if near is not None
+                else await matching.leaning(shown, old, attempt)
+            )
         return {1: CLOSER, -1: WORSE, 0: SAME}[way]
 
     async def _approach(
@@ -1428,8 +1449,12 @@ class ExperimentPlanner:
         async def check() -> None:
             for step, _ in remarks:
                 if await self._told(step) is not step:
-                    raise client.ContextChanged("An image remark may not be sent any more")
-            if any(not sensitivity_filter.text_allowed(remark) for _, remark in remarks):
+                    raise client.ContextChanged(
+                        "An image remark may not be sent any more"
+                    )
+            if any(
+                not sensitivity_filter.text_allowed(remark) for _, remark in remarks
+            ):
                 raise client.ContextChanged("An image remark may not be sent any more")
             if client.config() != cfg:
                 raise client.ContextChanged("The model changed")
@@ -1483,7 +1508,10 @@ class ExperimentPlanner:
                 return
             async with conn.begin_nested():
                 await trial_store.record_trial(
-                    run.thread, first, step.batch_id, proposed=step.data.get("proposed"),
+                    run.thread,
+                    first,
+                    step.batch_id,
+                    proposed=step.data.get("proposed"),
                     connection=conn,
                 )
                 await trial_store.clear_pair(

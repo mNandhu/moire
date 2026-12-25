@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ui/Toasts";
 import { DEFAULT_FORM, type GenerateForm } from "@/features/generate/lib/generateForm";
 import { AssistantProvider, SetDraftContext } from "./AssistantProvider";
+import type { BoardLayer } from "@/features/generate/lib/promptBoard";
 import { DescribeBox } from "./DescribeBox";
 
 beforeEach(() => {
@@ -23,7 +24,7 @@ type Body = Record<string, unknown> & { conversation?: string };
 
 /** The box on a page of its own, `answer` giving each request's reply (a
  * promise holds it). */
-function mount(initial: Partial<GenerateForm>, answer: (url: string, n: number) => unknown = () => written([]), status: object | null = { configured: true, ok: true, vision: true }) {
+function mount(initial: Partial<GenerateForm>, answer: (url: string, n: number) => unknown = () => written([]), status: object | null = { configured: true, ok: true, vision: true }, board: BoardLayer[] = []) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (status) client.setQueryData(["llm", "status"], status);
   client.setQueryData(["llm", "connection"], { profiles: [], in_use: "" });
@@ -53,7 +54,7 @@ function mount(initial: Partial<GenerateForm>, answer: (url: string, n: number) 
     return (
       <AssistantProvider form={form} setForm={setForm} layers={[]}>
         <Switcher />
-        {shown && <DescribeBox form={form} setForm={setForm} layers={[]} onApply={out.onApply} />}
+        {shown && <DescribeBox form={form} setForm={setForm} layers={board} onApply={out.onApply} />}
       </AssistantProvider>
     );
   }
@@ -180,6 +181,16 @@ it("refines an edit: the whole suggestion again, told what was turned off", asyn
   say("again");
   await waitFor(() => expect(page.asked).toHaveLength(3));
   expect(page.asked[2].body).not.toHaveProperty("conversation");
+});
+
+it("writes knowing the character's look and outfit, not the other layers", async () => {
+  const page = mount({ characters: ["miko"] }, () => written(known("library")), undefined, [
+    { key: "part:0", label: "Prefix", text: "masterpiece" },
+    { key: "character:miko", label: "Miko", outfit: "Beach", tags: [{ tag: "miko", self: true }, { tag: "ahoge" }, { tag: "sun_hat", worn: true }] },
+  ]);
+  say("a library");
+  await waitFor(() => expect(page.asked).toHaveLength(1));
+  expect(page.asked[0].body).toMatchObject({ characters: ["miko"], layers: "Miko: miko, ahoge\nMiko outfit (Beach): sun_hat" });
 });
 
 it("refines a written prompt from the words and characters left on", async () => {

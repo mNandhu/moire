@@ -39,6 +39,7 @@ export function boardLayersOf(
           key: `character:${r.tag}`,
           label: displayName(entry ?? { tag: r.tag }).name,
           character: entry,
+          outfit: pick?.name,
           onStrike: (tags: string[]) => {
             // The pick at strike time, from the state the strike applies to.
             let was: GenerateForm["outfits"][string];
@@ -59,6 +60,7 @@ export function boardLayersOf(
               })),
             ...(pick?.tags ?? []).map((t) => ({
               tag: t,
+              worn: true,
               dropped: pick!.dropped.includes(t),
               onToggle: () => edit((f) => setOutfitPick(f, r.tag, toggleWorn(pick!, t))),
             })),

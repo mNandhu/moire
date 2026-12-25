@@ -92,6 +92,49 @@ async def test_a_weighted_hidden_tag_is_hidden_and_weights_kept(monkeypatch, fil
     assert "negative" not in out
 
 
+async def _written(monkeypatch, prompt, intent, layers, picked=("miko",)):
+    look = AsyncMock(return_value={"identity": [], "gender": "girl"})
+    monkeypatch.setattr(writer.Session, "look", look)
+    monkeypatch.setattr(
+        client, "run_tools", AsyncMock(return_value=([], '{"x": 1}', False))
+    )
+    monkeypatch.setattr(client, "parse_json", Mock(return_value={"prompt": prompt}))
+    monkeypatch.setattr(writer, "clashes", AsyncMock(return_value=[]))
+    monkeypatch.setattr(writer, "one_person", lambda p, *_: p)
+    out = await writer._one(
+        Mock(), _grounding(), "", [], 0.7, [*picked], intent=intent, layers=layers
+    )
+    return [t["tag"] for t in out["terms"]]
+
+
+async def test_a_written_prompt_leaves_out_what_the_character_brings(monkeypatch):
+    layers = "Miko: miko, blonde_hair, very_long_hair\nMiko outfit (Beach): sun_hat"
+    wrote = "miko, long_hair, red hair, sun_hat, beach, smile"
+    # Neither their own tags again, nor another length or colour of hair.
+    got = await _written(monkeypatch, wrote, "at the beach", layers)
+    assert got == ["beach", "smile"]
+    # Unless it was asked for.
+    got = await _written(monkeypatch, wrote, "at the beach with red hair", layers)
+    assert got == ["red_hair", "beach", "smile"]
+    # With two of them it could be the other's.
+    got = await _written(monkeypatch, wrote, "beach", layers, ("miko", "rin"))
+    assert got == ["long_hair", "red_hair", "beach", "smile"]
+
+
+async def test_a_prompt_is_written_knowing_the_look_and_outfit(monkeypatch):
+    monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
+    monkeypatch.setattr(
+        client, "probe", AsyncMock(return_value={"vision": False, "model": "m"})
+    )
+    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=Mock()))
+    monkeypatch.setattr(writer, "sparks", Mock(return_value=[]))
+    one = AsyncMock(return_value={})
+    monkeypatch.setattr(writer, "_one", one)
+    layers = "Miko: miko, ahoge\nMiko outfit (Beach): sun_hat"
+    await writer.write("a pier", use_taste=False, characters=["miko"], layers=layers)
+    assert layers in one.call_args.args[3][0]["text"]
+
+
 @pytest.mark.asyncio
 async def test_an_edit_reads_a_weighted_addition(monkeypatch):
     g = _grounding()

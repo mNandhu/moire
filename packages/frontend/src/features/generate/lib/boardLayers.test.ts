@@ -43,6 +43,9 @@ describe("boardLayersOf", () => {
       ["character:hu_tao", "hu tao"],
     ]);
     expect(layers[2].tags!.map((t) => t.tag)).toEqual(["hu_tao", "red_eyes", "coat"]);
+    // Told apart: who they are, and what they wear.
+    expect(layers[2]).toMatchObject({ outfit: "Coat" });
+    expect(layers[2].tags!.filter((t) => t.worn).map((t) => t.tag)).toEqual(["coat"]);
   });
 
   it("toggles a tag where the layer keeps it", () => {

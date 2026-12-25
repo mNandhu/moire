@@ -17,7 +17,7 @@ import { closedBy, editProposals, editRequest, openSuggestion } from "@/features
 import type { BoardLayer } from "@/features/generate/lib/promptBoard";
 import { applyProposal, fitting } from "@/features/generate/components/conversationLocks";
 import { selectedChanges } from "@/features/generate/components/conversationState";
-import type { Change } from "../lib/promptChanges";
+import { layersText, type Change } from "../lib/promptChanges";
 import { editable, landed, modeOf, refinement, takeWritten, writtenOptions, type AskKind, type Open } from "../lib/describe";
 import { modelState, sendBlock } from "../lib/llmState";
 import { useEditPrompt, useLlmStatus, useWritePrompt } from "../lib/llmApi";
@@ -167,6 +167,7 @@ export function DescribeBox({
         ...common, ...wait, current: round ? round.words || undefined : from,
         ...(round ? { open_suggestion: true } : {}),
         characters: [...new Set([...form.characters, ...(round?.characters ?? [])])].slice(0, MAX_CHARACTERS),
+        layers: layersText(layers.filter((l) => l.tags)),
       });
       return (now) => landed(now, kind, { ...next, ...writtenOptions(got.variants, round?.characters) });
     });

@@ -6,12 +6,25 @@ import type { BoardLayer } from "@/features/generate/lib/promptBoard";
  * `after`'s, 1 when it has none; without one, a swap keeps the old weight. */
 export type Change = { before: string; after: string };
 
+/** The layers beside the prompt as the model reads them, a line each: a
+ * character's look, then what they wear. Pure. */
+export function layersText(layers: readonly BoardLayer[]): string {
+  // A label ends at its first colon.
+  const line = (label: string, held: string) => `${label.replace(/[\s:]+/g, " ").trim()}: ${held}`;
+  return layers.flatMap((l) => {
+    if (l.text != null) return [line(l.label, l.text)];
+    const on = l.tags?.filter((t) => !t.dropped) ?? [];
+    const names = (worn: boolean) => on.filter((t) => !!t.worn === worn).map((t) => t.tag).join(", ");
+    return [line(l.label, names(false)), ...(names(true) ? [line(`${l.label} outfit${l.outfit ? ` (${l.outfit})` : ""}`, names(true))] : [])];
+  }).join("\n");
+}
+
 export function editContext(current: string, layers: BoardLayer[]) {
   const tags = promptTerms(current).filter((t) => t.kind === "tag" && !t.inEdit).map((t) => t.name);
   return {
     current,
     tags,
-    layers: layers.map((l) => l.label + ": " + (l.text ?? l.tags?.filter((t) => !t.dropped).map((t) => t.tag).join(", "))).join("\n"),
+    layers: layersText(layers),
   };
 }
 
