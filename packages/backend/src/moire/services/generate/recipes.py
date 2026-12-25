@@ -317,6 +317,17 @@ async def looks_of(tags: list[str]) -> dict[str, list[str]]:
     return out
 
 
+async def edits_of(tags: list[str]) -> list[Any]:
+    """What the user changed in the recipes of those of ``tags`` that are
+    characters: the same until they change one again."""
+    out = []
+    for tag in sorted(set(tags)):
+        if found := await character_key(tag):
+            edit = await _edit(found[0]) or {}
+            out.append([tag, edit.get("dropped"), await _added(found[0])])
+    return out
+
+
 async def recipe(tag: str) -> dict | None:
     """The Character block for ``tag`` (any of the character's names), or
     ``None`` when it isn't a character in the library."""

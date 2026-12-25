@@ -212,6 +212,24 @@ def fingerprint(doc: dict[str, Any], version: str | None = None) -> str:
     return hashlib.blake2s(raw.encode(), digest_size=8).hexdigest()
 
 
+async def _beside(gen: dict[str, Any], tags: list[str]) -> str:
+    """What a check read beside the image: its negative prompt, and the user's
+    edits to the recipes of the characters it judged by them (``tags``)."""
+    said = [gen.get("negative") or "", await recipes.edits_of(tags) if tags else []]
+    raw = json.dumps(said, sort_keys=True, default=str)
+    return hashlib.blake2s(raw.encode(), digest_size=8).hexdigest()
+
+
+async def _current(doc: dict[str, Any], result: dict[str, Any]) -> bool:
+    if result.get("input") != fingerprint(doc):
+        return False
+    beside = result.get("beside")
+    # One from before this was kept says nothing of it.
+    return not beside or beside["was"] == await _beside(
+        doc.get("gen") or {}, beside["tags"]
+    )
+
+
 def shown(result: dict[str, Any]) -> dict[str, Any]:
     """A check as the sensitivity filter lets it be shown: a fix naming a
     hidden tag left out, and free text naming one emptied. Applied when
@@ -221,7 +239,7 @@ def shown(result: dict[str, Any]) -> dict[str, Any]:
         return result
     ok = sensitivity_filter.text_allowed
     return {
-        **result,
+        **{k: v for k, v in result.items() if k != "beside"},
         "summary": result.get("summary") if ok(result.get("summary")) else "",
         "missed": [
             m
@@ -260,7 +278,7 @@ async def cached(image_id: str, *, outdated: bool = False) -> dict[str, Any] | N
         ).first()
     if row is None:
         return None
-    if row[0].get("input") != fingerprint(doc):
+    if not await _current(doc, row[0]):
         return {**shown(row[0]), "outdated": True} if outdated else None
     return shown(row[0])
 
@@ -428,7 +446,10 @@ def picked_text(cast: list[Wearer]) -> str:
         if c.look:
             lines.append(f"- {c.tag}, their look: {', '.join(c.look)}")
         if c.wears:
-            name = f" ({c.outfit})" if c.outfit else ""
+            called = " ".join(c.outfit.split())
+            if not sensitivity_filter.text_allowed(called):
+                called = ""
+            name = f" ({called})" if called else ""
             lines.append(f"- {c.tag}, the outfit picked{name}: {', '.join(c.wears)}")
     if not lines:
         return ""
@@ -437,8 +458,8 @@ def picked_text(cast: list[Wearer]) -> str:
         + "\n".join(lines)
         + "\nThese belong together: this person in these clothes. Clothes that replace or "
         "clash with the outfit are unwanted, unless the rest of the prompt asks for "
-        "them or for less. When a piece is missing or came out wrong, a fix raises its "
-        "weight or keeps out what took its place; it never adds a tag listed here."
+        "them or for less. When a piece is missing or came out wrong, a fix keeps "
+        "out what took its place; it never adds or reweighs a tag listed here."
     )
 
 
@@ -622,15 +643,20 @@ async def _run(image_id: str) -> dict[str, Any] | None:
     g = await grounding()
     seen, matched, missed = _split(doc, g)
     gen = doc.get("gen") or {}
-    cast = await picked_for(doc["_id"])
-    # As it was sent for this image, else as their recipe has it.
-    sent = {c.tag: c.look for c in cast if c.look}
+
+    def asked_for(look: list[str]) -> list[str]:
+        return expected(look, gen.get("prompt") or "", gen.get("negative") or "")
+
+    cast = [c._replace(look=asked_for(c.look)) for c in await picked_for(doc["_id"])]
+    # As it was sent for this image (nothing, when all of it was struck),
+    # else as their recipe has it.
+    sent = {c.tag: c.look for c in cast}
+    by_recipe = [tag for tag in missed if tag not in sent]
+    beside = {"tags": by_recipe, "was": await _beside(gen, by_recipe)}
+    known = await recipes.looks_of(by_recipe)
     looks = {
-        tag: expected(look, gen.get("prompt") or "", gen.get("negative") or "")
-        for tag, look in {
-            **await recipes.looks_of(missed),
-            **{tag: sent[tag] for tag in missed if tag in sent},
-        }.items()
+        **{tag: asked_for(look) for tag, look in known.items()},
+        **{tag: sent[tag] for tag in missed if tag in sent},
     }
     # Nothing to know them by, or not a character of this library: a verdict
     # would be a guess, so none is asked.
@@ -663,15 +689,20 @@ async def _run(image_id: str) -> dict[str, Any] | None:
     )
     taggable = g.tagger | g.characters
     verdicts = [{**m, "taggable": m["tag"] in taggable} for m in out["missed"]]
+    # In the character's own layer: a fix has no hold of those.
+    layered = {x for c in cast for x in (*c.look, *c.wears)}
     fixes = []
     for f in out["fixes"]:
         st = g.status(f["tag"])
         if st["status"] == "unknown":
             continue
+        if f["where"] == "positive" and st["tag"] in layered:
+            continue
         fixes.append({**f, "tag": st["tag"], "status": st["status"]})
     result = {
         "image_id": doc["_id"],
         "input": checked_input,
+        "beside": beside,
         "model": cap["model"],
         "secs": round(time.time() - started, 1),
         "at": time.time(),

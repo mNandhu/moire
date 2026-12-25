@@ -68,11 +68,14 @@ def library_ids(references: list[Reference]) -> list[str]:
     return [r["library"] for r in references if "library" in r]
 
 
-async def take(thread: str | None, given: list[dict[str, Any]]) -> list[Reference]:
+def take(
+    thread: str | None, given: list[dict[str, Any]]
+) -> tuple[list[Reference], list[bytes]]:
     """The references of a Start (``{picture}``, prepared and base64, or
-    ``{library}``) as the run names them, the user's own kept with its
-    conversation. Raises Invalid."""
+    ``{library}``) as the run names them, and the user's own among them, to
+    be kept with its conversation once the run can start. Raises Invalid."""
     out: list[Reference] = []
+    own: list[bytes] = []
     for x in given:
         if x.get("library"):
             ref = {"library": x["library"]}
@@ -80,15 +83,16 @@ async def take(thread: str | None, given: list[dict[str, Any]]) -> list[Referenc
             if thread is None:
                 raise Invalid("An image of your own needs a conversation")
             try:
-                data = await asyncio.to_thread(pictures.decoded, x.get("picture") or "")
+                data = pictures.decoded(x.get("picture") or "")
             except pictures.BadPicture as e:
                 raise Invalid(str(e)) from e
-            ref = {"picture": await pictures.hold(thread, data)}
+            ref = {"picture": pictures.id_of(data)}
+            own.append(data)
         if ref not in out:
             out.append(ref)
     if len(out) > MAX_REFERENCES:
         raise Invalid(f"At most {MAX_REFERENCES} images to match")
-    return out
+    return out, own
 
 
 async def load(thread: str | None, references: list[Reference]) -> list[bytes] | None:
@@ -207,7 +211,9 @@ async def traits(
         temperature=0,
     )
     rows = out.get("traits")
-    named = [_said(x) for x in rows if isinstance(x, str)] if isinstance(rows, list) else []
+    named = (
+        [_said(x) for x in rows if isinstance(x, str)] if isinstance(rows, list) else []
+    )
     found = list(dict.fromkeys(x for x in named if x))[:MAX_TRAITS]
     if not found:
         raise client.LlmError("The model couldn't say what to match")
@@ -243,7 +249,11 @@ async def check(
     rows = out.get("traits")
     said: dict[int, Check] = {}
     for row in rows if isinstance(rows, list) else []:
-        if isinstance(row, dict) and row.get("match") in _MATCH and isinstance(row.get("n"), int):
+        if (
+            isinstance(row, dict)
+            and row.get("match") in _MATCH
+            and isinstance(row.get("n"), int)
+        ):
             said.setdefault(
                 row["n"], {"match": row["match"], "shows": _said(row.get("shows"))}
             )
@@ -351,6 +361,8 @@ async def alike(
         return out.get("closer")
 
     said = await closer(old, new), await closer(new, old)
+    if not all(isinstance(x, str) for x in said):
+        return 0
     return {("second", "first"): 1, ("first", "second"): -1}.get(said, 0)
 
 

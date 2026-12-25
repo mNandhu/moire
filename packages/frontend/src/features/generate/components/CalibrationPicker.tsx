@@ -49,8 +49,11 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
   const tiles = hidden ? hiddenTiles(section.tiles, salt) : section.tiles;
   const made = tiles.filter((t): t is Made => viewable(t.step));
   const ask = run.pick && section.stages.includes(run.pick.stage) ? run.pick : null;
-  // One at a time, the one shown is the one picked.
-  const on = made.find(t => t.step.n === chosen) ?? (view === "one" ? made[0] : undefined);
+  // One at a time, the one shown is the one picked. The first shown stays,
+  // whatever comes before it later; one that is gone leaves nothing picked.
+  const [first, setFirst] = useState<number>();
+  if (view === "one" && chosen == null && first == null && made.length) setFirst(made[0].step.n);
+  const on = made.find(t => t.step.n === (chosen ?? (view === "one" ? first : undefined)));
   const n = on?.step.n;
   const ready = !!ask && !actions.busy && n != null && ask.steps.some(s => s.n === n);
   const nameOf = (t: Tile) => hidden ? `image ${t.caption}` : `${SETTING[section.setting]} ${t.caption}`;
@@ -118,6 +121,8 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
       <div className="relative" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>{children}</div>
     </div>
   );
+  /** `step` without what its error names. */
+  const plain = (step: RunStep | undefined) => hidden && step?.error ? { ...step, error: "It failed" } : step;
   const image = (t: Made, shown = true) => (
     <Full key={t.step.image_id} id={t.step.image_id} known={t.step.thumb_url ?? undefined} hidden={!shown} />
   );
@@ -134,7 +139,7 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
     e.preventDefault();
     go(e.key === "ArrowLeft" ? -1 : 1);
   };
-  const line = ask ? null : runLine(run);
+  const line = ask ? null : runLine(hidden ? { ...run, detail: "" } : run);
   const useText = !on ? ask?.next ? `Next: ${PLURAL[ask.next]}` : run.state === "ended" ? "Save" : "Finish"
     : run.state === "ended" ? `Save ${on.caption}` : `Use ${on.caption}${ask?.next ? `, then try ${PLURAL[ask.next]}` : " and finish"}`;
   return (
@@ -165,7 +170,7 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
                       {box(i, cn("w-full", mine === on && "ring-2 ring-brand-400 ring-offset-2 ring-offset-neutral-900"), () => choose(mine.step.n), image(mine), { aspectRatio: ratio })}
                       <PickCaption on={mine === on} tabbable={tabbable(mine)} end={took(mine)} pick={() => choose(mine.step.n)}>{words(t)}</PickCaption>
                     </> : <>
-                      <StepImage step={t.step} tile={t} ratio={ratio} name={nameOf(t)} />
+                      <StepImage step={plain(t.step)} tile={t} ratio={ratio} name={nameOf(t)} />
                       <p className="mt-0.5 py-1 pl-[19px] text-xs leading-4 text-muted">{words(t)}</p>
                     </>}
                   </div>

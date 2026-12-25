@@ -69,9 +69,7 @@ def _reading(step: Step, image: dict[str, Any] | None) -> dict[str, Any] | None:
     on an image that isn't shown."""
     reading = step.data.get("reading")
     if reading and not (
-        image
-        and image["shown"]
-        and sensitivity_filter.text_allowed(reading["remark"])
+        image and image["shown"] and sensitivity_filter.text_allowed(reading["remark"])
     ):
         return {**reading, "remark": ""}
     return reading
@@ -94,6 +92,27 @@ def _state(step: Step, image: dict[str, Any] | None) -> str:
     if image is None:
         return "missing"
     return "done" if image["shown"] else "hidden"
+
+
+def traits(run: Run) -> list[str]:
+    """What it looks for, one the filter hides emptied."""
+    return [
+        x if sensitivity_filter.text_allowed(x) else ""
+        for x in run.progress.get("traits") or []
+    ]
+
+
+async def _references(run: Run) -> list[dict[str, Any]]:
+    """The images it is to match, one of the library that isn't shown any more
+    marked ``gone``."""
+    out = run.plan.get("references") or []
+    images = await _images([r["library"] for r in out if "library" in r])
+    return [
+        {**r, "gone": True}
+        if "library" in r and not images.get(r["library"], {}).get("shown")
+        else r
+        for r in out
+    ]
 
 
 async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
@@ -146,7 +165,9 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
         """Its prompts as they are sent, with any LoRA written into them."""
         if step is None:
             return None, None
-        return render_prompt_text(gen["slots"] if gen else {}, prompt_values(step.inputs))
+        return render_prompt_text(
+            gen["slots"] if gen else {}, prompt_values(step.inputs)
+        )
 
     now, before = text(held), text(parent)
     left = next((s for s in steps if s.state == "queued"), None)
@@ -175,12 +196,9 @@ async def view(run: Run, manager: GenerationManager) -> dict[str, Any]:
         # The output it started from, if any.
         "image_id": run.baseline["image"],
         # The images an experiment is to match.
-        "references": run.plan.get("references") or [],
+        "references": await _references(run),
         # What the model looks for in them, most telling first.
-        "traits": [
-            x if sensitivity_filter.text_allowed(x) else ""
-            for x in run.progress.get("traits") or []
-        ],
+        "traits": traits(run),
         "allowed": run.allowed,
         "locks": run.locks,
         "lock_negative": "Negative" in run.locks,

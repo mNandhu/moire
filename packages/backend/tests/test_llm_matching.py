@@ -9,8 +9,11 @@ import base64
 import io
 
 import pytest
+import sqlalchemy as sa
 from PIL import Image
 
+from moire.database import schema as t
+from moire.database.db import sync_tx
 from moire.services.generate.inputs import replay_body
 from moire.services.generate.runs import permit, store
 from moire.services.library import storage_fs
@@ -85,7 +88,9 @@ class Matcher(Model):
             self._pairs += 1
             old_first = self._pairs % 2 == 1
             if old_first:
-                self.word = self._take(self.look) if isinstance(self.look, list) else self.look
+                self.word = (
+                    self._take(self.look) if isinstance(self.look, list) else self.look
+                )
             new = "second" if old_first else "first"
             old = "first" if old_first else "second"
             return {"closer": {"new": new, "old": old}.get(self.word, self.word)}
@@ -141,7 +146,9 @@ def did(run: dict) -> list[str]:
 
 
 async def test_a_step_changes_a_few_tags_for_what_differs(kit, eye):
-    eye.edits = [{"changes": [swap(after="lantern"), swap("fog", "mist"), swap("solo")]}]
+    eye.edits = [
+        {"changes": [swap(after="lantern"), swap("fog", "mist"), swap("solo")]}
+    ]
     eye.checks = [SO, LESS]
     eye.look = "new"
     run = await begin(kit, references=[sent(picture()), sent(picture("red"))])
@@ -226,7 +233,11 @@ async def test_when_tags_stop_helping_the_rest_is_tried_and_then_it_pauses(kit, 
     eye.edits = [
         {"changes": [swap(after=x)]} for x in ("lantern", "mist", "haze", "snow")
     ]
-    eye.drafts = [{"face": ["1girl", "umbrella"]}, {"face": ["1girl", "crowd"]}, {"face": ["1girl", "dusk"]}]
+    eye.drafts = [
+        {"face": ["1girl", "umbrella"]},
+        {"face": ["1girl", "crowd"]},
+        {"face": ["1girl", "dusk"]},
+    ]
     await begin(kit, allowed=["prompt", "settings", "seed"], max_images=30)
     for _ in range(10):
         run = await step(kit)
@@ -339,6 +350,80 @@ async def test_images_not_shared_any_more_pause_it(kit, eye):
     assert "sent" in run["detail"] and eye.images == []
 
 
+async def test_sharing_turned_off_as_a_look_is_sent_stops_it(kit, eye, monkeypatch):
+    # The reference is the user's own: no library image to ask about.
+    await begin(kit)
+    send, seen = llm._check_send, []
+
+    async def late():
+        if not seen:
+            seen.append(1)
+            await memory.put_settings({"pixels_local": False})
+        await send()
+
+    monkeypatch.setattr(llm, "_check_send", late)
+    run = await think(kit)
+    assert (run["state"], run["reason"]) == ("paused", "provider")
+    assert seen and eye.images == []
+
+
+async def test_the_new_image_is_asked_about_too_before_it_is_compared(
+    kit, eye, monkeypatch
+):
+    eye.edits = [{"changes": [swap(after="lantern")]}]
+    await begin(kit, allowed=["prompt"])
+    guarded, guard = [], experiment._guard
+    monkeypatch.setattr(
+        experiment, "_guard", lambda cfg, ids: guarded.append(ids) or guard(cfg, ids)
+    )
+    await step(kit)
+    run = await think(kit)
+    images = {s["image_id"] for s in run["steps"][:2]}
+    assert None not in images and any(images <= set(ids) for ids in guarded)
+
+
+@pytest.mark.parametrize("word", [[], {}, None, 3, "neither"])
+async def test_a_comparison_that_makes_no_sense_is_a_tie(eye, word):
+    eye.look = "same"
+    eye.word = word
+
+    async def chat(*_a, **_kw):
+        return {"closer": word}
+
+    llm.chat_json = chat  # the fixture's own patch puts it back
+    assert await matching.alike(None, GOAL, [b""], b"", b"") == 0
+
+
+async def test_a_reference_not_shown_any_more_is_marked(kit, eye, seed):
+    seed("L1:ref.png")
+    run = await begin(kit, references=[{"library": "L1:ref.png"}, sent(picture())])
+    assert "gone" not in run["references"][0]
+    with sync_tx() as conn:
+        conn.execute(
+            sa.update(t.images)
+            .where(t.images.c._id == "L1:ref.png")
+            .values(quarantined=True)
+        )
+    now = (await kit.client.get(f"/generate/runs/{run['id']}")).json()["references"]
+    assert now[0] == {"library": "L1:ref.png", "gone": True}
+    assert "gone" not in now[1]
+
+
+async def test_a_refused_start_keeps_no_image(kit, eye):
+    await begin(kit, 400, allowed=["checkpoint"])
+    assert not storage_fs.chat_images(THREAD) and not pictures._held.get(THREAD)
+
+
+async def test_a_list_changed_elsewhere_is_not_written_over(kit, eye):
+    eye.checks = [[], SO]
+    await begin(kit, mode="supervised")
+    run = await think(kit)
+    was = run["traits"]
+    await kit.do("traits", traits=["red hair"], was=was)
+    no = await kit.do("traits", expect=400, traits=["a hat"], was=was)
+    assert "changed meanwhile" in no["detail"]
+
+
 async def test_what_it_cant_start_with(kit, eye, seed):
     async def why(**kw) -> str:
         return (await begin(kit, 400, **kw))["detail"]
@@ -351,6 +436,14 @@ async def test_what_it_cant_start_with(kit, eye, seed):
     assert "Say what may change" in await why(references=[], allowed=["seed"])
     seed("L1:hid.png", quarantined=True)
     assert "can't be shown" in await why(references=[{"library": "L1:hid.png"}])
+    seed("L1:own.png")
+
+    async def private(_conn, _id):
+        return {"inputs": {"private": True}}
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(experiment, "batch_of_image", private)
+        assert "private turn" in await why(references=[{"library": "L1:own.png"}])
     eye.sees = False
     assert await why() == "This model can't see images"
     eye.sees = True
@@ -383,6 +476,17 @@ async def test_a_reference_goes_with_its_conversation(kit, eye):
     assert not storage_fs.chat_images(THREAD)
 
 
+async def test_a_whole_prompt_keeps_what_the_brief_does(kit, eye):
+    eye.drafts = [{"face": ["1girl", "lantern"]}]
+    body = {**BODY, "base": "1girl, solo, night, blue coat, fog"}
+    await begin(kit, allowed=["prompt"], body=body, keep=["the coat"])
+    run = await step(kit)
+    assert did(run) == ["draft"]
+    # "coat" keeps the blue one; the rest is written anew.
+    text = (await batches())[-1]["inputs"]["positive_text"]
+    assert text == "1girl, blue coat, lantern"
+
+
 def test_likeness_is_what_two_share():
     want = {"blonde_hair": 1.0, "ahoge": 0.8}
     assert matching.likeness(want, want) == 1
@@ -413,6 +517,7 @@ async def test_only_what_was_allowed_is_queued(kit, eye):
     run = await store.get("run-00001")
     base = run.baseline["inputs"]
     ok = run.plan["settings"][0]
+
     def fits(**kw) -> str | None:
         try:
             permit.check(run, base, {**base, **kw})

@@ -28,7 +28,7 @@ from ...ai import settings as ai_settings
 from ...images import visibility
 from ...library import storage_fs
 from .. import comfy_settings
-from ..batches import batch_of_image
+from ..batches import batch_of_image, made_privately
 from ..builtin_generator import BUILTIN_ID
 from ..errors import Invalid, Unavailable
 from ..generator_graph import SAMPLING, seeds_for, slot_value
@@ -410,7 +410,12 @@ class RunEngine:
         # Only a change of mode can have come in while it stays running (any
         # other cancels the planner), and it counts from this step on.
         now = await store.load(run.id)
-        if move is None or now is None or now.state != model.RUNNING or now.rev != run.rev:
+        if (
+            move is None
+            or now is None
+            or now.state != model.RUNNING
+            or now.rev != run.rev
+        ):
             return
         run = now
         if isinstance(move, model.Next):
@@ -445,9 +450,16 @@ class RunEngine:
             if now is None or now.rev != run.rev:
                 task.cancel()
             left = run.max_seconds - run.seconds()
-            if not (await asyncio.wait({task}, timeout=max(0, left)))[0]:
-                task.cancel()
-                await asyncio.wait({task})
+            # Its time is saved as it goes: a restart loses little of it.
+            while not (
+                await asyncio.wait({task}, timeout=max(0, min(left, CLOCK_EVERY)))
+            )[0]:
+                left -= CLOCK_EVERY
+                if left <= 0:
+                    task.cancel()
+                    await asyncio.wait({task})
+                    break
+                await store.tick_clock(run.id)
         except asyncio.CancelledError:
             task.cancel()
             raise
@@ -702,13 +714,8 @@ class RunEngine:
         if image:
             async with async_conn() as conn:
                 source = await batch_of_image(conn, image)
-        if source:
-            origin = source["inputs"]
-            composer = origin.get("composer")
-            if origin.get("private") is True or (
-                isinstance(composer, dict) and composer.get("private") is True
-            ):
-                raise Invalid("An image from a private turn can't start a run")
+        if source and made_privately(source["inputs"]):
+            raise Invalid("An image from a private turn can't start a run")
         alone = source is not None and await _alone(image, source)
         seed = fixed % SEED_MAX if fixed is not None else None
         if seed is None:
@@ -850,8 +857,13 @@ class RunEngine:
             raise Invalid("That image can't be seen any more")
 
     async def _changed(
-        self, run: Run, notes: experiments.Notes, progress: dict[str, Any], to: str,
-        *, also: store.Also | None = None,
+        self,
+        run: Run,
+        notes: experiments.Notes,
+        progress: dict[str, Any],
+        to: str,
+        *,
+        also: store.Also | None = None,
     ) -> None:
         """Keeps what the user said of the images, the run going on to
         ``to``. A step still held for them goes when the best did."""
@@ -917,8 +929,11 @@ class RunEngine:
         await self._changed(run, *chosen, to)
         return await self._after(run_id)
 
-    async def set_traits(self, run_id: str, traits: list[str]) -> dict[str, Any]:
-        """The user puts right what an image must have to match. The images
+    async def set_traits(
+        self, run_id: str, traits: list[str], was: list[str] | None = None
+    ) -> dict[str, Any]:
+        """The user puts right what an image must have to match (``was``: the
+        list they changed, refused when it isn't the run's any more). The images
         are looked at again on the new list, and what was held or waited for
         on the old one goes."""
         run, steps = await self._experiment(run_id)
@@ -926,6 +941,8 @@ class RunEngine:
             raise Invalid("This run has ended")
         if not run.progress.get("traits"):
             raise Invalid("There is nothing listed to match yet")
+        if was is not None and was != views.traits(run):
+            raise Invalid("These were changed meanwhile. Look at them again.")
         wanted = list(dict.fromkeys(k for x in traits if (k := " ".join(x.split()))))
         if not wanted:
             raise Invalid("Leave at least one")
@@ -940,7 +957,9 @@ class RunEngine:
             await store.withdraw(conn, run.id)
 
         to = model.RUNNING if run.state == model.WAITING else run.state
-        notes = {s.n: {"checks": None} for s in steps if s.data.get("checks")}
+        notes = {
+            s.n: {"checks": None} for s in steps if s.data.get("checks") is not None
+        }
         await self._changed(run, notes, progress, to, also=withdraw)
         return await self._after(run_id)
 

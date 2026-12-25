@@ -39,3 +39,13 @@ it("adds what a refinement adds after the written words before it", () => {
   const changes = [add("1girl", { literal: true }), add("black_hair"), add("a quiet scene", { literal: true }), add("rain")];
   expect(applyProposal(empty, changes, []).prompt).toBe("1girl, black hair, a quiet scene, rain");
 });
+
+it("leaves the tags of a character the suggestion takes out off the draft it makes", () => {
+  const form = { ...base, characters: ["friend_(series)"] };
+  const board = [{ key: "character:friend_(series)", label: "Friend", tags: [{ tag: "red_hair" }] }];
+  const swap: Suggestion[] = [{ field: "Characters", before: "friend_(series)", after: "" }, { field: "Characters", before: "", after: "other_(series)" }];
+  expect(editRequest(form, board).layers).toContain("red_hair");
+  const sent = editRequest(form, board, openSuggestion(pending(swap), form));
+  expect(sent.characters).toEqual(["other_(series)"]);
+  expect(sent.layers ?? "").not.toContain("red_hair");
+});

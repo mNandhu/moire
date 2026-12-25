@@ -178,10 +178,10 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
         </div>}
         {run.references.length > 0 && <div className="flex items-start gap-3">
           <div className="flex shrink-0 gap-1.5">
-            {run.references.map((r, i) => <AttachedImage key={i} thread={run.thread ?? ""} attachment={r} mine={false} alt="Reference"
+            {run.references.map((r, i) => <AttachedImage key={i} thread={run.thread ?? ""} attachment={r} gone={r.gone} mine={false} alt="Reference"
               className={run.references.length > 1 ? "h-14 max-w-20" : "h-20 max-w-32"} />)}
           </div>
-          {run.traits.length > 0 && <div className="min-w-0 flex-1"><Traits run={run} step={step(run.best)} change={live && run.state !== "stopping" ? t => void actions.traits(t) : undefined} /></div>}
+          {run.traits.length > 0 && <div className="min-w-0 flex-1"><Traits run={run} step={step(run.best)} change={live && run.state !== "stopping" ? t => void actions.traits(t, run.traits) : undefined} /></div>}
         </div>}
         {experiment ? (
           <>
@@ -253,7 +253,7 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
               const end = took && (t.step!.loading ? <Tooltip bubble content="With the checkpoint's loading"><span>{took}</span></Tooltip> : took);
               return (
                 <li key={t.key} className="min-w-0">
-                  <StepImage step={t.step} tile={t} ratio={ratio} best={!!t.step && (current ? n : s.pick) === t.step.n} tag={hidden ? undefined : tagOf(t.step)}
+                  <StepImage step={hidden && t.step?.error ? { ...t.step, error: "It failed" } : t.step} tile={t} ratio={ratio} best={!!t.step && (current ? n : s.pick) === t.step.n} tag={hidden ? undefined : tagOf(t.step)}
                     name={hidden ? `image ${t.caption}` : `${SETTING[s.setting]} ${t.caption}`}
                     open={current ? () => { choose(t.step!.n); setPicking({ one: true }); } : open(t.step)} />
                   <div className="pb-0.5"><Caption end={end}>{t.caption}{t.now && <span className="ml-1.5 text-faint">current</span>}</Caption></div>

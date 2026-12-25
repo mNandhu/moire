@@ -13,9 +13,11 @@ export function layersText(layers: readonly BoardLayer[]): string {
   const line = (label: string, held: string) => `${label.replace(/[\s:]+/g, " ").trim()}: ${held}`;
   return layers.flatMap((l) => {
     if (l.text != null) return [line(l.label, l.text)];
+    // Two of one name are told apart by their tags.
+    const who = layers.some((x) => x !== l && x.text == null && x.label === l.label) && l.tags?.[0] ? `${l.label} (${l.tags[0].tag})` : l.label;
     const on = l.tags?.filter((t) => !t.dropped) ?? [];
     const names = (worn: boolean) => on.filter((t) => !!t.worn === worn).map((t) => t.tag).join(", ");
-    return [line(l.label, names(false)), ...(names(true) ? [line(`${l.label} outfit${l.outfit ? ` (${l.outfit})` : ""}`, names(true))] : [])];
+    return [line(who, names(false)), ...(names(true) ? [line(`${who} outfit${l.outfit ? ` (${l.outfit})` : ""}`, names(true))] : [])];
   }).join("\n");
 }
 

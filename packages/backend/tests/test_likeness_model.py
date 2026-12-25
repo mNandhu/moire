@@ -4,8 +4,10 @@ breaks in an experiment towards a reference."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 
+import httpx
 import numpy as np
 import pytest
 from PIL import Image
@@ -124,6 +126,39 @@ async def test_status_and_download(client, monkeypatch, tmp_path):
     with pytest.raises(asyncio.CancelledError):
         await manager.wait(model_repo=likeness_model.MODEL, cache_dir=str(tmp_path))
     assert activity.ended()["likeness_download"] == before + 1
+
+
+async def test_only_the_file_expected_is_kept(monkeypatch, tmp_path):
+    body = b"a model"
+    served = [b"<html>sign in</html>", body]
+
+    def answer(_request):
+        return httpx.Response(200, content=served.pop(0))
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        tagger_download.httpx,
+        "AsyncClient",
+        lambda **kw: real(transport=httpx.MockTransport(answer), **kw),
+    )
+    f = tagger_download.RemoteFile(
+        "m.onnx", "https://x/m", str(tmp_path / "m.onnx"), len(body),
+        hashlib.sha256(body).hexdigest(),
+    )  # fmt: skip
+    manager = tagger_download.ModelDownloadManager()
+
+    async def fetch() -> str:
+        await manager.start(
+            model_repo="r", cache_dir="c", files=[f], kind="likeness_download"
+        )
+        await manager.wait(model_repo="r", cache_dir="c")
+        return manager.get_state(model_repo="r", cache_dir="c").status
+
+    assert await fetch() == "error" and not (tmp_path / "m.onnx").exists()
+    # One cut short on disk is fetched again.
+    (tmp_path / "m.onnx").write_bytes(b"a mo")
+    assert not f.there()
+    assert await fetch() == "done" and f.there()
 
 
 def test_the_setting_is_a_switch():

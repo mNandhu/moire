@@ -80,7 +80,8 @@ export type Run = {
   seed: number;
   image_id: string | null;
   /** What an experiment is to match, and what makes a match. */
-  references: Attachment[];
+  /** `gone`: one of the library that isn't shown any more. */
+  references: (Attachment & { gone?: boolean })[];
   traits: string[];
   allowed: string[];
   locks: string[];
@@ -297,7 +298,7 @@ export function useRunActions(id: string) {
     approve: (n: number) => act(`steps/${n}/approve`), skip: (n: number) => act(`steps/${n}/skip`),
     verdict: (step: number, verdict: RunVerdict) => act("verdict", { step, verdict }),
     best: (step: number) => act("best", { step }),
-    traits: (traits: string[]) => act("traits", { traits }),
+    traits: (traits: string[], was: string[]) => act("traits", { traits, was }),
     pick: (stage: number, step: number | null, then: "next" | "closer" | "finish") => act("pick", { stage, step, then }),
   };
 }

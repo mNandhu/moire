@@ -178,6 +178,43 @@ it("hides the values everywhere while one is picked, and the pick is still the r
   localStorage.clear();
 });
 
+it("keeps the image shown when an earlier one arrives, and picks nothing once it is gone", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const { answer } = mount({ ...picking, steps: [step(0), cfg(1, 4), cfg(2, 8)].map(s => s.n === 1 ? step(1, { ...s, state: "queued", image_id: null }) : s) });
+  click("Select");
+  fireEvent.click(picker().getByRole("button", { name: "One at a time" }));
+  const on = () => picker().getAllByRole("radio").filter(r => (r as HTMLInputElement).checked || r.getAttribute("aria-checked") === "true").map(r => r.textContent);
+  expect(on()).toEqual([expect.stringContaining("6")]);
+  answer(picking);
+  await waitFor(() => expect(picker().getAllByRole("radio")).toHaveLength(3));
+  expect(on()).toEqual([expect.stringContaining("6")]);
+  fireEvent.click(picker().getAllByRole("radio")[2]);
+  expect(on()).toEqual([expect.stringContaining("8")]);
+  answer({ ...picking, steps: [step(0), cfg(1, 4)] });
+  await waitFor(() => expect(on()).toEqual([]));
+  localStorage.clear();
+});
+
+it("says no more than that an image failed while the values are hidden", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  mount({ ...picking, steps: [step(0), cfg(1, 4), { ...cfg(2, 8), state: "failed", image_id: null, error: "CFG 8 is too high" }] });
+  click("Select");
+  const why = async () => {
+    fireEvent.focus(picker().getByText("Failed"));
+    return (await screen.findByRole("tooltip")).textContent;
+  };
+  expect(await why()).toBe("CFG 8 is too high");
+  fireEvent.blur(picker().getByText("Failed"));
+  fireEvent.click(picker().getByRole("button", { name: "Hide values" }));
+  await waitFor(async () => expect(await why()).toBe("It failed"));
+  localStorage.clear();
+});
+
+it("shows no reference that is hidden or gone", () => {
+  mount({ references: [{ library: "lib:ref.png", gone: true }], traits: ["blonde hair"] });
+  expect(screen.queryByAltText("Reference")).toBeNull();
+});
+
 it("zooms by a pinch, on a trackpad or with two fingers", () => {
   mount(picking);
   click("Open CFG 8 larger");
@@ -336,7 +373,7 @@ it("lets what it is to match be put right, one kept, dropped or added at a time"
   await waitFor(() => expect(sent).toHaveLength(1));
   await waitFor(() => { click("Add"); type("ahoge", "Enter"); expect(sent).toHaveLength(2); });
   await waitFor(() => { click("Change white headband"); type("", "Enter"); expect(sent).toHaveLength(3); });
-  expect(sent.map(x => x.body)).toEqual([{ traits: ["blonde hair", "silver circlet"] }, { traits: ["blonde hair", "white headband", "ahoge"] }, { traits: ["blonde hair"] }]);
+  expect(sent.map(x => x.body)).toEqual([["blonde hair", "silver circlet"], ["blonde hair", "white headband", "ahoge"], ["blonde hair"]].map(traits => ({ traits, was: ["blonde hair", "white headband"] })));
 });
 
 it("keeps what an ended run was to match as it was", () => {

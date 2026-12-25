@@ -10,6 +10,7 @@ the download state machine can be reasoned about on its own.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import time
@@ -39,18 +40,28 @@ def model_target(settings: dict[str, Any]) -> tuple[str, str]:
 @dataclass(frozen=True)
 class RemoteFile:
     """One file of a model download: its display name, URL and local path,
-    and its size where known, so the progress counts a big file that waits."""
+    and its size where known, so the progress counts a big file that waits.
+    With ``sha256`` anything else that comes is refused."""
 
     name: str
     url: str
     dst_path: str
     size: int | None = None
+    sha256: str | None = None
+
+    def there(self) -> bool:
+        """Whether it is on disk, whole where its digest was held to."""
+        try:
+            size = os.path.getsize(self.dst_path)
+        except OSError:
+            return False
+        return self.sha256 is None or size == self.size
 
 
-def hf_url(repo: str, path: str) -> str:
+def hf_url(repo: str, path: str, revision: str = "main") -> str:
     """The download URL of ``path`` in a HuggingFace repo (``HF_ENDPOINT``
     honoured)."""
-    return f"{_get_hf_endpoint()}/{repo}/resolve/main/{path}"
+    return f"{_get_hf_endpoint()}/{repo}/resolve/{revision}/{path}"
 
 
 def _get_hf_endpoint() -> str:
@@ -65,6 +76,7 @@ class DownloadFileState:
     name: str
     url: str
     dst_path: str
+    sha256: str | None = None
     status: str = "pending"  # pending|downloading|done|error|cancelled
     downloaded: int = 0
     total: int | None = None
@@ -179,7 +191,7 @@ class ModelDownloadManager:
                 st.spec = tuple(files)
 
             # If everything is already there, declare success.
-            if all(os.path.exists(f.dst_path) for f in self._spec(st)):
+            if all(f.there() for f in self._spec(st)):
                 st.status = "done"
                 st.updated_at = time.time()
                 return st
@@ -284,17 +296,24 @@ class ModelDownloadManager:
         )
 
     async def _download_all(self, st: ModelDownloadState) -> None:
+        spec = self._spec(st)
         files = [
-            DownloadFileState(name=f.name, url=f.url, dst_path=f.dst_path, total=f.size)
-            for f in self._spec(st)
+            DownloadFileState(
+                name=f.name,
+                url=f.url,
+                dst_path=f.dst_path,
+                total=f.size,
+                sha256=f.sha256,
+            )
+            for f in spec
         ]
         st.files = files
 
-        for f in files:
+        for f, asked in zip(files, spec):
             if st.cancel_requested:
                 f.status = "cancelled"
                 continue
-            if os.path.exists(f.dst_path):
+            if asked.there():
                 f.status = "done"
                 f.downloaded = os.path.getsize(f.dst_path)
                 f.total = f.downloaded
@@ -329,6 +348,7 @@ class ModelDownloadManager:
                     except ValueError:
                         pass  # the size expected, if any, stays
 
+                    digest = hashlib.sha256()
                     with open(tmp_path, "wb") as out:
                         async for chunk in r.aiter_bytes(chunk_size=1024 * 256):
                             if st.cancel_requested:
@@ -336,8 +356,13 @@ class ModelDownloadManager:
                             if not chunk:
                                 continue
                             out.write(chunk)
+                            if f.sha256:
+                                digest.update(chunk)
                             f.downloaded += len(chunk)
                             st.updated_at = time.time()
+
+            if f.sha256 and digest.hexdigest() != f.sha256:
+                raise ValueError(f"{f.name} isn't the file expected. Try again.")
 
             # Atomic replace
             os.replace(tmp_path, f.dst_path)

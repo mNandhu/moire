@@ -9,7 +9,7 @@ import { setOutfitPick, strikeCharacter, toggleIdentityOff, undoStrike } from ".
 import type { PromptPart, Recipe } from "./generate";
 import type { GenerateForm } from "./generateForm";
 import { toggleWorn } from "@/features/characters/lib/outfit";
-import type { BoardLayer } from "./promptBoard";
+import { CHARACTER_KEY, type BoardLayer } from "./promptBoard";
 
 /** A prompt part's layer, named on the prompt board. */
 const LAYER_LABEL: Record<string, string> = { prefix: "Prefix", style: "Style", text: "Text", preset: "Preset" };
@@ -36,7 +36,7 @@ export function boardLayersOf(
       const pick = form.outfits[r.tag];
       return [
         {
-          key: `character:${r.tag}`,
+          key: CHARACTER_KEY + r.tag,
           label: displayName(entry ?? { tag: r.tag }).name,
           character: entry,
           outfit: pick?.name,

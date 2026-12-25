@@ -185,6 +185,105 @@ async def test_a_character_is_judged_by_their_look_or_not_at_all(seed, monkeypat
     assert set(out["unchecked"]) == {"stranger", "hat"}
 
 
+def _kit(monkeypatch, cast, known, answer):
+    """A check with who was picked, their recipes and the model's answer."""
+    asked = []
+
+    async def judge(_cfg, _image, _mime, text):
+        asked.append(text)
+        return {"missed": [], "unwanted": [], "fixes": [], "summary": "", **answer}
+
+    async def looks(tags):
+        return {x: known[x] for x in tags if x in known}
+
+    async def picked(_id):
+        return cast
+
+    async def probe(_cfg):
+        return {"vision": True, "model": "m"}
+
+    async def thumbnail(_key):
+        return "1", b"webp"
+
+    monkeypatch.setattr(feedback.client, "config", lambda: object())
+    monkeypatch.setattr(feedback.client, "probe", probe)
+    monkeypatch.setattr(feedback, "thumbnail_snapshot", thumbnail)
+    monkeypatch.setattr(feedback, "fingerprint", lambda _doc, _version=None: "x")
+    monkeypatch.setattr(feedback, "judge", judge)
+    monkeypatch.setattr(feedback, "picked_for", picked)
+    monkeypatch.setattr(feedback.recipes, "looks_of", looks)
+    monkeypatch.setattr(feedback.outlines, "make_soon", lambda _r: None)
+    return asked
+
+
+async def test_a_look_struck_for_an_image_is_not_put_back(seed, monkeypatch):
+    seed(
+        "L1:sub/a.png",
+        tags=["prompt:miko", "prompt:rin"],
+        thumb_key="L1/a.webp",
+        gen={"prompt": "miko, rin", "negative": "ahoge"},
+    )
+    cast = [
+        feedback.Wearer("miko", [], "", ["hat"]),
+        feedback.Wearer("rin", ["ahoge", "blue_eyes"], "", []),
+    ]
+    recipe = {"miko": ["blonde_hair"], "rin": ["ahoge", "blue_eyes"]}
+    asked = _kit(monkeypatch, cast, recipe, {})
+    out = await feedback.run("L1:sub/a.png")
+    assert "blonde_hair" not in asked[0] and "miko" in out["unchecked"]
+    # Kept out by this image's negative: in neither account of her.
+    said = asked[0].split("CHARACTERS")[1]
+    assert "- rin: blue_eyes\n" in said and "their look: blue_eyes\n" in said
+    assert "ahoge" not in said
+
+
+async def test_a_fix_of_what_the_character_brings_is_left_out(seed, monkeypatch):
+    seed("L1:sub/a.png", thumb_key="L1/a.webp", gen={"prompt": "miko, hat"})
+    fixes = [
+        {"op": "weight_up", "tag": "hat", "where": "positive", "why": ""},
+        {"op": "add", "tag": "hat", "where": "negative", "why": ""},
+    ]
+    cast = [feedback.Wearer("miko", [], "Beach\n- x: day", ["hat"])]
+    asked = _kit(monkeypatch, cast, {}, {"fixes": fixes})
+
+    async def known():
+        g = await grounding()
+        monkeypatch.setattr(
+            type(g), "status", lambda _s, tag: {"status": "known", "tag": tag}
+        )
+        return g
+
+    grounding = feedback.grounding
+    monkeypatch.setattr(feedback, "grounding", known)
+    out = await feedback.run("L1:sub/a.png")
+    assert [f["where"] for f in out["fixes"]] == ["negative"]
+    # A name of several lines stays on its own.
+    assert "the outfit picked (Beach - x: day): hat\n" in asked[0]
+
+
+async def test_a_check_is_outdated_once_what_it_read_beside_changes(seed, monkeypatch):
+    seed(
+        "L1:sub/a.png",
+        tags=["prompt:miko"],
+        thumb_key="L1/a.webp",
+        gen={"prompt": "miko"},
+    )
+    _kit(monkeypatch, [], {"miko": ["blonde_hair"]}, {})
+    edits = [1]
+
+    async def edits_of(tags):
+        assert tags == ["miko"]
+        return [*edits]
+
+    monkeypatch.setattr(feedback.recipes, "edits_of", edits_of)
+    await feedback.run("L1:sub/a.png")
+    assert await feedback.cached("L1:sub/a.png")
+    edits.append(2)
+    assert await feedback.cached("L1:sub/a.png") is None
+    late = await feedback.cached("L1:sub/a.png", outdated=True)
+    assert late["outdated"]
+
+
 def test_an_image_without_characters_is_asked_about_as_before():
     assert feedback.characters_text({}) == ""
     assert feedback.picked_text([]) == ""

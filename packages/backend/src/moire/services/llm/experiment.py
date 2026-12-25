@@ -32,6 +32,7 @@ before every send.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import hashlib
 import json
@@ -57,6 +58,7 @@ from . import (
     writer,
 )
 from ..generate import prompt_edit
+from ..generate.batches import batch_of_image, made_privately
 from ..generate.errors import Invalid
 from ..generate.generator_graph import seeds_for, slot_value
 from ..generate.generators_store import load_generator
@@ -104,17 +106,17 @@ def _down(e: Exception) -> bool:
 
 
 def _guard(cfg: client.LlmConfig, images: list[str]) -> Callable[[], Awaitable[None]]:
-    """What must still hold when a request is sent: the same connection, and
-    the ``images`` with it still there, shown and allowed to it."""
+    """What must still hold when a request is sent: the same connection, still
+    let see images, and those of the library with it (``images``) still there
+    and shown."""
     ctx = memory.Context(hosted=client.hosted(cfg.provider))
 
     async def check() -> None:
-        if images:
-            if await memory.attachable(images, ctx) != images:
-                raise client.ContextChanged("An image may not be sent any more")
-            generation = memory.generation()
-            if not await _shares(cfg) or memory.generation() != generation:
-                raise client.ContextChanged("An image may not be sent any more")
+        if images and await memory.attachable(images, ctx) != images:
+            raise client.ContextChanged("An image may not be sent any more")
+        generation = memory.generation()
+        if not await _shares(cfg) or memory.generation() != generation:
+            raise client.ContextChanged("An image may not be sent any more")
         # Last, with nothing awaited after it.
         if client.config() != cfg:
             raise client.ContextChanged("The model changed")
@@ -716,13 +718,19 @@ class _Match(_Search):
         sentences stays, and so does what a character or preset adds."""
         if not wants:
             return None
-        kept = {n for k in self.run.plan.get("keep") or [] for n, _ in _tags(k)}
+        kept = brief_mod.Rules(
+            brief_mod.Brief(
+                keep=[brief_mod.Item(text=k) for k in self.run.plan.get("keep") or []]
+            ),
+            None,
+            "",
+        )
 
         def stays(name: str) -> bool:
             low = canonical_name(name).lower()
             return (
                 fixed(name) or low in RATINGS or low in self.names
-                or low in {canonical_name(k).lower() for k in kept}
+                or kept.kept(name) is not None
             )  # fmt: skip
 
         inputs = self.parent.inputs
@@ -939,7 +947,9 @@ class ExperimentPlanner:
     async def approve(self, asked: model.Asked) -> model.Approved:
         if not asked.goal.strip():
             raise Invalid("Say what the experiment is for")
-        references = await matching.take(asked.thread, asked.references)
+        references, own = await asyncio.to_thread(
+            matching.take, asked.thread, asked.references
+        )
         known = permit.MATCH_CHANGES if references else permit.CHANGES
         allowed = [x for x in known if x in asked.allowed]
         if not allowed or len(allowed) != len(set(asked.allowed)):
@@ -955,6 +965,8 @@ class ExperimentPlanner:
         plan: dict[str, Any] = {"keep": keep}
         if references:
             plan |= await self._towards(cfg, asked, references, allowed)
+        for data in own:
+            await pictures.hold(asked.thread or "", data)
         return model.Approved(
             plan=plan,
             allowed=allowed,
@@ -978,6 +990,10 @@ class ExperimentPlanner:
         ids = matching.library_ids(references)
         if await memory.attachable(ids, ctx) != ids:
             raise Invalid("An image to match can't be shown to the model")
+        async with async_conn() as conn:
+            batches = [await batch_of_image(conn, i) for i in ids]
+        if any(b and made_privately(b["inputs"]) for b in batches):
+            raise Invalid("An image from a private turn can't be matched")
         plan: dict[str, Any] = {"references": references}
         if "checkpoint" in allowed:
             files = asked.plan.get("checkpoints") or []
@@ -1157,7 +1173,7 @@ class ExperimentPlanner:
             client.before_send.reset(guard)
         if on is not step:
             return Again(notes={on.n: {"checks": checks}})
-        verdict = await self._closer(cfg, run, shown, best, attempt)
+        verdict = await self._closer(cfg, run, shown, best, on, attempt)
         missing = "; ".join(shows for _, shows in matching.misses(wanted, checks))
         notes, after = experiments.read(
             run, on.n, best.n, "model", verdict, _remark(missing)
@@ -1171,6 +1187,7 @@ class ExperimentPlanner:
         run: Run,
         shown: list[bytes],
         best: Step,
+        step: Step,
         attempt: bytes,
     ) -> str:
         """The one that looks more like the references as a whole is closer, by
@@ -1181,7 +1198,7 @@ class ExperimentPlanner:
         old = await pictures.thumbnail(best.image_id or "")
         if old is None:
             return SAME
-        ids = [i for i in (best.image_id,) if i]
+        ids = [i for i in (best.image_id, step.image_id) if i]
         ids += matching.library_ids(run.plan["references"])
         guard = client.before_send.set(_guard(cfg, list(dict.fromkeys(ids))))
         try:

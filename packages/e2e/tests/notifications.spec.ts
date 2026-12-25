@@ -32,7 +32,11 @@ async function fakeNotifications(page: Page) {
   });
 }
 
-test("a rescan says when it has finished, and clicking it goes to the libraries", async ({ page }) => {
+test("a rescan says when it has finished, and clicking it goes to the libraries", async ({ page, request }) => {
+  // An image an earlier spec made may still be new to the library: read first.
+  const before = await lastEvent(request);
+  await rescan(request);
+  await expect.poll(() => lastEvent(request), { timeout: 20_000 }).toBeGreaterThan(before);
   await page.goto("/libraries");
   await page.getByRole("button", { name: "Rescan" }).first().click();
   const toast = page.getByRole("status", { name: "Scan complete" });

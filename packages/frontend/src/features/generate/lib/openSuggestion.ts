@@ -9,7 +9,7 @@ import { selectedChanges, toProposals, type Pending } from "../components/conver
 import type { EditVariant } from "@/features/llm/lib/llmApi";
 import { editContext } from "@/features/llm/lib/promptChanges";
 import { fullNegative, type GenerateForm } from "./generateForm";
-import type { BoardLayer } from "./promptBoard";
+import { CHARACTER_KEY, type BoardLayer } from "./promptBoard";
 import { promptTerms } from "./prompt/promptOutline";
 
 /** What of a suggestion is on, and what the user turned off. */
@@ -30,7 +30,9 @@ const plain = ({ field, before, after }: Suggestion) => ({ field, before, after 
 /** What an edit of the draft `form` sends of it, `open` taken into it. */
 export function editRequest(form: GenerateForm, board: BoardLayer[], open?: OpenSuggestion) {
   const recipe = (f: GenerateForm) => {
-    const { layers, ...prompt } = editContext(f.prompt, board);
+    // A character the suggestion takes out brings nothing any more.
+    const there = board.filter(l => !l.key.startsWith(CHARACTER_KEY) || f.characters.includes(l.key.slice(CHARACTER_KEY.length)));
+    const { layers, ...prompt } = editContext(f.prompt, there);
     return {
       layers,
       own: { ...prompt, characters: f.characters, negative: f.negative, negative_tags: promptTerms(fullNegative(f)).filter(t => t.kind === "tag").map(t => t.name) },

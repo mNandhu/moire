@@ -26,14 +26,16 @@ export function useAttachmentUrl(thread: string, a: Attachment, mine: boolean) {
   return { url: picture ? data ? dataUrl(data) : null : thumb, gone: !!picture && (data === null || isError) };
 }
 
-export function AttachedImage({ thread, attachment, mine, className, alt = "Attached image" }: {
+export function AttachedImage({ thread, attachment, mine, gone: hidden, className, alt = "Attached image" }: {
   thread: string; attachment: Attachment;
+  /** Not to be shown any more. */
+  gone?: boolean;
   /** Of what stays on this device: only looked for here. */
   mine: boolean; className: string; alt?: string;
 }) {
   const { url, gone } = useAttachmentUrl(thread, attachment, mine);
-  if (url) return <img src={url} alt={alt} draggable={false} className={cn("rounded-lg object-contain", className)} />;
-  return gone ? (
+  if (url && !hidden) return <img src={url} alt={alt} draggable={false} className={cn("rounded-lg object-contain", className)} />;
+  return gone || hidden ? (
     <span role="img" aria-label={`${alt} unavailable`}
       className={cn("inline-flex aspect-square items-center justify-center rounded-lg bg-raised text-faint", className)}><ImageOff size={18} /></span>
   ) : <Skeleton className={cn("aspect-square rounded-lg", className)} />;

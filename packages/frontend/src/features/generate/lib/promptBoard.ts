@@ -38,6 +38,9 @@ const CLEARABLE = new Set<BoxKey>([...ADDABLE, "library", "unknown"]);
  * where the layer keeps it: a recipe's identity, an outfit pick. */
 export type LayerTag = { tag: string; dropped?: boolean; onToggle?: () => void; self?: boolean; /** Of what they wear. */ worn?: boolean };
 
+/** How a character's layer is keyed, before their tag. */
+export const CHARACTER_KEY = "character:";
+
 /** A layer other than the Prompt: a character (their recipe's tags, shown
  * in each box beside their avatar) or a text layer (prefix, preset). What
  * it covers keeps a part from reading as missing. */

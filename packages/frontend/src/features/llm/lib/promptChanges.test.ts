@@ -124,3 +124,8 @@ it("removes free text a change names whole", () => {
   const form = { ...DEFAULT_FORM, prompt: "rain, The wind is blowing through the trees." };
   expect(misfits([{ ...change, field: "Prompt" }], [], form, form)).toEqual([null]);
 });
+
+it("tells two characters of one name apart by their tags", () => {
+  const layer = (tag: string) => ({ key: tag, label: "Rin", tags: [{ tag, self: true }, { tag: "coat", worn: true }] });
+  expect(editContext("", [layer("rin_a"), layer("rin_b")]).layers).toBe("Rin (rin_a): rin_a\nRin (rin_a) outfit: coat\nRin (rin_b): rin_b\nRin (rin_b) outfit: coat");
+});

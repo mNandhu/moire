@@ -105,6 +105,8 @@ class BestIn(BaseModel):
 
 class TraitsIn(BaseModel):
     traits: list[Annotated[str, Field(max_length=120)]] = Field(max_length=12)
+    #: The list as it was shown when they changed it.
+    was: list[str] | None = None
 
 
 class ModeIn(BaseModel):
@@ -235,7 +237,7 @@ async def set_mode(run_id: str, body: ModeIn):
 async def set_traits(run_id: str, body: TraitsIn):
     """Put right what an image must have to match the references."""
     try:
-        return await get_run_engine().set_traits(run_id, body.traits)
+        return await get_run_engine().set_traits(run_id, body.traits, body.was)
     except _ERRORS as e:
         return _error(e)
 

@@ -216,6 +216,14 @@ async def _original(conn, inputs: Any) -> dict[str, Any] | None:
     }
 
 
+def made_privately(inputs: dict[str, Any]) -> bool:
+    """Whether a batch says it came of a private turn. Pure."""
+    composer = inputs.get("composer")
+    return inputs.get("private") is True or (
+        isinstance(composer, dict) and composer.get("private") is True
+    )
+
+
 async def batch_of_image(conn, image_id: str) -> dict[str, Any] | None:
     """The batch and request a Moiré output came from, else None."""
     row = (

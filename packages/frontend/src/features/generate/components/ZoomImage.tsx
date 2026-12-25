@@ -140,6 +140,11 @@ export function useSharedZoom(view: unknown, root: RefObject<HTMLElement | null>
     boxes.current.forEach((el, i) => { if (el && i !== from) { el.scrollLeft = src.scrollLeft; el.scrollTop = src.scrollTop; } });
     requestAnimationFrame(() => { syncing.current = false; });
   };
-  const place = (i: number) => (el: HTMLDivElement | null) => { boxes.current[i] = el; };
+  const placed = useRef(new WeakSet<HTMLDivElement>());
+  const place = (i: number) => (el: HTMLDivElement | null) => {
+    boxes.current[i] = el;
+    // One that comes later joins the others where they are.
+    if (el && !placed.current.has(el)) { placed.current.add(el); put(el); }
+  };
   return { zoom, setZoom, place, sync };
 }
