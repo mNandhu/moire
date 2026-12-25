@@ -22,6 +22,7 @@
  *   moire.generate.assistantFolded  DescribeBox: prompt assistant folded ("1"/"0")
  *   moire.generate.defaultCount  Settings: Images a new Generate draft starts with
  *   moire.generate.calibration   Generate: the calibration last started outside a conversation (its id)
+ *   moire.generate.calibrationHidden  Generate: a calibration's values hidden while one is picked (what shuffles them; empty, shown)
  *   moire.generate.lastSeed      Generate: the last batch queued and its seed, for Fixed
  *   moire.generate.remixInto     Remix: where it opens ("manual"/"conversation")
  *   moire.generate.threadsFolded Conversation: the list beside it folded away ("1"/"0")

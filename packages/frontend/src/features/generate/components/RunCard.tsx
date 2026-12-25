@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Maximize2, Pause, Play, Square, X } from "lucide-react";
+import { Check, Pause, Play, Square, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { clockText, durationWords } from "@/lib/format";
@@ -7,17 +7,19 @@ import { Button } from "@/components/ui/Button";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { useLocalPref } from "@/hooks/useLocalPref";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { focusables } from "@/hooks/useModalKeys";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import {
-  experimentTiles, limitText, pendingStep, picked, runLine, runShape, SETTING, settingWord, stepChange, stepText, sweepSections, useRunActions, valueText, viewable,
-  type Run, type RunActions, type RunStep, type Section, type Setting, type SettingValue, type Shape,
+  experimentTiles, hiddenTiles, limitText, openSection, pendingStep, picked, runLine, runShape, secondsText, SETTING, stepChange, stepText, sweepSections, useRunActions, valueText, viewable,
+  type Run, type RunActions, type RunStep, type Setting, type SettingValue, type Shape,
 } from "../lib/runs";
 import { useRunInView } from "../lib/runInView";
+import { CalibrationPicker, HIDE_KEY, pickText } from "./CalibrationPicker";
 import { AttachedImage } from "./ConversationAttachment";
 import { ImageFrame } from "./ImageFrame";
-import { Caption, HeldTile, PickCaption, StepImage, TileGrid, Traits, VerdictAsk } from "./RunTiles";
+import { Caption, HeldTile, StepImage, TileGrid, Traits, VerdictAsk } from "./RunTiles";
 import { Reading, RunViewer } from "./RunViewer";
 import { IconButton, TOUCH } from "./Segments";
 
@@ -226,71 +228,47 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
   );
 }
 
-const secondsText = (s: RunStep) => s.seconds == null ? null : `${s.seconds < 10 ? Math.round(s.seconds * 10) / 10 : Math.round(s.seconds)} s`;
-
 function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
   run: Run; actions: RunActions; shape: Shape; ratio: number; dense?: boolean;
   open: (s?: RunStep) => () => void; tagOf: (s?: RunStep) => string | undefined;
 }) {
-  const ask = run.pick;
-  const [chosen, setChosen] = useState<{ stage: number; n: number }>();
-  const choices = new Set(ask?.steps.map(s => s.n));
-  const n = ask && chosen?.stage === ask.stage && choices.has(chosen.n) && run.steps.some(s => s.n === chosen.n && viewable(s))
-    ? chosen.n : undefined;
   const touch = useMediaQuery(TOUCH);
-  const choose = (setting: Setting) => `Choose ${setting === "steps" ? "steps" : `a ${settingWord(setting)}`}`;
-  const under = (s: Section) => {
-    const picking = !!ask && s.stages.includes(ask.stage);
-    const firstCan = s.tiles.find(t => viewable(t.step) && choices.has(t.step.n))?.step?.n;
-    const grid = (
-      <TileGrid shape={shape} dense={dense} label={SETTING[s.setting]}>
-        {s.tiles.map(t => {
-          const took = t.step && secondsText(t.step);
-          const end = took && (t.step!.loading ? <Tooltip bubble content="With the checkpoint's loading"><span>{took}</span></Tooltip> : took);
-          const words = <>{t.caption}{t.now && <span className="ml-1.5 text-faint">now</span>}</>;
-          const offered = picking && viewable(t.step) && choices.has(t.step.n);
-          const pick = () => { if (offered) setChosen({ stage: ask.stage, n: t.step!.n }); };
-          const on = !!t.step && (picking ? n === t.step.n : s.pick === t.step.n);
-          return (
-            <li key={t.key} className="min-w-0">
-              <div className="relative">
-                <StepImage step={t.step} tile={t} ratio={ratio} best={on} tag={tagOf(t.step)} name={`${SETTING[s.setting]} ${t.caption}`}
-                  buttonLabel={offered ? `Choose ${SETTING[s.setting]} ${t.caption}` : undefined} open={offered ? pick : open(t.step)} />
-                {offered && <div className="absolute right-1 top-1 rounded-lg bg-canvas/85">
-                  <IconButton icon={Maximize2} name={`Open ${SETTING[s.setting]} ${t.caption} larger`} onClick={open(t.step)} />
-                </div>}
-              </div>
-              {offered
-                ? <PickCaption on={on} tabbable={n == null ? t.step?.n === firstCan : on} end={end} pick={pick}>{words}</PickCaption>
-                : <div className="pb-0.5"><Caption end={end}>{words}</Caption></div>}
-            </li>
-          );
-        })}
-      </TileGrid>
-    );
-    return picking
-      ? <div data-asks role="radiogroup" aria-label={choose(s.setting)} className="space-y-2">
-          {grid}
-        </div>
-      : <div className="space-y-2"><p className="text-xs text-muted">{SETTING[s.setting]}</p>{grid}</div>;
-  };
-  const ready = !!ask && n != null;
-  const say = (then: "next" | "closer" | "finish") => () => { if (ready && !actions.busy) void actions.pick(ask.stage, n, then); };
-  const closer = ask && n != null && !!ask.closer[String(n)]?.length;
-  const value = ask?.steps.find(x => x.n === n)?.value;
-  const button = (text: string, then: "next" | "closer" | "finish", primary: boolean) => {
-    const b = <Button size="sm" variant={primary ? "primary" : "secondary"} aria-disabled={!ready || undefined}
-      className={cn(touch && "h-11", !ready && "opacity-50")} onClick={say(then)}>{text}</Button>;
-    return <Tooltip key={then} bubble content={ready ? undefined : "Pick one first"}>{b}</Tooltip>;
-  };
+  const [salt] = useLocalPref(HIDE_KEY, "");
+  const [chosen, setChosen] = useState<{ section: number; n: number }>();
+  // Open, and whether at one image (true) or all.
+  const [picking, setPicking] = useState<{ one: boolean }>();
+  const now = openSection(run);
+  const n = now && chosen?.section === now.stages[0] ? chosen.n : undefined;
+  const choose = (n: number) => { if (now) setChosen({ section: now.stages[0], n }); };
   return <>
-    {sweepSections(run).map(s => <div key={s.setting}>{under(s)}</div>)}
-    {ask && <div className="sticky bottom-0 z-[1] flex flex-wrap items-center gap-2 rounded-lg bg-surface py-1">
-      <p className="mr-auto text-xs text-amber-300">{choose(run.stages[ask.stage].setting)}</p>
-      {ask.next && button(`Choose ${settingWord(ask.next)}`, "next", true)}
-      {closer && button(`Closer to ${valueText(value)}`, "closer", false)}
-      {button(run.state === "ended" ? "Save" : "Finish", "finish", !ask.next)}
+    {sweepSections(run).map(s => {
+      const current = s.setting === now?.setting && s.stages[0] === now.stages[0];
+      const hidden = current && !!salt;
+      return (
+        <div key={s.setting} className="space-y-2">
+          <p className="text-xs text-muted">{SETTING[s.setting]}</p>
+          <TileGrid shape={shape} dense={dense} label={SETTING[s.setting]}>
+            {(hidden ? hiddenTiles(s.tiles, salt) : s.tiles).map(t => {
+              const took = !hidden && t.step && secondsText(t.step);
+              const end = took && (t.step!.loading ? <Tooltip bubble content="With the checkpoint's loading"><span>{took}</span></Tooltip> : took);
+              return (
+                <li key={t.key} className="min-w-0">
+                  <StepImage step={t.step} tile={t} ratio={ratio} best={!!t.step && (current ? n : s.pick) === t.step.n} tag={hidden ? undefined : tagOf(t.step)}
+                    name={hidden ? `image ${t.caption}` : `${SETTING[s.setting]} ${t.caption}`}
+                    open={current ? () => { choose(t.step!.n); setPicking({ one: true }); } : open(t.step)} />
+                  <div className="pb-0.5"><Caption end={end}>{t.caption}{t.now && <span className="ml-1.5 text-faint">current</span>}</Caption></div>
+                </li>
+              );
+            })}
+          </TileGrid>
+        </div>
+      );
+    })}
+    {run.pick && now && <div data-asks className="sticky bottom-0 z-[1] flex flex-wrap items-center gap-2 rounded-lg bg-surface py-1">
+      <p className="mr-auto text-xs text-amber-300">{pickText(now.setting)}</p>
+      <Button size="sm" variant="primary" className={cn(touch && "h-11")} onClick={() => setPicking({ one: false })}>Select</Button>
     </div>}
+    {picking && now && <CalibrationPicker run={run} section={now} ratio={ratio} actions={actions} chosen={n} choose={choose} one={picking.one} onClose={() => setPicking(undefined)} />}
   </>;
 }
 

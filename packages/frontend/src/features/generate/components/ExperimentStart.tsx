@@ -131,7 +131,7 @@ export function ExperimentStart({ body: build, from, goal: typed, match, checkpo
         </>}
       </PanelRow>
       {matching && checkpoint && checkpoint.all.length > 1 && <PanelRow name="Checkpoints">
-        <span className="min-w-0 px-1 text-neutral-200 [overflow-wrap:anywhere]">{stemOf(checkpoint.now)} <span className="text-faint">now</span></span>
+        <span className="min-w-0 px-1 text-neutral-200 [overflow-wrap:anywhere]">{stemOf(checkpoint.now)} <span className="text-faint">current</span></span>
         {others.map(c => <Chip key={c} on name={`Checkpoint ${stemOf(c)}`} toggle={() => setOthers(all => all.filter(x => x !== c))}>{stemOf(c)}</Chip>)}
         {others.length < CHECKPOINTS && <Picker aria-label="Add a checkpoint" value="" searchable portal onChange={c => setOthers(all => [...all, c])}
           options={checkpoint.all.filter(c => c !== checkpoint.now && !others.includes(c)).map(c => ({ value: c, label: stemOf(c) }))}

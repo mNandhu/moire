@@ -125,7 +125,7 @@ function Panel({ checkpoint, body: build, checkpoints, blocked, thread, private:
           const on = all.filter(e => e.on).length;
           return (
             <PanelRow key={s.setting} name={SETTING[s.setting]}>
-              {s.setting !== "checkpoint" && <span className="px-1 tabular-nums text-neutral-200">{valueText(s.start)} <span className="text-faint">now</span></span>}
+              {s.setting !== "checkpoint" && <span className="px-1 tabular-nums text-neutral-200">{valueText(s.start)} <span className="text-faint">current</span></span>}
               {all.map(e => <Chip key={JSON.stringify(e.value)} on={e.on} name={`${SETTING[s.setting]} ${valueText(e.value)}`} off={!e.on && on >= MAX_VALUES}
                 toggle={() => change(s.setting, list => list.map(x => sameValue(x.value, e.value) ? { ...x, on: !x.on } : x))}>{valueText(e.value)}</Chip>)}
               {(s.setting === "cfg" || s.setting === "steps") && on < MAX_VALUES && <AddNumber setting={s.setting} add={v => { if (v !== s.start) add(s.setting, v); }} />}

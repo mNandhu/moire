@@ -131,24 +131,76 @@ it("says the start is still the best when nothing beat it", () => {
   expect(screen.queryByRole("button", { name: "Use recipe" })).toBeNull();
 });
 
-it("takes a calibration's pick by name, then goes to the next setting", async () => {
-  const cfg = (n: number, value: number) => step(n, { change: [], data: { stage: 0, setting: "cfg", value } });
-  const { sent } = mount({
-    kind: "sweep", mode: null, goal: "", state: "waiting", reason: "pick", best: null, steps: [step(0), cfg(1, 4), cfg(2, 8)],
-    stages: [{ setting: "cfg", start: 6, values: [4, 8], base: null, pick: null, closer: false, of: null, begun: true }],
-    pick: { stage: 0, steps: [{ n: 1, value: 4 }, { n: 0, value: 6 }, { n: 2, value: 8 }], next: "steps", closer: { 1: [5] } },
-  });
-  const which = screen.getByRole("radiogroup", { name: "Choose a CFG" });
-  expect(within(which).getAllByRole("radio").map(r => r.textContent)).toEqual(["410 s", "6now10 s", "810 s"]);
-  const next = screen.getByRole("button", { name: "Choose steps" });
-  fireEvent.click(next);
+const cfg = (n: number, value: number) => step(n, { change: [], data: { stage: 0, setting: "cfg", value } });
+const picking: Partial<Run> = {
+  kind: "sweep", mode: null, goal: "", state: "waiting", reason: "pick", best: null, steps: [step(0), cfg(1, 4), cfg(2, 8)],
+  stages: [{ setting: "cfg", start: 6, values: [4, 8], base: null, pick: null, closer: false, of: null, begun: true }],
+  pick: { stage: 0, steps: [{ n: 1, value: 4 }, { n: 0, value: 6 }, { n: 2, value: 8 }], next: "steps", closer: { 1: [5] } },
+};
+const picker = () => within(screen.getByRole("dialog", { name: "Choose a CFG" }));
+
+it("takes a calibration's pick in a panel of its own, each button saying what it does", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const { sent } = mount(picking);
+  expect(screen.queryByRole("radio")).toBeNull();
+  click("Select");
+  const radios = () => picker().getAllByRole("radio");
+  expect(radios().map(r => r.textContent)).toEqual(["410 s", "6current10 s", "810 s"]);
+  const next = () => picker().getByRole("button", { name: /^Next: steps$|then try steps$/ });
+  fireEvent.click(next());
   expect(sent).toEqual([]);
-  fireEvent.click(within(which).getAllByRole("radio")[2]);
-  expect(screen.queryByRole("button", { name: /Closer to/ })).toBeNull();
-  fireEvent.click(within(which).getAllByRole("radio")[0]);
-  expect(screen.getByRole("button", { name: "Closer to 4" })).toBeInTheDocument();
-  fireEvent.click(next);
+  fireEvent.click(radios()[2]);
+  expect(next()).toHaveTextContent("Use 8, then try steps");
+  expect(picker().queryByRole("button", { name: /^Also try/ })).toBeNull();
+  fireEvent.keyDown(radios()[2], { key: "ArrowRight" });
+  expect(radios()[0]).toBeChecked();
+  expect(picker().getByRole("button", { name: "Also try 5" })).toBeInTheDocument();
+  fireEvent.click(next());
   await waitFor(() => expect(sent).toEqual([{ path: "r1/pick", body: { stage: 0, step: 1, then: "next" } }]));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("hides the values everywhere while one is picked, and the pick is still the right one", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const { sent, card } = mount(picking, { label: id => `#${id}` });
+  click("Select");
+  fireEvent.click(picker().getByRole("button", { name: "Hide values" }));
+  expect(picker().getAllByRole("radio").map(r => r.textContent)).toEqual(["A", "B", "C"]);
+  // Nor on the card: neither its time nor its number, that tell them apart.
+  expect(within(card).getAllByRole("listitem").map(li => li.textContent)).toEqual(["A", "B", "C"]);
+  const srcs = within(card).getAllByRole("listitem").map(li => li.querySelector("img")!.getAttribute("src"));
+  // One at a time: the one shown is the one picked.
+  fireEvent.click(picker().getByRole("button", { name: "One at a time" }));
+  fireEvent.click(picker().getAllByRole("radio")[1]);
+  fireEvent.click(picker().getByRole("button", { name: "Finish" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0].body).toEqual({ stage: 0, step: Number(srcs[1]!.split("/")[2]), then: "finish" });
+  localStorage.clear();
+});
+
+it("zooms by a pinch, on a trackpad or with two fingers", () => {
+  mount(picking);
+  click("Open CFG 8 larger");
+  const zoom = picker().getByRole("slider", { name: "Zoom" }), at = document.activeElement!;
+  // The wheel alone scrolls.
+  expect(fireEvent.wheel(at, { deltaY: -20 })).toBe(true);
+  expect(zoom).toHaveValue("1");
+  expect(fireEvent.wheel(at, { deltaY: -20, ctrlKey: true })).toBe(false);
+  expect(Number((zoom as HTMLInputElement).value)).toBeCloseTo(1.22);
+  fireEvent.wheel(at, { deltaY: 25, ctrlKey: true });
+  expect(zoom).toHaveValue("1");
+  const two = (apart: number) => ({ touches: [{ clientX: 0, clientY: 0, target: at }, { clientX: apart, clientY: 0, target: at }] });
+  fireEvent.touchStart(at, two(100));
+  fireEvent.touchMove(at, two(300));
+  fireEvent.touchEnd(at, { touches: [] });
+  expect(zoom).toHaveValue("3");
+});
+
+it("opens at the image pressed", () => {
+  mount(picking);
+  click("Open CFG 8 larger");
+  expect(picker().getByRole("radio", { checked: true })).toHaveTextContent("8");
+  expect(picker().getByRole("button", { name: "One at a time" })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("says a run the server no longer has is gone, and can be taken away", () => {

@@ -396,6 +396,9 @@ export function runShape(run: Pick<Run, "steps">): { ratio: number; shape: Shape
   return { ratio, shape: ratio > 1.1 ? "landscape" : ratio < 0.9 ? "portrait" : "square" };
 }
 
+/** How long a step took; null when that isn't known. Pure. */
+export const secondsText = (s: RunStep) => s.seconds == null ? null : `${s.seconds < 10 ? Math.round(s.seconds * 10) / 10 : Math.round(s.seconds)} s`;
+
 /** Whether a step's image can be looked at. */
 export const viewable = (s: RunStep | undefined): s is RunStep & { image_id: string } => !!s?.image_id && s.state === "done";
 
@@ -408,6 +411,8 @@ export type Tile = {
   value?: SettingValue;
   /** The value in use before the calibration. */
   now?: boolean;
+  /** The calibration stage it was made for. */
+  stage?: number;
 };
 
 /** An experiment's tiles in the order made. Skipped steps have none. The next
@@ -442,17 +447,57 @@ export function sweepSections(run: Run): Section[] {
     const first = run.steps.find(s => root.base == null ? s.baseline : s.n === root.base);
     const setting = root.setting;
     const every: Tile[] = [
-      { key: `${index}:start`, kind: first ? "step" : "planned", step: first, value: root.start, now: true, caption: valueText(root.start) },
+      { key: `${index}:start`, kind: first ? "step" : "planned", step: first, value: root.start, now: true, stage: index, caption: valueText(root.start) },
       ...own.flatMap(({ stage, index: at }) => stage.values.map((value): Tile => {
         // Made again after a failure: the last one stands.
         const step = run.steps.filter(s => s.data.stage === at && sameValue(s.data.value, value)).pop();
-        return { key: `${index}:${JSON.stringify(value)}`, kind: step ? "step" : "planned", step, value, caption: valueText(value) };
+        return { key: `${index}:${JSON.stringify(value)}`, kind: step ? "step" : "planned", step, value, stage: at, caption: valueText(value) };
       })),
     ];
     const tiles = every.filter(t => t.kind !== "planned" || live);
     if (setting === "cfg" || setting === "steps") tiles.sort((a, b) => Number(a.value) - Number(b.value));
     return { setting, stages: own.map(x => x.index), tiles, pick: own.reduce<number | null>((p, x) => x.stage.pick ?? p, null) };
   });
+}
+
+/** The setting a calibration is on: the one asked about, else the last begun
+ * while it goes on. None once that is picked. Pure. */
+export function openSection(run: Run): Section | undefined {
+  const all = sweepSections(run);
+  if (run.pick) return all.find(s => s.stages.includes(run.pick!.stage));
+  const last = all[all.length - 1];
+  return run.state !== "ended" && run.state !== "stopping" && last?.pick == null ? last : undefined;
+}
+
+/** A setting's tiles with their values hidden: in an order of their own (the
+ * same for the same `salt`), lettered. A closer look's come after, so those
+ * there keep their letters. Pure. */
+export function hiddenTiles(tiles: Tile[], salt: string): Tile[] {
+  const hash = (text: string) => {
+    let h = 2166136261;
+    for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    // The last characters alone would keep neighbours together.
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    return (h ^ (h >>> 13)) >>> 0;
+  };
+  return tiles.map(t => ({ t, h: hash(`${salt} ${t.key}`) }))
+    .sort((a, b) => (a.t.stage ?? 0) - (b.t.stage ?? 0) || a.h - b.h)
+    .map(({ t }, i) => ({ ...t, caption: String.fromCharCode(65 + i), now: undefined }));
+}
+
+/** The widest `count` boxes of one `ratio` (with `under` px below each) can
+ * be with all of them in a `width` by `height` space; under `least`, as many
+ * a row as are that wide, and the rest scrolls. Pure. */
+export function fitTiles(count: number, ratio: number, width: number, height: number, { gap, under, least }: { gap: number; under: number; least: number }): { columns: number; size: number } {
+  let best = { columns: 1, size: 0 };
+  for (let columns = 1; columns <= Math.max(1, count); columns++) {
+    const rows = Math.ceil(count / columns);
+    const size = Math.floor(Math.min((width - gap * (columns - 1)) / columns, ((height - gap * (rows - 1)) / rows - under) * ratio));
+    if (size > best.size) best = { columns, size };
+  }
+  if (best.size >= least) return best;
+  const columns = Math.max(1, Math.min(count, Math.floor((width + gap) / (least + gap))));
+  return { columns, size: Math.floor((width - gap * (columns - 1)) / columns) };
 }
 
 /** What a calibration that ended picked, by setting. Pure. */

@@ -75,8 +75,9 @@ it("flips on a tap at any zoom, never on a pan", () => {
   mount();
   fireEvent.click(button("Open #1 larger"));
   fireEvent.click(inView("Flip (Space)"));
-  fireEvent.click(inView("Zoom in"));
-  expect(inView("Fit, now 2×")).toBeInTheDocument();
+  const zoom = within(view()).getByRole("slider", { name: "Zoom" });
+  fireEvent.change(zoom, { target: { value: "2" } });
+  expect(zoom).toHaveAttribute("aria-valuetext", "2×");
   const img = view().querySelector("img")!;
   fireEvent.pointerDown(img, { clientX: 100, clientY: 100 });
   fireEvent.click(img, { clientX: 140, clientY: 100 });
@@ -84,8 +85,6 @@ it("flips on a tap at any zoom, never on a pan", () => {
   fireEvent.pointerDown(img, { clientX: 100, clientY: 100 });
   fireEvent.click(img, { clientX: 102, clientY: 101 });
   expect(pressed("Show #2")).toBe(true);
-  fireEvent.click(inView("Fit, now 2×"));
-  expect(inView("Fit, now 1×")).toBeInTheDocument();
 });
 
 it("flips on Space from the images, leaving a focused control its own Space", () => {
@@ -96,11 +95,11 @@ it("flips on Space from the images, leaving a focused control its own Space", ()
   expect(pressed("Show #1")).toBe(true);
   fireEvent.keyDown(document.activeElement!, { key: " " });
   expect(pressed("Show #2")).toBe(true);
-  inView("Zoom in").focus();
+  inView("Flip (Space)").focus();
   expect(fireEvent.keyDown(document.activeElement!, { key: " " })).toBe(true);
   expect(pressed("Show #2")).toBe(true);
   // Pressed with the pointer, a control hands focus back to the images.
-  fireEvent.mouseDown(inView("Zoom in"));
+  fireEvent.mouseDown(inView("Flip (Space)"));
   fireEvent.keyDown(document.activeElement!, { key: " " });
   expect(pressed("Show #1")).toBe(true);
 });

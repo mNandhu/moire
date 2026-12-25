@@ -131,14 +131,17 @@ test("Compare: a trial beside its baseline, judged in the card and the larger vi
   await page.keyboard.press("Space");
   await expect(view.getByRole("button", { name: "Show #2" })).toHaveAttribute("aria-pressed", "true");
   // A click on the image flips too, zoomed in as well, and Space after it.
-  await view.getByRole("button", { name: "Zoom in" }).click();
-  await expect(view.getByRole("button", { name: "Fit, now 2×" })).toBeVisible();
+  // Let go of the slider, the keys are the images' again.
+  const zoom = view.getByRole("slider", { name: "Zoom" });
+  await zoom.click();
+  await expect(zoom).not.toHaveValue("1");
+  await expect(zoom).not.toBeFocused();
   await view.locator("img").last().click({ force: true });
   await expect(view.getByRole("button", { name: "Show #1" })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Space");
   await expect(view.getByRole("button", { name: "Show #2" })).toHaveAttribute("aria-pressed", "true");
-  await view.getByRole("button", { name: "Fit, now 2×" }).click();
-  await expect(view.getByRole("button", { name: "Fit, now 1×" })).toBeVisible();
+  await zoom.fill("1");
+  await expect(zoom).toHaveValue("1");
   await page.keyboard.press("Escape");
   await expect(view).toHaveCount(0);
   await expect(card.getByRole("button", { name: "By aspect", exact: true })).toHaveAttribute("aria-pressed", "true");

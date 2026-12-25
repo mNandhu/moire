@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  experimentTiles, limitFor, markedPrompt, picked, readRuns, runAt, runHref, runInterval, runLine, runLocks, runOutputs, runShape, sameRecipe, stepChange, sweepSections, valueText, withPicked,
+  experimentTiles, fitTiles, hiddenTiles, limitFor, markedPrompt, openSection, picked, readRuns, runAt, runHref, runInterval, runLine, runLocks, runOutputs, runShape, sameRecipe, stepChange, sweepSections, valueText, withPicked,
   type Run, type RunChange, type RunStage, type RunStep,
 } from "./runs";
 import { DEFAULT_FORM } from "./generateForm";
@@ -125,6 +125,48 @@ describe("a calibration's tiles", () => {
     // The one in use picked: kept.
     s.stages[0].pick = 0;
     expect(picked(s)).toEqual([{ setting: "cfg", value: 6 }]);
+  });
+});
+
+describe("picking one", () => {
+  const values = (r: Run, salt: string) => hiddenTiles(sweepSections(r)[0].tiles, salt);
+  const five = (closer = false) => run({
+    kind: "sweep", steps: [step(0)],
+    stages: [stage({ values: [2, 4, 8, 10] }), ...(closer ? [stage({ values: [5, 7], closer: true, of: 0 })] : [])],
+  });
+
+  it("hides values under letters, shuffled the same way until hidden again", () => {
+    const a = values(five(), "a");
+    expect(a.map(t => t.caption)).toEqual(["A", "B", "C", "D", "E"]);
+    expect(a.some(t => t.now)).toBe(false);
+    expect(values(five(), "a")).toEqual(a);
+    const orders = new Set(["a", "b", "c", "d", "e", "f"].map(salt => values(five(), salt).map(t => t.value).join()));
+    expect(orders.size).toBeGreaterThan(3);
+  });
+
+  it("keeps the letters when a closer look adds to them", () => {
+    const before = values(five(), "a"), after = values(five(true), "a");
+    expect(after.slice(0, 5).map(t => [t.caption, t.value])).toEqual(before.map(t => [t.caption, t.value]));
+    expect(new Set(after.slice(5).map(t => t.value))).toEqual(new Set([5, 7]));
+  });
+
+  it("is about the setting asked for, or the one being made, and none once picked", () => {
+    expect(openSection(five())?.setting).toBe("cfg");
+    const done = five();
+    done.stages[0].pick = 0;
+    expect(openSection(done)).toBeUndefined();
+    expect(openSection({ ...five(), state: "ended" })).toBeUndefined();
+    expect(openSection({ ...five(), state: "ended", pick: { stage: 0, steps: [], next: null, closer: {} } })?.setting).toBe("cfg");
+  });
+
+  it("makes the images as wide as the space lets all of them be", () => {
+    const at = { gap: 10, under: 34, least: 200 };
+    expect(fitTiles(5, 832 / 1216, 2400, 1000, at)).toEqual({ columns: 5, size: 472 });
+    expect(fitTiles(4, 1216 / 832, 1300, 900, at).columns).toBe(2);
+    // Too many to all fit: they scroll, no smaller than that.
+    const many = fitTiles(12, 832 / 1216, 1000, 400, at);
+    expect(many.columns).toBe(4);
+    expect(many.size).toBeGreaterThanOrEqual(200);
   });
 });
 

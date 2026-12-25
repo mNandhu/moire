@@ -46,15 +46,15 @@ function emptyText(tile: Tile): string {
 
 /** A step's image in a box of the run's own shape, there before the image
  * is, so nothing moves when it comes. */
-export function StepImage({ step, tile, ratio, name, tag, best, open, buttonLabel }: {
+export function StepImage({ step, tile, ratio, name, tag, best, open }: {
   step?: RunStep; tile?: Tile; ratio: number;
-  name: string; buttonLabel?: string; tag?: string; best?: boolean; open?: () => void;
+  name: string; tag?: string; best?: boolean; open?: () => void;
 }) {
   const [broken, setBroken] = useState<string>();
   const box = cn("relative block w-full overflow-hidden rounded-lg",
     best && "ring-2 ring-brand-400 ring-offset-2 ring-offset-surface");
   if (viewable(step)) return (
-    <button type="button" aria-label={buttonLabel ?? `Open ${name} larger`} onClick={open} style={{ aspectRatio: ratio }}
+    <button type="button" aria-label={`Open ${name} larger`} onClick={open} style={{ aspectRatio: ratio }}
       className={cn(box, "bg-canvas outline-none focus-visible:ring-2 focus-visible:ring-brand-300", best && "focus-visible:ring-4")}>
       {!step.thumb_url || broken === step.thumb_url ? <Gone />
         : <img src={step.thumb_url} alt="" className="h-full w-full object-cover" onError={() => setBroken(step.thumb_url!)} />}

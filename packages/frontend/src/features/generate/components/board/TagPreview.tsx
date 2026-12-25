@@ -53,7 +53,7 @@ export function TagPreview({ term, count, swap }: { term: Placed; count: number 
         </div>
       )}
       {tagged && (
-        <div className="grid h-[92px] grid-cols-4 gap-1">
+        <div className="grid h-[92px] grid-cols-4 grid-rows-1 gap-1">
           {isPending
             ? Array.from({ length: 4 }, (_, i) => <div key={i} className="animate-pulse rounded bg-surface" />)
             : (data ?? []).map((img) => <img key={img._id} src={smallThumb(img.thumb_url)} alt="" className="h-full w-full rounded object-cover" />)}

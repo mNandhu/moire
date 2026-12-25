@@ -65,25 +65,29 @@ test("beside the batches: offered once, narrowed, run, picked, looked at closer,
   await panel.getByRole("button", { name: /^Run up to/ }).dblclick();
   await expect(panel).toHaveCount(0);
   const card = page.getByRole("complementary", { name: "Output" }).getByRole("region", { name: "Calibration", exact: true });
-  const which = card.getByRole("radiogroup", { name: "Choose a CFG" });
-  await expect(which.getByRole("radio")).toHaveCount(2, { timeout: 60_000 });
-  await expect(which).toContainText("now");
+  const select = card.getByRole("button", { name: "Select", exact: true });
+  await expect(select).toBeVisible({ timeout: 60_000 });
   await expect(card.getByText("2 of 5")).toBeVisible();
-  const next = card.getByRole("button", { name: "Choose steps" });
-  await expect(next).toHaveAttribute("aria-disabled", "true");
-  await shot(page, "calibration-pick-side-desktop");
+  await shot(page, "calibration-ask-desktop");
+  await select.click();
+  const picker = page.getByRole("dialog", { name: "Choose a CFG" });
+  await expect(picker.getByRole("radio")).toHaveCount(2);
+  await expect(picker).toContainText("current");
+  await expect(picker.getByRole("button", { name: "Next: steps" })).toHaveAttribute("aria-disabled", "true");
 
-  // By keys: the arrows pick.
-  await which.getByRole("button", { name: "Choose CFG 7.5" }).click();
-  await expect(which.getByRole("radio", { name: /^7\.5/ })).toBeChecked();
-  await card.getByRole("button", { name: "Closer to 7.5" }).click();
-  await expect(which.getByRole("radio")).toHaveCount(3, { timeout: 60_000 });
-  await which.getByRole("radio", { name: /^7\.5/ }).click();
-  await next.click();
-  const steps2 = card.getByRole("radiogroup", { name: "Choose steps" });
-  await expect(steps2.getByRole("radio")).toHaveCount(2, { timeout: 60_000 });
+  // A closer look joins them in the open panel.
+  await picker.getByRole("radio", { name: /^7\.5/ }).click();
+  await picker.getByRole("button", { name: /^Also try [\d.]+$/ }).click();
+  await expect(picker.getByRole("radio")).toHaveCount(3, { timeout: 60_000 });
+  await expect(picker.getByRole("radio", { name: /^7\.5/ })).toBeChecked();
+  await picker.getByRole("button", { name: "Use 7.5, then try steps" }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(select).toBeVisible({ timeout: 60_000 });
+  await select.click();
+  const steps2 = page.getByRole("dialog", { name: "Choose steps" });
+  await expect(steps2.getByRole("radio")).toHaveCount(2);
   await steps2.getByRole("radio", { name: /^12/ }).click();
-  await card.getByRole("button", { name: "Finish" }).click();
+  await steps2.getByRole("button", { name: "Use 12 and finish" }).click();
   await expect(card.getByText("CFG 7.5, Steps 12")).toBeVisible();
   await expect(card.getByText("Finished")).toBeVisible();
 
@@ -167,28 +171,83 @@ test("in a conversation: the card in its log, one run at a time, on reload and a
   await expect(panel.getByRole("button", { name: "CFG 7.5" })).toBeVisible();
   await panel.getByRole("button", { name: /^Run up to/ }).click();
   const card = page.getByRole("region", { name: "Conversation history" }).getByRole("region", { name: "Calibration", exact: true });
-  const which = card.getByRole("radiogroup", { name: "Choose a CFG" });
-  await expect(which.getByRole("radio")).toHaveCount(5, { timeout: 90_000 });
+  const select = card.getByRole("button", { name: "Select", exact: true });
+  await expect(select).toBeVisible({ timeout: 90_000 });
+
+  // All of them at once, larger than on the card, and zoomed as one.
+  const small = (await card.getByRole("button", { name: "Open CFG 3 larger" }).boundingBox())!;
+  await select.click();
+  const picker = page.getByRole("dialog", { name: "Choose a CFG" });
+  const radios = picker.getByRole("radio");
+  await expect(radios).toHaveCount(5);
+  await expect(radios).toHaveText([/^3\D*[\d.]+ s$/, /^4\.5/, /^6current/, /^7\.5/, /^9/]);
   await shot(page, "calibration-pick-desktop");
+  const images = picker.locator("img");
+  await expect(images).toHaveCount(5);
+  expect((await images.first().boundingBox())!.width).toBeGreaterThan(small.width * 1.4);
+  for (const img of await images.all()) await expect(img).toBeInViewport({ ratio: 0.99 });
+  const zoom = picker.getByRole("slider", { name: "Zoom" });
+  await zoom.fill("2");
+  const scrolls = () => images.evaluateAll(all => all.map(img => {
+    let el: Element = img;
+    while (getComputedStyle(el).overflowX !== "auto") el = el.parentElement!;
+    return [Math.round(el.scrollLeft), Math.round(el.scrollTop)].join();
+  }));
+  const from = await scrolls();
+  const box = (await radios.nth(1).boundingBox())!;
+  await page.mouse.move(box.x + 100, box.y - 60);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y - 100, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => new Set(await scrolls()).size).toBe(1);
+  expect((await scrolls())[0]).not.toBe(from[0]);
+  // That was a drag, not a pick.
+  await expect(picker.getByRole("radio", { checked: true })).toHaveCount(0);
+  await shot(page, "calibration-pick-zoomed-desktop");
+  // A pinch on a trackpad is the wheel with Ctrl: the slider follows.
+  await page.keyboard.down("Control");
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -25);
+  await expect.poll(async () => Number(await zoom.inputValue())).toBeGreaterThan(3);
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 25);
+  await page.keyboard.up("Control");
+  await expect(zoom).toHaveValue("1");
+  await images.nth(1).click();
+  await expect(radios.nth(1)).toBeChecked();
 
-  // Its images are the conversation's: numbered, and opened larger.
-  await card.getByRole("button", { name: "Open CFG 3 larger" }).click();
-  const larger = page.getByRole("dialog", { name: /larger$/ });
-  await expect(larger.getByText("CFG 3")).toBeVisible();
-  await expect(larger.getByRole("button", { name: "Continue from this" })).toBeVisible();
-  await page.keyboard.press("ArrowRight");
-  await expect(larger.getByText("CFG 4.5")).toBeVisible();
+  // Hidden, in an order of their own, here and on the card.
+  await picker.getByRole("button", { name: "Hide values" }).click();
+  await expect(radios).toHaveText(["A", "B", "C", "D", "E"]);
+  await expect(picker.getByRole("radio", { checked: true })).toHaveCount(1);
+  await shot(page, "calibration-pick-hidden-desktop");
   await page.keyboard.press("Escape");
-  await expect(card.getByRole("button", { name: "Open CFG 3 larger" })).toBeFocused();
+  await expect(picker).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Open image A larger" })).toBeVisible();
+  await expect(card.getByRole("button", { name: /^Open CFG/ })).toHaveCount(0);
 
-  // Phone: two across, nothing sideways.
+  // Phone: one at a time, swiped or by the row; or two across. Nothing sideways.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await expect(which.getByRole("radio")).toHaveCount(5);
-  const columns = await which.getByRole("list").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+  await expect(select).toBeVisible();
+  await shot(page, "calibration-ask-phone");
+  await select.click();
+  await expect(picker.getByRole("button", { name: "One at a time" })).toHaveAttribute("aria-pressed", "true");
+  await expect(radios.nth(0)).toBeChecked();
+  await expect(picker.getByRole("button", { name: "Use A, then try steps" })).toBeInViewport({ ratio: 1 });
+  await shot(page, "calibration-pick-hidden-phone");
+  await page.keyboard.press("ArrowRight");
+  await expect(radios.nth(1)).toBeChecked();
+  await picker.getByRole("button", { name: "Hide values" }).click();
+  await expect(radios).toHaveText([/^3\D*[\d.]+ s$/, /^4\.5/, /^6current/, /^7\.5/, /^9/]);
+  await radios.nth(4).click();
+  await expect(picker.getByRole("button", { name: "Use 9, then try steps" })).toBeVisible();
+  await shot(page, "calibration-pick-phone");
+  await picker.getByRole("button", { name: "Side by side" }).click();
+  const columns = await picker.getByRole("radiogroup").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length);
   expect(columns).toBe(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-  await shot(page, "calibration-pick-phone");
+  await shot(page, "calibration-pick-all-phone");
+  await picker.getByRole("button", { name: "Close" }).click();
+  await expect(select).toBeFocused();
   await page.setViewportSize({ width: 1400, height: 1000 });
 
   // Another can't start meanwhile; the panel says where it is.
@@ -226,7 +285,9 @@ test("Pause, Resume and Stop, with what was made still to pick from", async ({ p
   await expect(card.getByRole("button", { name: /^Open CFG/ })).toHaveCount(3, { timeout: 30_000 });
   await card.getByRole("button", { name: "Stop" }).click();
   await expect(card.getByText("Stopped")).toBeVisible({ timeout: 30_000 });
-  await card.getByRole("radio").first().click();
-  await card.getByRole("button", { name: "Save" }).click();
+  await card.getByRole("button", { name: "Select", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Choose a CFG" });
+  await picker.getByRole("radio").first().click();
+  await picker.getByRole("button", { name: /^Save / }).click();
   await expect(card.getByRole("button", { name: "Use", exact: true })).toBeVisible();
 });
