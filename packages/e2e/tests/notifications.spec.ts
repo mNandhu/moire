@@ -4,8 +4,9 @@ import { API, libraries } from "./helpers";
 const lastEvent = async (request: APIRequestContext): Promise<number> =>
   (await (await request.get(`${API}/background`)).json()).events.seq;
 
-async function rescan(request: APIRequestContext) {
-  const [lib] = await libraries(request);
+type Library = Awaited<ReturnType<typeof libraries>>[number];
+async function rescan(request: APIRequestContext, only?: Library) {
+  const lib = only ?? (await libraries(request))[0];
   const res = await request.post(`${API}/libraries/${encodeURIComponent(lib._id)}/rescan`);
   expect(res.ok()).toBeTruthy();
 }
@@ -33,10 +34,17 @@ async function fakeNotifications(page: Page) {
 }
 
 test("a rescan says when it has finished, and clicking it goes to the libraries", async ({ page, request }) => {
-  // An image an earlier spec made may still be new to the library: read first.
-  const before = await lastEvent(request);
-  await rescan(request);
-  await expect.poll(() => lastEvent(request), { timeout: 20_000 }).toBeGreaterThan(before);
+  // An earlier spec's batch may still be making images, or have made one its
+  // library hasn't read: all done first, then each library read, whichever
+  // the page lists on top.
+  await expect
+    .poll(async () => (await (await request.get(`${API}/background`)).json()).items.length, { timeout: 60_000 })
+    .toBe(0);
+  for (const lib of await libraries(request)) {
+    const before = await lastEvent(request);
+    await rescan(request, lib);
+    await expect.poll(() => lastEvent(request), { timeout: 20_000 }).toBeGreaterThan(before);
+  }
   await page.goto("/libraries");
   await page.getByRole("button", { name: "Rescan" }).first().click();
   const toast = page.getByRole("status", { name: "Scan complete" });
@@ -75,10 +83,10 @@ test("with system notifications on, a scan finishing while the tab is hidden sho
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await rescan(request);
+  // Of the scan: a batch an earlier spec queued can end meanwhile.
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __shown: { title: string; body?: string }[] }).__shown), {
-      timeout: 20_000,
-    })
+    .poll(() => page.evaluate(() => (window as unknown as { __shown: { title: string; body?: string }[] }).__shown
+      .filter((n) => n.title.startsWith("Scan"))), { timeout: 20_000 })
     .toEqual([{ title: "Scan complete", body: expect.stringMatching(/: No new images found\.$/) }]);
   await expect(page.getByRole("status", { name: "Scan complete" })).toHaveCount(0);
 });
