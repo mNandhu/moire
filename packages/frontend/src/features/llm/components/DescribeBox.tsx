@@ -120,7 +120,7 @@ export function DescribeBox({
     moved.current = false;
   }, [folded]);
   const state = modelState(statusQuery);
-  if (!store || state.kind === "unset" || state.kind === "checking") return null;
+  if (!store || state.kind === "unset" || (state.kind === "checking" && !status)) return null;
 
   const { desk, patch } = store;
   const { text, asking, error, note } = desk;
@@ -283,7 +283,7 @@ export function DescribeBox({
                 <span className="[@container_(max-width:23.9rem)]:hidden">draft{variants > 1 && "s"}</span>
               </span>
             )} />
-          <ModelSwitch className={cn("flex-1 basis-0 justify-end max-md:[&_button]:min-h-8", OWN_LINE)} disabled={!!asking} />
+          <ModelSwitch className={cn("flex-1 basis-0 justify-end max-md:[&_button]:min-h-8", OWN_LINE)} disabled={!!asking} checking={state.kind === "checking"} />
           {asking ? (
             <Tooltip bubble content="Stop" className="ml-auto shrink-0">
               <Button aria-label="Stop" size="iconSm" variant="primary" className="max-md:size-9" onClick={store.stop}>

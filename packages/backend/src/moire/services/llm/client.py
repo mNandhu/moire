@@ -183,6 +183,9 @@ HOSTED_PARALLEL = 4
 _CLOSE_GRACE_SECONDS = 130
 
 _background: ContextVar[bool] = ContextVar("llm_background", default=False)
+#: Set for a call someone waits on to pick a model: a busy one is told at
+#: once, not after the SDK's own retries.
+_one_try: ContextVar[bool] = ContextVar("llm_one_try", default=False)
 
 
 @contextmanager
@@ -449,12 +452,17 @@ def _note_temperature(cfg: "LlmConfig", model: str, e: Exception) -> None:
         raise _NoTemperature from e
 
 
+def _guarded() -> bool:
+    """Whether the SDK must not retry on its own."""
+    return before_send.get() is not None or _one_try.get()
+
+
 def _build(cfg: LlmConfig, model: str, temperature: float | None, max_tokens: int):
     from langchain.chat_models import init_chat_model
 
     kw: dict[str, Any] = {} if temperature is None else {"temperature": temperature}
     lc = PROVIDERS[cfg.provider]["lc"]
-    if before_send.get() is not None and lc in ("openai", "anthropic", "google_genai"):
+    if _guarded() and lc in ("openai", "anthropic", "google_genai"):
         # A provider SDK retry would bypass the permission check in the slot.
         kw["max_retries"] = 0
     if lc == "openai":
@@ -489,8 +497,7 @@ def chat_model(cfg: LlmConfig, model: str, *, temperature: float, max_tokens: in
     """A LangChain chat model for ``cfg`` (kept: a model holds its HTTP
     client). No temperature for a model that refused one."""
     temp = None if (cfg, model) in _no_temperature else temperature
-    guarded = before_send.get() is not None
-    key = (cfg, model, temp, max_tokens, guarded)
+    key = (cfg, model, temp, max_tokens, _guarded())
     if key in _chat_cache:
         return _chat_cache[key]
     if not installed(cfg.provider):
@@ -504,6 +511,12 @@ def chat_model(cfg: LlmConfig, model: str, *, temperature: float, max_tokens: in
         raise LlmUnreachable(str(failed), plain=failed.plain) from e
     _chat_cache[key] = m
     return m
+
+
+#: A model with no room for now, as providers say it.
+_OVERLOADED = (503, 529)
+#: Nothing was wrong with how it was asked: asking another way won't help.
+_BUSY = (429, 502, 504, *_OVERLOADED)
 
 
 def _category(e: BaseException, text: str) -> str:
@@ -522,6 +535,8 @@ def _category(e: BaseException, text: str) -> str:
         return "The LLM doesn't know that model or address"
     if status == 429:
         return "The LLM is busy (rate limit): try again in a moment"
+    if status in _OVERLOADED:
+        return "The model is overloaded right now: try again in a moment"
     if status is not None and status >= 500:
         return "The LLM server had a problem"
     if "Connect" in name or "failed to fetch" in low or "connection" in low:
@@ -547,6 +562,12 @@ def _fail(e: Exception) -> LlmError:
     raw = f"{status}: {text}"[:300] if status else text[:300]
     log.warning("LLM call failed (%s): %s", type(e).__name__, raw)
     return LlmError(raw, plain=_category(e, str(e)))
+
+
+def busy(e: Exception) -> bool:
+    """Whether the server was too busy to answer, or failing: another try may
+    well do."""
+    return bool(re.match(r"(429|5\d\d):", str(e)))
 
 
 def _status(e: Exception) -> int | None:
@@ -668,11 +689,12 @@ async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
         if (got := hit()) is not None:
             return got
         # Shared by whoever waits on the lock, foreground callers too.
-        token = _background.set(False)
+        token, once = _background.set(False), _one_try.set(True)
         try:
             return await _probe(cfg, model, key)
         finally:
             _background.reset(token)
+            _one_try.reset(once)
 
 
 def sees(cfg: LlmConfig) -> bool | None:
@@ -736,7 +758,7 @@ async def _probe(cfg: LlmConfig, model: str, key: tuple) -> dict[str, Any]:
             raise
         except LlmError as e:
             # Busy or failing (rate limit, 5xx): no verdict, and none cached.
-            if re.match(r"(429|5\d\d):", str(e)):
+            if busy(e):
                 raise
             # It answered, but not about the image: text only. Kept a while,
             # not for good, as the reply may have failed for another reason.
@@ -926,6 +948,8 @@ async def _chat_json_on(
             err = _fail(e)
             if _fatal(e):
                 raise LlmUnreachable(str(err), plain=err.plain) from e
+            if _status(e) in _BUSY:
+                raise err from e
             # The server doesn't take this method (or choked on it): next.
             continue
         if isinstance(parsed, dict):

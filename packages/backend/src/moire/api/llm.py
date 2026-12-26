@@ -40,7 +40,9 @@ async def status(fresh: bool = False) -> dict:
     try:
         cap = await client.probe(cfg, fresh=fresh)
     except (client.LlmError, httpx.HTTPError) as e:
-        return {"configured": True, "ok": False, "error": str(e)[:300]}
+        # A busy one is told in plain words; what else is wrong, as it was said.
+        error = client.plain(e) if client.busy(e) else str(e)
+        return {"configured": True, "ok": False, "error": error[:300]}
     return {"configured": True, "ok": True, **cap}
 
 

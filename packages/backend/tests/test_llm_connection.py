@@ -1,3 +1,5 @@
+import asyncio
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -135,6 +137,55 @@ async def test_chat_json_stops_at_a_bad_key(monkeypatch):
     with pytest.raises(llm.LlmError, match="401"):
         await _chat(monkeypatch, model)
     assert model.tried == ["json_schema"]
+
+
+@pytest.mark.asyncio
+async def test_chat_json_asks_a_busy_server_one_way_only(monkeypatch):
+    model = _Model({"json_schema": _Err(503)})
+    with pytest.raises(llm.LlmError, match="503") as e:
+        await _chat(monkeypatch, model)
+    assert model.tried == ["json_schema"]
+    assert "overloaded" in llm.plain(e.value)
+    # One that chokes on the way it was asked is asked another.
+    model = _Model(
+        {
+            "json_schema": _Err(500),
+            "json_mode": {"raw": AIMessage("{}"), "parsed": {"a": 1}},
+        }
+    )
+    assert await _chat(monkeypatch, model) == {"a": 1}
+
+
+@pytest.mark.asyncio
+async def test_a_busy_model_is_told_after_one_request(client):
+    asked = 0
+
+    async def serve(reader, writer):
+        nonlocal asked
+        head = await reader.readuntil(b"\r\n\r\n")
+        size = re.search(rb"content-length: (\d+)", head.lower())
+        await reader.readexactly(int(size[1]) if size else 0)
+        asked += 1
+        body = b'{"error": {"message": "high demand"}}'
+        writer.write(
+            b"HTTP/1.1 503 Service Unavailable\r\ncontent-type: application/json\r\n"
+            b"connection: close\r\ncontent-length: %d\r\n\r\n" % len(body) + body
+        )
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    async with server:
+        port = server.sockets[0].getsockname()[1]
+        body = {
+            "provider": "openai_compatible",
+            "model": "m",
+            "base_url": f"http://127.0.0.1:{port}/v1",
+        }
+        await client.put("/llm/connection", json=body)
+        got = (await client.get("/llm/status", params={"fresh": True})).json()
+    assert asked == 1
+    assert not got["ok"] and "overloaded" in got["error"] and "{" not in got["error"]
 
 
 class _ToolModel:

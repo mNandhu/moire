@@ -225,7 +225,8 @@ def _sdk(status=None, name="APIError", text="boom"):
     [
         (_sdk(401, text="Incorrect API key sk-abc"), "credentials"),
         (_sdk(429, text='{"error":"quota"}'), "rate limit"),
-        (_sdk(503), "server had a problem"),
+        (_sdk(503), "overloaded"),
+        (_sdk(500), "server had a problem"),
         (_sdk(name="ConnectError", text="[Errno 111]"), "reach"),
         (_sdk(name="ReadTimeout", text="x"), "too long"),
         (

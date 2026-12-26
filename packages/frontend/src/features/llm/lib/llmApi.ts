@@ -105,7 +105,7 @@ const enc = (id: string) => id.split("/").map(encodeURIComponent).join("/");
 export function useLlmStatus() {
   return useQuery({
     queryKey: ["llm", "status"],
-    queryFn: () => api<LlmStatus>("/api/v1/llm/status"),
+    queryFn: ({ signal }) => api<LlmStatus>("/api/v1/llm/status", { signal }),
     staleTime: 5 * 60_000,
   });
 }
@@ -233,7 +233,9 @@ export function useLlmProfiles() {
       qc.setQueryData(CONNECTION_KEY, info);
       if (o.op === "rename") return;
       await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
-      await qc.invalidateQueries({ queryKey: ["llm", "status"] });
+      // Not waited for: checking the model takes as long as it takes to
+      // answer, and another can be picked meanwhile.
+      void qc.invalidateQueries({ queryKey: ["llm", "status"] });
     },
   });
 }

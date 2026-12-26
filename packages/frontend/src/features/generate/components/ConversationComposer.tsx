@@ -74,7 +74,9 @@ export function ConversationComposer({
   const [focused, setFocused] = useState(false);
   const small = compact && !focused && !trying && !image.staged;
   const state = modelState(statusQuery);
-  const blocked = model ? null : sendBlock(state);
+  const checking = state.kind === "checking";
+  const blocked = model && !checking ? null : sendBlock(state);
+  const submit = () => { if (!checking) send(); };
   const { data: connections } = useLlmConnection();
   // Another connection may run a model of the same name, elsewhere.
   const previewKey = `${connections?.active ?? ""} ${memoryPreviewKey ?? ""}`;
@@ -96,7 +98,7 @@ export function ConversationComposer({
         e.preventDefault();
         image.add(given);
       }}
-      onSubmit={e => { e.preventDefault(); send(); }}>
+      onSubmit={e => { e.preventDefault(); submit(); }}>
       {image.staged && <StagedImages thread={image.thread} attachments={image.staged} block={image.block} disabled={busy} remove={image.remove} />}
       <div className={cn("relative min-w-0", small && "flex-1")}>
         <AutoTextarea ref={input} onFocus={() => setFocused(true)} aria-label="Message" maxLength={1000} disabled={busy}
@@ -106,7 +108,7 @@ export function ConversationComposer({
             // Enter sends, Shift+Enter adds a line (not while an IME composes).
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
             e.preventDefault();
-            send();
+            submit();
           }}
           placeholder={waiting ? "Refine the suggestion…" : hasPrompt ? "What should change?" : "Describe an image…"} />
         {!busy && (setPrivateTurn || memoryPreview) && <div ref={memory} className="absolute right-0 top-0">
@@ -126,7 +128,7 @@ export function ConversationComposer({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className={small ? "hidden" : "contents"}>
-        {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-[1_1_8rem]" disabled={busy} />
+        {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-[1_1_8rem]" disabled={busy} checking={checking} />
           : model ? <span className="min-w-0 flex-1 truncate text-xs text-muted">{model.model}</span>
           : <Link className="text-xs text-brand-300" to="/settings?section=llm">Configure LLM</Link>}
         <span className="inline-flex items-center gap-1">
@@ -160,7 +162,7 @@ export function ConversationComposer({
         ) : (
           <Tooltip content={blocked} className="ml-auto">
             <Button type="submit" aria-label="Send" size="iconSm" variant="primary" pending={sending}
-              disabled={busy || !model || !text.trim() || image.pending || !!image.block}><ArrowUp size={16} /></Button>
+              disabled={busy || checking || !model || !text.trim() || image.pending || !!image.block}><ArrowUp size={16} /></Button>
           </Tooltip>
         )}
       </div>

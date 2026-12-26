@@ -176,10 +176,7 @@ async def test_a_busy_server_is_asked_again_later(quiet, monkeypatch):
     assert rows()["a"].tries == 2
     # Past its deadline, it fails with what the server said.
     await auto._step(await _waiting("b", until=time.time() + 1))
-    assert (
-        rows()["b"].state == "failed"
-        and rows()["b"].reason == "The LLM server had a problem"
-    )
+    assert rows()["b"].state == "failed" and "overloaded" in rows()["b"].reason
     # A verdict on the check itself is final.
     monkeypatch.setattr(
         feedback,

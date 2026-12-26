@@ -1,7 +1,7 @@
 import type { LlmStatus } from "./llmApi";
 
 /** Where the model stands for the message box: still being checked (the
- * image test can take a while), the status request failed, the server says
+ * image test can take a while; another model was just picked), the status request failed, the server says
  * it can't answer, or no connection is saved. */
 export type ModelState =
   | { kind: "checking" }
@@ -10,7 +10,9 @@ export type ModelState =
   | { kind: "unset" }
   | { kind: "ready" };
 
-export function modelState(q: { data?: LlmStatus; isPending: boolean; isError: boolean }): ModelState {
+export function modelState(q: { data?: LlmStatus; isPending: boolean; isError: boolean; isFetching?: boolean; isStale?: boolean }): ModelState {
+  // The answer there is is about the model before.
+  if (q.data && q.isFetching && q.isStale) return { kind: "checking" };
   if (q.data) {
     if (!q.data.configured) return { kind: "unset" };
     return q.data.ok ? { kind: "ready" } : { kind: "unreachable", error: q.data.error };

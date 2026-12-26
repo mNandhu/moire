@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { Picker } from "@/components/ui";
 import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
@@ -8,11 +8,11 @@ import { useLlmConnection, useLlmProfiles, useProfileModels } from "../lib/llmAp
 
 const DEFAULT = "Server's default";
 
-function Trigger({ text, open, dim }: { text: string; open: boolean; dim?: boolean }) {
+function Trigger({ text, open, dim, busy }: { text: string; open: boolean; dim?: boolean; busy?: boolean }) {
   return (
     <span className={cn("flex min-w-0 items-center gap-1 text-xs hover:text-neutral-100", dim ? "text-faint" : "text-muted")}>
       <span className="truncate">{text}</span>
-      <ChevronDown size={12} className={cn("shrink-0 transition-transform", open && "rotate-180")} />
+      {busy ? <Loader2 size={12} className="shrink-0 animate-spin text-brand-300" /> : <ChevronDown size={12} className={cn("shrink-0 transition-transform", open && "rotate-180")} />}
     </span>
   );
 }
@@ -21,7 +21,12 @@ function Trigger({ text, open, dim }: { text: string; open: boolean; dim?: boole
  * features use for now. A connection's own default model (Settings) stays
  * as saved; switching connection starts on it. Its models are asked for
  * once the model picker is reached for. */
-export function ModelSwitch({ className, disabled }: { className?: string; disabled?: boolean }) {
+export function ModelSwitch({ className, disabled, checking }: {
+  className?: string;
+  disabled?: boolean;
+  /** The model just picked is being checked (modelState): another can still be. */
+  checking?: boolean;
+}) {
   const toast = useToast();
   const { data } = useLlmConnection();
   const profiles = useLlmProfiles();
@@ -50,6 +55,7 @@ export function ModelSwitch({ className, disabled }: { className?: string; disab
           onChange={(id) => id !== data.in_use && use(id)}
           trigger={({ open }) => <Trigger text={active?.name ?? "No provider"} open={open} dim />} />
       </div>
+      <span role="status" className="sr-only">{checking && "Checking the model…"}</span>
       {active && (
         <div className="min-w-0" onPointerEnter={() => setWanted(true)} onFocus={() => setWanted(true)}>
           <Picker aria-label="Model" current={model || DEFAULT} value={model} side="up" disabled={off}
@@ -57,7 +63,7 @@ export function ModelSwitch({ className, disabled }: { className?: string; disab
             options={modelOptions} searchable={modelOptions.length > 8}
             footer={models.error ? <p className="px-3 py-2 text-xs text-muted">Couldn't list models</p> : undefined}
             onChange={(m) => m !== model && use(active.id, m === active.model ? "" : m)}
-            trigger={({ open }) => <Trigger text={model || DEFAULT} open={open} />} />
+            trigger={({ open }) => <Trigger text={model || DEFAULT} open={open} busy={checking} />} />
         </div>
       )}
     </div>

@@ -207,3 +207,42 @@ test("The prompt assistant weighs a tag that comes out too weak", async ({ page 
   await open.getByRole("button", { name: "Apply" }).click();
   await expect(prompt).toHaveValue("garden, (fog:1.1)");
 });
+
+test("Another model picked is checked in the background: the picker stays usable, and a busy one says so", async ({ page }) => {
+  const connection = async (r: { model: string }) => ({
+    ...(await (await page.request.get(`${API}/llm/connection`)).json()), in_use_model: r.model,
+  });
+  let model = "fake-vision";
+  let answer = () => {};
+  await page.route(`**${API}/llm/models`, (route) => route.fulfill({ json: { models: ["fake-vision", "crowded"] } }));
+  await page.route(`**${API}/llm/connection/active`, async (route) => {
+    model = route.request().postDataJSON().model || "fake-vision";
+    await route.fulfill({ json: await connection({ model }) });
+  });
+  await page.route(`**${API}/llm/status*`, async (route) => {
+    if (model === "fake-vision") return route.fulfill({ json: { configured: true, ok: true, model, vision: true } });
+    await new Promise<void>((done) => { answer = done; });
+    await route.fulfill({ json: { configured: true, ok: false, error: "The model is overloaded right now: try again in a moment" } });
+  });
+  await page.goto("/generate");
+  const { message, send } = parts(page);
+  const picker = page.getByRole("button", { name: /^Model/ });
+  await message.fill("A smiling person in a garden");
+  await expect(send).toBeEnabled();
+  const pick = async (name: string) => {
+    await picker.click();
+    await page.getByRole("option", { name: new RegExp(`^${name}`) }).click();
+  };
+  await pick("crowded");
+  await expect(page.getByRole("status").filter({ hasText: "Checking the model…" })).toHaveCount(1);
+  await expect(send).toBeDisabled();
+  await expect(picker).toBeEnabled();
+  // No need to wait for it: back to the one that answers.
+  await pick("fake-vision");
+  await expect(send).toBeEnabled();
+  answer();
+  await pick("crowded");
+  await expect(send).toBeDisabled();
+  await expect.poll(() => { answer(); return page.getByRole("alert").filter({ hasText: "overloaded" }).count(); }).toBe(1);
+  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+});

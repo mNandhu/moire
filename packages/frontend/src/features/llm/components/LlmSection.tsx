@@ -12,6 +12,7 @@ import { NumberStepper } from "@/features/generate/components/fields";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/api";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { modelState } from "../lib/llmState";
 import {
   KEY_MASK,
   type LlmSettings,
@@ -58,8 +59,9 @@ const sameTarget = (f: LlmConnection, saved: LlmConnection | undefined) =>
 
 /** The saved connection's state: the model and whether it sees images. */
 function StatusLine() {
-  const { data: status } = useLlmStatus();
-  if (!status) return <span className="text-xs text-faint">Checking…</span>;
+  const query = useLlmStatus();
+  const status = query.data;
+  if (!status || modelState(query).kind === "checking") return <span className="text-xs text-faint">Checking…</span>;
   if (!status.configured) return <Badge tone="neutral">Not set up</Badge>;
   if (!status.ok)
     return (
