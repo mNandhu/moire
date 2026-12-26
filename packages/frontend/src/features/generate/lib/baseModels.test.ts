@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseOf, defaultsOf, fitLoras, fits, fittingCheckpoint, followDefaults, loraFor, sentLora, switchCheckpoint, withLora, withPatch, type Book } from "./baseModels";
+import { baseOf, defaultsOf, fitLoras, fits, fittingCheckpoint, followDefaults, goingWith, loraFor, sentLora, switchCheckpoint, withLora, withPatch, type Book } from "./baseModels";
 import { startOnCheckpoint, startWithLora, switchWorkflow } from "./composerEdits";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import type { Generator, ModelProfiles, Preset, Recipe } from "./generate";
@@ -33,6 +33,19 @@ const own = { sampler: "euler", scheduler: "normal", steps: 25, cfg: 7 };
 const book: Book = { profiles, presets, own };
 const form = (f: Partial<GenerateForm> = {}): GenerateForm => ({ ...DEFAULT_FORM, checkpoint: "mystery.safetensors", ...f });
 const lora = (name: string, off?: boolean | "base") => ({ name: `${name}.safetensors`, strength: 1, preset: null, ...(off === undefined ? {} : { off }) });
+
+describe("goingWith", () => {
+  const checkpoints = profiles.checkpoints.map((c) => c.name), loras = ["style/ink.safetensors", "flat.safetensors", "any.safetensors"];
+  it("lists what is known to run with a base model, built on it or under it", () => {
+    expect(goingWith(["Illustrious"], checkpoints, loras, profiles)).toEqual({
+      checkpoints: ["fox_il.safetensors", "hare_il.safetensors", "owl_noob.safetensors"], loras: ["flat.safetensors"],
+    });
+    expect(goingWith(["Anima"], checkpoints, loras, profiles)).toEqual({ checkpoints: ["crane_anima.safetensors"], loras: ["style/ink.safetensors"] });
+  });
+  it("lists nothing for a model nothing is known of", () => {
+    expect(goingWith([], checkpoints, loras, profiles)).toEqual({ checkpoints: [], loras: [] });
+  });
+});
 
 describe("fits", () => {
   it("takes what is built on a supported base model, not the other way round", () => {

@@ -1,3 +1,4 @@
+import { cn } from "@/lib/cn";
 import { Picker, type PickerOption } from "@/components/ui";
 import { useProfileEdit } from "../../hooks/useProfileEdit";
 import { useModelProfiles } from "../../lib/generate";
@@ -51,12 +52,12 @@ export function BasesPicker({ value, none, unset, onChange, label }: {
 export const SET_BASE = "Set base model";
 
 /** The base model of a tile that has none, set right there. */
-export function SetBase({ kind, file, name }: { kind: "checkpoint" | "lora"; file: string; name: string }) {
+export function SetBase({ kind, file, name, className = "text-xs" }: { kind: "checkpoint" | "lora"; file: string; name: string; className?: string }) {
   const options = useBaseOptions();
   const edit = useProfileEdit(kind, file);
   return (
     <Picker portal aria-label={`${SET_BASE} of ${name}`} value="" options={options} searchable pinned={added(options)}
       listClassName={{ pop: "w-60" }} onChange={(v) => edit({ bases: [v] })}
-      trigger={() => <span className="-my-2 block py-2 text-xs text-amber-300 underline-offset-2 hover:text-amber-200 hover:underline">{SET_BASE}</span>} />
+      trigger={() => <span className={cn("-my-2 block py-2 text-amber-300 underline-offset-2 hover:text-amber-200 hover:underline", className)}>{SET_BASE}</span>} />
   );
 }

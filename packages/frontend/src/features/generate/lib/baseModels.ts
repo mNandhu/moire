@@ -37,6 +37,16 @@ export const baseOf = (name: string | null, profiles: ModelProfiles | undefined)
 export const loraBases = (name: string, profiles: ModelProfiles | undefined): string[] =>
   profiles?.loras.find((l) => l.stem === stemOf(name))?.bases ?? [];
 
+/** Of the installed models, those that say they run with one on `bases`:
+ * checkpoints on it, LoRAs made for it. What says nothing is left out. */
+export function goingWith(bases: readonly string[], checkpoints: readonly string[], loras: readonly string[], profiles: ModelProfiles | undefined) {
+  if (!bases.length) return { checkpoints: [], loras: [] };
+  return {
+    checkpoints: checkpoints.filter((c) => { const b = baseOf(c, profiles); return !!b && fits(bases, b, profiles); }),
+    loras: loras.filter((l) => { const own = loraBases(l, profiles); return own.length > 0 && bases.some((b) => fits(own, b, profiles)); }),
+  };
+}
+
 /** A base model's defaults, those it is built on not counted: a prefix made
  * for SDXL says nothing of Pony. */
 export const baseDefaults = (base: string | null, profiles: ModelProfiles | undefined): ModelDefaults =>

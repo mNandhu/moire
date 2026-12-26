@@ -29,7 +29,7 @@ const TAGS = 14;
 const images = (n: number) => `${n.toLocaleString()} ${n === 1 ? "image" : "images"}`;
 const prompts = (n: number) => `${n.toLocaleString()} ${n === 1 ? "prompt" : "prompts"}`;
 
-const Heading = ({ children }: { children: ReactNode }) => <h2 className="mb-2 text-2xs uppercase tracking-wider text-faint">{children}</h2>;
+export const Heading = ({ children }: { children: ReactNode }) => <h2 className="mb-2 text-2xs uppercase tracking-wider text-faint">{children}</h2>;
 
 /** Its name, large, and what there is of it. */
 export function Intro({ title, page, lead }: { title: string; page: ModelPageData; lead: ReactNode }) {
@@ -38,8 +38,8 @@ export function Intro({ title, page, lead }: { title: string; page: ModelPageDat
     <div>
       <h2 className="text-3xl font-semibold leading-tight tracking-tight text-neutral-50 [overflow-wrap:anywhere]"><Breakable name={title} /></h2>
       <p className="mt-1 text-sm tabular-nums text-muted">
-        {lead && <>{lead} · </>}
-        {page.images ? images(page.images) : "No images yet"}
+        {lead}{!!lead && page.images > 0 && " · "}
+        {page.images > 0 && images(page.images)}
         {average != null && ` · ★ ${average.toFixed(1)}`}
       </p>
     </div>
@@ -167,7 +167,7 @@ export function LeftOut({ name, filters }: { name: string; filters: Filters }) {
 }
 
 /** A model used along with this one: its picture, name and numbers. */
-function ModelRow({ to, src, name, detail, count }: { to: string; src?: string | null; name: string; detail: ReactNode; count: number }) {
+export function ModelRow({ to, src, name, detail, count }: { to: string; src?: string | null; name: string; detail: ReactNode; count: number }) {
   return (
     <li>
       <Link to={to} className="group flex items-center gap-3 py-1.5">
@@ -181,18 +181,20 @@ function ModelRow({ to, src, name, detail, count }: { to: string; src?: string |
   );
 }
 
+export const ModelRows = ({ children }: { children: ReactNode }) => <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(18rem,100%),1fr))] gap-x-8">{children}</ul>;
+
 export function Checkpoints({ page }: { page: ModelPageData }) {
   const { data: covers } = useModelCovers();
   if (!page.checkpoints.length) return null;
   return (
     <section>
       <Heading>Checkpoints</Heading>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(18rem,100%),1fr))] gap-x-8">
+      <ModelRows>
         {page.checkpoints.map((c) => (
           <ModelRow key={c.key} to={modelHref("checkpoint", c.key)} src={covers?.checkpoints[c.key]?.thumb_url} name={c.name} count={c.count}
             detail={<>{c.strength != null && <span>at {c.strength}</span>}{c.scored.average != null && <span>★ {c.scored.average.toFixed(1)}</span>}</>} />
         ))}
-      </ul>
+      </ModelRows>
     </section>
   );
 }
@@ -203,12 +205,12 @@ export function Loras({ page }: { page: ModelPageData }) {
   return (
     <section>
       <Heading>LoRAs</Heading>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(18rem,100%),1fr))] gap-x-8">
+      <ModelRows>
         {page.loras.map((l) => (
           <ModelRow key={l.name} to={modelHref("lora", l.name)} src={covers?.loras[stemOf(l.name)]?.thumb_url} name={stemOf(l.name)} count={l.count}
             detail={l.strength != null && <span>at {l.strength}</span>} />
         ))}
-      </ul>
+      </ModelRows>
     </section>
   );
 }

@@ -17,13 +17,16 @@ import { useSignatures } from "@/features/metadata/lib/rules";
 import { groupWorkflows, type WorkflowFamily } from "@/features/metadata/lib/workflows";
 import { PinnableGallery } from "@/features/tags/components/stats/PinnableGallery";
 import { generatorFor } from "@/features/generate/components/InGenerate";
+import { SetBase } from "@/features/generate/components/models/BasePickers";
 import { BestImages } from "@/features/generate/components/models/BestImages";
+import { GoesWith, NoImages, useCompanions } from "@/features/generate/components/models/GoesWith";
 import { CheckpointSettings, LoraSettings, WorkflowSettings } from "@/features/generate/components/models/ModelSettings";
 import { Characters, Checkpoints, Details, Findings, Intro, LeftOut, Loras, MadeWith, UsedFor, UsedMost, Versions } from "@/features/generate/components/models/PageSections";
 import { baseOf, loraBases, type Book } from "@/features/generate/lib/baseModels";
 import { startOnCheckpoint, startWithLora } from "@/features/generate/lib/composerEdits";
 import { useComfyModels, useGenerators, useModelPage, useModelProfiles, usePresets, type Generator, type ModelPageData } from "@/features/generate/lib/generate";
 import { loadDraft, saveDraft } from "@/features/generate/lib/generateDraft";
+import { useDrafts } from "@/features/generate/lib/profileDrafts";
 import { withEmbedding, type GenerateForm } from "@/features/generate/lib/generateForm";
 import { testState } from "@/features/generate/lib/generatorRunBar";
 import { shownVersions, withoutCopies, type ModelPageKind } from "@/features/generate/lib/modelPage";
@@ -98,12 +101,17 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   const tab = TABS[kind];
   const gone = kind === "workflow" && ready && !gen && !family;
 
+  const bases = kind === "lora" ? loraBases(name, profiles) : kind === "checkpoint" ? [baseOf(file ?? null, profiles) ?? ""].filter(Boolean) : (gen?.bases ?? []);
+  // With no images of its own, what it can be used with is listed.
+  const companions = useCompanions(page && !page.images ? kind : null, name, bases);
+
+  const editing = useDrafts().has(kind === "lora" ? `lora:${name}` : `checkpoint:${ckptKey(file ?? name)}`);
   let lead: ReactNode = null;
   if (kind === "checkpoint" || kind === "lora") {
-    const bases = kind === "lora" ? loraBases(name, profiles) : [baseOf(file ?? null, profiles) ?? ""].filter(Boolean);
     lead = (
       <>
-        {bases.length ? <span className="text-neutral-200">{bases.join(", ")}</span> : (file || unsure) && <span className="text-amber-300">Base model not set</span>}
+        {bases.length ? <span className="text-neutral-200">{bases.join(", ")}</span> : file && profiles && !editing ? <span className="inline-block"><SetBase kind={kind} file={kind === "lora" ? name : file} name={title} className="text-sm" /></span>
+          : (file || unsure) && <span className="text-amber-300">Base model not set</span>}
         {!file && !unsure && `${bases.length ? " · " : ""}Not installed`}
       </>
     );
@@ -147,18 +155,24 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
                 the images flowing round it. */}
             <div className="relative flex flex-col gap-8" style={{ minHeight: sidebarHeight || undefined }}>
               {/* Everything sits beside a row too short to fill the width. */}
-              <div className="flex min-w-0 flex-wrap gap-x-8 gap-y-6 lg:pr-[22rem]">
-                {page.images > 0 && <BestImages items={best} filters={top} context={title} />}
+              {page.images > 0 ? <div className="flex min-w-0 flex-wrap gap-x-8 gap-y-6 lg:pr-[22rem]">
+                <BestImages items={best} filters={top} context={title} />
                 {main && <div className="w-full lg:hidden">{main}</div>}
                 <div className="min-w-0 flex-1 basis-80 space-y-8">
                   {/* What a negative prompt keeps out says nothing of what for. */}
                   {(!page.sides || page.sides.positive > page.sides.negative) && <UsedFor page={page} filters={filters} />}
-                  {kind === "checkpoint" && page.images > 0 && <LeftOut name={name} filters={filters} />}
+                  {kind === "checkpoint" && <LeftOut name={name} filters={filters} />}
                   <Checkpoints page={page} />
                   {(kind === "checkpoint" || kind === "workflow") && <Loras page={page} />}
                   {kind !== "embedding" && <Characters page={page} lora={kind === "lora"} />}
                 </div>
-              </div>
+              </div> : (
+                <div className="flex min-w-0 flex-wrap gap-x-8 gap-y-6 lg:pr-[22rem]">
+                  <NoImages />
+                  {main && <div className="w-full lg:hidden">{main}</div>}
+                  {companions.length > 0 && <div className="min-w-0 flex-1 basis-80 space-y-8"><GoesWith rows={companions} /></div>}
+                </div>
+              )}
               <aside ref={sidebarRef} aria-label="Details" className="divide-y divide-line rounded-xl [&>section:last-child_ul]:rounded-b-xl border border-white/5 bg-surface shadow-panel lg:absolute lg:right-0 lg:top-0 lg:w-80">
                 {main && <div className="hidden p-4 lg:block">{main}</div>}
                 {kind === "lora" && <LoraSettings stem={name} file={file} />}

@@ -96,6 +96,11 @@ test("a base model is set right on the tile; a checkpoint's prefix is a preset p
     await expect(page.getByRole("button", { name: "Set base model of hazel_mix_v2" })).toHaveCount(0);
 
     await tile(page, "hazel_mix_v2").click();
+    // No images of its own: what it can be used with is there instead.
+    const loras = page.getByRole("region", { name: "LoRAs for NoobAI" });
+    await expect(tile(page, "illustriousXL_v01")).toHaveCount(0);
+    await expect(loras.getByRole("link", { name: /flat_color_xl/ })).toHaveAttribute("href", /\/models\/loras\/flat_color_xl$/);
+    await expect(loras.getByRole("link", { name: /ink_wash/ })).toHaveCount(0);
     const panel = page.getByRole("region", { name: "Settings" });
     const prefix = panel.getByRole("button", { name: "Prefix", exact: true });
     const text = panel.getByRole("textbox", { name: "Prefix text" });
