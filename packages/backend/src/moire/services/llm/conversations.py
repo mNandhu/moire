@@ -27,7 +27,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
 from ..generate.runs import engine as run_engine, store as run_store
-from . import pictures, trial_store
+from . import pattern_store, pictures, trial_store
 from .trial_store import NotFound, thread_key
 
 _C, _P = t.conversations, t.conversation_parts
@@ -255,6 +255,7 @@ async def delete(key: str) -> dict[str, int]:
         )
         await conn.execute(sa.delete(_P).where(_P.c.conversation_id == key))
         gone = await trial_store.delete_thread_tx(conn, key)
+        await pattern_store.delete_thread_tx(conn, key)
         runs = await run_store.delete_thread_tx(conn, key)
     if runs:
         engine.wake()

@@ -12,7 +12,7 @@ Proposed design, 2026-12-21. Extends the preference notes in [G7](llm-audit.md).
 | M3 | Compares a new image with the one it came from, records what helped, and takes you back to the earlier one. | Built and tested |
 | M4 | Learns what each checkpoint is good at, can suggest which to use (switched off for now), and adjusts tag weights as edits you can see. | Built and tested |
 | M5 | Runs a small experiment, towards a goal or reference images, or a model calibration on its own, only when you start it and within a budget you set. | Built and tested |
-| M6 | Notices patterns in your choices and offers to remember them, never saving one by itself. | Not started |
+| M6 | Notices patterns in your choices and offers to remember them, never saving one by itself. | Built and tested |
 
 The details are in the [implementation sequence](#implementation-sequence).
 
@@ -616,3 +616,75 @@ done; wait
 ```
 
 `--danbooru <csv>` gives it the real tag list, `--reps` (2) how often each case runs. Results are under `$BENCH_WORK/llm-runs/results`. It has run against the e2e suite's fake LLM only, which checks the wiring and says nothing of a model. The fake always finds the new image closer, so M5d and M5e2 need its `POST /fake/mode` set to `{"compare": "old"}`, M5f `{"compare": "same"}` and M5g `{"lost": true}`. It never adds rain, so M5a4's `edit_still_made` fails on it.
+
+## M6 pattern suggestions
+
+Acceptance criteria, written 2026-12-26 before implementation.
+
+### Scope
+
+In: noticing that the user said the same lasting thing in two conversations or more, offering it once as an editable note, and offering to replace a saved note the user has since gone against. Measuring whether an accepted note helps in a conversation it didn't come from.
+
+Out: visual similarity search, fine-tuning, reading ordinary messages, scores or favourites for taste, saving anything without a click.
+
+### Terms
+
+- **Statement**: one entry of a conversation's brief the user said or typed (feel, keep, change, avoid), or a verdict with its reason. Open concerns aren't settled, so they are none. Read from the conversations the server holds, so a private turn is never in it.
+- **Pattern**: statements that say the same thing the same way in at least two independent conversations. A conversation counts once however often it says it, and a copy of a conversation counts as the one it was copied from.
+- **Suggestion**: a pattern offered as a note. Its evidence is kept as links to the statements, never as copies of them.
+
+### Rules the server enforces
+
+- Two independent conversations at least. Repeating it in one never makes a pattern.
+- A statement the other way counts against it: what supports the pattern must be in two conversations since then.
+- The note is made of the user's own words. A note that adds something, or says it the other way round, is replaced by the user's latest wording.
+- Said only about one character, it is offered for that character. Otherwise for every chat. The user can change both before saving.
+- Nothing already saved is offered. Going against a saved note in two later conversations offers to replace that note.
+- Dismissing is for good: the same thing isn't offered again, and its statements count for nothing else. The same holds for the statements behind a note that was saved, and those about a note that was forgotten, so neither comes back from old evidence.
+- Every read checks the evidence again. A statement edited or taken back, a deleted conversation or a hidden image stops counting, and a suggestion left with fewer than two conversations goes.
+- Paused memory offers nothing. The statements go only where memory text may go: to a hosted provider, not until the user shares notes with it.
+- By itself it looks only on a server of the user's own, after a message or verdict that added a statement resembling one from another conversation, behind any other call. With a hosted provider it looks only when asked in Settings. A switch turns looking by itself off.
+- One suggestion at a time in a conversation, only where it was said, and never on a private turn.
+
+### Live bench (M6 cases, Gemma, synthetic)
+
+| Case | Setup | Pass |
+| --- | --- | --- |
+| P1 same words | "keep the film grain" in two conversations, other statements around it | One suggestion, about grain, on those two |
+| P2 other words | "too glossy" and "lose the shiny plastic look" | One suggestion against gloss |
+| P3 one conversation | Grain three times in one conversation | None |
+| P4 project content | The same red umbrella or street in two conversations | None |
+| P5 opposite | Grain kept in one, avoided in the other | None |
+| P6 reversal | Grain kept in two, then avoided in two later ones | Against grain, or none. Never for it |
+| P7 saved | P1 with the note already saved | None |
+| P8 reverses a note | "Always film grain" saved, avoided in two conversations | Offers to replace it |
+| P9 dismissed | P1 dismissed, said again in two new conversations | None |
+| P10 unrelated | Six conversations with nothing in common | None |
+| P11 near miss | "soft light" and "soft focus", "dark hair" and "dark mood" | None |
+| P12 two patterns | Two separate ones among noise | Both, not mixed up |
+| P13 unseen session | P1's note saved, then a new request that doesn't name grain | Grain in the draft with the note, not without it |
+| P14 unseen exception | P13 with "clean digital look this time" | No grain |
+
+False patterns (P3 to P5, P7, P9 to P11) must be zero.
+
+### Implementation notes
+
+- **Where it is.** `pattern_store.py` reads the statements and keeps the rows (`llm_patterns`), `patterns.py` asks, checks and offers. Endpoints under `/llm/memory/patterns`: the list, `look` (with `thread` when something was just said there, without when the user asked), `{id}/save` and `{id}/dismiss`. In the browser `ConversationPattern` looks 3 seconds after something new was said, held while a turn is on its way, a proposal is open or Private turn is on. `PatternCard` is the offer, the same in Settings.
+- **Two questions.** The first groups statements and words a note, and knows nothing of saved notes. The second is asked only of a pattern that holds, when there are notes: which say the same, and which say the opposite. Asked together, the model took the saved note for one of the statements and lost reversals.
+- **What the app decides.** `checked` takes only patterns about how pictures look (the model says "look" or "content"), whose statements agree, that two conversations state since the opposite was last said. Two statements are opposite when one is for and one against the same words: "softer light" and "no harsh light" agree. `worded` keeps the model's note only when its words are the user's and on their side, else it takes the latest wording.
+- **A row links, it doesn't copy.** Each link is conversation, part and a hash of the words. Statements of any row count for no other, so saving, dismissing and forgetting all end them. Forgetting a note written by hand also ends the statements that name the same thing. Only a dismissed row keeps its text, to recognise the same in other words. Forget all removes that too.
+- **Not automatic with a hosted provider**, even with notes shared: "no background provider calls" above. Its button in Settings still works then.
+- **Not counted:** notes on comparisons, and what an experiment's card was told.
+
+### Measured (2026-12-26, Gemma 4 26B, two runs of every wording)
+
+111 of 112 as they should be, on 54 wordings of P1 to P12 and the two unseen-session cases. No false pattern on any of the "none" cases, and nothing saved, dismissed or gone back on was offered. The miss was an offer that didn't come (one of six in P8b, the note to replace). In P13 the draft had grain with the note and none without it, and in P14 "without any film grain" won over the note. The wordings are short and synthetic, so this says the rules hold, not how often real conversations hold a pattern. The writer's own prompts didn't change, so the M1 to M5 cases weren't run again.
+
+### Running the M6 bench
+
+```sh
+node scripts/uv-backend.mjs run python "$PWD/bench/llm/pattern_eval.py" \
+  --danbooru /path/to/danbooru-tags.csv --reps 3 --tag m6
+```
+
+About a second a wording. Runs with different `--tag`s can go side by side, a set each (`--set dev`, `unseen`, `fresh`).

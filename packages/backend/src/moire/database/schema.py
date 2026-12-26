@@ -702,6 +702,27 @@ llm_memory_revisions = sa.Table(
     sa.Column("at", sa.Float, nullable=False),
 )
 
+# What the user said in several conversations, offered as a memory
+# (services/llm/patterns.py, M6). `state`: "open" (offered), "dismissed" (kept
+# with its text, so the same isn't offered again) or "spent" (saved or
+# forgotten: no text). `evidence`: links to the statements ([conversation key,
+# part id, a hash of the words]), never their words; no statement of any row
+# counts for another suggestion. Conversations come and go, hence no foreign
+# key; what is gone doesn't count when the row is read.
+llm_patterns = sa.Table(
+    "llm_patterns",
+    metadata,
+    sa.Column("_id", sa.Text, primary_key=True),
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("text", sa.Text, nullable=False, server_default=""),
+    sa.Column("scope", sa.Text, nullable=False, server_default="global"),
+    sa.Column("scope_key", sa.Text, nullable=False, server_default=""),
+    # The saved note it goes against, which saving it replaces.
+    sa.Column("replaces", sa.Text, nullable=True),
+    sa.Column("evidence", sa.JSON, nullable=False),
+    sa.Column("created_at", sa.Float, nullable=False),
+)
+
 # Trials (services/llm/trials.py, M3): a batch queued on a Conversation branch
 # that builds from a baseline image, kept only while trial history is on
 # (a memory setting, off by default) and never for a private turn. The

@@ -6,10 +6,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ..services.llm import client, evidence, memory, strengths
+from ..services.llm import client, evidence, memory, patterns, strengths
 
 router = APIRouter()
 
@@ -108,12 +109,65 @@ class SettingsBody(BaseModel):
     pixels_local: bool | None = None
     pixels_hosted: bool | None = None
     trial_history: bool | None = None
+    suggest: bool | None = None
 
 
 @router.put("/settings")
 async def put_settings(body: SettingsBody) -> dict:
     await memory.put_settings(body.model_dump(exclude_none=True))
     return await _settings()
+
+
+# --- Suggestions (services/llm/patterns.py) -----------------------------------
+
+
+@router.get("/patterns")
+async def list_patterns() -> dict:
+    return {"items": await patterns.offered()}
+
+
+class LookBody(BaseModel):
+    #: The conversation something was just said in; None: the user asked.
+    thread: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/patterns/look")
+async def look_for_patterns(body: LookBody) -> dict:
+    cfg = client.config()
+    if cfg is None:
+        raise HTTPException(409, "No LLM is set up")
+    try:
+        result = await patterns.look_once(cfg, body.thread)
+    except (client.LlmError, httpx.HTTPError) as e:
+        # By itself it stays silent: the next thing said is another chance.
+        if body.thread is None:
+            raise HTTPException(502, f"LLM: {client.plain(e)}"[:400]) from e
+        result = "failed"
+    return {"result": result, "items": await patterns.offered()}
+
+
+class SavePattern(BaseModel):
+    text: str = Field(max_length=2000)
+    scope: str = Field(default="global", max_length=20)
+    scope_key: str = Field(default="", max_length=500)
+    facet: str = Field(default="", max_length=40)
+
+
+@router.post("/patterns/{pattern_id}/save")
+async def save_pattern(pattern_id: str, body: SavePattern) -> dict:
+    try:
+        return await patterns.save(pattern_id, body.model_dump())
+    except (memory.Invalid, memory.NotFound, memory.Conflict, memory.Paused) as e:
+        raise _fail(e) from e
+
+
+@router.post("/patterns/{pattern_id}/dismiss")
+async def dismiss_pattern(pattern_id: str) -> dict:
+    try:
+        await patterns.dismiss(pattern_id)
+    except memory.NotFound as e:
+        raise _fail(e) from e
+    return {"ok": True}
 
 
 class PreviewBody(BaseModel):

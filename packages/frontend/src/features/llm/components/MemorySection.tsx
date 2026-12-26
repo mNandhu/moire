@@ -1,8 +1,7 @@
 import { Fragment, useState } from "react";
-import { ImageOff, Info, Pencil, Plus, Trash2 } from "lucide-react";
+import { ImageOff, Pencil, Plus, Trash2 } from "lucide-react";
 import { Section } from "@/components/ui/Card";
-import { Badge, Button, Input, Picker, Tooltip } from "@/components/ui";
-import { AutoTextarea } from "@/components/ui/AutoTextarea";
+import { Badge, Button, Tooltip } from "@/components/ui";
 import { Switch } from "@/components/ui/Switch";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toasts";
@@ -11,7 +10,6 @@ import { errorText } from "@/lib/api";
 import {
   type Memory,
   type MemoryFields,
-  type MemoryScope,
   type MemorySettings,
   useAddMemory,
   useClearMemory,
@@ -20,7 +18,10 @@ import {
   useMemory,
   useSaveMemorySettings,
 } from "../lib/memoryApi";
-import { ABOUT_OPTIONS, KEY_EXAMPLE, MAX_TEXT, SCOPE_OPTIONS, fieldsError, fieldsOf, keyLabel, scopeText, sourceText } from "../lib/memory";
+import { fieldsOf, scopeText, sourceText } from "../lib/memory";
+import { lookText, useLook, usePatterns } from "../lib/patternsApi";
+import { About, Editor } from "./MemoryEditor";
+import { PatternCard } from "./PatternCard";
 
 type Side = "local" | "hosted";
 const SIDES: readonly [Side, string][] = [["local", "Your server"], ["hosted", "Hosted"]];
@@ -28,17 +29,6 @@ const KINDS = [
   ["text", "Notes", null],
   ["pixels", "Example images", "The picture itself, sent only when you attach it to a message."],
 ] as const;
-
-/** An info mark beside a label: hover or focus it for what the label means. */
-function About({ what, children }: { what: string; children: React.ReactNode }) {
-  return (
-    <Tooltip content={children}>
-      <span tabIndex={0} role="img" aria-label={`About ${what}`} className="inline-flex rounded p-1 text-faint hover:text-muted">
-        <Info size={13} />
-      </span>
-    </Tooltip>
-  );
-}
 
 function useSet() {
   const save = useSaveMemorySettings();
@@ -48,7 +38,8 @@ function useSet() {
   return { set, pending: save.isPending };
 }
 
-/** Whether memory is used at all, and whether comparisons join it. */
+/** Whether memory is used at all, what may be suggested for it, and
+ * whether comparisons join it. */
 function Use({ settings }: { settings: MemorySettings }) {
   const { set, pending } = useSet();
   return (
@@ -57,6 +48,17 @@ function Use({ settings }: { settings: MemorySettings }) {
         <span className="text-sm text-neutral-100">Pause memory</span>
         <Switch size="md" aria-label="Pause memory" on={settings.paused} disabled={pending}
           onChange={(on) => set({ paused: on })} />
+      </div>
+      <div className={cn("flex min-h-10 items-center justify-between gap-4 py-1", settings.paused && "opacity-60")}>
+        <span className="flex items-center gap-1 text-sm text-neutral-100">
+          Suggest notes
+          <About what="suggested notes">
+            When you say the same thing in two conversations, the assistant offers to save it as a note. By itself it only looks
+            with a model on your own server.
+          </About>
+        </span>
+        <Switch size="md" aria-label="Suggest notes" on={settings.suggest}
+          disabled={pending || settings.paused} onChange={(on) => set({ suggest: on })} />
       </div>
       <div className={cn("flex min-h-10 items-center justify-between gap-4 py-1", settings.paused && "opacity-60")}>
         <span className="flex items-center gap-1 text-sm text-neutral-100">
@@ -108,61 +110,6 @@ function Sharing({ settings }: { settings: MemorySettings }) {
   );
 }
 
-/** One framed editor for a note or an example's reason: the text, then when
- * it is used and what it is about, with Cancel and Save on the same bar. */
-function Editor({ value, onChange, onSave, onCancel, pending, kind = "note" }: {
-  value: MemoryFields;
-  onChange: (f: MemoryFields) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  pending: boolean;
-  kind?: Memory["kind"];
-}) {
-  const key = keyLabel(value.scope);
-  const why = fieldsError(value, kind);
-  return (
-    <div className="rounded-xl border border-line-strong bg-surface focus-within:border-brand-500/60">
-      <AutoTextarea
-        autoFocus
-        aria-label={kind === "note" ? "Note" : "Why this image"}
-        placeholder={kind === "note" ? "e.g. I like film grain and lots of empty space" : "Why this image (optional)"}
-        maxLength={MAX_TEXT}
-        value={value.text}
-        onChange={(e) => onChange({ ...value, text: e.target.value })}
-        className="block min-h-16 w-full bg-transparent px-3.5 py-3 text-sm text-neutral-100 outline-none placeholder:text-faint focus-visible:shadow-none"
-      />
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/60 px-3 py-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs text-muted">Use for</span>
-          <Picker aria-label="Use for" value={value.scope} options={SCOPE_OPTIONS}
-            onChange={(v) => onChange({ ...value, scope: v as MemoryScope, scope_key: v === "global" ? "" : value.scope_key })} />
-          {key && (
-            <Input aria-label={key} placeholder={KEY_EXAMPLE[value.scope]} value={value.scope_key} className="w-44"
-              onChange={(e) => onChange({ ...value, scope_key: e.target.value })} />
-          )}
-          {value.scope === "style" && (
-            <About what="styles">
-              {`Used when your message names the style in quotes: style "${value.scope_key.trim() || "film noir"}"`}
-            </About>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">About</span>
-          <Picker aria-label="What it is about" value={value.facet} options={ABOUT_OPTIONS}
-            onChange={(v) => onChange({ ...value, facet: v as MemoryFields["facet"] })} />
-          <About what="aspects">Left out when your message is only about something else: a note on light sits out a request about framing.</About>
-        </div>
-        <div className="ml-auto flex gap-2">
-          <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-          <Tooltip content={value.text.trim() ? why : null}>
-            <Button size="sm" variant="primary" disabled={!!why} pending={pending} onClick={onSave}>Save</Button>
-          </Tooltip>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /** "Add a note", which opens the editor in its place. */
 function AddNote() {
   const [fields, setFields] = useState<MemoryFields | null>(null);
@@ -182,6 +129,26 @@ function AddNote() {
         onSuccess: () => setFields(null),
         onError: (e) => toast.push(`Couldn't save the note: ${errorText(e)}`, "error"),
       })} />
+  );
+}
+
+/** Looks through the conversations for what the user keeps saying, now. */
+function LookNow({ settings }: { settings: MemorySettings }) {
+  const look = useLook();
+  const toast = useToast();
+  const off = !settings.configured ? "Connect a model first"
+    : settings.paused ? "Memory is paused"
+    : !settings[settings.hosted ? "text_hosted" : "text_local"] ? "Turn on sharing notes with this model first" : null;
+  return (
+    <Tooltip content={off}>
+      <Button size="sm" variant="ghost" className="-ml-2.5" disabled={!!off} pending={look.isPending}
+        onClick={() => look.mutate(null, {
+          onSuccess: (got) => { if (!got.items.length) toast.push(lookText(got.result)); },
+          onError: (e) => toast.push(`Couldn't look: ${errorText(e)}`, "error"),
+        })}>
+        Find in my conversations
+      </Button>
+    </Tooltip>
   );
 }
 
@@ -243,6 +210,7 @@ function Item({ m }: { m: Memory }) {
 /** Settings → LLM → Memory: what the assistant may remember, and where it may go. */
 export function MemorySection() {
   const { data } = useMemory();
+  const { data: offers } = usePatterns();
   const clear = useClearMemory();
   const confirm = useConfirm();
   const toast = useToast();
@@ -253,6 +221,13 @@ export function MemorySection() {
   };
   return (
     <div className="space-y-4">
+      {!!offers?.length && (
+        <Section title="Suggested notes">
+          <ul aria-label="Suggested notes" className="space-y-3">
+            {offers.map((o) => <li key={o.id}><PatternCard offer={o} /></li>)}
+          </ul>
+        </Section>
+      )}
       <Section
         title={
           <span className="flex items-center gap-1">
@@ -263,9 +238,10 @@ export function MemorySection() {
             </About>
           </span>
         }
-        actions={data.items.length > 0 && (
-          <Button size="sm" variant="ghost" className="-ml-2.5" onClick={clearAll} pending={clear.isPending}>Forget all</Button>
-        )}
+        actions={<>
+          <LookNow settings={data.settings} />
+          {data.items.length > 0 && <Button size="sm" variant="ghost" onClick={clearAll} pending={clear.isPending}>Forget all</Button>}
+        </>}
       >
         {data.items.length > 0 && (
           <ul aria-label="Saved memories" className="-mt-3 mb-3 divide-y divide-line/60">

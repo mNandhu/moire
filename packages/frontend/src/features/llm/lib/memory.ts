@@ -59,5 +59,5 @@ export const fieldsOf = (m?: Memory): MemoryFields =>
 
 /** Where a memory came from, as its row says. Pure. */
 export function sourceText(m: Pick<Memory, "source">): string {
-  return m.source.kind === "chat" ? "From a chat" : m.source.kind === "image" ? "From an image" : "Added here";
+  return m.source.kind === "chat" ? "From a chat" : m.source.kind === "image" ? "From an image" : m.source.kind === "pattern" ? "From your conversations" : "Added here";
 }

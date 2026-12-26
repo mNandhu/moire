@@ -1,5 +1,6 @@
 import { switchWorkflow } from "../lib/composerEdits";
 import { SavedMemory, UsedMemories } from "./ConversationMemory";
+import { ConversationPattern } from "./ConversationPattern";
 import { useChatMemorySave, useMemory, previewTurnMemory } from "@/features/llm/lib/memoryApi";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { ArrowDown, ChevronUp, ImagePlus, Lock, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
@@ -934,6 +935,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
                     </div>
                   </div>
                 )}
+                {!thread.gone && <ConversationPattern key={`pattern${thread.id}`} thread={thread} quiet={busy || !!pending || privateTurn} />}
                 {interrupted && (
                   <div className="space-y-2">
                     <div className="flex justify-end"><SentMessage message={interrupted.message} attachments={interrupted.attachments} thread={thread.key!} mine={interrupted.private} /></div>

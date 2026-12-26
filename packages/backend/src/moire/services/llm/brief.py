@@ -280,8 +280,12 @@ def _leans(said: str, lean: int) -> bool:
     """Whether words ``said`` can carry an entry of a list leaning
     ``lean``: against it (-1, avoid) only with a word against something,
     for it (1, keep and change) only without one; 0, any."""
-    against = bool(_NEGATIVE & set(_tokens(said)))
-    return lean == 0 or against == (lean < 0)
+    return lean == 0 or against(said) == (lean < 0)
+
+
+def against(text: str) -> bool:
+    """Whether ``text`` speaks against what it names ("too glossy")."""
+    return bool(_NEGATIVE & set(_tokens(text)))
 
 
 def _anchor(text: str, message: str, lean: int = 0) -> str | None:

@@ -3,12 +3,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ui/Toasts";
 import type { Memory, MemorySettings } from "../lib/memoryApi";
+import type { PatternOffer } from "../lib/patternsApi";
 import { MemorySection } from "./MemorySection";
 
 afterEach(() => vi.unstubAllGlobals());
 
 const SETTINGS: MemorySettings = {
-  paused: false, text_local: true, text_hosted: false, pixels_local: true, pixels_hosted: false, trial_history: false, hosted: false, configured: true,
+  paused: false, text_local: true, text_hosted: false, pixels_local: true, pixels_hosted: false, trial_history: false, suggest: true, hosted: false, configured: true,
 };
 const NOTE: Memory = {
   id: "n1", kind: "note", scope: "style", scope_key: "film noir", facet: "light", text: "Hard shadows, no glow",
@@ -20,12 +21,14 @@ const EXAMPLE: Memory = {
 };
 
 /** A fake memory server: records each write and answers the list. */
-function serve(items: Memory[] = [NOTE, EXAMPLE], settings = SETTINGS) {
+function serve(items: Memory[] = [NOTE, EXAMPLE], settings = SETTINGS, offers: PatternOffer[] = []) {
   const calls: { method: string; url: string; body?: unknown }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (method !== "GET") calls.push({ method, url, body });
+    if (method === "GET" && url.endsWith("/patterns")) return Response.json({ items: offers });
+    if (url.endsWith("/look")) return Response.json({ result: "nothing", items: [] });
     if (method === "GET") return Response.json({ items, settings });
     if (url.endsWith("/settings")) return Response.json({ ...settings, ...body });
     return Response.json({ ok: true });
@@ -138,4 +141,28 @@ it("pausing turns the sharing switches off", async () => {
   show();
   expect(await screen.findByRole("switch", { name: "Pause memory" })).toHaveAttribute("aria-checked", "true");
   expect(screen.getByRole("switch", { name: "Notes: Your server" })).toBeDisabled();
+});
+
+it("lists what is suggested above the notes, to save or dismiss", async () => {
+  const calls = serve([NOTE], SETTINGS, [{ id: "p1", text: "No lens flare", scope: "character", scope_key: "mira vale", replaces: null,
+    threads: ["a", "b"], said: [{ thread: "a", name: "Rain", text: "drop the flare" }] }]);
+  show();
+  const list = await screen.findByRole("list", { name: "Suggested notes" });
+  expect(within(list).getByText("Character: mira vale")).toBeInTheDocument();
+  fireEvent.click(within(list).getByRole("button", { name: "Dismiss" }));
+  await waitFor(() => expect(calls.map(c => c.url)).toEqual([expect.stringMatching(/\/patterns\/p1\/dismiss$/)]));
+});
+
+it("looks when asked, and says so when there is nothing", async () => {
+  const calls = serve();
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Find in my conversations" }));
+  expect(await screen.findByText(/Nothing you keep saying/)).toBeInTheDocument();
+  expect(calls[0].body).toEqual({ thread: null });
+});
+
+it("doesn't look where the notes may not go", async () => {
+  serve([], { ...SETTINGS, hosted: true });
+  show();
+  expect(await screen.findByRole("button", { name: "Find in my conversations" })).toBeDisabled();
 });

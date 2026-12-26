@@ -35,7 +35,7 @@ from .. import app_settings
 from ..images import visibility
 from ..library import thumb_version
 from ..tags.image_tags import find_image
-from . import client
+from . import client, pattern_store
 
 ROW = "llm_memory"
 KINDS = ("note", "example")
@@ -52,7 +52,7 @@ FACETS = (
     "subject",
     "other",
 )
-SOURCES = ("settings", "chat", "image")
+SOURCES = ("settings", "chat", "image", "pattern")
 MAX_TEXT = 500
 MAX_KEY = 120
 MAX_STORED = 1000
@@ -70,6 +70,9 @@ DEFAULTS = {
     # Keep Conversation trials and comparisons on the server (M3,
     # services/llm/trial_store.py): off, they live only in the thread.
     "trial_history": False,
+    # Look by itself for what the user keeps saying (M6, patterns.py); on
+    # a hosted provider it only looks when asked.
+    "suggest": True,
 }
 
 
@@ -387,8 +390,14 @@ async def revisions(memory_id: str) -> list[dict[str, Any]]:
 
 
 async def forget(memory_id: str) -> None:
-    """Remove a memory and every earlier version of it."""
+    """Remove a memory and every earlier version of it. What the user said
+    of it in conversations is spent: it can't be offered again from that."""
+    try:
+        said = await pattern_store.about([(await get(memory_id))["text"]])
+    except NotFound:
+        said = []
     async with async_tx() as conn:
+        await pattern_store.spend_tx(conn, said)
         await conn.execute(sa.delete(_r).where(_r.c.memory_id == memory_id))
         gone = await conn.execute(sa.delete(_m).where(_m.c._id == memory_id))
     if not gone.rowcount:
@@ -397,8 +406,12 @@ async def forget(memory_id: str) -> None:
 
 
 async def clear() -> int:
-    """Forget everything. Returns how many memories went."""
+    """Forget everything, suggestions included. Returns how many memories
+    went."""
+    said = await pattern_store.about([m["text"] for m in await list_all()])
     async with async_tx() as conn:
+        await pattern_store.spend_tx(conn, said)
+        await pattern_store.clear_tx(conn)
         await conn.execute(sa.delete(_r))
         gone = await conn.execute(sa.delete(_m))
     _bump()

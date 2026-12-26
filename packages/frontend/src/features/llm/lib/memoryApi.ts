@@ -16,7 +16,7 @@ export interface Memory {
   facet: MemoryFacet;
   text: string;
   image_id: string | null;
-  source: { kind: "settings" | "chat" | "image"; thread?: string; message?: string; image?: string };
+  source: { kind: "settings" | "chat" | "image" | "pattern"; thread?: string; message?: string; image?: string };
   revision: number;
   created_at: number;
   updated_at: number;
@@ -34,6 +34,8 @@ export interface MemorySettings {
   /** Keep Conversation trials and comparisons on the server (off by
    * default): off, they live only in the thread. */
   trial_history: boolean;
+  /** Look by itself for what the user keeps saying (`patternsApi`). */
+  suggest: boolean;
   /** Whether the connection in use is a hosted API. */
   hosted: boolean;
   configured: boolean;
@@ -42,41 +44,41 @@ export interface MemorySettings {
 /** What a new memory or an edit sets. */
 export type MemoryFields = Pick<Memory, "text" | "scope" | "scope_key" | "facet">;
 
-const KEY = ["llm", "memory"] as const;
-const BASE = "/api/v1/llm/memory";
+export const MEMORY_KEY = ["llm", "memory"] as const;
+export const MEMORY_BASE = "/api/v1/llm/memory";
 
 export function useMemory() {
-  return useQuery({ queryKey: KEY, queryFn: () => api<{ items: Memory[]; settings: MemorySettings }>(BASE) });
+  return useQuery({ queryKey: MEMORY_KEY, queryFn: () => api<{ items: Memory[]; settings: MemorySettings }>(MEMORY_BASE) });
 }
 
-function useMemoryWrite<A, R>(fn: (arg: A) => Promise<R>) {
+export function useMemoryWrite<A, R>(fn: (arg: A) => Promise<R>) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSettled: () => qc.invalidateQueries({ queryKey: KEY }) });
+  return useMutation({ mutationFn: fn, onSettled: () => qc.invalidateQueries({ queryKey: MEMORY_KEY }) });
 }
 
 export const useAddMemory = () =>
-  useMemoryWrite((body: MemoryFields) => apiJson<Memory>(BASE, "POST", { kind: "note", ...body }));
+  useMemoryWrite((body: MemoryFields) => apiJson<Memory>(MEMORY_BASE, "POST", { kind: "note", ...body }));
 
 export const useEditMemory = () =>
   useMemoryWrite(({ id, revision, ...body }: MemoryFields & { id: string; revision: number }) =>
-    apiJson<Memory>(`${BASE}/${encodeURIComponent(id)}`, "PATCH", { ...body, revision }));
+    apiJson<Memory>(`${MEMORY_BASE}/${encodeURIComponent(id)}`, "PATCH", { ...body, revision }));
 
 export const useForgetMemory = () =>
-  useMemoryWrite((id: string) => apiJson<{ ok: true }>(`${BASE}/${encodeURIComponent(id)}`, "DELETE"));
+  useMemoryWrite((id: string) => apiJson<{ ok: true }>(`${MEMORY_BASE}/${encodeURIComponent(id)}`, "DELETE"));
 
-export const useClearMemory = () => useMemoryWrite(() => apiJson<{ forgotten: number }>(BASE, "DELETE"));
+export const useClearMemory = () => useMemoryWrite(() => apiJson<{ forgotten: number }>(MEMORY_BASE, "DELETE"));
 
 export const useSaveMemorySettings = () =>
   useMemoryWrite((patch: Partial<Omit<MemorySettings, "hosted" | "configured">>) =>
-    apiJson<MemorySettings>(`${BASE}/settings`, "PUT", patch));
+    apiJson<MemorySettings>(`${MEMORY_BASE}/settings`, "PUT", patch));
 
 export const useChatMemorySave = () =>
   useMemoryWrite((body: { message: string; thread: string; private: boolean }) =>
-    apiJson<Memory & { created: boolean }>(`${BASE}/chat`, "POST", body));
+    apiJson<Memory & { created: boolean }>(`${MEMORY_BASE}/chat`, "POST", body));
 
 export const useExampleSave = () =>
   useMemoryWrite((body: { image_id: string; text: string; facet: MemoryFacet }) =>
-    apiJson<Memory & { created: boolean }>(`${BASE}/example`, "POST", body));
+    apiJson<Memory & { created: boolean }>(`${MEMORY_BASE}/example`, "POST", body));
 
 /** What a message would carry: the notes, and what earlier trials showed. */
 export type MemoryPreview = { notes: { text: string }[]; examples: { text: string }[]; attach: string[]; hosted: boolean; withheld?: string; observations?: Observation[] };
@@ -86,6 +88,6 @@ export function previewTurnMemory(body: {
   private: boolean; attach: string[]; ignore_memories?: string[]; thread?: string;
 }) {
   return apiJson<MemoryPreview>(
-    `${BASE}/preview`, "POST", body,
+    `${MEMORY_BASE}/preview`, "POST", body,
   );
 }

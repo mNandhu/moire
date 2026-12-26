@@ -19,7 +19,10 @@ fields).
   the prompt it was sent back with rain added.
 - ``brief_capture`` (the working brief's own call): "keep the grain" adds
   film grain, with one entry quoting nothing the user said (the app drops
-  it); any other message adds nothing.
+  it); any other message adds nothing;
+  "no grain please" avoids it.
+- ``patterns`` (what the user keeps saying): the statements about film grain
+  as one pattern, "Film grain"; none without two.
 - ``read_back`` (the clash check): with "frozen" in the request, lake
   clashes and goes, and so does garden, a tag already in the prompt.
 - A step of an experiment (an ``edit_prompt`` whose request says so): with
@@ -234,7 +237,11 @@ def _checked() -> dict:
     CHECKED[0] += 1
     return {
         "traits": [
-            {"n": n, "shows": x if has else "something else", "match": "yes" if has else "no"}
+            {
+                "n": n,
+                "shows": x if has else "something else",
+                "match": "yes" if has else "no",
+            }
             for n, x in enumerate(TRAITS, 1)
             for has in [n <= CHECKED[0] + 1]
         ]
@@ -323,6 +330,25 @@ async def chat(request: Request):
                 {"text": "film grain", "said": "keep the grain"},
                 {"text": "crowds", "said": "words the user never wrote"},
             ]
+        if "no grain please" in latest:
+            reply["avoid"] = [{"text": "film grain", "said": "no grain please"}]
+    elif name == "patterns":
+        about = re.findall(r'(?m)^(\d+)\. \[\w+\] (\w+): "film grain"', text)
+        side = about[-1][1] if about else ""
+        numbers = [int(n) for n, kind in about if kind == side]
+        reply = {
+            "patterns": [
+                {
+                    "about": "look",
+                    "statements": numbers,
+                    "agree": True,
+                    "against": [],
+                    "note": "No film grain" if side == "avoid" else "Film grain",
+                }
+            ]
+            if len(numbers) > 1
+            else []
+        }
     elif name == "edit_prompt":
         # Conversation asks for a reply too; a question is just answered.
         asked = text.lower().rsplit("request:", 1)[-1]

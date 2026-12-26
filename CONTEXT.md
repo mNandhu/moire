@@ -373,6 +373,13 @@ belongs in this file.
   One change with the same seed and output is a change-level **lead**; several
   changes teach only about the recipe; a different seed, output or missing
   metadata lowers confidence, with the reason.
+- **Statement**: one thing the user said in a conversation's brief (feel, keep,
+  change, avoid) or a verdict with its reason, read from the conversations the
+  server holds, so never from a private turn. (`services/llm/pattern_store.py`)
+- **Suggested note**: a lasting taste stated in two independent conversations
+  or more, offered as a memory and never saved by itself. It links to its
+  statements and is checked against them on every read. Once saved, dismissed
+  or forgotten, those statements count for no other. (`services/llm/patterns.py`)
 
 ## Frontend
 
