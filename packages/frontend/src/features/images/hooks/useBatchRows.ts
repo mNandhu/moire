@@ -53,7 +53,8 @@ export type StripRow = {
  * (see nestBatch) and the arrows walk through. Every batch gathered so far
  * stays gathered, so the list holds still as the walk leaves one: back in the
  * feed's own order a later batch-mate would gather it again further on. A
- * page's own list (Discover, Generate) gathers only the images it holds.
+ * page's own list (Discover, Generate) is never folded, and gathers only the
+ * images it holds.
  * The grouped view already lists one tile per batch: the open image takes its
  * batch's place there when the tile shows another of it.
  * Called before the stepper, which walks `fold`'s list; `learn` records a
@@ -80,18 +81,21 @@ export function useFoldedBatches(routeId: string | undefined, placement: BatchPl
   // In a batch, its row has its images: the feed keeps the tile it was left from.
   const keep = batchFrom?.id ?? routeId;
   const add = !useSteps(location);
+  // The page shows its images one by one, so the arrows go one by one too,
+  // also in the row it leaves behind while the view is in a batch.
+  const ownList = !add || !!batchFrom?.steps;
   const search = batchFrom?.search ?? location.search;
   const grouped = useMemo(() => add && isGroupedView(parseFilters(new URLSearchParams(search))), [add, search]);
   const fold = useCallback(
     <T extends { _id: string }>(items: readonly T[]): readonly T[] => {
       let list = items;
       if (grouped && keep) for (const b of known.values()) if (b.ids.includes(keep)) list = standIn(list, b, keep);
-      if (placement === "row") return foldBatches(list, known.values(), keep);
+      if (placement === "row") return ownList ? list : foldBatches(list, known.values(), keep);
       // Members are feed rows of the same shape as the list's.
       for (const b of known.values()) if (b.members) list = nestBatch(list, b as unknown as KnownBatch<T>, add);
       return list;
     },
-    [placement, known, keep, add, grouped],
+    [placement, known, keep, add, ownList, grouped],
   );
   const gathered = useCallback(
     (id: string): readonly string[] | undefined =>

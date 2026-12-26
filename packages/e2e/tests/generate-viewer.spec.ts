@@ -92,6 +92,9 @@ test("the viewer steps through only the images Generate shows", async ({ page, r
   await expect(page.getByRole("button", { name: "Next", exact: true })).toBeEnabled();
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => openId(page)).toBe(later[0]);
+  // Its batch read (the batch's own row is up): still two steps, not one.
+  await expect(page.getByRole("region", { name: "Image details" }).getByText("This batch")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next", exact: true })).toBeEnabled();
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => openId(page)).toBe(later[1]);
   await expect(page.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
