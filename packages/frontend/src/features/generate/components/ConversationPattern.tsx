@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PatternCard } from "@/features/llm/components/PatternCard";
-import { useEditMemory, type Memory } from "@/features/llm/lib/memoryApi";
+import { useEditMemory, type Memory, type MemoryFields } from "@/features/llm/lib/memoryApi";
 import { useLook, usePatterns, type PatternOffer } from "@/features/llm/lib/patternsApi";
 import { Button } from "@/components/ui/Button";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
@@ -13,14 +13,14 @@ import type { Thread } from "./conversationState";
  * then (a change is sent within a second), and a burst makes one look. */
 const LOOK_AFTER = 3000;
 
-/** A saved note replaced: Undo puts back what it said. */
-function Replaced({ note, was, undone }: { note: Memory; was: string; undone: () => void }) {
+/** A saved note replaced: Undo puts it back as it was. */
+function Replaced({ note, was, undone }: { note: Memory; was: MemoryFields; undone: () => void }) {
   const edit = useEditMemory();
-  const { id, revision, scope, scope_key, facet } = note;
+  const { text, scope, scope_key, facet } = was;
   return <p role="status" className="text-xs text-muted">
     Note replaced.
     <Button type="button" variant="ghost" size="sm" pending={edit.isPending}
-      onClick={() => edit.mutate({ id, revision, scope, scope_key, facet, text: was }, { onSuccess: undone })}>Undo</Button>
+      onClick={() => edit.mutate({ id: note.id, revision: note.revision, text, scope, scope_key, facet }, { onSuccess: undone })}>Undo</Button>
     {edit.error && <span role="alert">{llmErrorText(edit.error)}</span>}
   </p>;
 }
@@ -32,14 +32,14 @@ function Replaced({ note, was, undone }: { note: Memory; was: string; undone: ()
 export function ConversationPattern({ thread, quiet }: { thread: Thread; quiet: boolean }) {
   const { data } = usePatterns();
   const { mutate: look } = useLook();
-  const [saved, setSaved] = useState<{ note: Memory & { created: boolean }; was?: string }>();
+  const [saved, setSaved] = useState<{ note: Memory & { created: boolean }; was?: MemoryFields }>();
   const said = saidIds(branchesOf(thread));
-  const words = [...said].sort().join();
+  const words = JSON.stringify([...said].sort());
   const known = useRef(said);
   const key = thread.key!;
   useEffect(() => {
     if (quiet) return;
-    const now = new Set(words ? words.split(",") : []);
+    const now = new Set(JSON.parse(words) as string[]);
     const more = [...now].some(x => !known.current.has(x));
     if (!more) { known.current = now; return; }
     const timer = setTimeout(() => { known.current = now; look(key); }, LOOK_AFTER);
@@ -48,9 +48,9 @@ export function ConversationPattern({ thread, quiet }: { thread: Thread; quiet: 
 
   if (saved) {
     const undone = () => setSaved(undefined);
-    return saved.was != null ? <Replaced note={saved.note} was={saved.was} undone={undone} />
+    return saved.was ? <Replaced note={saved.note} was={saved.was} undone={undone} />
       : <SavedMemory id={saved.note.id} created={saved.note.created} undone={undone} />;
   }
   const offer: PatternOffer | undefined = quiet ? undefined : data?.find(o => o.threads.includes(key));
-  return offer && <PatternCard key={offer.id} offer={offer} saved={note => setSaved({ note, was: offer.replaces?.text })} />;
+  return offer && <PatternCard key={offer.id} offer={offer} saved={note => setSaved({ note, was: offer.replaces ?? undefined })} />;
 }

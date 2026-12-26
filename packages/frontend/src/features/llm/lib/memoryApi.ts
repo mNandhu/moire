@@ -48,7 +48,7 @@ export const MEMORY_KEY = ["llm", "memory"] as const;
 export const MEMORY_BASE = "/api/v1/llm/memory";
 
 export function useMemory() {
-  return useQuery({ queryKey: MEMORY_KEY, queryFn: () => api<{ items: Memory[]; settings: MemorySettings }>(MEMORY_BASE) });
+  return useQuery({ queryKey: MEMORY_KEY, queryFn: () => api<{ items: Memory[]; settings: MemorySettings; dismissed?: number }>(MEMORY_BASE) });
 }
 
 export function useMemoryWrite<A, R>(fn: (arg: A) => Promise<R>) {

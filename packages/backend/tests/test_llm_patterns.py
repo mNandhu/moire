@@ -4,8 +4,13 @@ dismissed or forgotten coming back, and nothing sent where it may not go."""
 
 from __future__ import annotations
 
-import pytest
+import asyncio
 
+import pytest
+import sqlalchemy as sa
+
+from moire.database import schema as t
+from moire.database.db import async_tx
 from moire.services.llm import client as llm, memory, pattern_store, patterns
 from moire.services.llm.pattern_store import Said
 
@@ -87,7 +92,8 @@ def test_what_pictures_show_is_no_taste():
 
 
 def note(text, **kw):
-    return {"id": "m1", "text": text, "scope": "global", "scope_key": "", **kw}
+    keys = {"scope": "global", "scope_key": "", "updated_at": 0.0}
+    return {"id": "m1", "text": text, **keys, **kw}
 
 
 def test_nothing_saved_or_dismissed_is_offered_whatever_the_model_says():
@@ -112,9 +118,56 @@ def test_going_against_a_saved_note_offers_to_replace_it():
         ("Always film grain", {"same": ["S1"], "opposite": []}),
         ("Analogue look", {"same": [], "opposite": ["S1"]}),
     ):
-        saved = note(text, scope="style", scope_key="noir")
-        got = patterns.placed(p, patterns.Known(saved=(saved,)), raw)
-        assert (got.replaces, got.scope, got.scope_key) == ("m1", "style", "noir")
+        got = patterns.placed(p, patterns.Known(saved=(note(text),)), raw)
+        assert (got.replaces, got.scope) == ("m1", "global")
+        # Written after one of them was said: that one is no change of mind.
+        late = patterns.Known(saved=(note(text, updated_at=2.4),))
+        assert patterns.placed(p, late, raw) is None
+
+
+def test_a_note_bears_only_on_what_it_is_for():
+    p = patterns.Pattern("Film grain", tuple(GRAIN))
+    mira = {"scope": "character", "scope_key": "mira vale"}
+    for text in ("Film grain", "No film grain"):
+        known = patterns.Known(saved=(note(text, **mira),))
+        assert patterns.placed(p, known.beside(p)) == p
+    # Said of one character against a note for every chat: both stand.
+    hers = patterns.Pattern("Film grain", tuple(GRAIN), **mira)
+    known = patterns.Known(saved=(note("No film grain"),))
+    assert patterns.placed(hers, known.beside(hers)) == hers
+    known = patterns.Known(saved=(note("Film grain"),))
+    assert patterns.placed(hers, known.beside(hers)) is None
+
+
+def test_what_is_kept_out_in_so_many_words_is_against_it():
+    pool = [said(A, "keep", "no film grain", 1), said(B, "works", "no film grain", 2)]
+    p = patterns.Pattern("No film grain", tuple(pool))
+    assert patterns.placed(p, patterns.Known(saved=(note("No film grain"),))) is None
+    ask = answer({"statements": [1, 2], "note": "No film grain"})
+    assert patterns.checked(ask, pool)
+    pool = [*pool, said(C, "keep", "film grain", 3)]
+    assert patterns.checked(ask, pool) == []
+
+
+def test_what_is_off_is_never_offered_as_wanted():
+    pool = [said(A, "off", "harsh light", 1), said(B, "off", "harsh light", 2)]
+    [got] = patterns.checked(answer({"statements": [1, 2], "note": "Moody"}), pool)
+    assert got.text == "Avoid harsh light"
+
+
+def test_said_again_in_one_conversation_the_last_time_counts():
+    pool = pattern_store.distinct(
+        [
+            said(A, "avoid", "film grain", 1),
+            said(A, "keep", "film grain", 2),
+            said(B, "keep", "film grain", 3),
+            said(A, "avoid", "film grain", 4),
+        ]
+    )
+    assert [(s.kind, s.at) for s in pool] == [("keep", 2), ("keep", 3), ("avoid", 4)]
+    assert len(pool[-1].refs) == 2
+    ask = answer({"statements": [1, 2], "note": "Film grain"})
+    assert patterns.checked(ask, pool) == []
 
 
 def test_scope_is_the_character_only_when_all_are_about_that_one():
@@ -160,10 +213,10 @@ def item(kind, text, at, **kw):
     }
 
 
-async def talk(client, key, parts, rev=0, name="A talk"):
+async def talk(client, key, parts, rev=0, name="A talk", last=1.0):
     body = {
         "rev": rev,
-        "last": 1.0,
+        "last": last,
         "by": "t",
         "parts": {"name": {"name": name}, **parts},
     }
@@ -388,13 +441,173 @@ async def test_dismissed_or_deleted_while_the_model_answers_is_not_offered(
     assert not [r for r in await pattern_store.rows() if r.state == "open"]
 
 
+async def saved_before(**body) -> dict:
+    """A note saved before anything was said."""
+    note = await memory.create(body)
+    async with async_tx() as conn:
+        await conn.execute(sa.update(t.llm_memories).values(updated_at=1.0))
+    return note
+
+
 async def test_replacing_a_note_keeps_one_and_its_history(client, model):
-    note = await memory.create({"text": "Always film grain"})
+    note = await saved_before(text="Always film grain", facet="texture")
     await talk(client, A, item("avoid", "film grain", 1, said="no film grain"))
     await talk(client, B, item("avoid", "film grain", 2, said="lose the film grain"))
     model.reply = answer({"statements": [1, 2], "note": "No film grain"})
     [o] = (await look(client))["items"]
-    assert o["replaces"] == {"id": note["id"], "text": "Always film grain"}
+    assert o["replaces"] == {
+        "id": note["id"],
+        "revision": 1,
+        "text": "Always film grain",
+        "scope": "global",
+        "scope_key": "",
+        "facet": "texture",
+    }
     await client.post(f"/llm/memory/patterns/{o['id']}/save", json={"text": o["text"]})
     [now] = await memory.list_all()
     assert (now["id"], now["text"], now["revision"]) == (note["id"], "No film grain", 2)
+    assert now["facet"] == "texture"
+
+
+async def forgotten(client, model) -> None:
+    [o] = (await look(client))["items"]
+    url = f"/llm/memory/patterns/{o['id']}/save"
+    note = (await client.post(url, json={"text": o["text"]})).json()
+    await client.delete(f"/llm/memory/{note['id']}")
+
+
+async def test_a_copy_of_a_statement_brings_nothing_back(client, model):
+    """Carried to another branch, or kept under a new key after a delete."""
+    first, second = item("keep", "film grain", 1), item("keep", "film grain", 2)
+    there = lambda p: {k.replace("item:0", "item:77"): v for k, v in p.items()}  # noqa: E731
+    await talk(client, A, {**first, **there(first)})
+    await talk(client, B, {**second, **there(second)})
+    await forgotten(client, model)
+    await talk(client, A, dict.fromkeys(first), rev=1)
+    await talk(client, B, dict.fromkeys(second), rev=1)
+    assert (await look(client))["items"] == []
+    for key, new, parts in ((A, C, first), (B, D, second)):
+        await client.delete(f"/llm/conversations/{key}")
+        await talk(client, new, parts)
+    assert len(await pattern_store.read()) == 2
+    assert (await look(client))["items"] == []
+
+
+async def test_what_was_hidden_when_its_note_was_forgotten_stays_gone(
+    client, seed, model
+):
+    v = {"verdict": "works", "note": "love the film grain", "source": "user"}
+    for key, img, at in ((A, "L1:a.png", 1), (B, "L1:b.png", 2)):
+        seed(img)
+        own = (T0 + at) * SPAN
+        part = {f"verdict:0:u{own}": {**v, "id": own, "image": img}}
+        await talk(client, key, part)
+    note = await memory.create({"text": "Film grain"})
+    hide = lambda on: sa.update(t.images).values(quarantined=on)  # noqa: E731
+    async with async_tx() as conn:
+        await conn.execute(hide(True))
+    await memory.forget(note["id"])
+    async with async_tx() as conn:
+        await conn.execute(hide(False))
+    assert len(await pattern_store.read()) == 2
+    assert (await look(client))["items"] == [] and not model.sent
+
+
+async def test_a_typed_feel_is_as_old_as_it_is(client, model):
+    ms = (T0 + 900) * 1000.0
+    feel = {"text": "film grain", "source": "user"}
+    own = {**feel, "id": (T0 + 1) * SPAN}
+    await talk(client, A, {"feel:0:user": own}, last=ms)
+    # An id from before ids had a time: the conversation's last change.
+    await talk(client, B, {"feel:0:user": {**feel, "id": 3}}, last=ms)
+    assert [s.at for s in await pattern_store.read()] == [T0 + 1, T0 + 900]
+
+
+async def test_a_replaced_verdict_or_feel_no_longer_counts(client, seed, model):
+    seed("L1:a.png")
+    n = [(T0 + i) * SPAN for i in range(4)]
+    v = {"image": "L1:a.png", "source": "chat"}
+    f = {"source": "chat"}
+    parts = {
+        f"verdict:0:{n[1]}": {**v, "id": 1, "verdict": "works", "said": "nice grain"},
+        f"verdict:0:u{n[2]}": {**v, "id": n[2], "verdict": "off", "source": "user"},
+        f"feel:0:{n[1]}": {**f, "id": 1, "text": "dreamy haze", "turn": n[1]},
+        f"feel:0:{n[3]}": {**f, "id": 2, "text": "crisp report", "turn": n[3]},
+    }
+    await talk(client, A, parts)
+    assert [s.text for s in await pattern_store.read()] == ["crisp report"]
+    # What the user typed stands over a later message's.
+    own = {"id": n[2], "text": "quiet dusk", "source": "user"}
+    await talk(client, A, {"feel:0:user": own}, rev=1)
+    assert [s.text for s in await pattern_store.read()] == ["quiet dusk"]
+
+
+async def test_an_offer_goes_when_a_note_says_it_by_now(client, model):
+    await two(client)
+    [o] = (await look(client))["items"]
+    await client.post("/llm/memory", json={"text": "Film grain"})
+    assert await open_now(client) == []
+    r = await client.post(f"/llm/memory/patterns/{o['id']}/save", json={"text": "x"})
+    assert r.status_code == 404
+    assert len(await memory.list_all()) == 1
+
+
+async def test_every_note_and_dismissed_one_is_known_however_many(client, model):
+    await two(client)
+    await memory.create({"text": "I like film grain"})
+    for i in range(patterns.MAX_NOTES + 1):
+        await memory.create({"text": f"thing number{'abcdefgh'[i % 8]}{i} zz"})
+    assert (await look(client))["items"] == []
+
+
+async def test_forgetting_the_note_to_replace_frees_what_was_said(client, model):
+    note = await saved_before(text="Dark scenes")
+    await talk(client, A, item("change", "brighter light", 1))
+    await talk(client, B, item("change", "brighter light", 2))
+    model.reply = answer({"statements": [1, 2], "note": "Brighter light"})
+    model.known = {"same": [], "opposite": ["S1"]}
+    [o] = (await look(client))["items"]
+    assert o["replaces"]["id"] == note["id"]
+    # Changed since it was offered: it may agree by now.
+    await memory.update(note["id"], {"text": "Dark scenes, well lit"})
+    assert await open_now(client) == []
+    await memory.forget(note["id"])
+    [o] = (await look(client))["items"]
+    assert o["replaces"] is None
+    assert len(await pattern_store.rows()) == 1
+
+
+async def test_two_clicks_save_one_note(client, model):
+    await two(client)
+    [o] = (await look(client))["items"]
+    got = await asyncio.gather(
+        *(patterns.save(o["id"], {"text": x}) for x in ("Film grain", "Fine grain")),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(x, memory.NotFound) for x in got) == 1
+    assert len(await memory.list_all()) == 1
+
+
+async def test_turned_off_while_a_look_waits_it_sends_nothing(
+    client, model, monkeypatch
+):
+    await two(client)
+    ask = llm.chat_json
+
+    async def turned_off(*a, **kw):
+        await memory.put_settings({"suggest": False})
+        return await ask(*a, **kw)
+
+    monkeypatch.setattr(llm, "chat_json", turned_off)
+    assert (await look(client, B))["items"] == [] and not model.sent
+    # Asked in Settings, it looks all the same.
+    assert len((await look(client))["items"]) == 1
+
+
+async def test_dismissed_words_are_counted_until_all_is_forgotten(client, model):
+    await two(client)
+    [o] = (await look(client))["items"]
+    await client.post(f"/llm/memory/patterns/{o['id']}/dismiss")
+    assert (await client.get("/llm/memory")).json()["dismissed"] == 1
+    await client.delete("/llm/memory")
+    assert (await client.get("/llm/memory")).json()["dismissed"] == 0

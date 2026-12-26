@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ui/Toasts";
@@ -21,7 +21,7 @@ const EXAMPLE: Memory = {
 };
 
 /** A fake memory server: records each write and answers the list. */
-function serve(items: Memory[] = [NOTE, EXAMPLE], settings = SETTINGS, offers: PatternOffer[] = []) {
+function serve(items: Memory[] = [NOTE, EXAMPLE], settings = SETTINGS, offers: PatternOffer[] = [], dismissed = 0) {
   const calls: { method: string; url: string; body?: unknown }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -29,7 +29,7 @@ function serve(items: Memory[] = [NOTE, EXAMPLE], settings = SETTINGS, offers: P
     if (method !== "GET") calls.push({ method, url, body });
     if (method === "GET" && url.endsWith("/patterns")) return Response.json({ items: offers });
     if (url.endsWith("/look")) return Response.json({ result: "nothing", items: [] });
-    if (method === "GET") return Response.json({ items, settings });
+    if (method === "GET") return Response.json({ items, settings, dismissed });
     if (url.endsWith("/settings")) return Response.json({ ...settings, ...body });
     return Response.json({ ok: true });
   }));
@@ -165,4 +165,15 @@ it("doesn't look where the notes may not go", async () => {
   serve([], { ...SETTINGS, hosted: true });
   show();
   expect(await screen.findByRole("button", { name: "Find in my conversations" })).toBeDisabled();
+});
+
+it("can forget what was dismissed with no note saved, and shows no such button with neither", async () => {
+  serve([], SETTINGS, [], 1);
+  show();
+  expect(await screen.findByRole("button", { name: "Forget all" })).toBeInTheDocument();
+  cleanup();
+  serve([]);
+  show();
+  await screen.findByText("Saved notes");
+  expect(screen.queryByRole("button", { name: "Forget all" })).toBeNull();
 });

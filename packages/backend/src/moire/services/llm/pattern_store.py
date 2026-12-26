@@ -15,7 +15,7 @@ import json
 import time
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import sqlalchemy as sa
@@ -28,7 +28,9 @@ from . import brief
 
 _C, _P, _R = t.conversations, t.conversation_parts, t.llm_patterns
 
-#: A link to a statement: conversation, part, hash of its words.
+#: A link to a statement: its conversation, its own id (:func:`_own`) and a
+#: hash of its words. The same statement on another branch or in a copy of
+#: the conversation differs in the first only: compare with :func:`ids`.
 Ref = tuple[str, str, str]
 #: Ids made since they carry their time (lib/ids.ts, newId): the second they
 #: were made, times this.
@@ -53,6 +55,10 @@ class Said:
     name: str = ""
     #: The characters its conversation makes images of.
     characters: frozenset[str] = frozenset()
+    #: What tells it from another, wherever it was carried; "": its part.
+    own: str = ""
+    #: The same said again in its conversation, or carried elsewhere.
+    also: tuple[Ref, ...] = ()
 
     @property
     def words(self) -> str:
@@ -65,14 +71,21 @@ class Said:
 
     @property
     def ref(self) -> Ref:
-        return (self.key, self.part, self.stamp)
+        return (self.key, self.own or self.part, self.stamp)
+
+    @property
+    def refs(self) -> tuple[Ref, ...]:
+        return (self.ref, *self.also)
 
     @property
     def lean(self) -> int:
         """1 for what it names, -1 against it, 0 when the words alone don't
         say (an image that is off for its grain may want more or less)."""
-        if self.kind in ("feel", "keep", "works"):
-            return 1
+        if self.kind == "keep":
+            return -1 if brief.against(self.text) else 1
+        if self.kind in ("feel", "works"):
+            # "soft, not glossy" is for one and against the other.
+            return 0 if brief.against(self.text) else 1
         if self.kind == "avoid":
             return -1
         if self.kind == "change":
@@ -80,23 +93,57 @@ class Said:
         return 0
 
 
+def ids(refs: Iterable[Ref]) -> set[tuple[str, str]]:
+    """The statements ``refs`` link to, in whichever conversation."""
+    return {(own, stamp) for _, own, stamp in refs}
+
+
 def _flat(x: Any, limit: int) -> str:
     return " ".join(x.split())[:limit] if isinstance(x, str) else ""
 
 
 def _at(part: str, data: dict[str, Any], last: float) -> float:
-    """When it was said: read from its turn's id or its own, else the
-    conversation's last change."""
+    """When it was said, in seconds: read from its turn's id or its own, else
+    the conversation's last change (``last``, in milliseconds)."""
     own = part.rsplit(":", 1)[-1].lstrip("u")
-    for x in (data.get("turn"), int(own) if own.isdigit() else None):
+    for x in (data.get("turn"), int(own) if own.isdigit() else data.get("id")):
         if isinstance(x, int) and x // _SPAN > 1_600_000_000:
             return float(x // _SPAN)
-    return last
+    return last / 1000
+
+
+def _own(key: str, part: str, data: dict[str, Any]) -> str:
+    """The statement's own id: its part without the branch. The one feel the
+    user typed has it in its data."""
+    kind, _, own = part.split(":", 2)
+    if own == "user":
+        own = f"u{data.get('id') or key}"
+    return f"{kind}:{own}"
+
+
+def replaced(parts: Iterable[tuple[str, str, Any]]) -> set[tuple[str, str]]:
+    """The feels and verdicts (conversation, part) another one took the place
+    of: a branch has one feel, and one verdict on an image. The last said
+    stands, the user's own over any (fromParts, threadParts.ts). Pure."""
+    stands: dict[Any, tuple[Any, str]] = {}
+    out = set()
+    for key, part, data in parts:
+        kind, branch, own = (part.split(":", 2) + ["", ""])[:3]
+        if kind not in ("feel", "verdict") or not isinstance(data, dict):
+            continue
+        slot = (key, branch, kind, data.get("image") if kind == "verdict" else None)
+        n = own.lstrip("u")
+        n = int(n) if n.isdigit() else data.get("id")
+        at = ((not own.isdigit(), n if isinstance(n, int) else 0), part)
+        if slot in stands:
+            out.add((key, min(at, stands[slot])[1]))
+            at = max(at, stands[slot])
+        stands[slot] = at
+    return out
 
 
 def _said(key: str, part: str, data: Any, **about: Any) -> Said | None:
-    """A brief's part as a statement; None for one that says nothing, or
-    that the sensitivity filter hides. Pure but for the filter."""
+    """A brief's part as a statement; None for one that says nothing. Pure."""
     if not isinstance(data, dict):
         return None
     kind = part.split(":", 1)[0]
@@ -114,27 +161,35 @@ def _said(key: str, part: str, data: Any, **about: Any) -> Said | None:
         quote = _flat(data.get("said"), 300)
     if not brief.content(text):
         return None
-    got = Said(key, part, kind, text, quote, why, **about)
-    return got if sensitivity_filter.text_allowed(got.words) else None
+    own = _own(key, part, data)
+    return Said(key, part, kind, text, quote, why, own=own, **about)
 
 
 def distinct(said: Iterable[Said]) -> list[Said]:
-    """Oldest first, one of each: an entry carried to another branch says
-    nothing new, nor does one in a copy of its conversation. Pure."""
-    out: list[Said] = []
-    seen: set[Any] = set()
-    for s in sorted(said, key=lambda s: (s.at, s.key, s.part)):
+    """Oldest first, one of each, as last said: an entry carried to another
+    branch says nothing new, nor does one in a copy of its conversation or
+    one said there again. Each links to all it stands for. Pure."""
+    groups: list[list[Said]] = []
+    seen: dict[Any, list[Said]] = {}
+    for s in sorted(said, key=lambda s: (-s.at, s.key, s.part)):
         same = (s.key, s.lean, tuple(sorted(set(brief.content(s.text)))))
-        copied = (s.part, s.stamp)
-        if same in seen or copied in seen:
-            continue
-        seen |= {same, copied}
-        out.append(s)
-    return out
+        copied = s.ref[1:]
+        group = seen.get(copied) or seen.get(same)
+        if group is None:
+            groups.append(group := [])
+        group.append(s)
+        seen.setdefault(same, group)
+        seen.setdefault(copied, group)
+    return [
+        replace(first, also=tuple(dict.fromkeys(s.ref for s in rest)))
+        for first, *rest in sorted(groups, key=lambda g: (g[0].at, g[0].key, g[0].part))
+    ]
 
 
-async def read() -> list[Said]:
-    """The statements of every conversation as they are now, :func:`distinct`. A verdict on an image hidden now isn't there."""
+async def read(hidden: bool = False) -> list[Said]:
+    """The statements of every conversation as they are now,
+    :func:`distinct`. What the sensitivity filter hides isn't there, nor a
+    verdict on an image hidden now, unless ``hidden``."""
     kinds = sa.or_(*(_P.c.part.like(f"{k}:%") for k in ("feel", "item", "verdict")))
     where = [_C.c.deleted_at.is_(None), _P.c.data.is_not(None)]
     base = sa.join(_P, _C, _P.c.conversation_id == _C.c._id)
@@ -156,7 +211,7 @@ async def read() -> list[Said]:
         )
     )
     async with async_conn() as conn:
-        rows = (await conn.execute(parts)).all()
+        rows = [r for r in await conn.execute(parts) if isinstance(r.data, dict)]
         if not rows:
             return []
         of: dict[str, set[str]] = {}
@@ -165,12 +220,11 @@ async def read() -> list[Said]:
                 of.setdefault(key, set()).update(
                     n for n in json.loads(names) if isinstance(n, str) and n
                 )
+        old = replaced((r._id, r.part, r.data) for r in rows)
         judged = {
-            r.data.get("image")
-            for r in rows
-            if r.part.startswith("verdict:") and isinstance(r.data, dict)
+            r.data.get("image") for r in rows if r.part.startswith("verdict:")
         } - {None}
-        hidden = {
+        unseen = {
             i
             for (i,) in await conn.execute(
                 sa.select(t.images.c._id).where(
@@ -181,17 +235,19 @@ async def read() -> list[Said]:
     return distinct(
         s
         for r in rows
-        if not (isinstance(r.data, dict) and r.data.get("image") in hidden)
+        if (r._id, r.part) not in old
+        and (hidden or r.data.get("image") not in unseen)
         and (
             s := _said(
                 r._id,
                 r.part,
                 r.data,
-                at=_at(r.part, r.data if isinstance(r.data, dict) else {}, r.last),
+                at=_at(r.part, r.data, r.last),
                 name=r.name,
                 characters=frozenset(of.get(r._id, ())),
             )
         )
+        and (hidden or sensitivity_filter.text_allowed(s.words))
     )
 
 
@@ -203,11 +259,12 @@ def similar(a: str, b: str) -> bool:
 
 
 async def about(texts: list[str]) -> list[Ref]:
-    """The statements that name what ``texts`` do."""
+    """The statements that name what ``texts`` do, those hidden now too."""
     texts = [x for x in texts if brief.content(x)]
     if not texts:
         return []
-    return [s.ref for s in await read() if any(similar(s.text, x) for x in texts)]
+    every = await read(hidden=True)
+    return [r for s in every if any(similar(s.text, x) for x in texts) for r in s.refs]
 
 
 # --- Rows ---------------------------------------------------------------------
@@ -215,6 +272,13 @@ async def about(texts: list[str]) -> list[Ref]:
 
 def refs(row: Any) -> list[Ref]:
     return [tuple(e) for e in row.evidence or []]
+
+
+async def dismissed() -> int:
+    """How many dismissed ones keep their text."""
+    q = sa.select(sa.func.count()).select_from(_R).where(_R.c.state == "dismissed")
+    async with async_conn() as conn:
+        return (await conn.execute(q)).scalar() or 0
 
 
 async def rows() -> list[Any]:
@@ -233,7 +297,17 @@ def _values(state: str, evidence: Iterable[Ref], **more: Any) -> dict[str, Any]:
     }
 
 
-async def offer_tx(conn, evidence: Iterable[Ref], **more: Any) -> None:
+async def _withdraw_tx(conn, evidence: Iterable[Ref]) -> None:
+    """What is offered from any of these goes."""
+    gone = ids(evidence)
+    for r in list(await conn.execute(sa.select(_R).where(_R.c.state == "open"))):
+        if gone & ids(refs(r)):
+            await conn.execute(sa.delete(_R).where(_R.c._id == r._id))
+
+
+async def offer_tx(conn, evidence: list[Ref], **more: Any) -> None:
+    """Puts one on offer, in place of one that no longer held."""
+    await _withdraw_tx(conn, evidence)
     await conn.execute(sa.insert(_R).values(_values("open", evidence, **more)))
 
 
@@ -242,10 +316,7 @@ async def spend_tx(conn, evidence: list[Ref]) -> None:
     from any of them goes."""
     if not evidence:
         return
-    gone = set(evidence)
-    for r in list(await conn.execute(sa.select(_R).where(_R.c.state == "open"))):
-        if gone & set(refs(r)):
-            await conn.execute(sa.delete(_R).where(_R.c._id == r._id))
+    await _withdraw_tx(conn, evidence)
     await conn.execute(sa.insert(_R).values(_values("spent", evidence)))
 
 

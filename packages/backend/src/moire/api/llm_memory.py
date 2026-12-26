@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ..services.llm import client, evidence, memory, patterns, strengths
+from ..services.llm import client, evidence, memory, pattern_store, patterns, strengths
 
 router = APIRouter()
 
@@ -32,7 +32,12 @@ async def _settings() -> dict[str, Any]:
 
 @router.get("")
 async def list_memory() -> dict:
-    return {"items": await memory.list_all(), "settings": await _settings()}
+    return {
+        "items": await memory.list_all(),
+        "settings": await _settings(),
+        # Suggestions whose words are kept to not offer them again.
+        "dismissed": await pattern_store.dismissed(),
+    }
 
 
 class CreateBody(BaseModel):
@@ -148,15 +153,16 @@ async def look_for_patterns(body: LookBody) -> dict:
 
 class SavePattern(BaseModel):
     text: str = Field(max_length=2000)
-    scope: str = Field(default="global", max_length=20)
-    scope_key: str = Field(default="", max_length=500)
-    facet: str = Field(default="", max_length=40)
+    #: Left out: as offered.
+    scope: str | None = Field(default=None, max_length=20)
+    scope_key: str | None = Field(default=None, max_length=500)
+    facet: str | None = Field(default=None, max_length=40)
 
 
 @router.post("/patterns/{pattern_id}/save")
 async def save_pattern(pattern_id: str, body: SavePattern) -> dict:
     try:
-        return await patterns.save(pattern_id, body.model_dump())
+        return await patterns.save(pattern_id, body.model_dump(exclude_none=True))
     except (memory.Invalid, memory.NotFound, memory.Conflict, memory.Paused) as e:
         raise _fail(e) from e
 

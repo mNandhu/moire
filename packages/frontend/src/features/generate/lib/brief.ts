@@ -138,11 +138,12 @@ export function removeItem(b: Brief, list: BriefList, id: number): Brief {
   return { ...b, [list]: b[list].filter(i => i.id !== id), removed: [...new Set([...(b.removed ?? []), norm(gone.text)])].slice(-40) };
 }
 
+/** The user's own feel. Other words are a new one: its id says when. */
 export function setFeel(b: Brief, text: string): Brief {
   const t = clip(text, 300);
   const from = b.feel?.source === "chat" ? b.feel.turn : b.feel?.from;
   if (!t) return { ...b, feel: undefined, previousFeel: undefined, removed: b.feel ? [...new Set([...(b.removed ?? []), norm(b.feel.text)])] : b.removed };
-  return { ...b, feel: { id: b.feel?.id ?? nextId(b), text: t, source: "user", ...(from != null ? { from } : {}) } };
+  return { ...b, feel: { id: b.feel?.text === t ? b.feel.id : nextId(b), text: t, source: "user", ...(from != null ? { from } : {}) } };
 }
 
 /** The user's verdict on `image`, made by batch `run`: it replaces any

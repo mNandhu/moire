@@ -29,6 +29,12 @@ describe("folding the model's additions", () => {
     expect(b.verdicts).toMatchObject([{ image: "img-4", verdict: "works", source: "user" }]);
   });
 
+  it("gives a reworded feel an id of its own, and the same words none", () => {
+    const b = setFeel(emptyBrief(), "quiet");
+    expect(setFeel(b, "quiet").feel?.id).toBe(b.feel!.id);
+    expect(setFeel(b, "loud").feel!.id).toBeGreaterThan(b.feel!.id);
+  });
+
   it("records a verdict on the image it names, its reason only when given", () => {
     const b = foldUpdate(emptyBrief(), { verdict: { verdict: "off", image: "#2", said: "something is off with #2" } }, 4,
       label => label === "#2" ? "img-2" : undefined);

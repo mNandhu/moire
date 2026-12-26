@@ -11,7 +11,7 @@ import { Editor } from "./MemoryEditor";
 export function PatternCard({ offer, saved }: { offer: PatternOffer; saved?: (note: Memory & { created: boolean }) => void }) {
   const save = useSavePattern();
   const dismiss = useDismissPattern();
-  const as = { text: offer.text, scope: offer.scope, scope_key: offer.scope_key, facet: "" } as MemoryFields;
+  const as = { text: offer.text, scope: offer.scope, scope_key: offer.scope_key, facet: offer.replaces?.facet ?? "" } as MemoryFields;
   const [draft, setDraft] = useState<MemoryFields>();
   const pending = save.isPending || dismiss.isPending;
   const failed = save.error ?? dismiss.error;

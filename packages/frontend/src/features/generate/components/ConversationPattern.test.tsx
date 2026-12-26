@@ -7,7 +7,7 @@ import { ConversationPattern } from "./ConversationPattern";
 import { newThread, type Thread } from "./conversationState";
 
 const OFFER = {
-  id: "p1", text: "Film grain", scope: "global", scope_key: "", replaces: null as null | { id: string; text: string },
+  id: "p1", text: "Film grain", scope: "global", scope_key: "", replaces: null as null | Record<string, unknown>,
   threads: ["thread-1", "thread-2"],
   said: [{ thread: "thread-2", name: "Rain", text: "keep the grain" }, { thread: "thread-1", name: "", text: "that grain stays" }],
 };
@@ -54,11 +54,12 @@ it("can be edited first", async () => {
 });
 
 it("undoing a replaced note puts back what it said, and forgets nothing", async () => {
-  offers = [{ ...OFFER, text: "No film grain", replaces: { id: "m1", text: "Always film grain" } }];
+  offers = [{ ...OFFER, text: "No film grain", replaces: { id: "m1", revision: 1, text: "Always film grain", scope: "character", scope_key: "mira vale", facet: "texture" } }];
   mount(thread());
   fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
   fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
-  await waitFor(() => expect(sent("/m1")).toMatchObject([{ text: "Always film grain", revision: 2 }]));
+  await waitFor(() => expect(sent("/m1")).toEqual([{ text: "Always film grain", revision: 2, scope: "character", scope_key: "mira vale", facet: "texture" }]));
+  expect(sent("/save")).toMatchObject([{ text: "No film grain", facet: "texture" }]);
 });
 
 it("shows nothing in another conversation, nor while it is quiet", async () => {
@@ -86,4 +87,13 @@ it("looks a moment after something new is said, once, and never while quiet", as
   again(thread([2]));
   await wait();
   expect(sent("/look")).toHaveLength(1);
+});
+
+it("opening a conversation whose verdict has a comma in its note is nothing said", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const t = thread();
+  t.branches![0].brief.verdicts = [{ id: 1, image: "a", verdict: "off", source: "user", note: "too dark, bland" }];
+  mount(t);
+  await act(() => vi.advanceTimersByTimeAsync(4000));
+  expect(sent("/look")).toEqual([]);
 });

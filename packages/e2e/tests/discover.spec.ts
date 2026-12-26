@@ -22,10 +22,12 @@ test("Discover shows random picks that open, step and deal again", async ({ page
   const names = () => strip.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   const before = await names();
 
-  // Shuffle deals every shelf again: the strip changes (the same twelve
-  // again is a near miss).
-  await page.getByRole("button", { name: "Shuffle", exact: true }).click();
-  await expect.poll(names).not.toEqual(before);
+  // Shuffle deals every shelf again: the strip changes. With this few images
+  // the same twelve come up again now and then: then once more.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Shuffle", exact: true }).click();
+    await expect.poll(names, { timeout: 2000 }).not.toEqual(before);
+  }).toPass();
 
   // Opening one steps through the strip, not the gallery feed.
   const picks = await names();

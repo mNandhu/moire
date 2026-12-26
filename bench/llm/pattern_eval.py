@@ -615,6 +615,9 @@ async def looked(cfg, want: dict) -> list[dict]:
     await reset()
     if want.get("saved"):
         await memory.create({"text": want["saved"]})
+        # Saved before any of the talks.
+        async with db.async_tx() as conn:
+            await conn.execute(sa.update(t.llm_memories).values(updated_at=1.0))
     for n, said in enumerate(want["talks"]):
         await talk(n, said)
     await patterns.look_once(cfg)

@@ -24,6 +24,7 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -290,7 +291,11 @@ async def get(memory_id: str) -> dict[str, Any]:
     return _shape(row)
 
 
-async def create(body: dict[str, Any]) -> dict[str, Any]:
+#: Runs in a write's own transaction; what it raises undoes the write.
+Within = Callable[[Any], Awaitable[None]]
+
+
+async def create(body: dict[str, Any], within: Within | None = None) -> dict[str, Any]:
     """Save a memory. While memory is paused only Settings may add one. An
     example's image must be one the user can see now."""
     doc = clean(body)
@@ -315,6 +320,8 @@ async def create(body: dict[str, Any]) -> dict[str, Any]:
             await conn.execute(
                 sa.update(_m).where(sa.false()).values(revision=_m.c.revision)
             )
+            if within:
+                await within(conn)
             existing = (
                 await conn.execute(
                     sa.select(*_COLS).where(*(_m.c[k] == v for k, v in doc.items()))
@@ -333,7 +340,10 @@ async def create(body: dict[str, Any]) -> dict[str, Any]:
 
 
 async def update(
-    memory_id: str, patch: dict[str, Any], revision: int | None = None
+    memory_id: str,
+    patch: dict[str, Any],
+    revision: int | None = None,
+    within: Within | None = None,
 ) -> dict[str, Any]:
     """Edit a memory's text, scope or facet. ``revision``: the one the edit
     was made on; a newer one raises :class:`Conflict`. The old version is
@@ -348,6 +358,8 @@ async def update(
         if revision is not None and revision != cur["revision"]:
             raise Conflict()
         doc = clean(patch, cur)
+        if within:
+            await within(conn)
         if all(doc[k] == cur[k] for k in doc):
             return cur
         await conn.execute(

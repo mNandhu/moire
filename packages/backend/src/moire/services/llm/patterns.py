@@ -33,7 +33,8 @@ MIN_CONVERSATIONS = 2
 #: What one look reads: the latest statements of each conversation, and of all.
 MAX_EACH = 12
 MAX_STATEMENTS = 80
-#: The most notes, and dismissed ones, a look is told of.
+#: The most notes, and dismissed ones, the model is told of: the newest. The
+#: words are held against all of them.
 MAX_NOTES = 40
 #: The most suggestions on offer at once.
 MAX_OPEN = 5
@@ -153,6 +154,17 @@ class Known:
     saved: tuple[dict[str, Any], ...] = ()
     dismissed: tuple[str, ...] = ()
 
+    def beside(self, p: Pattern) -> Known:
+        """What bears on the pattern: a note kept for something else says
+        nothing of it. Dismissed is dismissed for all."""
+        scopes = {("global", ""), (p.scope, p.scope_key)}
+        own = tuple(m for m in self.saved if (m["scope"], m["scope_key"]) in scopes)
+        return Known(own, self.dismissed)
+
+    def first(self, most: int) -> Known:
+        """The newest, under the same labels."""
+        return Known(self.saved[:most], self.dismissed[:most])
+
     def __getitem__(self, label: Any) -> dict[str, Any] | str | None:
         # As the model copies it: "S1", "S1.", "s1. '".
         m = re.match(r"([SD])(\d{1,3})\b", str(label or "").strip().upper())
@@ -242,7 +254,8 @@ def enough(own: list[Said], against: Iterable[Said] = ()) -> bool:
 def _stands(refs: list[Ref], every: list[Said]) -> list[Said]:
     """The statements an offer still rests on, given ``every`` one there is
     now: none when it no longer holds, the opposite said since included."""
-    own = [s for s in every if s.ref in set(refs)]
+    linked = pattern_store.ids(refs)
+    own = [s for s in every if linked & pattern_store.ids(s.refs)]
     if not own:
         return []
     own, against = _split(own, every)
@@ -262,7 +275,7 @@ def worded(note: Any, own: list[Said]) -> str:
             return note[0].upper() + note[1:]
     last = next((s for s in reversed(own) if s.lean), own[-1])
     text = last.text
-    if last.lean < 0 and not brief.against(text):
+    if (last.lean < 0 or last.kind == "off") and not brief.against(text):
         text = f"Avoid {text}"
     return text[0].upper() + text[1:]
 
@@ -313,9 +326,10 @@ def _side(p: Pattern, note: str) -> int:
 
 
 def placed(p: Pattern, known: Known, raw: Any = None) -> Pattern | None:
-    """The pattern beside what is known: None when a note says it already,
-    or it was dismissed; over the saved note it goes against. The words
-    decide where they can, else the model's answer ``raw``. Pure."""
+    """The pattern beside what is known (:meth:`Known.beside`): None when a
+    note says it already, or it was dismissed; over the saved note it goes
+    against, when enough was said since that was written. The words decide
+    where they can, else the model's answer ``raw``. Pure."""
     raw = raw if isinstance(raw, dict) else {}
     told = {
         side: [known[x] for x in raw.get(name) or [] if known[x] is not None]
@@ -331,10 +345,11 @@ def placed(p: Pattern, known: Known, raw: Any = None) -> Pattern | None:
             return None
     for n, side in zip(notes, sides, strict=True):
         if isinstance(n, dict) and (side == -1 or (not side and n in told[-1])):
-            # The note keeps its place: only what it says changes.
-            return replace(
-                p, scope=n["scope"], scope_key=n["scope_key"], replaces=n["id"]
-            )
+            if (n["scope"], n["scope_key"]) != (p.scope, p.scope_key):
+                continue  # An exception for one character: both stand.
+            # Times are read in whole seconds.
+            since = [s for s in p.said if s.at >= int(n["updated_at"])]
+            return replace(p, replaces=n["id"]) if enough(since) else None
     return p
 
 
@@ -361,32 +376,49 @@ def _related(one: Said, other: Said) -> bool:
     return bool(facets[0] & facets[1])
 
 
-async def _pool() -> tuple[list[Said], Known]:
-    """The statements that still count, and what is known. An offer that no
-    longer stands holds none back."""
-    every = await pattern_store.read()
-    rows = [
-        r
-        for r in await pattern_store.rows()
-        if r.state != "open" or _stands(pattern_store.refs(r), every)
-    ]
-    used = {r for row in rows for r in pattern_store.refs(row)}
-    said = [s for s in every if s.ref not in used]
-    notes = [
+async def _notes() -> list[dict[str, Any]]:
+    """The saved notes that may be shown now, newest change first."""
+    return [
         m
         for m in await memory.list_all()
         if m["kind"] == "note" and sensitivity_filter.text_allowed(m["text"])
     ]
+
+
+def _holds(row: Any, every: list[Said], notes: list[dict[str, Any]]) -> list[Said]:
+    """The statements an open row rests on when it can still be offered: they
+    stand, the note it replaces is as it was, and no note says it by now."""
+    own = _stands(pattern_store.refs(row), every)
+    if not own or not sensitivity_filter.text_allowed(row.text):
+        return []
+    if row.replaces and not any(
+        m["id"] == row.replaces and m["updated_at"] <= row.created_at for m in notes
+    ):
+        return []
+    p = Pattern(row.text, tuple(own), row.scope, row.scope_key)
+    at = placed(p, Known(tuple(notes)).beside(p))
+    return own if at and at.replaces in (None, row.replaces) else []
+
+
+async def _pool() -> tuple[list[Said], Known]:
+    """The statements that still count, and what is known. An offer that no
+    longer holds keeps none back."""
+    every, notes = await pattern_store.read(), await _notes()
+    rows = [
+        r
+        for r in await pattern_store.rows()
+        if r.state != "open" or _holds(r, every, notes)
+    ]
+    used = pattern_store.ids(r for row in rows for r in pattern_store.refs(row))
+    said = [s for s in every if not used & pattern_store.ids(s.refs)]
     known = Known(
-        tuple(notes[:MAX_NOTES]),
+        tuple(notes),
         tuple(
-            [
-                r.text
-                for r in rows
-                if r.state in ("dismissed", "open")
-                and r.text
-                and sensitivity_filter.text_allowed(r.text)
-            ][:MAX_NOTES]
+            r.text
+            for r in rows
+            if r.state in ("dismissed", "open")
+            and r.text
+            and sensitivity_filter.text_allowed(r.text)
         ),
     )
     return said, known
@@ -394,7 +426,11 @@ async def _pool() -> tuple[list[Said], Known]:
 
 def _print(said: list[Said], known: Known) -> str:
     raw = json.dumps(
-        [[s.ref for s in said], [m["text"] for m in known.saved], known.dismissed]
+        [
+            [s.ref for s in said],
+            [(m["id"], m["revision"]) for m in known.saved],
+            known.dismissed,
+        ]
     )
     return hashlib.blake2s(raw.encode(), digest_size=16).hexdigest()
 
@@ -439,6 +475,7 @@ async def look(cfg: client.LlmConfig, thread: str | None = None) -> str:
         latest, notes = await _pool()
         if (
             now["paused"]
+            or (thread is not None and not now["suggest"])
             or not memory.sharing(now, client.hosted(cfg.provider))["text"]
             or client.config() != cfg
             or _print(_bounded(latest, thread), notes) != mark
@@ -464,7 +501,7 @@ async def look(cfg: client.LlmConfig, thread: str | None = None) -> str:
                 if same and all(s.ref in counts for s in p.said):
                     await pattern_store.offer_tx(
                         conn,
-                        [s.ref for s in p.said],
+                        [r for s in p.said for r in s.refs],
                         text=p.text,
                         scope=p.scope,
                         scope_key=p.scope_key,
@@ -486,17 +523,18 @@ async def _find(cfg: client.LlmConfig, said: list[Said], known: Known) -> list[P
     )
     out = []
     for p in checked(raw, said):
-        beside = None
-        if (known.saved or known.dismissed) and placed(p, known) is not None:
+        near, beside = known.beside(p), None
+        told = near.first(MAX_NOTES)
+        if (told.saved or told.dismissed) and placed(p, near) is not None:
             beside = await ask(
                 KNOWN_RULES,
-                render_known(p, known),
-                schema=known_schema(known),
+                render_known(p, told),
+                schema=known_schema(told),
                 hint=KNOWN_HINT,
                 name="known_notes",
                 max_tokens=300,
             )
-        if (at := placed(p, known, beside)) is not None:
+        if (at := placed(p, near, beside)) is not None:
             out.append(at)
     return out
 
@@ -506,23 +544,18 @@ async def _find(cfg: client.LlmConfig, said: list[Said], known: Known) -> list[P
 
 async def offered() -> list[dict[str, Any]]:
     """What is on offer now, newest first, each with what was said and
-    where. One whose statements no longer hold isn't, nor one against a note
-    that is gone; paused memory offers none."""
+    where (:func:`_holds`); paused memory offers none."""
     if (await memory.get_settings())["paused"]:
         return []
     rows = [r for r in await pattern_store.rows() if r.state == "open"]
     if not rows:
         return []
-    every = await pattern_store.read()
-    notes = {m["id"]: m for m in await memory.list_all() if m["kind"] == "note"}
+    every, notes = await pattern_store.read(), await _notes()
+    by_id = {m["id"]: m for m in notes}
+    was = ("id", "revision", "text", "scope", "scope_key", "facet")
     out = []
     for r in rows:
-        own = _stands(pattern_store.refs(r), every)
-        if (
-            not own
-            or not sensitivity_filter.text_allowed(r.text)
-            or (r.replaces and r.replaces not in notes)
-        ):
+        if not (own := _holds(r, every, notes)):
             continue
         out.append(
             {
@@ -530,7 +563,7 @@ async def offered() -> list[dict[str, Any]]:
                 "text": r.text,
                 "scope": r.scope,
                 "scope_key": r.scope_key,
-                "replaces": {k: notes[r.replaces][k] for k in ("id", "text")}
+                "replaces": {k: by_id[r.replaces][k] for k in was}
                 if r.replaces
                 else None,
                 "threads": list(dict.fromkeys(s.key for s in own)),
@@ -554,21 +587,24 @@ async def offered() -> list[dict[str, Any]]:
 
 async def save(pattern_id: str, fields: dict[str, Any]) -> dict[str, Any]:
     """The user takes one, as they left it: saved as a note, or over the
-    note it goes against."""
+    note it goes against. What ``fields`` leaves out stays as offered."""
     offer = next((o for o in await offered() if o["id"] == pattern_id), None)
     if offer is None:
         raise memory.NotFound(pattern_id)
-    fields = {"facet": "", **fields}
-    memory.clean({"kind": "note", "source": {"kind": "pattern"}, **fields})
-    if offer["replaces"]:
-        note = {**await memory.update(offer["replaces"]["id"], fields), "created": True}
-    else:
-        note = await memory.create(
-            {"kind": "note", "source": {"kind": "pattern"}, **fields}
-        )
-    async with async_tx() as conn:
-        await pattern_store.settle_tx(conn, pattern_id, "spent")
-    return note
+    old = offer["replaces"]
+    base = {k: (old or offer).get(k, "") for k in ("scope", "scope_key", "facet")}
+    fields = {**base, **fields}
+
+    async def claim(conn) -> None:
+        # With the note or not at all: of two clicks one saves.
+        if not await pattern_store.settle_tx(conn, pattern_id, "spent"):
+            raise memory.NotFound(pattern_id)
+
+    if old:
+        note = await memory.update(old["id"], fields, old["revision"], claim)
+        return {**note, "created": True}
+    body = {"kind": "note", "source": {"kind": "pattern"}, **fields}
+    return await memory.create(body, claim)
 
 
 async def dismiss(pattern_id: str) -> None:

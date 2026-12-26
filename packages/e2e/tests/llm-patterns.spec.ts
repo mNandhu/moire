@@ -12,7 +12,8 @@ let made = 0;
 async function talk(request: APIRequestContext, name: string, kind: "keep" | "avoid", said: string) {
   // A deleted conversation's key stays taken: each has its own.
   const key = `pattern-${Date.now()}-${++made}`;
-  const id = Math.floor(Date.now() / 1000) * 2 ** 20 + made;
+  // Times are read in whole seconds: each is said after the one before.
+  const id = (Math.floor(Date.now() / 1000) + made) * 2 ** 20;
   const r = await request.post(`${API}/llm/conversations/${key}`, { data: {
     rev: 0, last: Date.now(), by: "elsewhere",
     parts: { name: { name }, [`item:0:${id}`]: { list: kind, text: "film grain", said, source: "chat", turn: id } },

@@ -34,12 +34,17 @@ async function fakeNotifications(page: Page) {
 }
 
 test("a rescan says when it has finished, and clicking it goes to the libraries", async ({ page, request }) => {
+  test.setTimeout(120_000);
   // An earlier spec's batch may still be making images, or have made one its
   // library hasn't read: all done first, then each library read, whichever
   // the page lists on top.
-  await expect
-    .poll(async () => (await (await request.get(`${API}/background`)).json()).items.length, { timeout: 60_000 })
-    .toBe(0);
+  // `/background` lists no batch: ComfyUI's status does.
+  const busy = async () => {
+    const [batches, tasks] = await Promise.all(["generate/status", "background"].map(async (path) =>
+      (await request.get(`${API}/${path}`)).json()));
+    return batches.active.length + tasks.items.length;
+  };
+  await expect.poll(busy, { timeout: 60_000 }).toBe(0);
   for (const lib of await libraries(request)) {
     const before = await lastEvent(request);
     await rescan(request, lib);

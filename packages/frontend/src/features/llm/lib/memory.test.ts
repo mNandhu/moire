@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldsError, fieldsOf, keyLabel, scopeText, sourceText, MAX_TEXT } from "./memory";
+import { fieldsError, fieldsOf, forgetText, keyLabel, scopeText, sourceText, MAX_TEXT } from "./memory";
 
 describe("memory fields", () => {
   it("names where a memory applies", () => {
@@ -22,4 +22,10 @@ describe("memory fields", () => {
     expect(sourceText({ source: { kind: "chat", thread: "t" } })).toBe("From a chat");
     expect(sourceText({ source: { kind: "settings" } })).toBe("Added here");
   });
+});
+
+it("says what Forget all takes", () => {
+  expect(forgetText(1)).toBe("1 saved memory goes for good.");
+  expect(forgetText(0, 1)).toBe("1 dismissed suggestion goes for good.");
+  expect(forgetText(2, 1)).toBe("2 saved memories and 1 dismissed suggestion go for good.");
 });

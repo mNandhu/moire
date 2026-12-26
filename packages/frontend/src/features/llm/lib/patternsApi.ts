@@ -11,7 +11,7 @@ export interface PatternOffer {
   scope: MemoryScope;
   scope_key: string;
   /** The saved note it goes against, which saving it replaces. */
-  replaces: { id: string; text: string } | null;
+  replaces: ({ id: string; revision: number } & MemoryFields) | null;
   /** The conversations (keys) it was said in, and what was said. */
   threads: string[];
   said: { thread: string; name: string; text: string }[];

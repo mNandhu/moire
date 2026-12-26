@@ -18,7 +18,7 @@ import {
   useMemory,
   useSaveMemorySettings,
 } from "../lib/memoryApi";
-import { fieldsOf, scopeText, sourceText } from "../lib/memory";
+import { fieldsOf, forgetText, scopeText, sourceText } from "../lib/memory";
 import { lookText, useLook, usePatterns } from "../lib/patternsApi";
 import { About, Editor } from "./MemoryEditor";
 import { PatternCard } from "./PatternCard";
@@ -216,7 +216,7 @@ export function MemorySection() {
   const toast = useToast();
   if (!data) return null;
   const clearAll = async () => {
-    const ok = await confirm({ title: "Forget everything?", message: `${data.items.length} saved ${data.items.length === 1 ? "memory" : "memories"} go for good.`, confirmLabel: "Forget all", tone: "danger" });
+    const ok = await confirm({ title: "Forget everything?", message: forgetText(data.items.length, data.dismissed), confirmLabel: "Forget all", tone: "danger" });
     if (ok) clear.mutate(undefined, { onError: (e) => toast.push(`Couldn't clear memory: ${errorText(e)}`, "error") });
   };
   return (
@@ -240,7 +240,7 @@ export function MemorySection() {
         }
         actions={<>
           <LookNow settings={data.settings} />
-          {data.items.length > 0 && <Button size="sm" variant="ghost" onClick={clearAll} pending={clear.isPending}>Forget all</Button>}
+          {(data.items.length > 0 || !!data.dismissed) && <Button size="sm" variant="ghost" onClick={clearAll} pending={clear.isPending}>Forget all</Button>}
         </>}
       >
         {data.items.length > 0 && (

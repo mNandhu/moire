@@ -61,3 +61,10 @@ export const fieldsOf = (m?: Memory): MemoryFields =>
 export function sourceText(m: Pick<Memory, "source">): string {
   return m.source.kind === "chat" ? "From a chat" : m.source.kind === "image" ? "From an image" : m.source.kind === "pattern" ? "From your conversations" : "Added here";
 }
+
+/** What Forget all takes, said before it does. Pure. */
+export function forgetText(saved: number, dismissed = 0) {
+  const count = (n: number, one: string, more: string) => (n ? [`${n} ${n === 1 ? one : more}`] : []);
+  const what = [...count(saved, "saved memory", "saved memories"), ...count(dismissed, "dismissed suggestion", "dismissed suggestions")];
+  return `${what.join(" and ")} ${saved + dismissed === 1 ? "goes" : "go"} for good.`;
+}
