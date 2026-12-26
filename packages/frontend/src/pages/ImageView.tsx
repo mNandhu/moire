@@ -36,6 +36,7 @@ import { SHEET_PEEK, useDetailsSheet } from "@/features/images/hooks/useDetailsS
 import { IMAGE, isPrevImage } from "@/lib/shortcuts";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { useScoreOnImage } from "@/features/images/hooks/useScoreOnImage";
 import { ScoreMark, ScorePicker } from "@/components/ui/ScoreMark";
 import { GenPanel, PanelFit } from "@/features/images/components/viewer/GenPanel";
 import { RatingEditor } from "@/features/images/components/viewer/RatingEditor";
@@ -160,12 +161,16 @@ export default function ImageView() {
   const quarantined = !!data?.quarantined;
 
   // A score set here lands on the image's corner as the gallery tile's mark,
-  // holds a moment, then fades, the details panel open or shut. It carries the score
+  // the details panel open or shut. It stays while the image has one, or
+  // (Settings) holds a moment, then fades. It carries the score
   // being set (the cache takes it a tick later) and the image it is for: one
   // stepped to may not be on screen yet, and the mark waits for it. Keyed by
   // a count so a repeat pops it in again.
   const [scoreMark, setScoreMark] = useState<{ id: string; n: number; key: number; leaving: boolean } | null>(null);
   const markShown = !!scoreMark && scoreMark.id === id;
+  const [scoreOnImage] = useScoreOnImage();
+  const markKept = scoreOnImage === "always";
+  const cornerScore = markShown ? scoreMark.n : markKept ? score : 0;
   useEffect(() => {
     if (!scoreMark) return;
     if (!markShown) {
@@ -605,18 +610,19 @@ export default function ImageView() {
           <span role="status" className="sr-only">
             {markShown ? `Score ${scoreMark.n} of 5` : ""}
           </span>
-          {markShown && (
+          {cornerScore > 0 && (
             <div
-              key={scoreMark.key}
+              key={markShown ? scoreMark.key : "kept"}
               aria-hidden="true"
+              data-score-mark
               // On the stage's free corner: above the phone sheet's peek or
               // the filmstrip, and left of the panel where it slides over.
-              className={`score-stamp pointer-events-none absolute right-4 z-30 transition-opacity duration-300 ${
+              className={`${markShown ? "score-stamp" : ""} pointer-events-none absolute right-4 z-30 transition-opacity duration-300 ${
                 infoOpen && !phone ? "sm:max-lg:right-[396px]" : ""
-              } ${scoreMark.leaving ? "opacity-0" : ""}`}
+              } ${markShown && scoreMark.leaving && !markKept ? "opacity-0" : ""}`}
               style={{ bottom: `calc(${stageInset} + 12px)` }}
             >
-              <ScoreMark score={scoreMark.n} className="text-[44px]" />
+              <ScoreMark score={cornerScore} className="text-[44px]" />
             </div>
           )}
           {/* Busy hint for the cases that can still make you wait: opening

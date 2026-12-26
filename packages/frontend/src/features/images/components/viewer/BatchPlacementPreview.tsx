@@ -11,7 +11,7 @@ const FEED = { w: 22, h: 28, gap: 5 };
 const SMALL = { w: 15, h: 19, gap: 4 };
 const STEP = FEED.w + FEED.gap;
 // Tiles either side of the open one; the open one is FEED_AT in the feed.
-const FEED_COUNT = 13;
+export const FEED_COUNT = 13;
 const FEED_AT = 6;
 // The open image's place in its batch.
 const BATCH_AT = 1;
@@ -61,7 +61,7 @@ function Row({
 }
 
 /** The open image on the stage, with its colours washed behind it. */
-function Stage({ tile }: { tile: PreviewTile }) {
+export function Stage({ tile, className = "top-[7%] h-[56%] w-[24%]" }: { tile: PreviewTile; className?: string }) {
   return (
     <>
       <span
@@ -69,7 +69,7 @@ function Stage({ tile }: { tile: PreviewTile }) {
         style={{ backgroundImage: paint(tile) }}
       />
       <span
-        className="absolute left-1/2 top-[7%] block h-[56%] w-[24%] -translate-x-1/2 rounded-[3px] bg-raised bg-cover bg-center shadow-lg shadow-black/40"
+        className={cn("absolute left-1/2 block -translate-x-1/2 rounded-[3px] bg-raised bg-cover bg-center shadow-lg shadow-black/40", className)}
         style={{ backgroundImage: paint(tile) }}
       />
     </>

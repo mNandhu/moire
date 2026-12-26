@@ -17,6 +17,7 @@
  *   imageView:promptOpen         GenPanel: Prompt section open ("1"/"0")
  *   imageView:negativeOpen       GenPanel: Negative prompt section open ("1"/"0")
  *   moire.imageView.batches      useBatchPlacement: the batch's own row or in the feed ("row"/"feed")
+ *   moire.imageView.score        useScoreOnImage: a score on the image ("always"/"brief")
  *   viewer:outfits-open          WornOutfits: panel open ("1"/"0")
  *   moire.generate.boardFolded   PromptBoard: board folded ("1"/"0")
  *   moire.generate.assistantFolded  DescribeBox: prompt assistant folded ("1"/"0")

@@ -105,7 +105,7 @@ test("a score set in the viewer sticks", async ({ page, request }) => {
   await expect.poll(async () => (await imageById(request, _id)).score).toBe(0);
 });
 
-test("a score set lands on the image and fades, the details panel open or shut", async ({ page, request }) => {
+test("a score set lands on the image and stays, or fades when Settings says so, the details panel open or shut", async ({ page, request }) => {
   const { _id } = await imageByPath(request, "frieren/frieren_31.png");
   const before = (await imageById(request, _id)).score ?? 0;
   try {
@@ -115,8 +115,24 @@ test("a score set lands on the image and fades, the details panel open or shut",
     await page.keyboard.press("3");
     await expect(mark).toHaveText("Score 3 of 5");
     await expect.poll(async () => (await imageById(request, _id)).score).toBe(3);
-    // It doesn't stay.
+    // Read out once, and it stays on the image, over a reload too.
     await expect(mark).toHaveCount(0);
+    const corner = page.locator("[data-score-mark]");
+    await expect(corner).toHaveText("3");
+    await page.reload();
+    await expect(corner).toHaveText("3");
+    // The same key again takes it off with the score.
+    await page.keyboard.press("3");
+    await expect(corner).toHaveCount(0);
+
+    await page.goto("/settings?section=image-view");
+    await page.getByText("Briefly, when it's set", { exact: true }).click();
+    await expect(page.getByRole("radio", { name: /^Briefly/ })).toBeChecked();
+    await page.goto(viewerUrl(_id));
+    await page.getByRole("button", { name: "Collapse panel" }).click();
+    await page.keyboard.press("5");
+    await expect(corner).toHaveText("5");
+    await expect(corner).toHaveCount(0);
     // With the panel open, too.
     await page.getByRole("button", { name: "Show details" }).click();
     await page.keyboard.press("4");
