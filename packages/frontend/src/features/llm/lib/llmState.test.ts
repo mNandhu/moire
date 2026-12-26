@@ -11,10 +11,15 @@ it("tells checking, failed, unreachable, unset and ready apart", () => {
   expect(modelState(q({ data: { configured: true, ok: true, model: "m", vision: true } }))).toEqual({ kind: "ready" });
 });
 
-it("is checking again once another model is picked, not on a mere Retry", () => {
+it("is checking again once another model is picked, not on a mere refetch", () => {
   const data = { configured: true, ok: true, model: "m", vision: true };
-  expect(modelState(q({ data, isFetching: true, isStale: true }))).toEqual({ kind: "checking" });
-  expect(modelState(q({ data, isFetching: true, isStale: false }))).toEqual({ kind: "ready" });
+  expect(modelState(q({ data, isFetching: true }))).toEqual({ kind: "ready" });
+  const outdated = { ...data, outdated: true };
+  expect(modelState(q({ data: outdated, isFetching: true }))).toEqual({ kind: "checking" });
+  // The check itself failed: the answer before says nothing about this one.
+  expect(modelState(q({ data: outdated, isError: true }))).toEqual({ kind: "unknown" });
+  expect(modelState(q({ data: outdated, isError: true, isFetching: true }))).toEqual({ kind: "checking" });
+  expect(modelState(q({ data: { configured: false }, isFetching: true }))).toEqual({ kind: "unset" });
 });
 
 it("a failed refetch keeps the last answer", () => {

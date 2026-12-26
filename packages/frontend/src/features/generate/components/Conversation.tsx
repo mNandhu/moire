@@ -15,6 +15,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { AssistantContext, SetDraftContext } from "@/features/llm/components/AssistantProvider";
 import { useFeedback, useLlmSettings, useLlmStatus } from "@/features/llm/lib/llmApi";
+import { modelState } from "@/features/llm/lib/llmState";
 import { type Batch, type BatchInputs, fetchRemix, invalidateQueue, moreSeeds, type QueueBody, remixKey, useGenerators } from "../lib/generate";
 import { formFromBatch, formFromRemix } from "../lib/remixForm";
 import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
@@ -120,9 +121,14 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   const setDraft = useContext(SetDraftContext);
   useEffect(() => setDraft?.(thread.id), [setDraft, thread.id]);
   const confirm = useConfirm();
-  const { data: status } = useLlmStatus();
+  const statusQuery = useLlmStatus();
+  const status = statusQuery.data;
   const { data: llmSettings } = useLlmSettings();
-  const model = status && status.configured && status.ok ? { vision: status.vision, model: status.model } : null;
+  const { kind } = modelState(statusQuery);
+  const model = kind !== "unknown" && status?.configured && status.ok ? { vision: status.vision, model: status.model } : null;
+  // What asks it anything waits while another model is being checked: the
+  // answer there is is about the one before.
+  const ready = kind === "ready" ? model : null;
   const qc = useQueryClient();
   const { data: generators } = useGenerators();
   // The latest turns are shown; older ones on asking, a page at a time.
@@ -143,7 +149,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   // The user's own tick for this image, else Settings' "attach the latest
   // output"; a private turn never carries one.
   const include = !privateTurn && (attach && attach.id === reference ? attach.checked : !!llmSettings?.attach_latest);
-  const feedback = useFeedback(activeId ?? "", !!activeId && !!model?.vision, true);
+  const feedback = useFeedback(activeId ?? "", !!activeId && !!ready?.vision, true);
   const input = useRef<HTMLTextAreaElement>(null);
   const toggle = (key: string) => update(t => ({ locks: t.locks.includes(key) ? t.locks.filter(k => k !== key) : [...t.locks, key] }));
 
@@ -152,7 +158,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   const editsTurn: Turn[] = edits.length ? [{ message: "", reply: "", edits }] : [];
 
   const { ask, retry, stop, asking } = useConversationAsk({
-    model, thread, form, board, variants, include, reference, edits: editsTurn, shots, updateThread, setError,
+    model: ready, thread, form, board, variants, include, reference, edits: editsTurn, shots, updateThread, setError,
     viewed: { shot: active, feedback: feedback.data?.outdated ? undefined : feedback.data ?? undefined },
   });
   // A library image being read into the recipe: claimed at once, like a turn.
@@ -174,9 +180,9 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   // The verdict just given: once all are in, the model answers them.
   const [judged, setJudged] = useState<{ run: number; n: number }>();
   const review = useAutoReview({
-    turns, runs, groups, batches, vision: !!model?.vision, number, ask,
+    turns, runs, groups, batches, vision: !!ready?.vision, number, ask,
     auto: !!llmSettings?.check_generated || !!llmSettings?.attach_latest,
-    ready: visible && !!model && !busy && !pending,
+    ready: visible && !!ready && !busy && !pending,
     verdict: shot => verdictOn(activeBranch(thread).brief, shot.image._id), judged,
     pick: shot => update(t => ({ turns: t.turns.map(x => x.batch?.id === shot.run.id ? { ...x, picked: shot.image._id } : x) })),
   });
@@ -476,7 +482,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   }
 
   function submit() {
-    if (!model || busy || adding.pending || block || !text.trim()) return;
+    if (!ready || busy || adding.pending || block || !text.trim()) return;
     const message = text.trim();
     if (/^remember this(?=[:\s.!?]|$)/i.test(message)) {
       if (privateTurn) { setError("Turn off Private turn to save a memory."); return; }
@@ -804,10 +810,10 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
               setIgnoreMemories([...ignoreMemories, id]);
             }
           }}
-          ignore={!busy && model && (!pending || turn === openTurn || turn === lastTurn)
+          ignore={!busy && ready && (!pending || turn === openTurn || turn === lastTurn)
             ? () => retry(turn, turn.usedMemories) : undefined} />}
         <ConversationReply turn={turn} advice={pending && turn === openTurn ? undefined : adviceOf(turn)}
-          retry={turn.message && !turn.recipe && (!pending || (turn === lastTurn && turn !== openTurn)) && !busy && model ? () => retry(turn) : undefined}
+          retry={turn.message && !turn.recipe && (!pending || (turn === lastTurn && turn !== openTurn)) && !busy && ready ? () => retry(turn) : undefined}
           library={turn.images?.length ? <ConversationLibrary ids={turn.images} take={busy ? undefined : takeLibrary} /> : undefined}
           action={last && (
             <Tooltip content={blocked ?? noNegative}>
@@ -945,7 +951,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
                     <div className="flex justify-end"><SentMessage message={interrupted.message} attachments={interrupted.attachments} thread={thread.key!} mine={interrupted.private} /></div>
                     <div className="flex items-center justify-end gap-1 text-muted" role="group" aria-label="Interrupted message">
                       <span className="mr-1">Interrupted</span>
-                      <Button size="sm" variant="ghost" disabled={busy || !model}
+                      <Button size="sm" variant="ghost" disabled={busy || !ready}
                         onClick={() => void ask({ ...interrupted, typed: false, resent: true })}>
                         <RotateCcw size={13} />Retry
                       </Button>

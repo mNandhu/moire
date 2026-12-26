@@ -38,7 +38,7 @@ async def status(fresh: bool = False) -> dict:
     if cfg is None:
         return {"configured": False}
     try:
-        cap = await client.probe(cfg, fresh=fresh)
+        cap = await client.probe(cfg, fresh=fresh, one_try=True)
     except (client.LlmError, httpx.HTTPError) as e:
         # A busy one is told in plain words; what else is wrong, as it was said.
         error = client.plain(e) if client.busy(e) else str(e)

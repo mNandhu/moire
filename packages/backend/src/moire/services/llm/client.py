@@ -557,24 +557,40 @@ def plain(e: BaseException) -> str:
 def _fail(e: Exception) -> LlmError:
     if isinstance(e, LlmError):
         return e
-    status = getattr(e, "status_code", None)
+    status = _status(e)
     text = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
     raw = f"{status}: {text}"[:300] if status else text[:300]
     log.warning("LLM call failed (%s): %s", type(e).__name__, raw)
     return LlmError(raw, plain=_category(e, str(e)))
 
 
-def busy(e: Exception) -> bool:
+def failing(e: Exception) -> bool:
     """Whether the server was too busy to answer, or failing: another try may
     well do."""
     return bool(re.match(r"(429|5\d\d):", str(e)))
 
 
-def _status(e: Exception) -> int | None:
-    s = getattr(e, "status_code", None)
-    if s is None and isinstance(getattr(e, "response", None), httpx.Response):
-        s = e.response.status_code
-    return s if isinstance(s, int) else None
+def busy(e: Exception) -> bool:
+    """Whether the server had no room for now: its own text adds nothing to
+    the plain wording."""
+    return str(e).startswith(tuple(f"{s}:" for s in _BUSY))
+
+
+def _status(e: BaseException | None) -> int | None:
+    """The HTTP status behind a failure. Google's errors call it ``code``,
+    and some come wrapped in one that has none."""
+    seen = 0
+    while e is not None and seen < 5:
+        response = getattr(e, "response", None)
+        for s in (
+            getattr(e, "status_code", None),
+            response.status_code if isinstance(response, httpx.Response) else None,
+            getattr(e, "code", None),
+        ):
+            if isinstance(s, int) and 100 <= s < 600:
+                return s
+        e, seen = e.__cause__, seen + 1
+    return None
 
 
 async def list_models(cfg: LlmConfig) -> list[str]:
@@ -667,11 +683,14 @@ _probe_locks: dict[tuple[LlmConfig, str], asyncio.Lock] = {}
 _PROBE_RETRY_SECONDS = 600
 
 
-async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
+async def probe(
+    cfg: LlmConfig, *, fresh: bool = False, one_try: bool = False
+) -> dict[str, Any]:
     """``{model, provider, vision}``. Vision is the model profile's
     ``image_inputs`` when LangChain knows the model, else whether it read a
     red square with a blue circle: a rejected image or a wrong answer is
-    text only."""
+    text only. ``one_try``: a busy server is told at once, not asked again
+    (someone is watching the check; a turn would rather wait)."""
     model = await model_id(cfg)
     key = (cfg, model)
     asked = time.monotonic()
@@ -689,7 +708,7 @@ async def probe(cfg: LlmConfig, *, fresh: bool = False) -> dict[str, Any]:
         if (got := hit()) is not None:
             return got
         # Shared by whoever waits on the lock, foreground callers too.
-        token, once = _background.set(False), _one_try.set(True)
+        token, once = _background.set(False), _one_try.set(one_try)
         try:
             return await _probe(cfg, model, key)
         finally:
@@ -758,7 +777,7 @@ async def _probe(cfg: LlmConfig, model: str, key: tuple) -> dict[str, Any]:
             raise
         except LlmError as e:
             # Busy or failing (rate limit, 5xx): no verdict, and none cached.
-            if busy(e):
+            if failing(e):
                 raise
             # It answered, but not about the image: text only. Kept a while,
             # not for good, as the reply may have failed for another reason.

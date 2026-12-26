@@ -45,8 +45,10 @@ function Harness({ start = DEFAULT_FORM, edit, heard, came = false }: { start?: 
     board={[]} layers={part => part === "Prompt" ? <output>{form.prompt}</output> : null}
     blocked={null} queuePending={false} enqueue={enqueue} queueBody={f => toQueueBody(f, "builtin", [], undefined, undefined)} autoName="Demo" defaultPerRequest={1} />;
 }
+let cache: QueryClient;
 function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void, confirms = false, heard?: Heard, came = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  cache = client;
   client.setQueryData(["llm", "status"], { configured: true, ok: true, vision, model: "Test" });
   client.setQueryData(PROFILES_KEY, { bases: [], checkpoints: [], loras: [] });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -266,6 +268,20 @@ it.each([
   expect(/still open \(not applied\)/.test(body.conversation)).toBe(refines && !("reference" in turn));
   if (!refines) expect(JSON.stringify(body)).not.toMatch(/sky|red.hair/);
   await screen.findByText("Apply changes");
+});
+
+it("offers no Retry while another model is being checked", async () => {
+  mount((url) => url.endsWith("/edit") ? said("Fog could help.") : undefined);
+  sendAs("A sunset");
+  fireEvent.click(await screen.findByText("Apply changes"));
+  sendAs("Would fog do?");
+  await screen.findByText("Fog could help.");
+  const mark = (outdated: boolean) => act(() => { cache.setQueryData(["llm", "status"], { configured: true, ok: true, vision: false, model: "Test", outdated }); });
+  expect(screen.getAllByRole("button", { name: /Retry/ })).not.toHaveLength(0);
+  mark(true);
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull());
+  mark(false);
+  await waitFor(() => expect(screen.getAllByRole("button", { name: /Retry/ })).not.toHaveLength(0));
 });
 
 it("asks a refinement again over the suggestion it was sent over", async () => {

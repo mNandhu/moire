@@ -47,10 +47,11 @@ export function withCall(calls: LiveCall[], call: LiveCall): LiveCall[] {
   return i < 0 ? [...calls, call] : calls.map((c, j) => (j === i ? call : c));
 }
 
+/** `outdated`: about the model before; the one picked since is being checked. */
 export type LlmStatus =
   | { configured: false }
-  | { configured: true; ok: false; error: string }
-  | { configured: true; ok: true; model: string; vision: boolean };
+  | { configured: true; ok: false; error: string; outdated?: boolean }
+  | { configured: true; ok: true; model: string; vision: boolean; outdated?: boolean };
 
 type Verdict = "tagger_missed" | "partial" | "absent";
 
@@ -230,12 +231,15 @@ export function useLlmProfiles() {
             ? apiJson<ConnectionInfo>(`/api/v1/llm/connection/profiles/${o.id}`, "DELETE")
             : apiJson<ConnectionInfo>("/api/v1/llm/connection/active", "PUT", { id: o.id, model: o.model ?? "" }),
     onSuccess: async (info, o) => {
+      const before = qc.getQueryData<ConnectionInfo>(CONNECTION_KEY);
       qc.setQueryData(CONNECTION_KEY, info);
       if (o.op === "rename") return;
-      await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+      if (before?.in_use !== info.in_use || before.in_use_model !== info.in_use_model)
+        qc.setQueryData<LlmStatus>(["llm", "status"], (s) => s?.configured ? { ...s, outdated: true } : s);
       // Not waited for: checking the model takes as long as it takes to
       // answer, and another can be picked meanwhile.
       void qc.invalidateQueries({ queryKey: ["llm", "status"] });
+      await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
     },
   });
 }

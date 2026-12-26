@@ -156,6 +156,56 @@ async def test_chat_json_asks_a_busy_server_one_way_only(monkeypatch):
     assert await _chat(monkeypatch, model) == {"a": 1}
 
 
+def test_a_status_is_read_however_the_provider_puts_it():
+    google = Exception("503 UNAVAILABLE. {'error': {'code': 503}}")
+    google.code = 503
+    failed = llm._fail(google)
+    assert str(failed).startswith("503: ") and llm.busy(failed)
+    assert "overloaded" in failed.plain
+    # Google's rate limit comes wrapped in an error with no status.
+    limit = Exception("429 RESOURCE_EXHAUSTED")
+    limit.code = 429
+    wrapped = Exception("Error calling model")
+    wrapped.__cause__ = limit
+    assert str(llm._fail(wrapped)).startswith("429: ")
+    # A provider's error code in words is no status.
+    worded = Exception("no")
+    worded.code = "invalid_api_key"
+    assert llm._status(worded) is None
+
+
+@pytest.mark.asyncio
+async def test_only_the_status_check_gives_a_busy_server_one_try(monkeypatch):
+    tries = []
+
+    async def chat_json(*a, **k):
+        tries.append(llm._one_try.get())
+        raise llm.LlmError("503: loading")
+
+    monkeypatch.setattr(llm, "model_id", AsyncMock(return_value="m"))
+    monkeypatch.setattr(
+        llm, "chat_model", lambda *a, **k: SimpleNamespace(profile=None)
+    )
+    monkeypatch.setattr(llm, "chat_json", chat_json)
+    cfg = llm.LlmConfig("openai_compatible", "once", "http://h/v1", "", "")
+    for one_try in (False, True):
+        with pytest.raises(llm.LlmError):
+            await llm.probe(cfg, one_try=one_try)
+    assert tries == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_the_status_keeps_what_a_failing_server_said(client, monkeypatch):
+    from moire.api import llm as route
+
+    cfg = llm.LlmConfig("openai_compatible", "m", "http://h/v1", "", "")
+    monkeypatch.setattr(route.client, "config", lambda: cfg)
+    said = llm.LlmError("500: no such template", plain="The LLM server had a problem")
+    monkeypatch.setattr(route.client, "probe", AsyncMock(side_effect=said))
+    r = await client.get("/llm/status")
+    assert r.json()["error"] == "500: no such template"
+
+
 @pytest.mark.asyncio
 async def test_a_busy_model_is_told_after_one_request(client):
     asked = 0
