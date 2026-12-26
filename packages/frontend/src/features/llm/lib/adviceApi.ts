@@ -24,6 +24,19 @@ export function useAdvice(ask: { prompt: string; workflow: string } | null) {
   });
 }
 
+/** The tags a checkpoint clearly leaves out more than others do, by how often
+ * it draws them when asked. */
+export function useDropped(checkpoint: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["llm", "advice", "dropped", checkpoint],
+    queryFn: () => api<{ dropped?: { tag: string; rate: number; drawn: number | null; n: number }[] }>(`${BASE}/profile?${new URLSearchParams({ checkpoint })}`),
+    select: (p) => p.dropped ?? [],
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
 /** What was tried on one checkpoint in `workflow`, the latest first. */
 export function useTried(checkpoint: string, workflow: string, enabled: boolean) {
   return useQuery({

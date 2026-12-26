@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  Boxes,
   Compass,
   FolderOpen,
   History,
@@ -40,7 +41,7 @@ export const NAV: { section: string | null; items: NavPage[] }[] = [
     items: [
       { label: "Libraries", path: "/libraries", icon: FolderOpen },
       { label: "AI Tagging", path: "/ai-tagging", icon: Sparkles },
-      { label: "Rules", path: "/rules", icon: Workflow },
+      { label: "Models", path: "/models", icon: Boxes },
     ],
   },
 ];
@@ -49,9 +50,10 @@ export const NAV: { section: string | null; items: NavPage[] }[] = [
 export const SETTINGS_PAGE: NavPage = { label: "Settings", path: "/settings", icon: Settings };
 
 /** Every page the search can jump to: the sidebar's, then Settings, then
- * "New workflow". */
+ * those reached from another page. */
 export const NAV_PAGES: NavPage[] = [
   ...NAV.flatMap((g) => g.items),
   SETTINGS_PAGE,
+  { label: "Workflow rules", path: "/models/rules", icon: Workflow, detail: "Models" },
   { label: "New workflow", path: "/generate/workflows/new", icon: Plus, detail: "Generate" },
 ];

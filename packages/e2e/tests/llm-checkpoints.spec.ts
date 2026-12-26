@@ -3,7 +3,7 @@ import { API, FAKE_LLM, connectFakeLlm, resetLlm } from "./helpers";
 
 // Checkpoints: the list with its profiles, the comparison kept with an
 // answer, and trials of one conversation used in another. The fake ComfyUI
-// lists two. The sandbox has no tagger word list, so no tag of a prompt is
+// lists three. The sandbox has no tagger word list, so no tag of a prompt is
 // counted there: the squares and rates come from an answer given here.
 // Needs Generate set up (generate-run.spec.ts first).
 
@@ -52,7 +52,7 @@ test("the checkpoint list: a profile beside the rows by pointer and keys, under 
   await expect(quick(page)).toBeVisible();
   expect(asked).toBe(0);
   await quick(page).click();
-  await expect(row(page, USED)).toHaveAccessibleName(`${USED}, in use, draws 1 of 3 tags usually, 1 rarely (fog), 1 too few images to tell, Score 4.1, 412 images`);
+  await expect(row(page, USED)).toHaveAccessibleName(`${USED}, Illustrious, in use, draws 1 of 3 tags usually, 1 rarely (fog), 1 too few images to tell, Score 4.1, 412 images`);
   await expect(about(page, USED)).toContainText("1 image, too few");
   await expect(about(page, USED)).toContainText("87 scored");
 
@@ -94,7 +94,7 @@ test("the checkpoint list: a profile beside the rows by pointer and keys, under 
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.reload();
   await quick(page).click();
-  await expect(page.getByRole("option")).toHaveCount(2);
+  await expect(page.getByRole("option")).toHaveCount(3);
   await page.getByRole("option", { name: USED }).click();
   await expect(quick(page)).toContainText(USED);
 });

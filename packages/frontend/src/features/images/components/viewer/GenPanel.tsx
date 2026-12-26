@@ -421,7 +421,7 @@ export function GenPanel({
   const strip = stripOf(genBatch, gen.group_id);
   const editRule = gen.workflow_sig && (
     <Link
-      to={`/rules?sig=${encodeURIComponent(gen.workflow_sig)}`}
+      to={`/models/rules?sig=${encodeURIComponent(gen.workflow_sig)}`}
       className="inline-flex items-center gap-1 text-xs text-brand-300 hover:text-brand-200"
     >
       <Workflow size={12} /> Edit rule

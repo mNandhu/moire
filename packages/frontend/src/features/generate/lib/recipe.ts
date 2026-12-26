@@ -13,13 +13,14 @@ export function characterTags(r: Recipe, off: readonly string[] = []): string[] 
 }
 
 /** The Character block for the queue body. A LoRA that isn't installed is
- * left out (the block shows it as not installed). */
-export function characterInput(r: Recipe, label: string, off: readonly string[] = []): CharacterInput {
+ * left out (the block shows it as not installed). `lora`: the one for the
+ * checkpoint, where the character has several (`loraFor`). */
+export function characterInput(r: Recipe, label: string, off: readonly string[] = [], lora: Recipe["lora"] = r.lora): CharacterInput {
   return {
     tag: r.tag,
     label,
     tags: characterTags(r, off),
-    lora: r.lora?.file ? { name: r.lora.file, strength: r.lora.strength } : null,
+    lora: lora?.file ? { name: lora.file, strength: lora.strength } : null,
   };
 }
 

@@ -26,8 +26,8 @@ export function PinnableGallery({
   filters,
   context,
   pinTag,
-  pinned,
-  noun,
+  pinned = null,
+  noun = "cover",
   count,
   onPick,
   beside,
@@ -35,10 +35,10 @@ export function PinnableGallery({
   filters: Filters;
   /** What the images are, named in the view's corner (the tag, the character). */
   context: string;
-  /** The tag whose cover the pin sets. */
-  pinTag: string;
-  pinned: string | null;
-  noun: "avatar" | "cover";
+  /** The tag whose cover the pin sets; no pin without one. */
+  pinTag?: string;
+  pinned?: string | null;
+  noun?: "avatar" | "cover";
   count: number;
   /** Pinning goes through this instead (a character's avatar opens the crop
    * dialog); unpinning stays here. */
@@ -89,7 +89,7 @@ export function PinnableGallery({
             disabled={pending !== null}
             noun={noun}
             className="right-2 top-2"
-            onClick={() => (onPick && !on ? onPick(img._id) : void pin(pinTag, img._id, { unpin: on }))}
+            onClick={() => (onPick && !on ? onPick(img._id) : void pin(pinTag!, img._id, { unpin: on }))}
           />
         </>
       );
@@ -127,7 +127,7 @@ export function PinnableGallery({
             items={items}
             onOpen={onOpen}
             density={density.density}
-            tileAction={tileAction}
+            tileAction={pinTag === undefined ? undefined : tileAction}
             reserve={reserve}
           />
         )}

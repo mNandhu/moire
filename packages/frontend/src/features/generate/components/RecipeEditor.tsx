@@ -8,6 +8,7 @@ import { fewImagesNote } from "@/features/characters/lib/character";
 import { useChipBorderStyle } from "@/features/tags/hooks/useTagMarks";
 import { displayWord } from "@/features/generate/lib/compose";
 import { type Gender, type Recipe, type RecipePatch } from "@/features/generate/lib/generate";
+import { basesText } from "@/features/generate/lib/baseModels";
 import { flushStrength, saveRecipe, stepStrength } from "@/features/generate/lib/recipeSaves";
 import { toggleDropped } from "@/features/generate/lib/recipe";
 import { FieldLabel } from "./fields";
@@ -43,6 +44,7 @@ function LoraControl({
     const used = recipe.candidates.map((c) => ({
       value: c.file ?? c.stem,
       label: c.stem,
+      detail: basesText(c.bases) || undefined,
       hint: c.images.toLocaleString(),
       dim: !c.file,
       group: `Used with ${label}`,
@@ -138,12 +140,12 @@ export function useRecipePatch(tag: string) {
   return useMutation({ mutationFn: (p: RecipePatch) => saveRecipe(qc, tag, p) });
 }
 
-/** Sets a character's LoRA strength: shown at once, a run of clicks saved
+/** Sets the strength of a character's LoRA (`stem`, or its first): shown at once, a run of clicks saved
  * once, and what still waits saved on leaving. */
 export function useLoraStrength(tag: string) {
   const qc = useQueryClient();
   useEffect(() => () => flushStrength(qc, tag), [qc, tag]);
-  return useCallback((strength: number) => stepStrength(qc, tag, strength), [qc, tag]);
+  return useCallback((strength: number, stem?: string) => stepStrength(qc, tag, strength, stem), [qc, tag]);
 }
 
 const GENDERS: { value: Gender; label: string }[] = [

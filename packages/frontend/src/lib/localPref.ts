@@ -23,6 +23,7 @@
  *   moire.generate.defaultCount  Settings: Images a new Generate draft starts with
  *   moire.generate.calibration   Generate: the calibration last started outside a conversation (its id)
  *   moire.generate.calibrationHidden  Generate: a calibration's values hidden while one is picked (what shuffles them; empty, shown)
+ *   moire.generate.draftDefaults  useFollowDefaults: the checkpoint defaults the draft last followed (JSON)
  *   moire.generate.lastSeed      Generate: the last batch queued and its seed, for Fixed
  *   moire.generate.remixInto     Remix: where it opens ("manual"/"conversation")
  *   moire.generate.threadsFolded Conversation: the list beside it folded away ("1"/"0")
@@ -34,6 +35,7 @@
  *   onboarding:set-up            RootRoutes: the server said setup is over ("1")
  *   ambient:palette              lib/ambient: last wash palette, JSON array
  *   update:dismissed             UpdateNotice: the release "Later" hid
+ *   moire.models.folded          PanelSection: JSON array of folded parts of a model page's panel
  *   moire.notify.toasts          useActivityNotifications: a toast when work finishes ("1"/"0")
  *   moire.notify.system          useActivityNotifications: system notifications while hidden ("1"/"0")
  *   moire.llm.hostedOk           LlmSection: JSON array of hosted LLM providers whose warning was accepted

@@ -8,6 +8,7 @@ import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClien
 import { api, apiJson, httpError, isNotFound, jsonInit, retryUnlessNotFound } from "@/lib/api";
 import type { NewEstimate } from "./eta";
 import type { PresetRef } from "./generateForm";
+import type { ModelPageKind } from "./modelPage";
 
 const BASE = "/api/v1/generate";
 
@@ -71,7 +72,7 @@ export type ComfyStatus = {
   eta?: number | null;
 };
 
-export type LoraMatch = { stem: string; images: number; files: string[]; name: string | null };
+type LoraMatch = { stem: string; images: number; files: string[]; name: string | null };
 
 export type ComfyModels = {
   checkpoints: string[];
@@ -109,6 +110,8 @@ export type Generator = {
   /** The checkpoint slot's own value: what a remix into it, and its test run, start on. */
   checkpoint_default: string | null;
   test: GeneratorTest | null;
+  /** The base models it runs, each with all built on it; empty: any. */
+  bases: string[];
 };
 
 /** ``[node id, input name]`` in the Generator's graph. */
@@ -205,6 +208,10 @@ export type GeneratorSetup = {
   /** Tags in the default Base that the Character and Outfit blocks add. */
   offer: string[];
   base_without: string;
+  /** The base models the user set (empty: any); null: `bases_read` counts. */
+  bases: string[] | null;
+  /** Those its own checkpoint points to. */
+  bases_read: string[];
 };
 
 /** Sampler settings; one left out stays as the Generator's graph has it. */
@@ -265,14 +272,37 @@ export type GenRequest = {
   outputs: Output[];
 };
 
+/** What Generate starts a checkpoint on: preset ids and sampling. */
+export type ModelDefaults = Partial<{ prefix: string; negative: string }> & Sampling;
+
+/** Each installed model's base model, and the defaults set by the user.
+ * `set`: the base model is the user's word, not read from the file. */
+export type ModelProfiles = {
+  bases: { name: string; parent: string | null; defaults: ModelDefaults }[];
+  checkpoints: { name: string; base: string | null; set: boolean; defaults: ModelDefaults }[];
+  loras: { stem: string; bases: string[]; set: boolean }[];
+};
+
+export type ModelKind = "base" | "checkpoint" | "lora";
+/** Null puts one back: the base model to what the file says, a default to
+ * the base model's. */
+export type ProfilePatch = { bases?: string[] | null } & { [K in keyof ModelDefaults]?: ModelDefaults[K] | null };
+
+/** Images made with a model (`name` as they spell it), and the best to show for it (null: none the
+ * sensitivity filter lets through). */
+export type ModelCover = { name: string; images: number; thumb_url: string | null };
+/** By checkpoint key, LoRA and embedding stem, and workflow id. */
+export type ModelCovers = Record<"checkpoints" | "loras" | "embeddings" | "workflows", Record<string, ModelCover>>;
+
 type LoraPick = { name: string; strength: number };
 
 /** A style LoRA in the composer: the pick plus its activation preset (a
  * snapshot of the words, like a prompt preset's). */
 export type StyleLora = LoraPick & {
   preset?: { id: string; text: string } | null;
-  /** Switched off: kept in the composer, not sent (nor its words). */
-  off?: boolean;
+  /** Switched off: kept in the composer, not sent (nor its words). "base":
+   * it doesn't work with the checkpoint, and is back on with one it does. */
+  off?: boolean | "base";
 };
 
 /** The Character block as queued: tag, display label, the tags sent, its LoRA file. */
@@ -371,9 +401,11 @@ export type Recipe = {
   outfit: string[];
   /** `file` is the installed file the stem resolves to; null when not installed. */
   lora: { stem: string; file: string | null; strength: number; images: number } | null;
+  /** One for each base model it has a LoRA for, `lora` first. */
+  loras: { stem: string; file: string | null; strength: number; images: number; bases: string[] }[];
   lora_edited: boolean;
   strength_edited: boolean;
-  candidates: { stem: string; file: string | null; images: number; strength: number | null }[];
+  candidates: { stem: string; file: string | null; images: number; strength: number | null; bases: string[] }[];
 };
 
 export type Preset = { _id: string; name: string; kind: "positive" | "negative"; text: string; updated_at: number };
@@ -527,6 +559,7 @@ export const BATCHES_KEY = [...GEN_KEY, "batches"] as const;
 export const batchKey = (id: number) => [...GEN_KEY, "batch", id] as const;
 export const PRESETS_KEY = [...GEN_KEY, "presets"] as const;
 export const LORA_PRESETS_KEY = [...GEN_KEY, "lora-presets"] as const;
+export const PROFILES_KEY = [...GEN_KEY, "profiles"] as const;
 export const recipeKey = (tag: string) => [...GEN_KEY, "recipe", tag] as const;
 export const OUTFITS_KEY = [...GEN_KEY, "outfits"] as const;
 const outfitsKey = (character: string | null) => [...OUTFITS_KEY, "list", character ?? ""] as const;
@@ -550,6 +583,8 @@ export const testConnection = () => send<ComfyStatus & { ok: boolean }>("/comfyu
 export const refreshModels = () => send<ComfyModels>("/comfyui/refresh", "POST");
 export const setLoraChoice = (stem: string, name: string | null) =>
   send<{ ok: boolean }>("/comfyui/lora-choices", "PUT", { stem, name });
+export const putProfile = (kind: ModelKind, name: string, patch: ProfilePatch) =>
+  send<ModelProfiles>("/comfyui/profiles", "PUT", { kind, name, patch });
 export const startTest = (generatorId: string, checkpoint: string | null) =>
   send<{ batch_id: number }>(`/generators/${generatorId}/test`, "POST", { checkpoint });
 export const discoverGenerator = (source: GeneratorSourceIn) =>
@@ -559,6 +594,7 @@ export const createGenerator = (body: {
   name: string;
   slots: GeneratorSlots;
   defaults: { base: string; negative: string };
+  bases?: string[] | null;
 }) => send<Generator>("/generators", "POST", body);
 export const putGenerator = (
   id: string,
@@ -566,6 +602,8 @@ export const putGenerator = (
     name: string;
     slots: GeneratorSlots;
     defaults: { base: string; negative: string };
+    /** The base models it runs; empty any, null as its checkpoint says. */
+    bases: string[] | null;
     /** Move to a newer version of the workflow: its library image. */
     source: { image_id: string };
   }>,
@@ -683,6 +721,58 @@ export function useComfyModels() {
   return useQuery({
     queryKey: MODELS_KEY,
     queryFn: ({ signal }) => api<ComfyModels>(`${BASE}/comfyui/models`, { signal }),
+  });
+}
+
+export function useModelProfiles() {
+  return useQuery({
+    queryKey: PROFILES_KEY,
+    queryFn: ({ signal }) => api<ModelProfiles>(`${BASE}/comfyui/profiles`, { signal }),
+    staleTime: 60_000,
+  });
+}
+
+/** What the library knows of one checkpoint or LoRA
+ * (services/generate/model_pages.py). */
+export type ModelPageData = {
+  key: string;
+  /** As its images spell it; null when it has none. */
+  name: string | null;
+  images: number;
+  prompts: number;
+  first: number | null;
+  last: number | null;
+  scored: { count: number; average: number | null };
+  /** What sets its prompts apart: shares of them, and of the rest's. */
+  tags: { tag: string; prompts: number; share: number; rest: number }[];
+  characters: { tag: string; prompts: number }[];
+  /** None for a checkpoint; `strength`: a LoRA's with each. */
+  checkpoints: { key: string; name: string; count: number; strength: number | null; scored: { count: number; average: number | null } }[];
+  loras: { name: string; count: number; strength: number | null }[];
+  strength: { usual: number; values: { value: number; count: number; scored: { count: number; average: number | null } }[] } | null;
+  /** An embedding's images by the prompt it is in; null for the rest. */
+  sides: { positive: number; negative: number } | null;
+  /** The samplings used most, each on `count` of `of` images. */
+  settings: { of: number; rows: { sampler: string | null; steps: number; cfg: number | null; count: number; scored: { count: number; average: number | null } }[] } | null;
+  months: { month: string; count: number }[];
+  embeddings: { name: string; count: number }[];
+  workflows: { sig: string; generator: string | null; count: number }[];
+  findings: { workflow: string; setting: "cfg" | "steps" | "sampler" | "checkpoint"; value: number | string | { sampler: string; scheduler: string } | null; at: number }[];
+};
+
+/** `kind` null: not known yet. */
+export function useModelPage(kind: ModelPageKind | null, name: string) {
+  return useQuery({
+    enabled: !!kind,
+    queryKey: [...GEN_KEY, "model", kind, name],
+    queryFn: ({ signal }) => api<ModelPageData>(`${BASE}/comfyui/models/${kind}?${new URLSearchParams({ name })}`, { signal }),
+  });
+}
+
+export function useModelCovers() {
+  return useQuery({
+    queryKey: [...GEN_KEY, "covers"],
+    queryFn: ({ signal }) => api<ModelCovers>(`${BASE}/comfyui/covers`, { signal }),
   });
 }
 

@@ -24,6 +24,7 @@ const gen = (over: Partial<Generator> = {}): Generator => ({
   fixed: { checkpoint: "noob.safetensors", size: "2:3 [832x1216 portrait]" },
   checkpoint_default: null,
   test: null,
+  bases: [],
   ...over,
 });
 

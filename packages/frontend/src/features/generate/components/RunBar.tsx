@@ -10,6 +10,7 @@ import { GENERATORS_KEY, RejectedError, refreshModels, startTest, type ComfyMode
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
 import { queueTitle, type NewEstimate } from "@/features/generate/lib/eta";
 import { etaShort } from "@/lib/format";
+import { useModelBook, usePickCheckpoint } from "@/features/generate/hooks/useModelBook";
 import { cn } from "@/lib/cn";
 import { countText, type CountMode } from "@/features/generate/lib/requests";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -215,6 +216,8 @@ export function RunBar({
 }) {
   const set = <K extends keyof GenerateForm>(k: K, v: GenerateForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   const { ready, connected } = run;
+  const pickCheckpoint = usePickCheckpoint(gen, setForm);
+  const { sampling } = useModelBook(gen, form.checkpoint);
   const hasSampling = bar.sampling;
   const ownBatchSize = bar.batchSize;
   const checkpoints = models?.checkpoints ?? NO_STRINGS;
@@ -241,7 +244,8 @@ export function RunBar({
               <CheckpointPicker
                 value={form.checkpoint}
                 options={checkpoints}
-                onChange={(v) => set("checkpoint", v)}
+                onChange={pickCheckpoint}
+                bases={gen?.bases}
                 prompt={form.prompt}
                 workflow={form.workflow}
                 invalid={flagged.checkpoint ? "Not in ComfyUI's checkpoint list" : null}
@@ -258,6 +262,7 @@ export function RunBar({
               <SamplingControl
                 value={form.sampling}
                 defaults={gen.sampling}
+                start={sampling}
                 samplers={models?.samplers ?? NO_STRINGS}
                 schedulers={models?.schedulers ?? NO_STRINGS}
                 onChange={(v) => set("sampling", v)}

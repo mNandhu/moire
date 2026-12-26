@@ -62,14 +62,14 @@ const HALF = "max-md:col-span-6 [@container_(max-width:21.9rem)]:col-span-6";
 const WRAPPED = "max-md:border-t [@container_(max-width:21.9rem)]:border-t";
 const VALUE = "mt-0.5 block truncate text-sm leading-6 tabular-nums";
 
-/** A cell's label; `reset`: the value differs from the workflow's, and the
- * dot puts that one back. */
+/** A cell's label; `reset`: the value differs from the one it started
+ * on, and the dot puts that one back. */
 function Label({ icon, children, reset }: { icon: ReactNode; children: string; reset?: { to: number; run: () => void } }) {
   return (
     <span className={"flex items-center gap-1 whitespace-nowrap text-2xs text-faint [&>svg]:shrink-0"}>
       {icon}{children}
       {reset && (
-        <Tooltip content={`Back to the workflow's ${reset.to}`} bubble>
+        <Tooltip content={`Back to ${reset.to}`} bubble>
           <button type="button" aria-label={`Reset ${children}`} onClick={reset.run}
             className="group -my-1 ml-0.5 flex h-6 w-6 items-center justify-center rounded-full hover:bg-brand-500/20 focus-visible:bg-brand-500/20">
             <span className="h-1.5 w-1.5 rounded-full bg-brand-400 group-hover:hidden group-focus-visible:hidden" />
@@ -134,13 +134,13 @@ type Sampled = { value: number; workflow?: number };
  * sections as labelled cells, each changed where it shows. Above, what runs
  * and how much: the checkpoint, the image count and images per request.
  * Below, the image itself: size (its list), steps and CFG (- / +, a dot
- * when off the workflow's own, which puts it back) and the seed (its
+ * when off the checkpoint's or the workflow's own, which puts it back) and the seed (its
  * control dropped down, with the active output's seed a click away). The
  * Settings section keeps sampler, scheduler and the batch name.
  */
 export function ConversationQuick({ checkpoint, count, perRequest, size, steps, cfg, onSampling, seed, onSeed, imageSeed }: {
   /** `options` absent: the workflow sets it (`value` shown, if known). */
-  checkpoint: { value: string | null; options?: readonly string[]; onChange: (v: string) => void; prompt?: string; workflow?: string };
+  checkpoint: { value: string | null; options?: readonly string[]; onChange: (v: string) => void; prompt?: string; workflow?: string; bases?: readonly string[] };
   count: { label: string; value: number; onChange: (n: number) => void };
   /** Absent: the workflow makes one image a request. */
   perRequest?: { value: number; onChange: (n: number) => void };
@@ -181,7 +181,7 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
       <div className={row}>
         {checkpoint.options ? (
           <CheckpointList value={checkpoint.value} options={checkpoint.options} onChange={checkpoint.onChange}
-            prompt={checkpoint.prompt} workflow={checkpoint.workflow} className={ckptSpan}
+            prompt={checkpoint.prompt} workflow={checkpoint.workflow} bases={checkpoint.bases} className={ckptSpan}
             trigger={open => (
               <span className={cn(CELL, "block w-full text-left", open && "bg-raised/70")}>
                 <Label icon={<Box size={12} />}>Checkpoint</Label>

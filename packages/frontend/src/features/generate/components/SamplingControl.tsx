@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { Picker, type PickerOption } from "@/components/ui";
 import type { Sampling } from "@/features/generate/lib/generate";
 import { CFG_RANGE, STEPS_RANGE } from "@/features/generate/lib/generationLimits";
+import { SAMPLING_KEYS } from "@/features/generate/lib/generatorSetup";
 import { samplerLabel, samplingLabel } from "@/features/generate/lib/sampling";
 import { FieldLabel, NumberStepper } from "./fields";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -17,6 +18,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 export function SamplingControl({
   value,
   defaults,
+  start,
   samplers,
   schedulers,
   onChange,
@@ -24,6 +26,8 @@ export function SamplingControl({
 }: {
   value: Sampling;
   defaults: Sampling;
+  /** What the checkpoint starts on where that differs: Reset goes back to it. */
+  start?: Sampling;
   samplers: readonly string[];
   schedulers: readonly string[];
   onChange: (s: Sampling) => void;
@@ -32,7 +36,7 @@ export function SamplingControl({
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const shown = { ...defaults, ...value };
-  const changed = Object.keys(value).length > 0;
+  const changed = SAMPLING_KEYS.some((k) => value[k] !== start?.[k]);
   const patch = (p: Sampling) => {
     const next = { ...value, ...p };
     // Back at the Generator's own value: no longer a change.
@@ -128,11 +132,11 @@ export function SamplingControl({
           {changed && (
             <button
               type="button"
-              onClick={() => onChange({})}
+              onClick={() => onChange({ ...start })}
               className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-neutral-100"
             >
               <RotateCcw size={12} />
-              Workflow's settings
+              {start && Object.keys(start).length > 0 ? "Checkpoint's defaults" : "Workflow's settings"}
             </button>
           )}
         </div>

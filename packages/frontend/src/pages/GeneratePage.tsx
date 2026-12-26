@@ -49,6 +49,8 @@ import {
 } from "@/features/generate/lib/generate";
 import { nameWords, onLoras, previewText, toParts, toEstimateBody, toQueueBody, type GenerateForm } from "@/features/generate/lib/generateForm";
 import { draftIsPrivate, loadDraft, markDraftPrivate, rekeyCast, saveDraft } from "@/features/generate/lib/generateDraft";
+import { sentLora, switchCheckpoint } from "@/features/generate/lib/baseModels";
+import { useFollowDefaults, useModelBook } from "@/features/generate/hooks/useModelBook";
 import { settleFresh, switchWorkflow } from "@/features/generate/lib/composerEdits";
 import { boardLayersOf } from "@/features/generate/lib/boardLayers";
 import { rejectedFields } from "@/features/generate/lib/sampling";
@@ -193,15 +195,19 @@ export default function GeneratePage() {
   const [writing, setWriting] = useState(false);
   const asked = params.get("workflow");
   const checkpoints = models?.checkpoints ?? NO_STRINGS;
+  const known = useModelBook(gen, form.checkpoint);
+  const { book, base } = known;
   const chooseWorkflow = (id: string) => {
     const next = generators?.find((g) => g._id === id);
-    setForm((f) => switchWorkflow(f, id, next, checkpoints));
+    setForm((f) => switchWorkflow(f, id, next, checkpoints, book));
   };
-  // Until the user picks one: the workflow's own checkpoint, else the first installed.
-  const startCheckpoint = gen && (ownCheckpoint(gen, checkpoints) ?? checkpoints[0]);
+  // Until the user picks one: the workflow's own checkpoint, else the first
+  // installed that it runs, on its defaults (waited for).
+  const startCheckpoint = gen && known.ready ? (ownCheckpoint(gen, checkpoints) ?? known.fitting(checkpoints)[0] ?? checkpoints[0]) : undefined;
   useEffect(() => {
-    if (!form.checkpoint && startCheckpoint) history.setQuietly((f) => ({ ...f, checkpoint: startCheckpoint }));
-  }, [startCheckpoint, form.checkpoint, history]);
+    if (!form.checkpoint && startCheckpoint) history.setQuietly((f) => switchCheckpoint(f, startCheckpoint, book));
+  }, [startCheckpoint, form.checkpoint, history, book]);
+  useFollowDefaults(form.checkpoint, book, history.setQuietly);
 
   useEffect(() => {
     if (!asked || !generators?.some((g) => g._id === asked)) return;
@@ -242,7 +248,7 @@ export default function GeneratePage() {
   const inputs = form.characters.map((tag, i) => {
     const r = recipes[i];
     if (!r || r.tag !== tag) return null;
-    const input = { ...characterInput(r, labels[i], form.identityOff[tag]), outfit: outfitInput(form.outfits[tag]) };
+    const input = { ...characterInput(r, labels[i], form.identityOff[tag], sentLora(r, base, book.profiles)), outfit: outfitInput(form.outfits[tag]) };
     // Its LoRA switched off for this batch: sent without it.
     return form.loraOff.includes(tag) ? { ...input, lora: null } : input;
   });
@@ -527,6 +533,7 @@ export default function GeneratePage() {
         presets={presets}
         loraPresets={loraPresets}
         models={models}
+        base={base}
         usage={usage}
         pool={pool}
         rejected={rejected}
@@ -605,7 +612,7 @@ export default function GeneratePage() {
         }}
         visible={conversation} draftPrivate={secret} tellPrivate={setSecret} layers={layers} form={form} setForm={setForm}
         gen={gen} models={models} autoName={autoName} defaultPerRequest={defaultPerRequest} />
-      {!conversation && <CalibrationHost workflow={gen?._id ?? "builtin"} checkpoints={checkpoints} thread={null} private={secret} blocked={blocked}
+      {!conversation && <CalibrationHost workflow={gen?._id ?? "builtin"} checkpoints={known.fitting(checkpoints)} thread={null} private={secret} blocked={blocked}
         where={(thread) => (thread ? "a conversation" : undefined)} use={usePicked} started={(run) => navigate(runHref(run.id, null), { replace: true })}
         body={(checkpoint) => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}><PageBody width="wide" className="pb-0">
         {/* The output gives way first: the settings need 24rem, more than an
@@ -656,7 +663,7 @@ export default function GeneratePage() {
             <CalibrationHere canUseWorkflow={id => !generators || generators.some(g => g._id === id)} takePicked={(values, checkpoint, id) => {
               const workflow = generators?.find(g => g._id === id);
               if (!workflow) return;
-              setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, workflow, checkpoints), values, runBarOf(workflow).checkpoint ? checkpoint : null));
+              setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, workflow, checkpoints, book), values, runBarOf(workflow).checkpoint ? checkpoint : null));
             }} />
             <QueueDeck />
             <UndoActionContext.Provider value={pushAction}>

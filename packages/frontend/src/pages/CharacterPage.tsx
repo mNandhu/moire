@@ -1,5 +1,5 @@
 import { copyText } from "@/lib/clipboard";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Copy, ExternalLink, Pencil, Tag as TagIcon, UserRound, Wand2 } from "lucide-react";
 import { PageHeader } from "@/app/components/PageHeader";
@@ -22,6 +22,7 @@ import { CharacterOutfits } from "@/features/characters/components/outfits/Chara
 import { useComfyModels, useRecipe } from "@/features/generate/lib/generate";
 import { loadDraft, saveDraft } from "@/features/generate/lib/generateDraft";
 import { withCharacter } from "@/features/generate/lib/remixForm";
+import { useHeight } from "@/hooks/useHeight";
 import { cn } from "@/lib/cn";
 import { useAmbientTint } from "@/lib/ambient";
 import { galleryHref } from "@/features/images/lib/imageFilter";
@@ -174,21 +175,6 @@ export default function CharacterPage({ route = "character" }: { route?: "charac
       </div>
     </>
   );
-}
-
-/** An element's height, kept current; 0 until `ready` puts it on the page. */
-function useHeight(ref: RefObject<HTMLElement | null>, ready: boolean) {
-  const [height, setHeight] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!ready || !el) return;
-    const measure = () => setHeight(Math.ceil(el.getBoundingClientRect().height));
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref, ready]);
-  return height;
 }
 
 function Avatar({ c, size, accent }: { c: Character; size: string; accent?: string }) {

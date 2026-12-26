@@ -8,6 +8,7 @@ import { MemoryRouter } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Conversation } from "./Conversation";
+import { PROFILES_KEY } from "@/features/generate/lib/generate";
 import { DEFAULT_FORM, toQueueBody } from "../lib/generateForm";
 import type { Batch } from "../lib/generate";
 import { newThread } from "./conversationState";
@@ -47,6 +48,7 @@ function Harness({ start = DEFAULT_FORM, edit, heard, came = false }: { start?: 
 function mount(answer?: (url: string, body: { text?: string }, init?: RequestInit) => unknown, vision = false, start = DEFAULT_FORM, edit?: (set: SetDraft) => void, confirms = false, heard?: Heard, came = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["llm", "status"], { configured: true, ok: true, vision, model: "Test" });
+  client.setQueryData(PROFILES_KEY, { bases: [], checkpoints: [], loras: [] });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const given = await answer?.(url, init?.body ? JSON.parse(String(init.body)) : {}, init);
     if (given instanceof Response) return given;

@@ -1,0 +1,220 @@
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { Pencil } from "lucide-react";
+import { Button, Picker } from "@/components/ui";
+import { useToast } from "@/components/ui/Toasts";
+import { errorText } from "@/lib/api";
+import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
+import type { WorkflowFamily } from "@/features/metadata/lib/workflows";
+import { useSaveProfile } from "../../hooks/useProfileEdit";
+import { baseDefaults, withPatch } from "../../lib/baseModels";
+import { GENERATORS_KEY, MODELS_KEY, putGenerator, setLoraChoice, useComfyModels, useLoraPresets, useModelProfiles, usePresets, type Generator, type LoraPreset, type ModelDefaults } from "../../lib/generate";
+import { changeDraft, isChanged, setDraft, useDrafts, type ProfileDraft } from "../../lib/profileDrafts";
+import { samplerLabel } from "../../lib/sampling";
+import { modelHref } from "../../lib/modelPage";
+import { TestBadge } from "../TestBadge";
+import { LoraPresetDialog, presetsOf } from "../StyleLayer";
+import { BasePicker, BasesPicker } from "./BasePickers";
+import { PanelSection, Row, Rows } from "./PanelSection";
+import { AddRow, DefaultsFields, Field, FieldAction } from "./ModelPanel";
+
+/** The draft of a model's settings; none while they are only read. */
+function useDraft(kind: "checkpoint" | "lora" | "workflow", name: string) {
+  const key = `${kind}:${kind === "checkpoint" ? ckptKey(name) : name}` as const;
+  const draft = useDrafts().get(key);
+  return { draft, set: (d: ProfileDraft | null) => setDraft(key, d) };
+}
+
+/** The settings, with Edit, or Cancel and Save once editing. */
+function Settings({ draft, saving, onEdit, onCancel, onSave, children }: {
+  draft: ProfileDraft | undefined; saving: boolean; /** None: nothing to edit. */ onEdit?: () => void; onCancel: () => void; onSave: () => void; children: ReactNode;
+}) {
+  return (
+    <PanelSection title="Settings" held={!!draft}
+      heading={isChanged(draft) ? <span role="status" className="font-medium text-amber-300">Unsaved changes</span> : undefined}
+      action={!draft ? onEdit && (
+        <Button size="sm" variant="ghost" onClick={onEdit}><Pencil size={13} /> Edit</Button>
+      ) : (
+        <>
+          <Button size="sm" variant="ghost" disabled={saving} onClick={onCancel}>Cancel</Button>
+          <Button size="sm" variant="primary" disabled={saving || !isChanged(draft)} onClick={onSave}>Save</Button>
+        </>
+      )}>
+      {children}
+    </PanelSection>
+  );
+}
+
+/** An installed checkpoint's base model and what Generate starts it on. */
+export function CheckpointSettings({ file }: { file: string }) {
+  const { data: models } = useComfyModels();
+  const { data: profiles } = useModelProfiles();
+  const { draft, set } = useDraft("checkpoint", file);
+  const save = useSaveProfile("checkpoint", file);
+  const [saving, setSaving] = useState(false);
+  const saved = profiles?.checkpoints.find((c) => c.name === file);
+  if (!profiles || !saved) return null;
+  const p = (draft ? withPatch(profiles, "checkpoint", file, draft).checkpoints.find((c) => c.name === file) : undefined) ?? saved;
+  const change = (patch: ProfileDraft) => set(changeDraft(draft ?? {}, patch, saved));
+  const onSave = async () => {
+    setSaving(true);
+    if (await save(draft!)) set(null);
+    setSaving(false);
+  };
+  return (
+    <Settings draft={draft} saving={saving} onEdit={() => set({})} onCancel={() => set(null)} onSave={() => void onSave()}>
+      {draft ? (
+        <div className="space-y-4 p-4">
+          <Field label="Base model">
+            <BasePicker value={p.base} none="As the file says" placeholder={draft.bases === null ? "As the file says" : undefined} onChange={(b) => change({ bases: b ? [b] : null })} />
+          </Field>
+          <DefaultsFields value={p.defaults} inherited={baseDefaults(p.base, profiles)} models={models} onPatch={change} />
+        </div>
+      ) : (
+        <Rows>
+          <Row label="Base model">{p.base ?? <span className="text-amber-300">Not set</span>}</Row>
+          <DefaultRows own={p.defaults} inherited={baseDefaults(p.base, profiles)} />
+        </Rows>
+      )}
+    </Settings>
+  );
+}
+
+/** What Generate starts on, its base model's dimmed. */
+function DefaultRows({ own, inherited }: { own: ModelDefaults; inherited: ModelDefaults }) {
+  const { data: presets } = usePresets();
+  const all = { ...inherited, ...own };
+  const preset = (id: string | undefined) => (id ? presets?.find((p) => p._id === id)?.name : undefined);
+  const rows: [keyof ModelDefaults, string, string | number | undefined, string][] = [
+    ["prefix", "Prefix", preset(all.prefix), "None"],
+    ["negative", "Negative", preset(all.negative), "None"],
+    ["sampler", "Sampler", all.sampler && samplerLabel(all.sampler), "Workflow's own"],
+    ["scheduler", "Scheduler", all.scheduler?.replace(/_/g, " "), "Workflow's own"],
+    ["steps", "Steps", all.steps, "Workflow's own"],
+    ["cfg", "CFG", all.cfg, "Workflow's own"],
+  ];
+  return rows.map(([k, label, value, none]) => (
+    <Row key={k} label={label} dim={own[k] == null}>{value ?? none}</Row>
+  ));
+}
+
+/** What a LoRA works with, which file it is, and its activation presets. */
+export function LoraSettings({ stem, file }: { stem: string; file: string | undefined }) {
+  const qc = useQueryClient();
+  const { push } = useToast();
+  const { data: models } = useComfyModels();
+  const { data: profiles } = useModelProfiles();
+  const { data: presets } = useLoraPresets();
+  const { draft, set } = useDraft("lora", stem);
+  const save = useSaveProfile("lora", stem);
+  const [saving, setSaving] = useState(false);
+  const [dialog, setDialog] = useState<LoraPreset | "new" | null>(null);
+  const saved = profiles?.loras.find((l) => l.stem === stem);
+  const match = models?.matching.find((m) => m.stem === stem);
+  const files = match && match.files.length > 1 ? match.files : null;
+  if (!saved && !file && !files) return null;
+  const p = (draft && profiles ? withPatch(profiles, "lora", stem, draft).loras.find((l) => l.stem === stem) : undefined) ?? saved;
+  const change = (patch: ProfileDraft) => set(changeDraft(draft ?? {}, patch, saved, match?.name ?? undefined));
+  const onSave = async () => {
+    setSaving(true);
+    const { file: chosen, ...patch } = draft!;
+    // What fails to save stays in the draft.
+    let left: ProfileDraft = isChanged(patch) && !(await save(patch)) ? patch : {};
+    if (chosen) {
+      try {
+        await setLoraChoice(stem, chosen);
+        await qc.invalidateQueries({ queryKey: MODELS_KEY });
+      } catch (e) {
+        left = { ...left, file: chosen };
+        push(`Not saved: ${errorText(e)}`, "error");
+      }
+    }
+    set(isChanged(left) ? left : null);
+    setSaving(false);
+  };
+  const mine = presetsOf(stem, presets);
+  return (
+    <Settings draft={draft} saving={saving} onEdit={() => set({})} onCancel={() => set(null)} onSave={() => void onSave()}>
+      {draft ? (
+        <div className="space-y-4 p-4">
+          {p && (
+            <Field label="Works with">
+              <BasesPicker label="Works with" value={p.bases} none={p.set || draft.bases !== undefined ? "As the file says" : "Not known"} onChange={(bases) => change({ bases })} />
+            </Field>
+          )}
+          {files && (
+            <Field label="File">
+              <Picker aria-label="File" className="w-full" value={draft.file ?? match?.name ?? ""} options={files.map((f) => ({ value: f, label: f }))}
+                placeholder={`Choose one of ${files.length}`} onChange={(f) => change({ file: f })} />
+            </Field>
+          )}
+        </div>
+      ) : (
+        <Rows>
+          {p && <Row label="Works with">{p.bases.join(", ") || <span className="text-amber-300">Not set</span>}</Row>}
+          {files && <Row label="File">{match?.name ?? <span className="text-amber-300">Choose one of {files.length}</span>}</Row>}
+        </Rows>
+      )}
+      {file && (draft || mine.length > 0) && (
+        <div className="border-t border-line px-4 py-3">
+        <Field label="Activation presets">
+          <ul className="divide-y divide-line">
+            {mine.map((x) => (
+              <li key={x._id} className="flex items-center gap-3 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm text-neutral-100">{x.name}</span>
+                  <span className="line-clamp-2 font-mono text-xs text-muted">{x.text}</span>
+                </span>
+                {draft && <FieldAction label={`Edit ${x.name}`} tip="Edit preset" onClick={() => setDialog(x)}><Pencil size={13} /></FieldAction>}
+              </li>
+            ))}
+          </ul>
+          {draft && <AddRow onClick={() => setDialog("new")}>New preset</AddRow>}
+        </Field>
+        </div>
+      )}
+      {dialog && file && (
+        <LoraPresetDialog lora={file} preset={dialog === "new" ? null : dialog} initialText="" onClose={() => setDialog(null)} onSaved={() => {}} />
+      )}
+    </Settings>
+  );
+}
+
+/** The base models one of Generate's workflows runs, and how it is set up. */
+export function WorkflowSettings({ gen, family }: { gen: Generator; family: WorkflowFamily | undefined }) {
+  const qc = useQueryClient();
+  const { push } = useToast();
+  const { draft, set } = useDraft("workflow", gen._id);
+  const [saving, setSaving] = useState(false);
+  const own = gen.checkpoint_default ?? gen.fixed.checkpoint;
+  const onSave = async () => {
+    setSaving(true);
+    try {
+      await putGenerator(gen._id, { bases: draft!.bases ?? [] });
+      await qc.invalidateQueries({ queryKey: GENERATORS_KEY });
+      set(null);
+    } catch (e) {
+      push(`Not saved: ${errorText(e)}`, "error");
+    }
+    setSaving(false);
+  };
+  return (
+    <Settings draft={draft} saving={saving} onEdit={gen.kind === "custom" ? () => set({}) : undefined} onCancel={() => set(null)} onSave={() => void onSave()}>
+      {draft && (
+        <div className="border-b border-line p-4">
+        <Field label="Base models">
+          <BasesPicker label="Base models" value={draft.bases ?? gen.bases} none="Any"
+            onChange={(bases) => set(changeDraft(draft, { bases }, { bases: gen.bases, set: gen.bases.length > 0 }))} />
+        </Field>
+        </div>
+      )}
+      <Rows>
+        {!draft && <Row label="Base models" dim={!gen.bases.length}>{gen.bases.join(", ") || "Any"}</Row>}
+        {own && <Row label="Its checkpoint"><Link to={modelHref("checkpoint", own)} className="hover:text-white hover:underline">{stemOf(own)}</Link></Row>}
+        <Row label="Test run"><TestBadge gen={gen} plain /></Row>
+        {family?.id && <Row label="Set up from"><Link to={modelHref("workflow", family.id)} className="hover:text-white hover:underline">{family.name}</Link></Row>}
+      </Rows>
+    </Settings>
+  );
+}

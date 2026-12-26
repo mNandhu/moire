@@ -37,7 +37,7 @@ belongs in this file.
   `services/tags/rules.py` (reads, `apply_rules`); `/tags/rules` in the API,
   `useTagRules` in the frontend. Code never calls these *aliases* (that word
   is a Danbooru alias or a character's bare name). Not to be confused with a
-  **Ruleset**: what the Rules page (`/rules`, `gen_rulesets`) edits, one
+  **Ruleset**: what the Workflow rules page (`/models/rules`, `gen_rulesets`) edits, one
   workflow signature's extraction rules saying where its prompt and fields
   are. Merge rules live on the Tags page.
 - **Suggested merge**: a merge or split rule for a prompt tag that isn't a
@@ -290,6 +290,30 @@ belongs in this file.
   the gallery filter list, at a later stage. "Generator" stays the code and
   API name. In code, `workflow_family` / `features/metadata/lib/workflows.ts` are the families
   (editor graph ids); `features/generate/lib/generatorRunBar.ts` is the Generators' run bar.
+- **Base model**: what a checkpoint is built on, and what a LoRA or a
+  workflow works with (Illustrious, Anima, or a name of the user's own). They
+  form a tree (`services/metadata/base_models.py`, NoobAI on Illustrious on
+  SDXL): supporting one supports all that is built on it. A checkpoint has
+  one, a LoRA and a Generator any number; each is the user's word, else read
+  from the file's header and name, else (a LoRA) from the checkpoints the
+  library used it with. Unknown is never held against anything, and a
+  mismatch switches a style LoRA off or warns, but never blocks a batch.
+- **Model defaults**: the prefix and negative presets, sampler, scheduler,
+  steps and CFG Generate starts a checkpoint on; each missing one is its base
+  model's (`model_profiles`, put together by `features/generate/lib/baseModels.ts`).
+  Picking another checkpoint swaps them, but for what the user changed by hand.
+- **Models page** (`/models`): every checkpoint, LoRA, embedding and workflow
+  as a picture. A **cover** is the best image it made: highest Score, newest
+  among equals, a landscape one only where there is no other, never a quarantined one or one the sensitivity filter hides
+  (`services/images/covers.py`).
+- **Model page** (`/models/{checkpoints,loras,embeddings,workflows}/…`,
+  `services/generate/model_pages.py`): one checkpoint's, LoRA's, embedding's or
+  workflow's settings and what the library made with it. A workflow is one of
+  Generate's or one found in the images, by the same address. **Used for** lists the tags that set its
+  prompts apart: more common than in the rest of the library, counted by
+  prompt (a batch counts once), boilerplate left out.
+  Its settings are read until Edit; what isn't saved is a draft kept while
+  the app is open (`features/generate/lib/profileDrafts.ts`).
 - **ComfyUI connection**: the one ComfyUI server Moiré queues on. Its
   installed LoRAs are matched to an image's LoRA names by file name, folders
   and extension ignored, so a recipe can say when a LoRA isn't installed.

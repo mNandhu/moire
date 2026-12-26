@@ -86,7 +86,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "comfyui",
     label: "ComfyUI",
     icon: Plug,
-    description: "The ComfyUI that Generate queues on, and what it offers.",
+    description: "The ComfyUI that Generate queues on.",
     Component: panel("ComfySection"),
   },
   {

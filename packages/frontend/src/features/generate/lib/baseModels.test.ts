@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { baseOf, defaultsOf, fitLoras, fits, fittingCheckpoint, followDefaults, loraFor, sentLora, switchCheckpoint, withLora, withPatch, type Book } from "./baseModels";
+import { switchWorkflow } from "./composerEdits";
+import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
+import type { Generator, ModelProfiles, Preset, Recipe } from "./generate";
+
+const base = (name: string, parent: string | null = null, defaults = {}) => ({ name, parent, defaults });
+const profiles = {
+  bases: [
+    base("SDXL", null, { steps: 20 }),
+    base("Illustrious", "SDXL", { prefix: "quality", steps: 28, cfg: 5 }),
+    base("NoobAI", "Illustrious"),
+    base("Anima", null, { cfg: 4, sampler: "er_sde" }),
+  ],
+  checkpoints: [
+    { name: "fox_il.safetensors", base: "Illustrious", set: false, defaults: {} },
+    { name: "hare_il.safetensors", base: "Illustrious", set: false, defaults: { cfg: 6, negative: "short" } },
+    { name: "owl_noob.safetensors", base: "NoobAI", set: false, defaults: {} },
+    { name: "crane_anima.safetensors", base: "Anima", set: false, defaults: {} },
+    { name: "mystery.safetensors", base: null, set: false, defaults: {} },
+  ],
+  loras: [
+    { stem: "ink", bases: ["Anima"], set: false },
+    { stem: "flat", bases: ["SDXL"], set: false },
+    { stem: "any", bases: [], set: false },
+  ],
+} as unknown as ModelProfiles;
+const presets = [
+  { _id: "quality", kind: "positive", name: "Quality", text: "masterpiece" },
+  { _id: "short", kind: "negative", name: "Short", text: "lowres" },
+] as unknown as Preset[];
+const own = { sampler: "euler", scheduler: "normal", steps: 25, cfg: 7 };
+const book: Book = { profiles, presets, own };
+const form = (f: Partial<GenerateForm> = {}): GenerateForm => ({ ...DEFAULT_FORM, checkpoint: "mystery.safetensors", ...f });
+const lora = (name: string, off?: boolean | "base") => ({ name: `${name}.safetensors`, strength: 1, preset: null, ...(off === undefined ? {} : { off }) });
+
+describe("fits", () => {
+  it("takes what is built on a supported base model, not the other way round", () => {
+    expect(fits(["SDXL"], "NoobAI", profiles)).toBe(true);
+    expect(fits(["Illustrious"], "NoobAI", profiles)).toBe(true);
+    expect(fits(["NoobAI"], "Illustrious", profiles)).toBe(false);
+    expect(fits(["SDXL"], "Anima", profiles)).toBe(false);
+  });
+  it("holds nothing against what isn't known", () => {
+    expect(fits([], "Anima", profiles)).toBe(true);
+    expect(fits(["SDXL"], null, profiles)).toBe(true);
+    expect(fits(["Mine"], "Mine", profiles)).toBe(true);
+  });
+});
+
+describe("defaultsOf", () => {
+  it("is a checkpoint's own over its base model's, never the one below that", () => {
+    expect(defaultsOf("hare_il.safetensors", profiles)).toEqual({ prefix: "quality", steps: 28, cfg: 6, negative: "short" });
+    expect(defaultsOf("owl_noob.safetensors", profiles)).toEqual({});
+    expect(defaultsOf(null, profiles)).toEqual({});
+  });
+});
+
+describe("switchCheckpoint", () => {
+  it("brings a checkpoint's defaults and takes the last one's away", () => {
+    const il = switchCheckpoint(form(), "hare_il.safetensors", book);
+    expect(il.prefix).toEqual({ id: "quality", text: "masterpiece" });
+    expect(il.negativePreset?.id).toBe("short");
+    expect(il.sampling).toEqual({ steps: 28, cfg: 6 });
+    const anima = switchCheckpoint(il, "crane_anima.safetensors", book);
+    expect(anima.prefix).toBeNull();
+    expect(anima.negativePreset).toBeNull();
+    expect(anima.sampling).toEqual({ sampler: "er_sde", cfg: 4 });
+    expect(switchCheckpoint(anima, "mystery.safetensors", book).sampling).toEqual({});
+  });
+  it("keeps what the user changed", () => {
+    const il = switchCheckpoint(form(), "fox_il.safetensors", book);
+    const mine = { ...il, prefix: { id: "own", text: "sketch" }, sampling: { ...il.sampling, steps: 40 } };
+    const next = switchCheckpoint(mine, "crane_anima.safetensors", book);
+    expect(next.prefix?.id).toBe("own");
+    expect(next.sampling).toEqual({ steps: 40, sampler: "er_sde", cfg: 4 });
+  });
+  it("sets nothing the workflow doesn't let Moiré set", () => {
+    expect(switchCheckpoint(form(), "crane_anima.safetensors", { ...book, own: { steps: 25 } }).sampling).toEqual({});
+  });
+  it("changes the checkpoint alone before the profiles are read", () => {
+    expect(switchCheckpoint(form(), "fox_il.safetensors", {})).toEqual(form({ checkpoint: "fox_il.safetensors" }));
+  });
+});
+
+it("a default changed on the Models page is followed where it still stood", () => {
+  const f = form({ sampling: { steps: 28, cfg: 9 } });
+  expect(followDefaults(f, { steps: 28, cfg: 5 }, { steps: 30, cfg: 4 }, book).sampling).toEqual({ steps: 30, cfg: 9 });
+});
+
+describe("fitLoras", () => {
+  it("switches off what doesn't fit and brings only that back", () => {
+    const off = fitLoras([lora("ink"), lora("flat", true), lora("any")], "Illustrious", profiles);
+    expect(off.map((l) => l.off)).toEqual(["base", true, undefined]);
+    expect(fitLoras(off, "Anima", profiles).map((l) => l.off)).toEqual([undefined, true, undefined]);
+  });
+});
+
+describe("a workflow's base models", () => {
+  const gen = { _id: "g", bases: ["Anima"], ready: true, slots: { checkpoint: ["1", "x"] }, fixed: {}, sampling: own } as unknown as Generator;
+  const installed = profiles.checkpoints.map((c) => c.name).reverse();
+  it("moves off a checkpoint it can't take, to one known to fit", () => {
+    expect(fittingCheckpoint("fox_il.safetensors", gen, installed, profiles)).toBe("crane_anima.safetensors");
+    expect(fittingCheckpoint("mystery.safetensors", gen, installed, profiles)).toBe("mystery.safetensors");
+    expect(fittingCheckpoint("fox_il.safetensors", gen, ["fox_il.safetensors"], profiles)).toBe("fox_il.safetensors");
+  });
+  it("brings the checkpoint's defaults and LoRAs along", () => {
+    const next = switchWorkflow(form({ checkpoint: "fox_il.safetensors", loras: [lora("flat")] }), "g", gen, installed, { profiles, presets });
+    expect(next.checkpoint).toBe("crane_anima.safetensors");
+    expect(next.sampling).toEqual({ sampler: "er_sde", cfg: 4 });
+    expect(next.loras[0].off).toBe("base");
+  });
+});
+
+describe("loraFor", () => {
+  const of = (stem: string, bases: string[]) => ({ stem, file: `${stem}.safetensors`, bases });
+  const a = of("girl_il", ["Illustrious"]), b = of("girl_anima", ["Anima"]);
+  const r = { lora: a, loras: [a, b] } as unknown as Pick<Recipe, "lora" | "loras">;
+  it("is the one made for the checkpoint", () => {
+    expect(loraFor(r, "Anima", profiles).lora?.stem).toBe("girl_anima");
+    expect(loraFor(r, "NoobAI", profiles).lora?.stem).toBe("girl_il");
+    expect(sentLora(r, null, profiles)?.stem).toBe("girl_il");
+  });
+  it("shows one that doesn't fit but never sends it", () => {
+    const only = { lora: a, loras: [a] } as unknown as typeof r;
+    expect(loraFor(only, "Anima", profiles)).toEqual({ lora: a, misfit: ["Illustrious"] });
+    expect(sentLora(only, "Anima", profiles)).toBeNull();
+  });
+});
+
+it("withPatch sets, clears and leaves the rest", () => {
+  let p = withPatch(profiles, "checkpoint", "mystery.safetensors", { bases: ["Anima"], steps: 12 });
+  expect(baseOf("mystery.safetensors", p)).toBe("Anima");
+  expect(defaultsOf("mystery.safetensors", p)).toEqual({ cfg: 4, sampler: "er_sde", steps: 12 });
+  p = withPatch(p, "checkpoint", "mystery.safetensors", { steps: null });
+  expect(defaultsOf("mystery.safetensors", p)).toEqual({ cfg: 4, sampler: "er_sde" });
+  p = withPatch(p, "base", "Anima", { cfg: 3 });
+  expect(defaultsOf("crane_anima.safetensors", p).cfg).toBe(3);
+  expect(withPatch(p, "lora", "x/ink.safetensors", { bases: ["SDXL"] }).loras[0].bases).toEqual(["SDXL"]);
+});
+
+describe("withLora", () => {
+  const add = (checkpoint: string, file: string, used: string[]) => withLora(form({ checkpoint, loras: [] }), file, 0.6, used, book);
+
+  it("stays on a checkpoint the LoRA works with", () => {
+    const f = add("hare_il.safetensors", "flat.safetensors", ["fox_il.safetensors"]);
+    expect(f.checkpoint).toBe("hare_il.safetensors");
+    expect(f.loras).toEqual([{ name: "flat.safetensors", strength: 0.6, preset: null }]);
+  });
+  it("goes to the first it was used with that it works with, else stays", () => {
+    const f = add("hare_il.safetensors", "ink.safetensors", ["fox_il.safetensors", "crane_anima.safetensors"]);
+    expect(f.checkpoint).toBe("crane_anima.safetensors");
+    expect(f.loras.map((l) => !!l.off)).toEqual([false]);
+    expect(add("hare_il.safetensors", "ink.safetensors", []).checkpoint).toBe("hare_il.safetensors");
+  });
+  it("adds it once", () => {
+    const f = withLora(form({ loras: [lora("any")] }), "any.safetensors", 0.6, [], book);
+    expect(f.loras).toEqual([lora("any")]);
+  });
+});

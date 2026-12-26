@@ -11,9 +11,11 @@ import {
   deleteLoraPreset,
   updateLoraPreset,
   useLoraWords,
+  useModelProfiles,
   type LoraPreset,
   type StyleLora,
 } from "@/features/generate/lib/generate";
+import { basesText, fits, loraBases } from "@/features/generate/lib/baseModels";
 import { loraWords } from "@/features/generate/lib/generateForm";
 import { toPromptText } from "@/features/tags/lib/tags";
 import { PresetDialogShell } from "./PresetDialogShell";
@@ -26,7 +28,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 const DEFAULT_STRENGTH = 0.7;
 
 /** A LoRA's presets, the most recently edited first. */
-function presetsOf(name: string, all: readonly LoraPreset[] | undefined): LoraPreset[] {
+export function presetsOf(name: string, all: readonly LoraPreset[] | undefined): LoraPreset[] {
   const stem = stemOf(name);
   return (all ?? []).filter((p) => p.stem === stem).sort((a, b) => b.updated_at - a.updated_at);
 }
@@ -38,7 +40,7 @@ function hasWord(text: string, word: string): boolean {
 }
 
 /** Create or edit one LoRA's activation preset, with suggested words. */
-function LoraPresetDialog({
+export function LoraPresetDialog({
   onClose,
   lora,
   preset,
@@ -150,12 +152,15 @@ function LoraRow({
   onRemove,
   presets,
   invalid,
+  misfit,
 }: {
   lora: StyleLora;
   onChange: (l: StyleLora) => void;
   onRemove: () => void;
   presets: readonly LoraPreset[] | undefined;
   invalid: boolean;
+  /** What it is for, when not this checkpoint's base model. */
+  misfit: string | null;
 }) {
   // Edit holds the preset it opened on: the list refetching without it
   // must not turn the dialog into a New one.
@@ -170,9 +175,12 @@ function LoraRow({
   // Off, it stays as set but isn't sent: dimmed, still editable.
   const dim = cn("transition-opacity", !on && "opacity-40");
   const name = (
-    <Tooltip content={invalid ? "Not installed in ComfyUI" : undefined} bubble className={cn("w-40 shrink-0 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1 max-sm:shrink", dim)}>
-      <span className={cn("w-full truncate font-mono text-xs", invalid ? "text-red-300" : "text-neutral-100")}>{stem}</span>
-    </Tooltip>
+    <div className="flex w-40 min-w-20 flex-col max-sm:w-auto max-sm:flex-1">
+      <Tooltip content={invalid ? "Not installed in ComfyUI" : undefined} bubble className={cn("min-w-0", dim)}>
+        <span className={cn("w-full truncate font-mono text-xs", invalid ? "text-red-300" : "text-neutral-100")}>{stem}</span>
+      </Tooltip>
+      {misfit && <span className="truncate text-xs text-amber-300">{misfit}</span>}
+    </div>
   );
   return (
     <div className="flex items-center gap-2.5 border-t border-line py-1.5 first:border-t-0 max-sm:flex-wrap max-sm:gap-y-1.5">
@@ -182,7 +190,7 @@ function LoraRow({
       {name}
       {/* The preset and its Edit side by side, the words it adds after. */}
       <span aria-hidden className="order-1 basis-full sm:hidden" />
-      <div className={cn("flex w-48 shrink-0 items-center gap-1 max-sm:order-1 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1", dim)}>
+      <div className={cn("flex w-48 min-w-24 items-center gap-1 max-sm:order-1 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1", dim)}>
         <div className="min-w-0 flex-1">
           <PresetPicker
             aria-label={`${stemOf(lora.name)} preset`}
@@ -204,7 +212,7 @@ function LoraRow({
           </Button>
         )}
       </div>
-      <span className={cn("min-w-0 flex-1 truncate font-mono text-xs text-muted max-sm:hidden", dim)}>
+      <span className={cn("min-w-0 flex-1 basis-0 truncate font-mono text-xs text-muted max-sm:hidden", dim)}>
         {words}
       </span>
       <input
@@ -215,7 +223,7 @@ function LoraRow({
         value={Math.min(Math.max(lora.strength, 0), 2)}
         onChange={(e) => onChange({ ...lora, strength: Number(e.target.value) })}
         aria-label={`${stemOf(lora.name)} strength`}
-        className={cn("w-24 shrink-0 accent-brand-500 max-sm:hidden", dim)}
+        className={cn("w-24 min-w-10 accent-brand-500 max-sm:hidden", dim)}
       />
       <div className={cn("shrink-0 max-sm:order-1", dim)}>
         <NumberStepper
@@ -263,6 +271,7 @@ export function StyleLayer({
   value,
   onChange,
   installed,
+  base,
   usage,
   invalid,
   presets,
@@ -270,6 +279,8 @@ export function StyleLayer({
   value: StyleLora[];
   onChange: (v: StyleLora[]) => void;
   installed: readonly string[];
+  /** The checkpoint's base model. */
+  base: string | null;
   /** Library use per stem, to rank the picker. */
   usage: ReadonlyMap<string, number>;
   /** LoRA names ComfyUI rejected. */
@@ -277,6 +288,7 @@ export function StyleLayer({
   presets: readonly LoraPreset[] | undefined;
 }) {
   const flat = useContext(FlatLayers);
+  const { data: profiles } = useModelProfiles();
   const [open, setOpen] = useState(true);
   const opts: PickerOption[] = useMemo(() => {
     const taken = new Set(value.map((l) => l.name));
@@ -288,8 +300,17 @@ export function StyleLayer({
         detail: n.includes("/") ? n : undefined,
         hint: usage.get(stemOf(n)) ? usage.get(stemOf(n))!.toLocaleString() : undefined,
       }))
-      .sort((a, b) => (usage.get(stemOf(b.value)) ?? 0) - (usage.get(stemOf(a.value)) ?? 0));
-  }, [installed, usage, value]);
+      .map((o): PickerOption => {
+        const forBases = loraBases(o.value, profiles);
+        const named = forBases.length ? { detail: o.detail ?? basesText(forBases), keywords: forBases.join(" ") } : {};
+        return fits(forBases, base, profiles) ? { ...o, ...named } : { ...o, ...named, dim: true, group: "Other base models" };
+      })
+      .sort((a, b) => Number(!!a.dim) - Number(!!b.dim) || (usage.get(stemOf(b.value)) ?? 0) - (usage.get(stemOf(a.value)) ?? 0));
+  }, [installed, usage, value, base, profiles]);
+  const misfit = (name: string) => {
+    const forBases = loraBases(name, profiles);
+    return fits(forBases, base, profiles) ? null : `For ${basesText(forBases)}`;
+  };
   const add = (name: string) => {
     const p = presetsOf(name, presets)[0];
     onChange([
@@ -340,6 +361,7 @@ export function StyleLayer({
               lora={l}
               presets={presets}
               invalid={invalid.has(l.name)}
+              misfit={misfit(l.name)}
               onChange={(next) => onChange(value.map((x, j) => (j === i ? next : x)))}
               onRemove={() => onChange(value.filter((_, j) => j !== i))}
             />

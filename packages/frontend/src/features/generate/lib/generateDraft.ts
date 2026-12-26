@@ -100,7 +100,7 @@ export function validLoras(v: unknown): StyleLora[] {
       (l: unknown): l is StyleLora =>
         !!l && typeof l === "object" && isStr((l as StyleLora).name) && typeof (l as StyleLora).strength === "number",
     )
-    .map((l) => ({ name: l.name, strength: l.strength, preset: presetRef(l.preset) ?? null, ...(l.off === true ? { off: true } : {}) }));
+    .map((l) => ({ name: l.name, strength: l.strength, preset: presetRef(l.preset) ?? null, ...(l.off === true || l.off === "base" ? { off: l.off } : {}) }));
 }
 
 /** The characters whose LoRA is off, among those picked. */

@@ -1,25 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, RefreshCw, Settings2, X } from "lucide-react";
-import { Link, useLocation } from "react-router-dom";
+import { Plus, X } from "lucide-react";
 import { Section } from "@/components/ui/Card";
 import { Badge, Button, Checkbox, Input, Picker, Tooltip } from "@/components/ui";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
-import { TestBadge } from "@/features/generate/components/TestBadge";
 import {
   GEN_KEY,
   HEADER_MASK,
-  MODELS_KEY,
   SETTINGS_KEY,
   putSettings,
-  refreshModels,
-  setLoraChoice,
-  useComfyModels,
   useComfySettings,
   useConnectComfy,
-  useGenerators,
   type ComfySettings,
-  type LoraMatch,
 } from "@/features/generate/lib/generate";
 import { useToast } from "@/components/ui/Toasts";
 import { NumberStepper } from "@/features/generate/components/fields";
@@ -29,86 +21,12 @@ import { PER_REQUEST_MAX } from "@/features/generate/lib/generationLimits";
 
 type HeaderRow = { name: string; value: string };
 
-/** Every workflow set up to run in Generate: its test state and setup page. */
-function WorkflowsList() {
-  const { data: generators } = useGenerators();
-  const ref = useRef<HTMLSpanElement>(null);
-  // "Manage workflows" lands here: a client-side route change doesn't scroll to the hash.
-  const { hash } = useLocation();
-  useEffect(() => {
-    if (hash === "#workflows" && generators) ref.current?.scrollIntoView({ block: "start" });
-  }, [hash, generators]);
-  const custom = (generators ?? []).filter((g) => g.kind === "custom");
-  return (
-    <Section
-      title={
-        <span id="workflows" ref={ref} className="scroll-mt-24">
-          Workflows
-        </span>
-      }
-      actions={
-        <Link to="/generate/workflows/new" className="inline-flex items-center gap-1 text-xs text-brand-300 hover:text-brand-200">
-          <Plus size={13} /> Set up a workflow
-        </Link>
-      }
-    >
-      {custom.length === 0 ? (
-        <p className="text-sm text-faint">Only the built-in so far.</p>
-      ) : (
-        <ul className="divide-y divide-line">
-          {custom.map((g) => (
-            <li key={g._id} className="flex items-center gap-3 py-2 text-sm">
-              <span className="min-w-0 flex-1 truncate text-neutral-100">{g.name}</span>
-              <TestBadge gen={g} />
-              <Link
-                to={`/generate/workflows/${g._id}`}
-                className="inline-flex items-center gap-1 text-xs text-brand-300 hover:text-brand-200"
-              >
-                <Settings2 size={13} /> Setup
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
-  );
-}
-
-function MatchRow({ m, onPick }: { m: LoraMatch; onPick: (name: string) => void }) {
-  let status: React.ReactNode;
-  if (!m.files.length) status = <Badge tone="neutral">Not installed</Badge>;
-  else if (!m.name) status = <Badge tone="warning">Choose one</Badge>;
-  else status = <Badge tone="success">Matched</Badge>;
-  return (
-    <tr className="border-t border-line">
-      <td className="py-2 pr-3 font-mono text-xs text-neutral-100">{m.stem}</td>
-      <td className="py-2 pr-3 text-right tabular-nums text-xs text-muted">{m.images.toLocaleString()}</td>
-      <td className="py-2 pr-3 text-xs">
-        {m.files.length > 1 ? (
-          <span>
-            <Picker
-              aria-label={`File for ${m.stem}`}
-              value={m.name ?? ""}
-              options={m.files.map((f) => ({ value: f, label: f }))}
-              onChange={onPick}
-              placeholder={`Choose one of ${m.files.length} files`}
-            />
-          </span>
-        ) : (
-          <span className="font-mono text-muted">{m.files[0] ?? "none"}</span>
-        )}
-      </td>
-      <td className="py-2 text-right">{status}</td>
-    </tr>
-  );
-}
-
-/** ComfyUI: connection, output folder, installed models and LoRA matching. */
+/** ComfyUI: connection, output folder and what Generate starts with. What it
+ * has installed is on the Models page. */
 export function ComfySection() {
   const qc = useQueryClient();
   const toast = useToast();
   const { data: settings } = useComfySettings();
-  const { data: models } = useComfyModels();
   const [address, setAddress] = useState("");
   const [caCert, setCaCert] = useState("");
   const [headers, setHeaders] = useState<HeaderRow[]>([]);
@@ -177,19 +95,6 @@ export function ComfySection() {
     },
     onError: (e) => toast.push(e.message, "error"),
   });
-  const refresh = useMutation({
-    mutationFn: refreshModels,
-    onSuccess: (m) => qc.setQueryData(MODELS_KEY, m),
-    onError: (e) => toast.push(e.message, "error"),
-  });
-  const choose = useMutation({
-    mutationFn: ({ stem, name }: { stem: string; name: string }) => setLoraChoice(stem, name),
-    onSuccess: () => qc.invalidateQueries({ queryKey: MODELS_KEY }),
-  });
-
-  const matched = models?.matching.filter((m) => m.name).length ?? 0;
-  const needChoice = models?.matching.filter((m) => m.files.length > 1 && !m.name).length ?? 0;
-
   return (
     // Until the stored settings arrive, nothing takes input: the first load
     // sets every field and would overwrite what was typed before it.
@@ -340,8 +245,6 @@ export function ComfySection() {
         </Tooltip>
       </Section>
 
-      <WorkflowsList />
-
       <Section title="Defaults">
         <div className="flex gap-4">
           <NumberStepper label="Images" value={defaultImages} onChange={setDefaultImages} step={1} min={1} max={COUNT_MAX} compact />
@@ -359,50 +262,6 @@ export function ComfySection() {
           />
         </div>
       </Section>
-
-      <Section
-        title="Installed models"
-        actions={
-          <Button size="sm" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
-            <RefreshCw size={13} className={refresh.isPending ? "animate-spin" : undefined} /> Refresh
-          </Button>
-        }
-      >
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5 text-sm">
-          {[
-            ["Checkpoints", models?.checkpoints.length ?? 0],
-            ["LoRAs", models?.loras.length ?? 0],
-            ["Embeddings", models?.embeddings.length ?? 0],
-            ["Matched to library", matched],
-            ["Need a choice", needChoice],
-          ].map(([k, v]) => (
-            <div key={k} className="rounded-lg border border-line px-3 py-2">
-              <dt className="text-xs text-faint">{k}</dt>
-              <dd className="tabular-nums text-neutral-100">{Number(v).toLocaleString()}</dd>
-            </div>
-          ))}
-        </dl>
-      </Section>
-
-      {!!models?.matching.length && (
-        <Section title="LoRAs your images use">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs text-faint">
-                <th className="pb-2 pr-3 font-normal">In your images</th>
-                <th className="pb-2 pr-3 text-right font-normal">Images</th>
-                <th className="pb-2 pr-3 font-normal">ComfyUI file</th>
-                <th className="pb-2 text-right font-normal">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {models.matching.map((m) => (
-                <MatchRow key={m.stem} m={m} onPick={(name) => choose.mutate({ stem: m.stem, name })} />
-              ))}
-            </tbody>
-          </table>
-        </Section>
-      )}
 
       <NewCharacterOutfit />
     </fieldset>

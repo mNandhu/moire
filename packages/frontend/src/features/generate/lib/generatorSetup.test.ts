@@ -26,6 +26,8 @@ const input = (over: Partial<TextInput>): TextInput => ({
 });
 
 const setup = (over: Partial<GeneratorSetup> = {}): GeneratorSetup => ({
+  bases: null,
+  bases_read: [],
   slots: {},
   proposed: {},
   found: { sampler: { node: "3", title: "KSampler" } },

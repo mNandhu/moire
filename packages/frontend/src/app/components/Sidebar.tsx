@@ -27,12 +27,12 @@ const NavButton = ({
   collapsed: boolean;
 }) => {
   // A real link: opens in a new tab on middle/ctrl-click and shows its
-  // URL on hover. `end` so "/" (All Images) isn't active on every route.
+  // URL on hover. `end` for "/" (All Images) alone, which every route is under.
   return (
     <CollapsedTip collapsed={collapsed} content={label}>
       <NavLink
         to={path}
-        end
+        end={path === "/"}
         aria-label={collapsed ? label : undefined}
         className={({ isActive }) =>
           cn(

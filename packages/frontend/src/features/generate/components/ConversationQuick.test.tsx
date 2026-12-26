@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import type { ComponentProps } from "react";
 import { ConversationQuick } from "./ConversationQuick";
 
@@ -18,7 +19,7 @@ function mount(props: Partial<ComponentProps<typeof ConversationQuick>> = {}) {
     ...props,
   };
   const client = new QueryClient();
-  render(<QueryClientProvider client={client}><ConversationQuick {...all} /></QueryClientProvider>);
+  render(<MemoryRouter><QueryClientProvider client={client}><ConversationQuick {...all} /></QueryClientProvider></MemoryRouter>);
   return all;
 }
 

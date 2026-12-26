@@ -26,7 +26,7 @@ Everything runs on your machine as a single process with an embedded database, a
   <a href="#ai-tagging">AI tagging</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#generating-with-comfyui">ComfyUI setup</a> ·
-  <a href="#custom-workflows-and-the-rules-page">Custom workflows</a> ·
+  <a href="#custom-workflows">Custom workflows</a> ·
   <a href="#where-your-data-lives">Your data</a> ·
   <a href="#contributing">Contributing</a>
 </p>
@@ -135,7 +135,7 @@ The built-in workflow is ComfyUI's default text-to-image graph with your checkpo
 
 A character you pick in Generate brings their recipe (the tags that make them look right) and whichever outfit you choose. You can save prefixes, negative prompts and style LoRAs as presets.
 
-If a custom workflow's prompt or model doesn't come through in the viewer, the [Rules page](#custom-workflows-and-the-rules-page) maps it by hand.
+If a custom workflow's prompt or model doesn't come through in the viewer, its [rules](#custom-workflows) map it by hand.
 
 ## Where your data lives
 
@@ -165,9 +165,9 @@ The database updates itself on the next start, so there is no migration to run. 
 
 Moiré tells you when a new version is out: an "Update available" line in the sidebar and in the terminal. It finds out by asking PyPI once a day for the list of `moire-gallery` releases, and it sends nothing about your computer or your images. Turn it off under Settings > About, or for good with `UPDATE_CHECK=false` in your `.env`. A source checkout never checks.
 
-## Custom workflows and the Rules page
+## Custom workflows
 
-Moiré parses standard ComfyUI graphs by itself, but a workflow with unusual nodes can come through with the prompt or model empty. On the Rules page, pick that workflow, point each field at the node it comes from, check the preview and save. Moiré then re-reads every image from that workflow in every library.
+Moiré parses standard ComfyUI graphs by itself, but a workflow with unusual nodes can come through with the prompt or model empty. On the Models page, open the Workflows tab, pick that workflow and the version to fix, point each field at the node it comes from, check the preview and save. Moiré then re-reads every image from that workflow in every library.
 
 ## Contributing
 

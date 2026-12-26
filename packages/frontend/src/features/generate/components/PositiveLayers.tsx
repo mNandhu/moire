@@ -41,6 +41,7 @@ export function PositiveLayers({
   presets,
   loraPresets,
   models,
+  base,
   usage,
   pool,
   rejected,
@@ -61,6 +62,8 @@ export function PositiveLayers({
   presets: Preset[] | undefined;
   loraPresets: LoraPreset[] | undefined;
   models: ComfyModels | undefined;
+  /** The checkpoint's base model, for the LoRAs that work with it. */
+  base: string | null;
   usage: Map<string, number>;
   pool: readonly TagSuggestion[];
   rejected: NodeError[] | null;
@@ -135,6 +138,7 @@ export function PositiveLayers({
               onOutfit={(tag, pick) => setForm((f) => setOutfitPick(f, tag, pick))}
               identityOff={form.identityOff}
               onIdentityOff={(character, tag) => setForm((f) => toggleIdentityOff(f, character, tag))}
+              base={base}
               loraOff={form.loraOff}
               loraBlocked={bar.loras ? undefined : noLoras}
               onLoraOff={(character) => setForm((f) => toggleLoraOff(f, character))}
@@ -225,6 +229,7 @@ export function PositiveLayers({
               value={form.loras}
               onChange={(v) => set("loras", v)}
               installed={models?.loras ?? NO_STRINGS}
+              base={base}
               usage={usage}
               invalid={rejectedLoras}
               presets={loraPresets}

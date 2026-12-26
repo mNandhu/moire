@@ -15,6 +15,7 @@ import {
   tickGroup,
 } from "@/features/generate/lib/generatorSetup";
 import { stemOf } from "@/features/metadata/lib/modelNames";
+import { BasesPicker } from "@/features/generate/components/models/BasePickers";
 import { PromptSlot } from "./PromptSlot";
 import { NumberStepper } from "@/features/generate/components/fields";
 import { PER_REQUEST_MAX } from "@/features/generate/lib/generationLimits";
@@ -32,19 +33,20 @@ export function SetupForm({
   initialName: string;
   saving: boolean;
   saveLabel: string;
-  onSave: (v: { name: string; slots: GeneratorSlots; defaults: { base: string; negative: string } }) => void;
+  onSave: (v: { name: string; slots: GeneratorSlots; defaults: { base: string; negative: string }; bases: string[] | null }) => void;
 }) {
   const [slots, setSlots] = useState<GeneratorSlots>(setup.slots);
   const [name, setName] = useState(initialName);
   const [base, setBase] = useState(setup.defaults.base);
   const [negative, setNegative] = useState(setup.defaults.negative);
   const [lorasOn, setLorasOn] = useState(!!setup.slots.lora_model || !setup.found.lora);
+  const [bases, setBases] = useState(setup.bases);
   const items = checklist(setup, slots);
   const lora = setup.found.lora;
   const ckpt = setup.found.checkpoint;
 
   const save = () => {
-    onSave({ name: name.trim() || initialName, slots: finalSlots(slots, lorasOn, lora), defaults: { base, negative } });
+    onSave({ name: name.trim() || initialName, slots: finalSlots(slots, lorasOn, lora), defaults: { base, negative }, bases });
   };
 
   // Only what needs a look: the rest is as expected.
@@ -92,6 +94,10 @@ export function SetupForm({
             ) : (
               <span className="text-muted">Set in the workflow</span>
             )}
+          </SetupRow>
+
+          <SetupRow label="Base models">
+            <BasesPicker label="Base models" value={bases ?? setup.bases_read} none="Any" onChange={setBases} />
           </SetupRow>
 
           <SetupRow label="LoRAs">

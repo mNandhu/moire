@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Picker, type PickerList, type PickerOption } from "@/components/ui";
+import { useNavigate } from "react-router-dom";
+import { baseOf, fits } from "../lib/baseModels";
+import { useModelProfiles } from "../lib/generate";
 import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
 import { drawsText, imagesText, meanText, type CheckpointRow } from "@/features/llm/lib/advice";
 import { useAdvice } from "@/features/llm/lib/adviceApi";
@@ -9,7 +12,7 @@ import { CheckpointProfile } from "./CheckpointProfile";
 
 /** A row of the list; `folder`, for one of two files of the same name. Its
  * height is the same with nothing known of it yet, or at all, so nothing moves under the pointer. */
-function Row({ name, folder, inUse, row, loading }: { name: string; folder?: string; inUse: boolean; row?: CheckpointRow; loading: boolean }) {
+function Row({ name, folder, base, inUse, row, loading }: { name: string; folder?: string; base: string | null; inUse: boolean; row?: CheckpointRow; loading: boolean }) {
   return (
     <span className="flex h-9 min-w-0 flex-1 items-center gap-2 sm:gap-3">
       <span className="min-w-0 flex-1">
@@ -20,31 +23,33 @@ function Row({ name, folder, inUse, row, loading }: { name: string; folder?: str
         {row ? (
           <span className="flex items-center gap-1 truncate text-2xs tabular-nums text-faint">
             {row.scores.count > 0 && <><MeanScore scores={row.scores} /><span aria-hidden>·</span></>}
-            <span className="truncate">{imagesText(row.images)}{folder && ` · ${folder}`}</span>
+            <span className="truncate">{imagesText(row.images)}{base && ` · ${base}`}{folder && ` · ${folder}`}</span>
           </span>
         ) : loading ? <span className="flex h-3.5 items-center"><span className="h-1.5 w-20 rounded-full bg-white/[0.06]" /></span>
-          : folder && <span className="block truncate text-2xs text-faint">{folder}</span>}
+          : (base || folder) && <span className="block truncate text-2xs text-faint">{[base, folder].filter(Boolean).join(" · ")}</span>}
       </span>
       {!!row?.tags.length && <TagStrip tags={row.tags} />}
     </span>
   );
 }
 
-const rowText = (name: string, folder: string | undefined, inUse: boolean, row?: CheckpointRow) => [
-  name, folder, inUse && "in use",
+const rowText = (name: string, folder: string | undefined, base: string | null, inUse: boolean, row?: CheckpointRow) => [
+  name, base, folder, inUse && "in use",
   row && drawsText(row.tags), row?.scores.mean != null && `Score ${meanText(row.scores.mean)}`, row && imagesText(row.images),
 ].filter(Boolean).join(", ");
 
 /** The checkpoints to choose from, each with how it did on the current
  * prompt, and the profile of the one pointed at beside the list. Asked for
  * when the list opens; a plain list until that is here, or without it. */
-export function CheckpointList({ value, options, onChange, prompt = "", workflow, trigger, className, side, disabled }: {
+export function CheckpointList({ value, options, onChange, prompt = "", workflow, bases, trigger, className, side, disabled }: {
   value: string | null;
   options: readonly string[];
   onChange: (v: string) => void;
   prompt?: string;
   /** Without one, a plain list: nothing is asked. */
   workflow?: string;
+  /** The base models the workflow runs: checkpoints on others come last. */
+  bases?: readonly string[];
   /** In place of the field-styled button, as wide as the picker. */
   trigger?: (open: boolean) => ReactNode;
   className?: string;
@@ -55,15 +60,22 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
   const { data, isPending } = useAdvice(asked);
   const calibrates = useCalibration()?.workflow === workflow;
   const rows = new Map(data?.checkpoints.map(c => [c.key, c]));
-  const opts: PickerOption[] = options.map(n => {
+  const navigate = useNavigate();
+  const { data: profiles } = useModelProfiles();
+  const runs = (n: string) => fits(bases, baseOf(n, profiles), profiles);
+  const some = options.some(n => !runs(n));
+  const listed = some ? [...options.filter(runs), ...options.filter(n => !runs(n))] : options;
+  const opts: PickerOption[] = listed.map(n => {
     const name = stemOf(n);
-    if (!workflow) return { value: n, label: name, detail: n.includes("/") ? n : undefined };
+    const base = baseOf(n, profiles);
+    const apart = some ? (runs(n) ? { group: "For this workflow" } : { group: "Other base models", dim: true }) : {};
+    if (!workflow) return { value: n, label: name, detail: n.includes("/") ? n : undefined, ...apart };
     const key = ckptKey(n);
     const folder = options.some(x => x !== n && ckptKey(x) === key) ? n.split(/[\\/]/).slice(0, -1).join("/") : undefined;
     const row = rows.get(key);
     const inUse = n === value;
-    return { value: n, label: name, name: rowText(name, folder, inUse, row),
-      content: <Row name={name} folder={folder} inUse={inUse} row={row} loading={!!asked && isPending} /> };
+    return { value: n, label: name, name: rowText(name, folder, base, inUse, row), keywords: base ?? undefined, ...apart,
+      content: <Row name={name} folder={folder} base={base} inUse={inUse} row={row} loading={!!asked && isPending} /> };
   });
   return (
     <Picker aria-label="Checkpoint" value={value ?? ""} options={opts} onChange={onChange}
@@ -71,6 +83,12 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
       trigger={trigger && (({ open }) => trigger(open))} fill={!!trigger}
       {...(workflow ? {
         checks: false,
+        footer: (
+          <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => navigate("/models")}
+            className="w-full px-3 py-1.5 text-left text-sm text-muted hover:bg-white/[0.06] hover:text-neutral-100">
+            Base models and defaults
+          </button>
+        ),
         onOpen: () => setAsked({ prompt, workflow }),
         onClose: () => setAsked(null),
         listClassName: { pop: "w-[min(24rem,calc(100vw-16px))]", list: "max-h-[min(22rem,60vh)]" },

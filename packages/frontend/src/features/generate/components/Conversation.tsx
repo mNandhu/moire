@@ -32,6 +32,8 @@ import { useConversationRuns, type Shot } from "../hooks/useConversationRuns";
 import { useConversationAsk } from "../hooks/useConversationAsk";
 import { useAutoReview } from "../hooks/useAutoReview";
 import { remixTarget } from "./Remix";
+import { switchCheckpoint } from "../lib/baseModels";
+import { useModelBook } from "../hooks/useModelBook";
 import { CheckpointCompare } from "./CheckpointCompare";
 import { ckptKey } from "@/features/metadata/lib/modelNames";
 import { runBarOf } from "../lib/generatorRunBar";
@@ -559,6 +561,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
     const t = threads.find(x => x.key === key);
     return !t ? "another conversation" : t.id === thread.id ? "this conversation" : `"${threadLabel(t)}"`;
   };
+  const { book, fitting: runnable } = useModelBook(recipe.gen, form.checkpoint);
   const usePicked = (values: Picked, checkpoint: string | null) =>
     setForm(f => withPicked(f, values, runBarOf(recipe.gen).checkpoint ? checkpoint : null));
   /** The image the draft still is the recipe of: the active one, or the
@@ -596,7 +599,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   function experimentPanel(close: () => void) {
     const from = builtFrom();
     return <ExperimentStart close={() => { if (latest.current.id === thread.id) close(); }} goal={text} body={() => queueBody(form)}
-      match={toMatch()} checkpoint={runBarOf(recipe.gen).checkpoint && form.checkpoint ? { now: form.checkpoint, all: recipe.models?.checkpoints ?? [] } : undefined}
+      match={toMatch()} checkpoint={runBarOf(recipe.gen).checkpoint && form.checkpoint ? { now: form.checkpoint, all: runnable(recipe.models?.checkpoints ?? []) } : undefined}
       from={from && { id: from.image._id, label: `#${number(from)}`, thumb: from.image.thumb_url ?? undefined }}
       blocked={blocked ?? (secret ? "Not from a private turn or recipe" : pending ? "Settle the suggestion first"
         : locks.includes("Prompt") ? "The prompt is locked" : busy ? "Wait for the answer" : null)}
@@ -617,7 +620,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
         takePicked={busy ? undefined : (values, checkpoint, id) => {
           const gen = generators?.find(g => g._id === id);
           if (!gen) return;
-          setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, gen, recipe.models?.checkpoints), values, runBarOf(gen).checkpoint ? checkpoint : null));
+          setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, gen, recipe.models?.checkpoints, book), values, runBarOf(gen).checkpoint ? checkpoint : null));
         }}
         close={() => update(t => ({ runs: [...(t.runs ?? []).filter(r => r.id !== ref.id), { ...ref, dismissed: true }] }))}
         more={(s, shut) => {
@@ -744,7 +747,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
     return <CheckpointCompare advice={turn.advice} inUse={ckptKey(own ? form.checkpoint : recipe.gen?.fixed.checkpoint)} use={file ? {
       disabled: busy,
       run: () => {
-        setForm(f => ({ ...f, checkpoint: file }));
+        setForm(f => switchCheckpoint(f, file, book));
         if (turn.private) update({ privateRecipe: true });
       },
     } : undefined} />;
@@ -838,7 +841,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
             edit={changeBrief} undo={() => update(undoBrief)} openBranch={openBranch}
             restore={branch.baseline && !busy ? () => void backToBaseline() : undefined} />} />;
   return (
-    <CalibrationHost workflow={form.workflow} checkpoints={recipe.models?.checkpoints ?? []} thread={thread.key!} private={secret}
+    <CalibrationHost workflow={form.workflow} checkpoints={runnable(recipe.models?.checkpoints ?? [])} thread={thread.key!} private={secret}
       blocked={blocked ?? (busy ? "Wait for the answer" : null)} where={where} use={usePicked} started={run => runStarted(run, false)}
       body={checkpoint => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col text-sm"

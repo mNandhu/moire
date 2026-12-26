@@ -63,7 +63,7 @@ export function WorkflowPicker({
             type="button"
             // Mousedown would blur the list first; the click is what navigates (keys too).
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => navigate("/settings?section=comfyui#workflows")}
+            onClick={() => navigate("/models?tab=workflows")}
             className="w-full rounded-md px-3 py-1.5 text-left text-sm text-muted hover:bg-white/[0.06] hover:text-neutral-100"
           >
             Manage workflows

@@ -14,7 +14,7 @@ let n = 0;
 let tag: string;
 let qc: QueryClient;
 const recipe = (strength: number, more: object = {}) =>
-  ({ tag, lora: { stem: "a", strength }, strength_edited: false, ...more }) as unknown as Recipe;
+  ({ tag, lora: { stem: "a", strength }, loras: [{ stem: "a", strength }, { stem: "b", strength: 1 }], strength_edited: false, ...more }) as unknown as Recipe;
 const shown = () => qc.getQueryData<Recipe>(recipeKey(tag))!;
 const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
@@ -77,4 +77,16 @@ it("goes on after a failed save", async () => {
   sent[1].answer(recipe(0.7, { gender: "girl" }));
   await next;
   expect(shown()).toMatchObject({ gender: "girl" });
+});
+
+it("names another LoRA than the first when its strength is stepped", async () => {
+  stepStrength(qc, tag, 0.6, "b");
+  expect(shown().lora!.strength).toBe(0.7);
+  expect(shown().loras.map((l) => l.strength)).toEqual([0.7, 0.6]);
+  // The first's own step doesn't take the waiting one with it.
+  stepStrength(qc, tag, 0.9, "a");
+  await tick(STRENGTH_SAVE_MS);
+  sent[0].answer(shown());
+  await tick();
+  expect(sent.map((s) => s.patch)).toEqual([{ lora: "b", strength: 0.6 }, { strength: 0.9 }]);
 });

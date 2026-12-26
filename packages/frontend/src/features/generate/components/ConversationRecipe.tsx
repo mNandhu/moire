@@ -11,6 +11,8 @@ import type { ComfyModels, Generator } from "../lib/generate";
 import { runBarOf } from "../lib/generatorRunBar";
 import { MAX_CHARACTERS } from "../lib/generationLimits";
 import { promptTerms } from "../lib/prompt/promptOutline";
+import { SAMPLING_KEYS } from "../lib/generatorSetup";
+import { useModelBook, usePickCheckpoint } from "../hooks/useModelBook";
 import { samplerLabel } from "../lib/sampling";
 import { BatchName, FieldLabel } from "./fields";
 import { ConversationQuick, type ImageSeed } from "./ConversationQuick";
@@ -38,11 +40,14 @@ export function ConversationRecipe({
   const [tab, setTab] = useState<Section>("Prompt");
   const bar = runBarOf(gen);
   const patch = (change: Partial<GenerateForm>) => setForm(f => ({ ...f, ...change }));
+  const pickCheckpoint = usePickCheckpoint(gen, setForm);
+  const start = useModelBook(gen, form.checkpoint).sampling;
   const sample = { ...gen?.sampling, ...form.sampling };
   const sampling = (key: keyof typeof sample, value: number | string | undefined) => {
     const next: Record<string, unknown> = { ...form.sampling, [key]: value };
-    // Undefined: back to the workflow's own.
-    if (value === undefined) delete next[key];
+    // Undefined: back to the checkpoint's default, or the workflow's own.
+    if (value === undefined && start[key] !== undefined) next[key] = start[key];
+    else if (value === undefined) delete next[key];
     patch({ sampling: next as GenerateForm["sampling"] });
   };
   const checkpoint = bar.checkpoint ? form.checkpoint : gen?.fixed.checkpoint;
@@ -125,8 +130,8 @@ export function ConversationRecipe({
               onCharacter={form.characters.length < MAX_CHARACTERS ? () => setTab("Characters") : undefined}
             />
           )}
-          {at === "Settings" && bar.sampling && Object.keys(form.sampling).length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => patch({ sampling: {} })}>Reset sampling</Button>
+          {at === "Settings" && bar.sampling && SAMPLING_KEYS.some(k => form.sampling[k] !== start[k]) && (
+            <Button size="sm" variant="ghost" onClick={() => patch({ sampling: { ...start } })}>Reset sampling</Button>
           )}
           {lockable.includes(at) && lock(at)}
   </>;
@@ -164,13 +169,13 @@ export function ConversationRecipe({
       <div className="my-3 divide-y divide-line/60 rounded-xl border border-line/70 bg-surface md:sticky md:top-0 md:z-10">
         <ConversationQuick
           checkpoint={{ value: checkpoint ?? null, options: bar.checkpoint ? models?.checkpoints ?? [] : undefined,
-            onChange: checkpoint => patch({ checkpoint }), prompt: form.prompt, workflow: form.workflow }}
+            onChange: pickCheckpoint, bases: gen?.bases, prompt: form.prompt, workflow: form.workflow }}
           count={{ label: bar.batchSize ? "Images" : "Runs", value: form.count, onChange: count => patch({ count }) }}
           perRequest={bar.batchSize ? { value: form.perRequest ?? defaultPerRequest, onChange: perRequest => patch({ perRequest }) } : undefined}
           size={bar.size ? { value: { width: form.width, height: form.height }, onChange: ({ width, height }) => patch({ width, height }) }
             : { fixed: gen?.fixed.size }}
-          steps={bar.sampling && gen?.sampling.steps != null && sample.steps != null ? { value: sample.steps, workflow: gen.sampling.steps } : undefined}
-          cfg={bar.sampling && gen?.sampling.cfg != null && sample.cfg != null ? { value: sample.cfg, workflow: gen.sampling.cfg } : undefined}
+          steps={bar.sampling && gen?.sampling.steps != null && sample.steps != null ? { value: sample.steps, workflow: start.steps ?? gen.sampling.steps } : undefined}
+          cfg={bar.sampling && gen?.sampling.cfg != null && sample.cfg != null ? { value: sample.cfg, workflow: start.cfg ?? gen.sampling.cfg } : undefined}
           onSampling={sampling}
           seed={form.seed} onSeed={seed => patch({ seed })} imageSeed={imageSeed} />
         <div className="grid grid-cols-3">

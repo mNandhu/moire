@@ -25,7 +25,7 @@ function withLorasOff(sent: StyleLora[], off: unknown, composer: Record<string, 
     const [l] = validLoras([o]);
     if (!l) continue;
     const at = (o as { at?: unknown }).at;
-    const lora = { ...l, preset: loraPresetOf(composer, l.name), off: true };
+    const lora = { ...l, preset: loraPresetOf(composer, l.name), off: l.off ?? true };
     out.splice(typeof at === "number" && Number.isInteger(at) ? Math.min(Math.max(at, 0), out.length) : out.length, 0, lora);
   }
   return out;

@@ -5,6 +5,7 @@
  */
 import type { Generator, Recipe } from "./generate";
 import type { GenerateForm } from "./generateForm";
+import { baseOf, defaultsOf, fitLoras, fittingCheckpoint, samplingDefaults, switchCheckpoint, type Book } from "./baseModels";
 import { ownCheckpoint } from "./generatorRunBar";
 import { keepOff } from "./generateDraft";
 import { keepPicked, restoreWorn, strikeWorn, type OutfitPick } from "@/features/characters/lib/outfit";
@@ -47,21 +48,30 @@ export function settleFresh(f: GenerateForm, tag: string, pick: OutfitPick | nul
 /** Switching workflows: settings tied to the old graph go; an empty
  * Prompt and Negative take the new one's own. One still waiting on its test
  * run starts on its own checkpoint, which the test is most likely to pass
- * with; a tested one keeps the picked checkpoint. */
+ * with; a tested one keeps the picked checkpoint, unless it is for other base
+ * models. The checkpoint's defaults come along (`book`). */
 export function switchWorkflow(
   f: GenerateForm,
   id: string,
   next: Generator | undefined,
   installed: readonly string[] = [],
+  book: Omit<Book, "own"> = {},
 ): GenerateForm {
+  const { profiles } = book;
+  const checkpoint = (next && !next.ready && ownCheckpoint(next, installed)) || fittingCheckpoint(f.checkpoint, next, installed, profiles);
+  const own = next?.sampling;
+  const moved = checkpoint ? switchCheckpoint({ ...f, sampling: {} }, checkpoint, book) : f;
+  // The checkpoint it loads itself, where it isn't Moiré's to set.
+  const used = next && !next.slots.checkpoint ? next.fixed.checkpoint : checkpoint;
   return {
-    ...f,
+    ...moved,
     workflow: id,
-    sampling: {},
+    sampling: samplingDefaults(defaultsOf(used, profiles), own),
+    loras: profiles ? fitLoras(f.loras, baseOf(used, profiles), profiles) : f.loras,
     perRequest: null,
-    checkpoint: (next && !next.ready && ownCheckpoint(next, installed)) || f.checkpoint,
     prompt: !f.prompt.trim() && next?.defaults ? next.defaults.base : f.prompt,
-    negative: !f.negative.trim() && next?.defaults ? next.defaults.negative : f.negative,
+    // A negative preset is one already.
+    negative: !f.negative.trim() && !moved.negativePreset && next?.defaults ? next.defaults.negative : f.negative,
   };
 }
 

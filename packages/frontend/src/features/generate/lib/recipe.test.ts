@@ -17,6 +17,7 @@ const recipe: Recipe = {
   ],
   outfit: ["porkpie_hat"],
   lora: { stem: "hu_tao_v2", file: "chars/hu_tao_v2.safetensors", strength: 0.8, images: 4 },
+  loras: [],
   lora_edited: false,
   strength_edited: false,
   candidates: [],

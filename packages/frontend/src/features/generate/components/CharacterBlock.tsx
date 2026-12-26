@@ -12,7 +12,8 @@ import { useCharacterLookup, useCharacters } from "@/features/characters/lib/que
 import { cn } from "@/lib/cn";
 import { characterHref, displayName } from "@/features/characters/lib/character";
 import { displayWord } from "@/features/generate/lib/compose";
-import { recipeStuck, useRecipe, useStarterOutfits, type Outfit, type Recipe } from "@/features/generate/lib/generate";
+import { basesText, loraFor } from "@/features/generate/lib/baseModels";
+import { recipeStuck, useModelProfiles, useRecipe, useStarterOutfits, type Outfit, type Recipe } from "@/features/generate/lib/generate";
 import { isNotFound } from "@/lib/api";
 import { characterTags } from "@/features/generate/lib/recipe";
 import { tagRepeats } from "@/features/generate/lib/prompt/promptRepeats";
@@ -58,6 +59,7 @@ function CharacterRow({
   off,
   loraSwitch,
   loraBlocked,
+  base = null,
 }: {
   flat?: boolean;
   value: string | null;
@@ -68,6 +70,8 @@ function CharacterRow({
   loraSwitch?: { off: boolean; toggle: () => void };
   /** Why this workflow takes no LoRAs, when it doesn't. */
   loraBlocked?: ReactNode;
+  /** The checkpoint's base model: which of the character's LoRAs is used. */
+  base?: string | null;
   installedLoras: readonly string[];
   rejectedLoras: ReadonlySet<string>;
   taken?: readonly string[];
@@ -89,6 +93,7 @@ function CharacterRow({
   const applied = useContext(AppliedEditContext);
   const recipeState = useRecipe(value);
   const { data: recipe, error } = recipeState;
+  const { data: profiles } = useModelProfiles();
   const setStrength = useLoraStrength(value ?? "");
   const genderPatch = useRecipePatch(value ?? "");
   const Frame = flat ? "div" : Card;
@@ -106,7 +111,7 @@ function CharacterRow({
   }
   const { name } = displayName(entry ?? { tag: value });
   const kept = recipe?.identity.filter((c) => !c.dropped && !off?.tags.includes(c.tag)).map((c) => displayWord(c.tag)) ?? [];
-  const lora = recipe?.lora;
+  const { lora, misfit } = recipe ? loraFor(recipe, base, profiles) : { lora: null, misfit: null };
   const ownLine = cn(OWN_LINE, !flat && UNDER_NAME);
   return (
     <Frame className={flat ? "py-2" : "px-3.5 py-2 hover:border-line-strong"}>
@@ -193,7 +198,7 @@ function CharacterRow({
       </button>
       </div>
       {onOutfit && <WearsLine character={value} outfit={outfit} onOutfit={onOutfit} folded={!expanded} />}
-      {lora && <CharacterLora lora={lora} onStrength={setStrength} switched={loraSwitch} blocked={loraBlocked} />}
+      {lora && <CharacterLora lora={lora} misfit={misfit} onStrength={(n) => setStrength(n, lora.stem)} switched={loraSwitch} blocked={loraBlocked} />}
       {recipe && prompt !== undefined && onPrompt && (
         <PromptRepeats
           repeats={tagRepeats([...characterTags(recipe, off?.tags), ...wornTags(outfit)], prompt)}
@@ -260,11 +265,14 @@ function WearsLine({
  * batch) and its strength, saved to the character as Edit does. */
 export function CharacterLora({
   lora,
+  misfit,
   onStrength,
   switched,
   blocked,
 }: {
   lora: NonNullable<Recipe["lora"]>;
+  /** The base models it is for, when not the checkpoint's: not sent. */
+  misfit?: string[] | null;
   onStrength: (n: number) => void;
   switched?: { off: boolean; toggle: () => void };
   /** Why this workflow takes no LoRAs, when it doesn't. */
@@ -280,6 +288,11 @@ export function CharacterLora({
           <Tooltip content={blocked} className="shrink-0">
             <span tabIndex={0} className="rounded-md"><Badge>Off for this workflow</Badge></span>
           </Tooltip>
+        </>
+      ) : misfit ? (
+        <>
+          <span className={cn(name, "text-faint line-through")}>{lora.stem}</span>
+          <span className="shrink-0 text-xs text-amber-300">For {basesText(misfit)}, not used</span>
         </>
       ) : !lora.file ? (
         <Tooltip content="This ComfyUI doesn't have this LoRA, so it is left out of the prompt" bubble className="min-w-0">
@@ -452,6 +465,7 @@ export function CharacterLayer({
   loraOff,
   onLoraOff,
   loraBlocked,
+  base = null,
 }: {
   flat?: boolean;
   value: readonly string[];
@@ -460,6 +474,8 @@ export function CharacterLayer({
   loraOff?: readonly string[];
   onLoraOff?: (character: string) => void;
   loraBlocked?: ReactNode;
+  /** The checkpoint's base model: which of the character's LoRAs is used. */
+  base?: string | null;
   /** Per character, identity tags struck for this batch; and the toggle. */
   identityOff?: Record<string, string[]>;
   onIdentityOff?: (character: string, tag: string) => void;
@@ -504,6 +520,7 @@ export function CharacterLayer({
           off={onIdentityOff && { tags: identityOff?.[tag] ?? [], toggle: (t) => onIdentityOff(tag, t) }}
           loraSwitch={onLoraOff && { off: !!loraOff?.includes(tag), toggle: () => onLoraOff(tag) }}
           loraBlocked={loraBlocked}
+          base={base}
         />
       ))}
       {(adding || flat) && value.length < MAX_CHARACTERS && (

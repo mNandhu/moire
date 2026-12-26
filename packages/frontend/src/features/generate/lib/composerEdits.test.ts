@@ -63,7 +63,7 @@ describe("settleFresh", () => {
 });
 
 describe("switchWorkflow", () => {
-  const next = { ready: true, defaults: { base: "1girl", negative: "bad" } } as Generator;
+  const next = { ready: true, slots: {}, fixed: {}, defaults: { base: "1girl", negative: "bad" } } as Generator;
 
   it("drops the old graph's settings and fills an empty prompt", () => {
     const f: GenerateForm = { ...DEFAULT_FORM, sampling: { steps: 20 }, perRequest: 2, prompt: " ", negative: "mine" };

@@ -81,7 +81,7 @@ export default function WorkflowSetupPage() {
   const loadError = (id ? existing.error : discovered.error) as Error | null;
 
   const create = useMutation({
-    mutationFn: async (v: { name: string; slots: GeneratorSlots; defaults: { base: string; negative: string } }) => {
+    mutationFn: async (v: { name: string; slots: GeneratorSlots; defaults: { base: string; negative: string }; bases: string[] | null }) => {
       const gen = await createGenerator({ source: source!, ...v });
       try {
         await startTest(gen._id, null);
@@ -97,7 +97,7 @@ export default function WorkflowSetupPage() {
     onError: (e) => toast.push((e as Error).message, "error"),
   });
   const update = useMutation({
-    mutationFn: (v: { name: string; slots: GeneratorSlots; defaults: { base: string; negative: string } }) =>
+    mutationFn: (v: { name: string; slots: GeneratorSlots; defaults: { base: string; negative: string }; bases: string[] | null }) =>
       putGenerator(id!, updateTo ? { ...v, source: { image_id: updateTo } } : v),
     onSuccess: (g) => {
       void qc.invalidateQueries({ queryKey: GENERATORS_KEY });
@@ -157,11 +157,11 @@ export default function WorkflowSetupPage() {
       />
       <PageBody width="wide">
         <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-faint">
-          <Link to="/generate" className="text-muted hover:text-neutral-100">
-            Generate
+          <Link to="/models?tab=workflows" className="text-muted hover:text-neutral-100">
+            Workflows
           </Link>
           <span className="mx-1.5">/</span>
-          {id ? "Workflow setup" : "Set up a workflow"}
+          {id ? "Setup" : "Set up a workflow"}
         </nav>
         {id && newer && (
           <Card className="mb-4 flex flex-wrap items-center gap-3 border-brand-700/60 p-4">

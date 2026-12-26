@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useRulesetSession } from "@/features/metadata/hooks/useRulesetSession";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { Workflow, MousePointerClick } from "lucide-react";
@@ -164,12 +164,17 @@ export default function RulesPage() {
   return (
     <>
       <PageHeader
-        title="Rules"
+        title="Workflow rules"
         count={sigs.length}
         width="wide"
         description="Tell Moiré where prompt, seed and model live in your custom ComfyUI workflows."
       />
       <PageBody width="wide">
+      <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-faint">
+        <Link to="/models?tab=workflows" className="text-muted hover:text-neutral-100">Workflows</Link>
+        <span className="mx-1.5">/</span>
+        Rules
+      </nav>
 
       {!sigsLoaded ? (
         <div className="grid grid-cols-12 gap-4" aria-busy="true" aria-label="Loading workflows">

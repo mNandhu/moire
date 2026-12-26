@@ -123,7 +123,7 @@ export function AddLayer({
 }
 
 /** Create or edit a preset. Saving changes it for every layer that uses it. */
-function PresetDialog({
+export function PresetDialog({
   onClose,
   kind,
   preset,

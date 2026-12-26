@@ -28,6 +28,7 @@ export function CheckpointPicker({
   side = "up",
   prompt,
   workflow,
+  bases,
 }: {
   value: string | null;
   options: readonly string[];
@@ -39,6 +40,8 @@ export function CheckpointPicker({
    * prompt, in this workflow. Without a workflow, it is a plain list. */
   prompt?: string;
   workflow?: string;
+  /** The base models the workflow runs: others are listed apart. */
+  bases?: readonly string[];
 }) {
   return (
     <div>
@@ -51,6 +54,7 @@ export function CheckpointPicker({
             onChange={onChange}
             prompt={prompt}
             workflow={workflow}
+            bases={bases}
             disabled={disabled}
             className="w-full"
             side={side}

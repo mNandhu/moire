@@ -277,10 +277,21 @@ function composerState(f: GenerateForm): Record<string, unknown> {
     identityOff: f.identityOff,
     // Switched-off LoRAs aren't in the batch's inputs: kept here, with
     // their place among the rest, so Edit and queue brings them back off.
-    lorasOff: f.loras.flatMap(({ name, strength, off }, at) => (off ? [{ name, strength, at }] : [])),
+    lorasOff: f.loras.flatMap(({ name, strength, off }, at) => (off ? [{ name, strength, at, off }] : [])),
     loraOff: f.loraOff,
     // The image remixed and the fixes tried on it: what the outputs' checks
     // are held against.
     ...(f.remix?.fixes?.length ? { remix: { image: f.remix.image, fixes: f.remix.fixes } } : {}),
   };
+}
+
+/** The form with an installed embedding in one of its prompts, once. */
+export function withEmbedding(f: GenerateForm, name: string, negative: boolean): GenerateForm {
+  const word = embeddingWord(name);
+  if (negative) {
+    if (f.negative.split(",").some((w) => w.trim() === word)) return f;
+    return { ...f, negative: [f.negative.replace(/[\s,]+$/, ""), word].filter(Boolean).join(", ") };
+  }
+  if (f.blocks.some((b) => b.kind === "embedding" && b.name === name)) return f;
+  return { ...f, blocks: [...f.blocks, { kind: "embedding", id: newId(), name }] };
 }

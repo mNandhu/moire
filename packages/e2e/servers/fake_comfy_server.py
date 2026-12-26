@@ -3,7 +3,7 @@ import json
 import os
 import itertools
 import time
-from fastapi import FastAPI, WebSocket, Request
+from fastapi import FastAPI, Request, Response, WebSocket
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
@@ -50,17 +50,43 @@ def info(cls: str):
                             [
                                 "illustriousXL_v01.safetensors",
                                 "SDXL/hazel_mix_v2.safetensors",
+                                "wild_anima_v1.safetensors",
                             ]
                         ]
                     }
                 }
             }
         }
+    if cls == "KSampler":
+        return {
+            cls: {
+                "input": {
+                    "required": {
+                        "sampler_name": [["euler", "euler_ancestral", "dpmpp_2m"]],
+                        "scheduler": [["normal", "karras"]],
+                    }
+                }
+            }
+        }
     return {
         cls: {
-            "input": {"required": {"lora_name": [["styles/flat_color_xl.safetensors"]]}}
+            "input": {
+                "required": {
+                    "lora_name": [
+                        ["styles/flat_color_xl.safetensors", "ink_wash.safetensors"]
+                    ]
+                }
+            }
         }
     }
+
+
+@app.get("/view_metadata/{folder}")
+def metadata(folder: str, filename: str):
+    # Only its header says what the ink LoRA is for.
+    if filename == "ink_wash.safetensors":
+        return {"modelspec.architecture": "anima-preview/lora"}
+    return Response(status_code=404)
 
 
 @app.get("/embeddings")

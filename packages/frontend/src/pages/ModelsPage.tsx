@@ -1,0 +1,235 @@
+import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Boxes, Pencil, Plus, RefreshCw, Search } from "lucide-react";
+import { PageBody, PageHeader } from "@/app/components/PageHeader";
+import { Button, ButtonLink, EmptyState, Input, Tooltip } from "@/components/ui";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { useToast } from "@/components/ui/Toasts";
+import { cn } from "@/lib/cn";
+import { fuzzyRank } from "@/lib/fuzzy";
+import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
+import { useSignatures } from "@/features/metadata/lib/rules";
+import { groupWorkflows } from "@/features/metadata/lib/workflows";
+import { DefaultsFields, ModelPanel } from "@/features/generate/components/models/ModelPanel";
+import { ModelTile, TILES } from "@/features/generate/components/models/ModelTile";
+import { useProfileEdit } from "@/features/generate/hooks/useProfileEdit";
+import { baseDefaults } from "@/features/generate/lib/baseModels";
+import {
+  MODELS_KEY,
+  PROFILES_KEY,
+  refreshModels,
+  useComfyModels,
+  useGenerators,
+  useModelCovers,
+  useModelProfiles,
+  type ModelCover,
+  type ModelProfiles,
+} from "@/features/generate/lib/generate";
+import { modelHref } from "@/features/generate/lib/modelPage";
+import { isChanged, useDrafts } from "@/features/generate/lib/profileDrafts";
+import { testState } from "@/features/generate/lib/generatorRunBar";
+
+const TABS = [
+  { id: "checkpoints", label: "Checkpoints" },
+  { id: "loras", label: "LoRAs" },
+  { id: "embeddings", label: "Embeddings" },
+  { id: "workflows", label: "Workflows" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+
+/** Filters beside the base models' own names. */
+const ALL = "", UNSET = "unset", ABSENT = "absent", IN_GENERATE = "generate", FROM_IMAGES = "images";
+
+/** One tile: what it is filed under, and the page it opens. */
+type Item = {
+  id: string;
+  name: string;
+  /** Under the name, before the image count. */
+  line: string | null;
+  /** Amber: something to settle. */
+  todo?: string;
+  cover?: ModelCover;
+  /** The filters it is listed under, All aside. */
+  under: string[];
+  /** Left out of All. */
+  apart?: boolean;
+  go: string;
+};
+
+const imagesText = (n: number) => `${n.toLocaleString()} ${n === 1 ? "image" : "images"}`;
+
+/** Checkpoints, LoRAs, embeddings and workflows: what each works with, and
+ * what Generate starts it on. */
+export default function ModelsPage() {
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = TABS.find((t) => t.id === params.get("tab"))?.id ?? "checkpoints";
+  const filter = params.get("show") ?? ALL;
+  const opened = params.get("open");
+  const [query, setQuery] = useState("");
+  const put = (change: Record<string, string | null>) =>
+    setParams((p) => {
+      for (const [k, v] of Object.entries(change)) if (v) p.set(k, v); else p.delete(k);
+      return p;
+    }, { replace: true });
+
+  const { data: models, isPending } = useComfyModels();
+  const { data: profiles } = useModelProfiles();
+  const { data: covers } = useModelCovers();
+  const { data: generators } = useGenerators();
+  const { data: sigs } = useSignatures({ enabled: tab === "workflows" });
+  const drafts = useDrafts();
+  const families = useMemo(() => groupWorkflows(sigs ?? []), [sigs]);
+
+  const items: Item[] = useMemo(() => {
+    const byUse = (a: Item, b: Item) => (b.cover?.images ?? 0) - (a.cover?.images ?? 0) || a.name.localeCompare(b.name);
+    const based = (bases: string[]) => (bases.length ? { line: bases.join(", "), under: bases } : { line: null, todo: "Set base model", under: [UNSET] });
+    if (tab === "checkpoints") {
+      return (models?.checkpoints ?? []).map((n): Item => {
+        const base = profiles?.checkpoints.find((c) => c.name === n)?.base;
+        return { id: n, name: stemOf(n), go: modelHref("checkpoint", n), cover: covers?.checkpoints[ckptKey(n)], ...based(base ? [base] : []) };
+      }).sort(byUse);
+    }
+    if (tab === "loras") {
+      const stems = [...new Set((models?.loras ?? []).map(stemOf))];
+      const absent = (models?.matching ?? []).filter((m) => !m.files.length);
+      return [
+        ...stems.map((s): Item => {
+          const own = based(profiles?.loras.find((l) => l.stem === s)?.bases ?? []);
+          const unsure = models?.matching.some((m) => m.stem === s && m.files.length > 1 && !m.name);
+          return { id: s, name: s, go: modelHref("lora", s), cover: covers?.loras[s], ...own, ...(unsure ? { todo: "Choose its file" } : {}) };
+        }).sort(byUse),
+        ...absent.map((m): Item => ({ id: m.stem, name: m.stem, go: modelHref("lora", m.stem), line: "Not installed", cover: covers?.loras[m.stem], under: [ABSENT], apart: true })).sort(byUse),
+      ];
+    }
+    if (tab === "embeddings") {
+      return (models?.embeddings ?? []).map((n): Item => ({ id: n, name: stemOf(n), go: modelHref("embedding", n), line: null, cover: covers?.embeddings[stemOf(n)], under: [] })).sort(byUse);
+    }
+    return [
+      ...(generators ?? []).map((g): Item => ({
+        id: g._id, name: g.name, go: modelHref("workflow", g._id), line: g.bases.join(", ") || "Any base model", cover: covers?.workflows[g._id], under: [IN_GENERATE],
+        todo: ["untested", "failed"].includes(testState(g)) ? (testState(g) === "failed" ? "Test failed" : "Needs a test run") : undefined,
+      })),
+      ...families.map((f): Item => {
+        const unmapped = f.versions.reduce((n, v) => n + v.row.needs_mapping, 0);
+        const thumb_url = f.versions.map((v) => v.row.sample_thumb_url).find(Boolean) ?? null;
+        return {
+          id: `family:${f.id ?? ""}`, name: f.name, line: f.versions.length === 1 ? null : `${f.versions.length} versions`,
+          todo: unmapped ? `${unmapped} unmapped` : undefined,
+          cover: { name: f.name, images: f.images, thumb_url }, under: [FROM_IMAGES],
+          // What has no workflow of its own is a pile of versions, for the rules.
+          go: f.id ? modelHref("workflow", f.id) : `/models/rules?sig=${encodeURIComponent(f.versions[0].row.workflow_sig)}`,
+        };
+      }),
+    ];
+  }, [tab, models, profiles, covers, generators, families]);
+
+  // In the order the server lists base models, then what is left to do.
+  const count = (u: string) => items.filter((i) => i.under.includes(u)).length;
+  const filters = (tab === "workflows"
+    ? [{ id: IN_GENERATE, label: "In Generate" }, { id: FROM_IMAGES, label: "From your images" }]
+    : [...(profiles?.bases ?? []).map((b) => ({ id: b.name, label: b.name })), { id: UNSET, label: "No base model" }, { id: ABSENT, label: "Not installed" }]
+  ).map((f) => ({ ...f, n: count(f.id) })).filter((f) => f.n > 0);
+  const at = filters.some((f) => f.id === filter) ? filter : ALL;
+  const listed = items.filter((i) => (at === ALL ? !i.apart : i.under.includes(at)));
+  const q = query.trim();
+  const shown = q ? fuzzyRank(q, listed, (i) => `${i.name} ${i.line ?? ""}`, listed.length) : listed;
+  const close = () => put({ open: null });
+  // A base model's own defaults: offered while its checkpoints are listed.
+  const base = tab === "checkpoints" && at !== ALL && at !== UNSET ? at : null;
+  const loading = tab === "workflows" ? !generators : isPending;
+
+  return (
+    <>
+      <PageHeader title="Models" width="wide" actions={<RefreshModels />}>
+        <div className="flex min-w-0 items-center gap-5">
+          <div role="tablist" aria-label="Models" className="-my-3 flex min-w-0 gap-5 md:ml-3 overflow-x-auto [scrollbar-width:none]">
+            {TABS.map((t) => (
+              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+                onClick={() => { setQuery(""); setParams(t.id === "checkpoints" ? {} : { tab: t.id }, { replace: true }); }}
+                className={cn("h-11 shrink-0 border-b-2 text-sm transition-colors md:h-16",
+                  tab === t.id ? "border-brand-500 text-neutral-50" : "border-transparent text-muted hover:text-neutral-100")}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <SearchBox className="ml-auto w-56 max-sm:hidden" value={query} onChange={setQuery} />
+        </div>
+      </PageHeader>
+      <PageBody width="wide" className="pt-3">
+        <SearchBox className="mb-3 sm:hidden" value={query} onChange={setQuery} />
+        <div className="mb-3 flex min-h-8 empty:hidden flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+          {filters.length > 0 && [{ id: ALL, label: "All", n: items.filter((i) => !i.apart).length }, ...filters].map((f) => (
+            <button key={f.id} type="button" aria-pressed={at === f.id} onClick={() => put({ show: f.id || null })}
+              className={cn("transition-colors", at === f.id ? "text-neutral-50" : f.id === UNSET ? "text-amber-300/80 hover:text-amber-200" : "text-muted hover:text-neutral-100")}>
+              {f.label} <span className="ml-0.5 text-xs tabular-nums text-faint">{f.n}</span>
+            </button>
+          ))}
+            {base && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => put({ open: `base:${base}` })}><Pencil size={13} /> {base} defaults</Button>}
+            {tab === "workflows" && <ButtonLink size="sm" variant="ghost" className="ml-auto" to="/generate/workflows/new"><Plus size={14} /> Set up a workflow</ButtonLink>}
+        </div>
+        {loading ? (
+          <div className={TILES} aria-busy="true" aria-label="Loading">
+            {Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="aspect-[4/5] rounded-none" />)}
+          </div>
+        ) : shown.length ? (
+          <div className={TILES}>
+            {shown.map((i) => (
+              <ModelTile key={i.id} name={i.name} src={i.cover?.thumb_url} to={i.go}
+                line={isChanged(drafts.get(tab === "checkpoints" ? `checkpoint:${ckptKey(i.id)}` : tab === "loras" ? `lora:${i.id}` : `workflow:${i.id}`)) ? <span className="text-amber-300">Unsaved changes</span> : <>
+                  {i.todo && <span className="text-amber-300">{i.todo}</span>}
+                  {i.todo ? " · " : i.line && `${i.line} · `}
+                  {i.cover?.images ? imagesText(i.cover.images) : "No images yet"}
+                </>} />
+            ))}
+          </div>
+        ) : q ? (
+          <p className="py-10 text-center text-sm text-faint">No match</p>
+        ) : (
+          <EmptyState icon={Boxes} title={`No ${TABS.find((t) => t.id === tab)!.label.toLowerCase()} yet`}
+            actions={<ButtonLink to="/settings?section=comfyui">ComfyUI settings</ButtonLink>} />
+        )}
+      </PageBody>
+      {base && opened === `base:${base}` && profiles && <BasePanel key={base} base={base} profiles={profiles} onClose={close} />}
+    </>
+  );
+}
+
+function SearchBox({ className, value, onChange }: { className: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <div className={cn("relative min-w-0", className)}>
+      <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+      <Input className="h-8 pl-8 text-sm" value={value} placeholder="Search" aria-label="Search models" onChange={(e) => onChange(e.target.value)} />
+    </div>
+  );
+}
+
+function RefreshModels() {
+  const qc = useQueryClient();
+  const { push } = useToast();
+  const refresh = useMutation({
+    mutationFn: refreshModels,
+    onSuccess: (m) => {
+      qc.setQueryData(MODELS_KEY, m);
+      void qc.invalidateQueries({ queryKey: PROFILES_KEY });
+    },
+    onError: (e) => push(e.message, "error"),
+  });
+  return (
+    <Tooltip content="Refresh models" bubble>
+      <Button size="iconSm" variant="ghost" aria-label="Refresh models" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
+        <RefreshCw size={15} className={refresh.isPending ? "animate-spin" : undefined} />
+      </Button>
+    </Tooltip>
+  );
+}
+
+function BasePanel({ base, profiles, onClose }: { base: string; profiles: ModelProfiles; onClose: () => void }) {
+  const { data: models } = useComfyModels();
+  const edit = useProfileEdit("base", base);
+  return (
+    <ModelPanel name={`${base} defaults`} onClose={onClose}>
+      <DefaultsFields value={baseDefaults(base, profiles)} models={models} onPatch={edit} />
+    </ModelPanel>
+  );
+}
