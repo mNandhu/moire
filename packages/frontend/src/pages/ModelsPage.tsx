@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Boxes, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { PageBody, PageHeader } from "@/app/components/PageHeader";
 import { Button, ButtonLink, EmptyState, Input, Tooltip } from "@/components/ui";
@@ -14,12 +13,10 @@ import { groupWorkflows } from "@/features/metadata/lib/workflows";
 import { SET_BASE, SetBase } from "@/features/generate/components/models/BasePickers";
 import { DefaultsFields, ModelPanel } from "@/features/generate/components/models/ModelPanel";
 import { ModelTile, TILES } from "@/features/generate/components/models/ModelTile";
+import { useFreshModels } from "@/features/generate/hooks/useFreshModels";
 import { useProfileEdit } from "@/features/generate/hooks/useProfileEdit";
 import { baseDefaults } from "@/features/generate/lib/baseModels";
 import {
-  MODELS_KEY,
-  PROFILES_KEY,
-  refreshModels,
   useComfyModels,
   useGenerators,
   useModelCovers,
@@ -87,26 +84,35 @@ export default function ModelsPage() {
   const items: Item[] = useMemo(() => {
     const byUse = (a: Item, b: Item) => (b.cover?.images ?? 0) - (a.cover?.images ?? 0) || a.name.localeCompare(b.name);
     const based = (bases: string[]) => (bases.length ? { line: bases.join(", "), under: bases } : { line: null, todo: SET_BASE, under: [UNSET] });
+    // What the images were made with and ComfyUI no longer has, once it said what it has.
+    const absent = (kind: "checkpoint" | "embedding", used: Record<string, ModelCover> | undefined, has: Set<string>) =>
+      (models ? Object.entries(used ?? {}) : []).filter(([key, c]) => c.images > 0 && !has.has(ckptKey(key))).map(([key, cover]): Item => (
+        { id: key, name: stemOf(cover.name ?? key), go: modelHref(kind, key), line: "Not installed", cover, under: [ABSENT], apart: true })).sort(byUse);
     if (tab === "checkpoints") {
-      return (models?.checkpoints ?? []).map((n): Item => {
+      const installed = models?.checkpoints ?? [];
+      return [...installed.map((n): Item => {
         const base = profiles?.checkpoints.find((c) => c.name === n)?.base;
         return { id: n, name: stemOf(n), go: modelHref("checkpoint", n), cover: covers?.checkpoints[ckptKey(n)], ...based(base ? [base] : []), ...(base ? {} : { unset: "checkpoint" }) };
-      }).sort(byUse);
+      }).sort(byUse), ...absent("checkpoint", covers?.checkpoints, new Set(installed.map(ckptKey)))];
     }
     if (tab === "loras") {
       const stems = [...new Set((models?.loras ?? []).map(stemOf))];
-      const absent = (models?.matching ?? []).filter((m) => !m.files.length);
+      const gone = (models?.matching ?? []).filter((m) => !m.files.length);
       return [
         ...stems.map((s): Item => {
           const bases = profiles?.loras.find((l) => l.stem === s)?.bases ?? [];
           const unsure = models?.matching.some((m) => m.stem === s && m.files.length > 1 && !m.name);
           return { id: s, name: s, go: modelHref("lora", s), cover: covers?.loras[s], ...based(bases), ...(unsure ? { todo: "Choose its file" } : bases.length ? {} : { unset: "lora" }) };
         }).sort(byUse),
-        ...absent.map((m): Item => ({ id: m.stem, name: m.stem, go: modelHref("lora", m.stem), line: "Not installed", cover: covers?.loras[m.stem], under: [ABSENT], apart: true })).sort(byUse),
+        ...gone.map((m): Item => ({ id: m.stem, name: m.stem, go: modelHref("lora", m.stem), line: "Not installed", cover: covers?.loras[m.stem], under: [ABSENT], apart: true })).sort(byUse),
       ];
     }
     if (tab === "embeddings") {
-      return (models?.embeddings ?? []).map((n): Item => ({ id: n, name: stemOf(n), go: modelHref("embedding", n), line: null, cover: covers?.embeddings[stemOf(n)], under: [] })).sort(byUse);
+      const installed = models?.embeddings ?? [];
+      return [
+        ...installed.map((n): Item => ({ id: n, name: stemOf(n), go: modelHref("embedding", n), line: null, cover: covers?.embeddings[stemOf(n)], under: [] })).sort(byUse),
+        ...absent("embedding", covers?.embeddings, new Set(installed.map(ckptKey))),
+      ];
     }
     return [
       ...(generators ?? []).map((g): Item => ({
@@ -139,7 +145,7 @@ export default function ModelsPage() {
   const shown = q ? fuzzyRank(q, listed, (i) => `${i.name} ${i.line ?? ""}`, listed.length) : listed;
   const close = () => put({ open: null });
   // A base model's own defaults: offered while its checkpoints are listed.
-  const base = tab === "checkpoints" && at !== ALL && at !== UNSET ? at : null;
+  const base = tab === "checkpoints" && ![ALL, UNSET, ABSENT].includes(at) ? at : null;
   const loading = tab === "workflows" ? !generators : isPending;
 
   return (
@@ -211,20 +217,16 @@ function SearchBox({ className, value, onChange }: { className: string; value: s
 }
 
 function RefreshModels() {
-  const qc = useQueryClient();
   const { push } = useToast();
-  const refresh = useMutation({
-    mutationFn: refreshModels,
-    onSuccess: (m) => {
-      qc.setQueryData(MODELS_KEY, m);
-      void qc.invalidateQueries({ queryKey: PROFILES_KEY });
-    },
-    onError: (e) => push(e.message, "error"),
-  });
+  const { isFetching, refetch } = useFreshModels();
+  const onClick = async () => {
+    const { error } = await refetch();
+    if (error) push(error.message, "error");
+  };
   return (
     <Tooltip content="Refresh models" bubble>
-      <Button size="iconSm" variant="ghost" aria-label="Refresh models" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
-        <RefreshCw size={15} className={refresh.isPending ? "animate-spin" : undefined} />
+      <Button size="iconSm" variant="ghost" aria-label="Refresh models" disabled={isFetching} onClick={() => void onClick()}>
+        <RefreshCw size={15} className={isFetching ? "animate-spin" : undefined} />
       </Button>
     </Tooltip>
   );

@@ -110,6 +110,8 @@ export function blockedReason(s: {
    * whose recipe failed to load: neither will ever finish loading. */
   missing?: number;
   failed?: number;
+  /** What the draft uses that ComfyUI no longer has. */
+  absent?: "Checkpoint" | "LoRA" | null;
 }): string | null {
   return !s.connected
     ? "Waiting for ComfyUI"
@@ -123,5 +125,7 @@ export function blockedReason(s: {
             ? "Character didn't load"
             : s.picked && !s.loaded
               ? "Loading character"
-              : null;
+              : s.absent
+                ? `${s.absent} not installed`
+                : null;
 }

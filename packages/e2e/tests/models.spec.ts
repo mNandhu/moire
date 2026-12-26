@@ -12,7 +12,10 @@ const tile = (page: Page, name: string) => page.getByRole("link", { name: new Re
 test("a checkpoint's base model and defaults, set on its page, are what Generate starts it on", async ({ page, request }) => {
   try {
     await page.goto("/");
+    // Opening the page asks ComfyUI again what it has.
+    const asked = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/comfyui/refresh"));
     await page.getByRole("link", { name: "Models", exact: true }).click();
+    expect((await asked).ok()).toBeTruthy();
     await expect(tile(page, "illustriousXL_v01")).toContainText("Illustrious");
     await page.getByRole("button", { name: /^No base model/ }).click();
     await expect(tile(page, "illustriousXL_v01")).toHaveCount(0);
@@ -214,4 +217,81 @@ test("an embedding's page puts it in the prompt", async ({ page, request }) => {
   await page.getByRole("button", { name: "Use in Generate" }).click();
   await expect(page).toHaveURL(/\/generate/);
   await expect(page.getByRole("button", { name: "Embedding", exact: true })).toHaveText(embeddings[0]);
+});
+
+test("a checkpoint its images were made with and ComfyUI no longer has is under Not installed", async ({ page, request }) => {
+  const { checkpoints } = (await (await request.get(`${API}/generate/comfyui/covers`)).json()) as { checkpoints: Record<string, { name: string; images: number }> };
+  const installed = ((await (await request.get(`${API}/generate/comfyui/models`)).json()) as { checkpoints: string[] }).checkpoints.map((c) => c.toLowerCase());
+  const [key] = Object.entries(checkpoints).find(([k, c]) => c.images > 0 && !installed.some((i) => i.includes(k)))!;
+  await page.goto("/models");
+  const gone = page.locator(`a[href="/models/checkpoints/${encodeURIComponent(key)}"]`);
+  await expect(tile(page, "illustriousXL_v01")).toBeVisible();
+  await expect(gone).toHaveCount(0);
+  await page.getByRole("button", { name: /^Not installed/ }).click();
+  await expect(gone).toContainText("Not installed");
+  await expect(page.getByRole("button", { name: /defaults$/ })).toHaveCount(0);
+  await gone.click();
+  await expect(page.getByRole("region", { name: "Best images" })).toBeVisible();
+});
+
+test("a draft on a checkpoint or a style LoRA that isn't installed can't be queued until that is changed", async ({ page }) => {
+  await page.addInitScript((draft) => localStorage.getItem("moire.generate.draft") ?? localStorage.setItem("moire.generate.draft", JSON.stringify(draft)), {
+    prompt: "1girl, garden",
+    checkpoint: "gone_mix.safetensors",
+    loras: [{ name: "gone_style.safetensors", strength: 0.8, preset: null }],
+  });
+  await page.goto("/generate");
+  await expect(page.getByRole("button", { name: "Checkpoint not installed" })).toBeDisabled();
+  const checkpoint = page.getByRole("button", { name: "Checkpoint", exact: true });
+  await expect(checkpoint).toContainText("gone_mix");
+  await checkpoint.click();
+  await page.getByRole("option", { name: /^illustriousXL_v01/ }).click();
+  await expect(page.getByRole("button", { name: "LoRA not installed" })).toBeDisabled();
+  await page.getByRole("switch", { name: "Use gone_style" }).click();
+  await expect(page.getByRole("button", { name: "LoRA not installed" })).toHaveCount(0);
+});
+
+test("a character has a LoRA for each base model, or none, and Generate shows the checkpoint's", async ({ page, request }) => {
+  const made = await request.post(`${API}/tags/characters`, { data: { tag: "e2e_two_loras", name: "Two loras" } });
+  expect([200, 409]).toContain(made.status());
+  const recipe = `${API}/generate/recipes/e2e_two_loras`;
+  const loras = async () => ((await (await request.get(recipe)).json()) as { loras: { stem: string | null; bases: string[]; strength: number | null }[] }).loras.map((l) => [l.bases.join(), l.stem, l.strength]);
+  await page.addInitScript((draft) => localStorage.setItem("moire.generate.draft", JSON.stringify(draft)), { characters: ["e2e_two_loras"], prompt: "1girl", checkpoint: "illustriousXL_v01.safetensors" });
+  await page.goto("/generate");
+  await page.getByRole("button", { name: "Edit tags" }).click();
+  const rows = page.getByRole("list", { name: "Character LoRAs" });
+  // Picked for any: filed under the base model it is made for.
+  await rows.getByRole("button", { name: "LoRA for Any base model", exact: true }).click();
+  await page.getByRole("option", { name: /flat_color_xl/ }).click();
+  await expect(rows.getByRole("button", { name: "LoRA for SDXL", exact: true })).toContainText("flat_color_xl");
+  const add = async (base: RegExp) => {
+    await page.getByRole("button", { name: "Add for another base model" }).click();
+    await page.getByRole("option", { name: base }).click();
+  };
+  await add(/^Anima/);
+  await rows.getByRole("button", { name: "LoRA for Anima", exact: true }).click();
+  await page.getByRole("option", { name: /ink_wash/ }).click();
+  const strength = rows.getByRole("spinbutton", { name: "LoRA strength for Anima" });
+  await strength.fill("0.6");
+  await strength.blur();
+  await add(/^NoobAI/);
+  await rows.getByRole("button", { name: "LoRA for NoobAI", exact: true }).click();
+  await page.getByRole("option", { name: "No LoRA" }).click();
+  await expect.poll(async () => (await loras()).map(([b, s]) => `${b}:${s}`).sort()).toEqual(["Anima:ink_wash", "NoobAI:null", "SDXL:flat_color_xl"]);
+  await expect.poll(async () => (await loras()).find(([b]) => b === "Anima")?.[2]).toBe(0.6);
+  // Back to the library's pick, which has none for it.
+  await rows.getByRole("button", { name: "Reset the LoRA for NoobAI" }).click();
+  await expect(rows.getByRole("listitem")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+
+  const card = page.getByLabel("Positive prompt");
+  await expect(card.getByRole("button", { name: "Use flat_color_xl" })).toBeVisible();
+  await expect(card.getByText("ink_wash")).toHaveCount(0);
+  await page.getByRole("button", { name: "Checkpoint", exact: true }).click();
+  await page.getByRole("option", { name: /^wild_anima_v1/ }).click();
+  await expect(card.getByRole("button", { name: "Use ink_wash" })).toBeVisible();
+  await expect(card.getByText("flat_color_xl")).toHaveCount(0);
+
+  await page.goto("/characters/e2e_two_loras");
+  await expect(page.getByRole("list", { name: "LoRAs" }).getByRole("listitem")).toHaveCount(2);
 });

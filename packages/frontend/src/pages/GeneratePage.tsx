@@ -53,6 +53,7 @@ import { sentLora, switchCheckpoint } from "@/features/generate/lib/baseModels";
 import { useFollowDefaults, useModelBook } from "@/features/generate/hooks/useModelBook";
 import { settleFresh, switchWorkflow } from "@/features/generate/lib/composerEdits";
 import { boardLayersOf } from "@/features/generate/lib/boardLayers";
+import { useFreshModels } from "@/features/generate/hooks/useFreshModels";
 import { rejectedFields } from "@/features/generate/lib/sampling";
 import { checkCountTags, countRanges, expectedTags, fixCountTags, followCast, type Kind } from "@/features/tags/lib/countTags";
 import type { CountMode } from "@/features/generate/lib/requests";
@@ -223,7 +224,14 @@ export default function GeneratePage() {
 
   const pool = useMemo(() => bareTagPool(tagAgg ?? []), [tagAgg]);
   const usage = useMemo(() => new Map((models?.matching ?? []).map((m) => [m.stem, m.images])), [models]);
-  const flagged = useMemo(() => rejectedFields(rejected ?? []), [rejected]);
+  // What ComfyUI no longer has would be turned down: said before it is queued,
+  // and asked for again, as it may just have been put back.
+  const noCheckpoint = bar.checkpoint && !!form.checkpoint && checkpoints.length > 0 && !checkpoints.includes(form.checkpoint);
+  const noLoras = bar.loras && models ? onLoras(form).filter((l) => !models.loras.includes(l.name)) : [];
+  const absent = noCheckpoint ? "Checkpoint" : noLoras.length ? "LoRA" : null;
+  useFreshModels(!!absent);
+  const refused = useMemo(() => rejectedFields(rejected ?? []), [rejected]);
+  const flagged = { ...refused, checkpoint: refused.checkpoint || noCheckpoint, loras: new Set([...refused.loras, ...noLoras.map((l) => l.name)]) };
   const { data: everyone } = useCharacters();
   const { recipes, missing, failed } = useRecipes(form.characters);
   // A character picked under another of its names (a batch queued before
@@ -503,6 +511,7 @@ export default function GeneratePage() {
     loaded: !!characters,
     missing: missing.length,
     failed: failed.length,
+    absent,
   });
   queueKey.current = () => {
     if (!conversation && !blocked && !queue.isPending) queue.mutate(secret);

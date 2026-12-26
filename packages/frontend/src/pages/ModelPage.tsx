@@ -18,6 +18,7 @@ import { groupWorkflows, type WorkflowFamily } from "@/features/metadata/lib/wor
 import { PinnableGallery } from "@/features/tags/components/stats/PinnableGallery";
 import { generatorFor } from "@/features/generate/components/InGenerate";
 import { SetBase } from "@/features/generate/components/models/BasePickers";
+import { useFreshModels } from "@/features/generate/hooks/useFreshModels";
 import { BestImages } from "@/features/generate/components/models/BestImages";
 import { GoesWith, NoImages, useCompanions } from "@/features/generate/components/models/GoesWith";
 import { CheckpointSettings, LoraSettings, WorkflowSettings } from "@/features/generate/components/models/ModelSettings";
@@ -80,6 +81,7 @@ const filtersOf = (kind: ModelPageKind | null, id: string, name: string | null |
  * library made with it and for what, and every one of those images. */
 export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   const { name = "" } = useParams();
+  useFreshModels();
   const subject = useSubject(kind, name);
   const { file, unsure, gen, family, ready } = subject;
   const { data: page, isError } = useModelPage(subject.kind, name);

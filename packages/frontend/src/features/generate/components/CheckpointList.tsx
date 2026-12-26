@@ -79,7 +79,7 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
   });
   return (
     <Picker aria-label="Checkpoint" value={value ?? ""} options={opts} onChange={onChange}
-      placeholder="Choose a checkpoint" searchable portal disabled={disabled} className={className} side={side}
+      placeholder={value ? stemOf(value) : "Choose a checkpoint"} searchable portal disabled={disabled} className={className} side={side}
       trigger={trigger && (({ open }) => trigger(open))} fill={!!trigger}
       {...(workflow ? {
         checks: false,

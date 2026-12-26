@@ -131,6 +131,7 @@ describe("blockedReason", () => {
   });
 
   it("is null when Queue can run", () => {
+    expect(blockedReason({ ...ok, absent: "Checkpoint" })).toBe("Checkpoint not installed");
     expect(blockedReason(ok)).toBeNull();
     expect(blockedReason({ ...ok, picked: 0, loaded: false })).toBeNull();
   });
