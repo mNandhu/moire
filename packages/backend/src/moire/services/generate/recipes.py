@@ -197,8 +197,9 @@ def lora_rows(
         left = [b for b in own if b not in picks]
         if (i and c.stem not in installed) or (own and not left):
             continue
-        # One of an unknown base model stands beside nothing: it may be the same.
-        if not own and picks:
+        # One of an unknown base model is for those the user left; picked for
+        # some, it is for those.
+        if not own and any(p["lora"] == c.stem for p in picks.values()):
             continue
         if any(base_models.overlap(own, bases.get(r.stem, [])) for r in found):
             continue
@@ -212,8 +213,12 @@ def lora_rows(
 
 
 def first_lora(rows: list[LoraRow], candidates: list[LoraUse]) -> LoraRow | None:
-    """The one to go by where no base model says which: the user's before the
-    library's, then the most theirs. Pure."""
+    """The one to go by where no base model says which: the one for any, or
+    none where that says none; else the user's before the library's, then the
+    most theirs. Pure."""
+    for r in rows:
+        if not r.bases:
+            return r if r.stem else None
     rank = {c.stem: i for i, c in enumerate(candidates)}
     return min(
         (r for r in rows if r.stem),
@@ -573,7 +578,8 @@ async def _placed(
     if not own:
         return picks
     rest = {b: p for b, p in picks.items() if b != ANY}
-    return {**{b: pick for b in own}, **rest}
+    # What was there for any gives way to it.
+    return {ANY: None, **{b: pick for b in own}, **rest}
 
 
 async def update(tag: str, patch: dict) -> dict | None:
@@ -586,7 +592,8 @@ async def update(tag: str, patch: dict) -> dict | None:
     has_gender = "gender" in values
     gender = values.pop("gender", None)
     now = time.time()
-    picks = await _placed(values.pop("loras", {}))
+    asked = values.pop("loras", {})
+    picks = await _placed(asked)
     async with async_tx() as conn:
         if has_gender:
             g = t.recipe_genders
@@ -617,4 +624,9 @@ async def update(tag: str, patch: dict) -> dict | None:
             await conn.execute(
                 stmt.on_conflict_do_update(index_elements=["tag"], set_=row)
             )
-    return await recipe(key)
+    got = await recipe(key)
+    # The pick took the place of the library's for any, which would be back.
+    moved = asked.get(ANY) and not picks.get(ANY)
+    if got and moved and any(r["stem"] and not r["bases"] for r in got["loras"]):
+        return await update(key, {"loras": {ANY: {"lora": ""}}})
+    return got

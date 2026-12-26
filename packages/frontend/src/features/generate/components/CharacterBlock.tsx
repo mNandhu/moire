@@ -198,7 +198,7 @@ function CharacterRow({
       </button>
       </div>
       {onOutfit && <WearsLine character={value} outfit={outfit} onOutfit={onOutfit} folded={!expanded} />}
-      {lora && <CharacterLora lora={lora} misfit={misfit} onStrength={(n) => setStrength(n, lora)} switched={loraSwitch} blocked={loraBlocked} />}
+      {lora && <CharacterLora lora={lora} refused={!!lora.file && rejectedLoras.has(lora.file)} misfit={misfit} onStrength={(n) => setStrength(n, lora)} switched={loraSwitch} blocked={loraBlocked} />}
       {recipe && prompt !== undefined && onPrompt && (
         <PromptRepeats
           repeats={tagRepeats([...characterTags(recipe, off?.tags), ...wornTags(outfit)], prompt)}
@@ -266,6 +266,7 @@ function WearsLine({
 export function CharacterLora({
   lora,
   misfit,
+  refused,
   onStrength,
   switched,
   blocked,
@@ -273,6 +274,8 @@ export function CharacterLora({
   lora: NonNullable<Recipe["lora"]>;
   /** The base models it is for, when not the checkpoint's: not sent. */
   misfit?: string[] | null;
+  /** ComfyUI turned the last batch down over it. */
+  refused?: boolean;
   onStrength: (n: number) => void;
   switched?: { off: boolean; toggle: () => void };
   /** Why this workflow takes no LoRAs, when it doesn't. */
@@ -304,7 +307,7 @@ export function CharacterLora({
         </Tooltip>
       ) : (
         <>
-          <span className="flex min-w-0 flex-1">
+          <span className="flex min-w-0 flex-1 items-center gap-2">
             {switched ? (
               <Tooltip content={switched.off ? "Off for this batch" : undefined} bubble className="min-w-0">
                 <button
@@ -320,6 +323,7 @@ export function CharacterLora({
             ) : (
               <span className={cn(name, "text-neutral-300")}>{lora.stem}</span>
             )}
+            {refused && !switched?.off && <span className="shrink-0 text-xs text-red-300">Refused by ComfyUI</span>}
           </span>
           <span className={cn("shrink-0 transition-opacity", switched?.off && "opacity-40")}>
             <NumberStepper label={`${lora.stem} strength`} value={lora.strength} onChange={onStrength} step={0.05} min={-4} max={4} small hideLabel />

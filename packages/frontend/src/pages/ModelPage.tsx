@@ -82,6 +82,7 @@ const filtersOf = (kind: ModelPageKind | null, id: string, name: string | null |
 export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   const { name = "" } = useParams();
   useFreshModels();
+  const { data: models } = useComfyModels();
   const subject = useSubject(kind, name);
   const { file, unsure, gen, family, ready } = subject;
   const { data: page, isError } = useModelPage(subject.kind, name);
@@ -101,6 +102,7 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   const light = best?.[0]?.blurhash;
   useAmbientTint(useMemo(() => (light ? ambientPalette([light]) : []), [light]));
   const tab = TABS[kind];
+  const diffusion = kind === "checkpoint" && !!models?.diffusion_models.some((n) => ckptKey(n) === ckptKey(name));
   const gone = kind === "workflow" && ready && !gen && !family;
 
   const bases = kind === "lora" ? loraBases(name, profiles) : kind === "checkpoint" ? [baseOf(file ?? null, profiles) ?? ""].filter(Boolean) : (gen?.bases ?? []);
@@ -114,7 +116,7 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
       <>
         {bases.length ? <span className="text-neutral-200">{bases.join(", ")}</span> : file && profiles && !editing ? <span className="inline-block"><SetBase kind={kind} file={kind === "lora" ? name : file} name={title} className="text-sm" /></span>
           : (file || unsure) && <span className="text-amber-300">Base model not set</span>}
-        {!file && !unsure && `${bases.length ? " · " : ""}Not installed`}
+        {!file && !unsure && !diffusion && `${bases.length ? " · " : ""}Not installed`}
       </>
     );
   } else if (kind === "embedding") lead = file ? null : "Not installed";

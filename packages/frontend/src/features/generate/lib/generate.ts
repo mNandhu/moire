@@ -78,6 +78,8 @@ export type ComfyModels = {
   checkpoints: string[];
   loras: string[];
   embeddings: string[];
+  /** Loaded without a checkpoint loader: images name them as their model. */
+  diffusion_models: string[];
   /** ComfyUI's samplers and schedulers, in its order. */
   samplers: string[];
   schedulers: string[];

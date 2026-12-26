@@ -147,6 +147,8 @@ describe("loraFor", () => {
     expect(loraFor(rows(xl, a, of(null, ["NoobAI"])), "NoobAI", profiles)).toEqual({ lora: null, misfit: null });
     expect(loraFor(rows(a, any), "Anima", profiles)).toEqual({ lora: null, misfit: null });
     expect(sentLora(rows(a, any), "Illustrious", profiles)?.stem).toBe("girl_il");
+    // No telling what the checkpoint is: what is said of any goes.
+    expect(sentLora(rows(a, any), null, profiles)).toBeNull();
   });
   it("goes past one that isn't installed", () => {
     const gone = of("girl_il2", ["Illustrious"], null), xl = of("girl_xl", ["SDXL"]);

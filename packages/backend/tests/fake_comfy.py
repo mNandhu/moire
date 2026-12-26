@@ -75,6 +75,11 @@ class FakeComfy:
                     "LoraLoader": {"input": {"required": {"lora_name": [self.loras]}}}
                 },
             )
+        if path == "/object_info/UNETLoader":
+            names = [["flow_base.safetensors"], {}]
+            return httpx.Response(
+                200, json={"UNETLoader": {"input": {"required": {"unet_name": names}}}}
+            )
         if path == "/object_info/KSampler":
             return httpx.Response(
                 200,

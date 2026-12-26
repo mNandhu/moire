@@ -27,6 +27,19 @@ def _combo(info: dict[str, Any], class_type: str, input_name: str) -> list[str]:
     return [str(v) for v in values] if isinstance(values, list) else []
 
 
+async def _diffusion_models(client: ComfyClient) -> list[str]:
+    """Models that load without their text encoder and VAE: what images were
+    made with, though no checkpoint."""
+    names: list[str] = []
+    for loader in ("UNETLoader", "UnetLoaderGGUF"):
+        try:
+            info = await client.object_info(loader)
+        except ComfyError:
+            continue
+        names += _combo(info, loader, "unet_name")
+    return list(dict.fromkeys(names))
+
+
 async def refresh(client: ComfyClient) -> dict[str, int]:
     checkpoints = _combo(
         await client.object_info("CheckpointLoaderSimple"),
@@ -42,10 +55,15 @@ async def refresh(client: ComfyClient) -> dict[str, int]:
     samplers = _combo(sampler_info, "KSampler", "sampler_name")
     schedulers = _combo(sampler_info, "KSampler", "scheduler")
     embeddings = await client.embeddings()
+    diffusion = await _diffusion_models(client)
     rows = (
         [{"kind": "checkpoint", "name": n, "stem": model_stem(n)} for n in checkpoints]
         + [{"kind": "lora", "name": n, "stem": model_stem(n)} for n in loras]
         + [{"kind": "embedding", "name": n, "stem": model_stem(n)} for n in embeddings]
+        + [
+            {"kind": "diffusion_model", "name": n, "stem": model_stem(n)}
+            for n in diffusion
+        ]
         # Kept in ComfyUI's order (the common ones first), not sorted.
         + [{"kind": "sampler", "name": n, "stem": n} for n in samplers]
         + [{"kind": "scheduler", "name": n, "stem": n} for n in schedulers]

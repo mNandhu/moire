@@ -95,6 +95,7 @@ async def get_models():
         "checkpoints": installed["checkpoint"],
         "loras": installed["lora"],
         "embeddings": installed["embedding"],
+        "diffusion_models": installed.get("diffusion_model", []),
         **{f"{k}s": v for k, v in (await comfy_models.sampling()).items()},
         "matching": await comfy_models.matching(),
     }

@@ -104,7 +104,7 @@ function LoraRows({ recipe, installed, rejected, label }: {
   else if (!rows.length) rows.push({ bases: [], lora: { stem: null, file: null, strength: null, images: 0, bases: [], edited: false } });
   const others = [...bases, { value: NO_LORA, label: ANY_BASE }].filter((o) => !has(o.value === NO_LORA ? "" : o.value));
   return (
-    <LoraFold recipe={recipe} at="editor" title="Character LoRA" className="font-medium text-muted">
+    <LoraFold recipe={recipe} at="editor" title="Character LoRA" refused={recipe.loras.some((l) => !!l.file && !!rejected?.has(l.file))} className="font-medium text-muted">
       <ul aria-label="Character LoRAs" className="space-y-3">
         {rows.map(({ bases, lora }) => (
           <LoraRowEdit key={bases.join("\n")} row={{ bases, lora }} recipe={recipe} installed={installed} label={label}

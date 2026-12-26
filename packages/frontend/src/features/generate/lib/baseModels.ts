@@ -146,6 +146,7 @@ export function fittingCheckpoint(current: string | null, gen: Generator | undef
  * some, for others only. */
 export function loraFor(r: Pick<Recipe, "lora" | "loras">, base: string | null, profiles: ModelProfiles | undefined): { lora: Recipe["lora"]; misfit: string[] | null } {
   const real = r.loras.filter((l) => l.stem !== null);
+  if (!base && r.loras.some((l) => l.stem === null && !l.bases.length)) return { lora: null, misfit: null };
   if (!base) return { lora: r.lora?.file ? r.lora : (real.find((l) => l.file) ?? r.lora), misfit: null };
   const rows = [...lineage(base, profiles).flatMap((b) => r.loras.filter((l) => l.bases.includes(b))), ...r.loras.filter((l) => !l.bases.length)];
   let absent: Recipe["lora"] = null;

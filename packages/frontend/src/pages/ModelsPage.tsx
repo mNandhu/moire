@@ -85,19 +85,20 @@ export default function ModelsPage() {
     const byUse = (a: Item, b: Item) => (b.cover?.images ?? 0) - (a.cover?.images ?? 0) || a.name.localeCompare(b.name);
     const based = (bases: string[]) => (bases.length ? { line: bases.join(", "), under: bases } : { line: null, todo: SET_BASE, under: [UNSET] });
     // What the images were made with and ComfyUI no longer has, once it said what it has.
+    const told = !!models && [models.checkpoints, models.diffusion_models, models.loras, models.embeddings].some((l) => l.length > 0);
     const absent = (kind: "checkpoint" | "embedding", used: Record<string, ModelCover> | undefined, has: Set<string>) =>
-      (models ? Object.entries(used ?? {}) : []).filter(([key, c]) => c.images > 0 && !has.has(ckptKey(key))).map(([key, cover]): Item => (
+      (told ? Object.entries(used ?? {}) : []).filter(([key, c]) => c.images > 0 && !has.has(ckptKey(key))).map(([key, cover]): Item => (
         { id: key, name: stemOf(cover.name ?? key), go: modelHref(kind, key), line: "Not installed", cover, under: [ABSENT], apart: true })).sort(byUse);
     if (tab === "checkpoints") {
       const installed = models?.checkpoints ?? [];
       return [...installed.map((n): Item => {
         const base = profiles?.checkpoints.find((c) => c.name === n)?.base;
         return { id: n, name: stemOf(n), go: modelHref("checkpoint", n), cover: covers?.checkpoints[ckptKey(n)], ...based(base ? [base] : []), ...(base ? {} : { unset: "checkpoint" }) };
-      }).sort(byUse), ...absent("checkpoint", covers?.checkpoints, new Set(installed.map(ckptKey)))];
+      }).sort(byUse), ...absent("checkpoint", covers?.checkpoints, new Set([...installed, ...(models?.diffusion_models ?? [])].map(ckptKey)))];
     }
     if (tab === "loras") {
       const stems = [...new Set((models?.loras ?? []).map(stemOf))];
-      const gone = (models?.matching ?? []).filter((m) => !m.files.length);
+      const gone = (told ? models.matching : []).filter((m) => !m.files.length);
       return [
         ...stems.map((s): Item => {
           const bases = profiles?.loras.find((l) => l.stem === s)?.bases ?? [];

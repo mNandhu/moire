@@ -18,3 +18,10 @@ it("is off, with nothing to set, on a workflow that takes no LoRAs", () => {
   expect(screen.queryByRole("button", { name: "Use her_lora" })).toBeNull();
   expect(screen.queryByRole("spinbutton")).toBeNull();
 });
+
+it("says when ComfyUI refused it, unless it is off", () => {
+  const { rerender } = render(<CharacterLora lora={lora} refused onStrength={() => {}} switched={{ off: false, toggle: () => {} }} />);
+  expect(screen.getByText("Refused by ComfyUI")).toBeInTheDocument();
+  rerender(<CharacterLora lora={lora} refused onStrength={() => {}} switched={{ off: true, toggle: () => {} }} />);
+  expect(screen.queryByText("Refused by ComfyUI")).toBeNull();
+});

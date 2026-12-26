@@ -359,6 +359,13 @@ def test_a_character_has_a_lora_for_each_base_model_or_none():
         (["Illustrious"], "il", 0.7, True),
         ([], None, None, True),
     ]
+    # One of an unknown base model stays for those the user left.
+    who = ([], "who", 1.0, False)
+    none = (["Anima"], None, None, True)
+    assert _rows({"Anima": ("", None)}, [("who", 1.0)], have, bases) == [none, who]
+    assert _rows({"Anima": ("who", 1)}, [("who", 1.0)], have, bases) == [
+        (["Anima"], "who", 1, True)
+    ]
     # Of the others only what ComfyUI has.
     assert _rows({}, cands, {"an"}, bases) == [an]
 
@@ -376,6 +383,40 @@ def test_a_lora_for_two_base_models_is_one_row_until_one_has_its_own():
     ]
 
 
+def test_where_no_base_model_says_which_the_lora_for_any_goes_first():
+    row = lambda bases, stem: recipes.LoraRow(bases, stem, 1.0, True)  # noqa: E731
+    il, who, none = row(["Illustrious"], "il"), row([], "who"), row([], None)
+    assert recipes.first_lora([il], []) is il
+    assert recipes.first_lora([il, who], []) is who
+    assert recipes.first_lora([il, none], []) is None
+
+
+async def test_a_pick_for_any_replaces_what_was_there(client, monkeypatch):
+    async def found(tag):
+        return ("fern", ["fern"], {}, [])
+
+    shown = {"loras": []}
+
+    async def saved():
+        async with db.async_conn() as conn:
+            return (await conn.execute(sa.select(t.recipe_edits.c.loras))).scalar()
+
+    async def recipe(tag):
+        # The library's own for any, until the user's says otherwise.
+        rows = [] if recipes.ANY in (await saved() or {}) else shown["loras"]
+        return {"loras": rows}
+
+    monkeypatch.setattr(recipes, "character_key", found)
+    monkeypatch.setattr(recipes, "recipe", recipe)
+    pony = {"lora": "fern_pony", "strength": None}
+    await recipes.update("fern", {"loras": {"": {"lora": "fern"}}})
+    await recipes.update("fern", {"loras": {"": {"lora": "fern_pony"}}})
+    assert await saved() == {"Pony": pony}
+    shown["loras"] = [{"stem": "fern_old", "bases": []}]
+    await recipes.update("fern", {"loras": {"": {"lora": "fern_pony"}}})
+    assert await saved() == {"Pony": pony, "": {"lora": "", "strength": None}}
+
+
 async def test_loras_are_picked_by_base_model(client, monkeypatch):
     async def found(tag):
         return ("fern", ["fern"], {}, [])
@@ -385,7 +426,7 @@ async def test_loras_are_picked_by_base_model(client, monkeypatch):
             return (await conn.execute(sa.select(t.recipe_edits.c.loras))).scalar()
 
     async def nothing(tag):
-        return {}
+        return {"loras": []}
 
     monkeypatch.setattr(recipes, "character_key", found)
     monkeypatch.setattr(recipes, "recipe", nothing)

@@ -70,6 +70,7 @@ async def test_connection_and_models(client, comfy):
     assert models["checkpoints"] == sorted(comfy.checkpoints, key=str.lower)
     assert "styles/flat_color_xl.safetensors" in models["loras"]
     assert models["embeddings"] == ["easynegative", "pos/aesthetic"]
+    assert models["diffusion_models"] == ["flow_base.safetensors"]
     # ComfyUI's own order, not sorted.
     assert models["samplers"] == ["euler", "euler_ancestral", "dpmpp_2m"]
     assert models["schedulers"] == ["normal", "karras"]
