@@ -260,6 +260,10 @@ test("a character has a LoRA for each base model, or none, and Generate shows th
   await page.goto("/generate");
   await page.getByRole("button", { name: "Edit tags" }).click();
   const rows = page.getByRole("list", { name: "Character LoRAs" });
+  // Folded away until it is wanted.
+  await expect(page.getByRole("button", { name: /^Character LoRA/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(rows).toHaveCount(0);
+  await page.getByRole("button", { name: /^Character LoRA/ }).click();
   // Picked for any: filed under the base model it is made for.
   await rows.getByRole("button", { name: "LoRA for Any base model", exact: true }).click();
   await page.getByRole("option", { name: /flat_color_xl/ }).click();
@@ -293,5 +297,9 @@ test("a character has a LoRA for each base model, or none, and Generate shows th
   await expect(card.getByText("flat_color_xl")).toHaveCount(0);
 
   await page.goto("/characters/e2e_two_loras");
+  const fold = page.getByRole("button", { name: /^LoRAs/ });
+  await expect(fold).toContainText("2");
+  await expect(page.getByRole("list", { name: "LoRAs" })).toHaveCount(0);
+  await fold.click();
   await expect(page.getByRole("list", { name: "LoRAs" }).getByRole("listitem")).toHaveCount(2);
 });

@@ -1,3 +1,4 @@
+import { LoraFold } from "@/features/generate/components/LoraFold";
 import { copyText } from "@/lib/clipboard";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -414,21 +415,23 @@ function Recipe({ c, onEdit }: { c: Character; onEdit: () => void }) {
         <p className="text-xs text-faint">{fewImagesNote(recipe.identity_images)}</p>
       )}
       {recipe.loras.length > 0 && (
-        <ul aria-label="LoRAs" className="space-y-1.5 text-xs">
-          {recipe.loras.map((l) => {
-            const missing = l.stem !== null && !l.file && !!models;
-            return (
-              <li key={l.bases.join("\n")} className="min-w-0">
-                {l.bases.length > 0 && <span className="block truncate text-faint">{l.bases.join(", ")}</span>}
-                {l.stem === null ? <span className="text-muted">No LoRA</span> : (
-                  <Tooltip content={missing ? "Not installed in ComfyUI" : undefined} bubble className="max-w-full">
-                    <span className={cn("block truncate font-mono", missing ? "text-amber-200 line-through" : "text-muted")}>{l.stem} {l.strength.toFixed(2)}</span>
-                  </Tooltip>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <LoraFold recipe={recipe} at="page" title="LoRAs" className="text-2xs uppercase tracking-wider text-faint">
+          <ul aria-label="LoRAs" className="space-y-1.5 text-xs">
+            {recipe.loras.map((l) => {
+              const missing = l.stem !== null && !l.file && !!models;
+              return (
+                <li key={l.bases.join("\n")} className="min-w-0">
+                  {l.bases.length > 0 && <span className="block truncate text-faint">{l.bases.join(", ")}</span>}
+                  {l.stem === null ? <span className="text-muted">No LoRA</span> : (
+                    <Tooltip content={missing ? "Not installed in ComfyUI" : undefined} bubble className="max-w-full">
+                      <span className={cn("block truncate font-mono", missing ? "text-amber-200 line-through" : "text-muted")}>{l.stem} {l.strength.toFixed(2)}</span>
+                    </Tooltip>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </LoraFold>
       )}
     </section>
   );

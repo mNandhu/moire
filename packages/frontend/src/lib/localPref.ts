@@ -35,6 +35,7 @@
  *   onboarding:set-up            RootRoutes: the server said setup is over ("1")
  *   ambient:palette              lib/ambient: last wash palette, JSON array
  *   update:dismissed             UpdateNotice: the release "Later" hid
+ *   moire.character.loras.<at>   LoraFold: "1" with a character's LoRAs open, on their page and in the editor
  *   moire.models.folded          PanelSection: JSON array of folded parts of a model page's panel
  *   moire.notify.toasts          useActivityNotifications: a toast when work finishes ("1"/"0")
  *   moire.notify.system          useActivityNotifications: system notifications while hidden ("1"/"0")

@@ -11,6 +11,7 @@ import { basesText, fits, loraBases } from "@/features/generate/lib/baseModels";
 import { flushStrength, rowPatch, saveRecipe, stepStrength } from "@/features/generate/lib/recipeSaves";
 import { toggleDropped } from "@/features/generate/lib/recipe";
 import { FieldLabel, NumberStepper } from "./fields";
+import { LoraFold } from "./LoraFold";
 import { useBaseOptions } from "./models/BasePickers";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import { TagAddInput } from "@/features/tags/components/TagAddInput";
@@ -103,8 +104,7 @@ function LoraRows({ recipe, installed, rejected, label }: {
   else if (!rows.length) rows.push({ bases: [], lora: { stem: null, file: null, strength: null, images: 0, bases: [], edited: false } });
   const others = [...bases, { value: NO_LORA, label: ANY_BASE }].filter((o) => !has(o.value === NO_LORA ? "" : o.value));
   return (
-    <div>
-      <FieldLabel>Character LoRA</FieldLabel>
+    <LoraFold recipe={recipe} at="editor" title="Character LoRA" className="font-medium text-muted">
       <ul aria-label="Character LoRAs" className="space-y-3">
         {rows.map(({ bases, lora }) => (
           <LoraRowEdit key={bases.join("\n")} row={{ bases, lora }} recipe={recipe} installed={installed} label={label}
@@ -119,7 +119,7 @@ function LoraRows({ recipe, installed, rejected, label }: {
           listClassName={{ pop: "w-60" }} onChange={(v) => setAdding(v === NO_LORA ? "" : v)}
           trigger={() => <span className="inline-flex items-center gap-1.5 py-1 text-xs text-muted hover:text-neutral-100"><Plus size={13} /> Add for another base model</span>} />
       )}
-    </div>
+    </LoraFold>
   );
 }
 
