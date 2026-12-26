@@ -10,9 +10,9 @@ import { durationWords } from "@/lib/format";
 import { leftLabel } from "@/features/generate/lib/eta";
 import { renameBatch, requeueBatch, useBatch, type Batch } from "@/features/generate/lib/generate";
 import { useBatchChanged, useCancelBatch, useRetryFailed } from "@/features/generate/hooks/useBatchActions";
-import { markDraftPrivate, saveDraft } from "@/features/generate/lib/generateDraft";
+import { loadDraft, markDraftPrivate, saveDraft } from "@/features/generate/lib/generateDraft";
 import { readThreads } from "@/features/generate/lib/threadStore";
-import { madePrivately, seedsMadePrivately } from "@/features/generate/lib/trials";
+import { batchMadePrivately } from "@/features/generate/lib/trials";
 import { formFromBatch } from "@/features/generate/lib/remixForm";
 import { BatchInputs } from "@/features/generate/components/BatchInputs";
 import { BatchResults } from "@/features/generate/components/BatchResults";
@@ -56,7 +56,7 @@ export default function BatchPage() {
 
   const changed = useBatchChanged(batchId);
   const requeue = useMutation({
-    mutationFn: () => requeueBatch(batchId),
+    mutationFn: (secret: boolean) => requeueBatch(batchId, secret),
     onSuccess: (nb) => {
       changed();
       navigate(`/generations/${nb._id}`, { state: { back } satisfies BatchState });
@@ -108,14 +108,13 @@ export default function BatchPage() {
               onClick={() => {
                 const form = formFromBatch(b.inputs, b.auto_name ? null : b.name, b.generator._id);
                 saveDraft(form);
-                const threads = readThreads(form);
-                markDraftPrivate(madePrivately(threads, { id: b._id, created: b.created_at }) || seedsMadePrivately(threads, b.inputs.seeds));
+                markDraftPrivate(batchMadePrivately(readThreads(form), b));
                 navigate("/generate");
               }}
             >
               Edit and queue
             </Button>
-            <Button size="sm" variant="primary" onClick={() => requeue.mutate()} disabled={requeue.isPending}>
+            <Button size="sm" variant="primary" onClick={() => requeue.mutate(batchMadePrivately(readThreads(loadDraft()), b))} disabled={requeue.isPending}>
               Queue again
             </Button>
           </div>

@@ -28,7 +28,7 @@ from ...ai import settings as ai_settings
 from ...images import visibility
 from ...library import storage_fs
 from .. import comfy_settings
-from ..batches import batch_of_image, made_privately
+from ..batches import batch_of_image, private_image
 from ..builtin_generator import BUILTIN_ID
 from ..errors import Invalid, Unavailable
 from ..generator_graph import SAMPLING, seeds_for, slot_value
@@ -714,8 +714,9 @@ class RunEngine:
         if image:
             async with async_conn() as conn:
                 source = await batch_of_image(conn, image)
-        if source and made_privately(source["inputs"]):
-            raise Invalid("An image from a private turn can't start a run")
+                private = await private_image(conn, image)
+            if private:
+                raise Invalid("An image from a private turn can't start a run")
         alone = source is not None and await _alone(image, source)
         seed = fixed % SEED_MAX if fixed is not None else None
         if seed is None:

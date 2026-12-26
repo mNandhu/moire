@@ -910,6 +910,16 @@ run_images = sa.Table(
     sa.Column("at", sa.Float, nullable=False, server_default="0"),
 )
 
+# Every image a private batch made (its inputs' `private`), kept when the
+# batch no longer lists it. Only that it is, none of what was said.
+private_images = sa.Table(
+    "private_images",
+    metadata,
+    sa.Column("image_id", _BINARY, primary_key=True),
+    # As run_images.at (batches.private_image).
+    sa.Column("at", sa.Float, nullable=False),
+)
+
 # What the user picked in a calibration (services/generate/runs/
 # calibration.py): one row per setting tested in a run. Values, not links, so
 # it outlives the run. Evidence of one prompt and one seed.

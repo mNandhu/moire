@@ -78,7 +78,7 @@ type Props = RecipeProps & {
   board: BoardLayer[];
   blocked: string | null;
   queuePending: boolean;
-  enqueue: () => Promise<Batch>;
+  enqueue: (secret: boolean) => Promise<Batch>;
   /** A draft as it would be queued. */
   queueBody: (form: GenerateForm) => QueueBody;
   switchDraft: (draft: GenerateForm) => void;
@@ -461,7 +461,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
       const next = takeRecipe(recipe, recipe.seed, now, withPrompt);
       setForm(next);
       // Made privately in any conversation: no run may start from it here.
-      const secret = imageMadePrivately(threads, id, doc.batch);
+      const secret = imageMadePrivately(threads, doc);
       const took: Turn = { message: "", recipe: true, images: [id], ...(secret ? { kept: "recipe" as const } : {}),
         reply: withPrompt ? "Using the prompt, settings and seed of this image" : "Using the settings and seed of this image" };
       updateThread(owner, logged(took, next, latest.current.edits));
@@ -680,10 +680,10 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
     if (blocked || busy || pending) return;
     setError("");
     try {
-      const batch = await enqueue();
-      // Where its outputs come from: the branch, and the image it builds from.
       const applied = appliedChanges(thread.turns, branch.baseline, liveRun);
       const secret = privateTurn || !!thread.privateRecipe || applied.private;
+      const batch = await enqueue(secret);
+      // Where its outputs come from: the branch, and the image it builds from.
       const from = { branch: branch.id, ...(branch.baseline ? { source: branch.baseline } : {}), ...(secret ? { private: true } : {}) };
       update(t => ({ follow: batch._id, turns: [...t.turns, {
         message: "", reply: "", batch: { id: batch._id, created: batch.created_at, recipe: form, ...from },
@@ -706,10 +706,11 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
     setError("");
     setSeeding(true);
     try {
-      const batch = await moreSeeds(shot.image._id, count);
-      invalidateQueue(qc);
       // What a private turn wrote is in them as it is in the image.
-      const secret = privateTurn || privateOutput(turns, shot.image._id, liveRun);
+      const said = privateTurn || privateOutput(turns, shot.image._id, liveRun);
+      const batch = await moreSeeds(shot.image._id, count, said);
+      invalidateQueue(qc);
+      const secret = said || !!batch.inputs.private;
       const { source, branch: on = branch.id } = shot.run;
       update(t => ({ turns: [...t.turns, {
         message: "", reply: "", batch: {

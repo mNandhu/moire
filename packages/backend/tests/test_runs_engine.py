@@ -840,7 +840,10 @@ async def test_an_image_batch_needs_a_test_of_this_graph(kit):
     }
     graph["9"]["inputs"]["images"] = ["10", 0]
     gen = {"_id": "untested", "graph": graph, "slots": builtin_generator.slots()}
-    assert await one_image(gen) == "Test this workflow again to see how many images it makes"
+    assert (
+        await one_image(gen)
+        == "Test this workflow again to see how many images it makes"
+    )
 
 
 async def test_single_output_through_detailer_and_upscale(kit):
@@ -849,16 +852,24 @@ async def test_single_output_through_detailer_and_upscale(kit):
     graph = json.loads(
         (Path(__file__).parent / "fixtures" / "graph_hires_detailer.json").read_text()
     )
-    gen = {"_id": "untested", "graph": graph, "slots": {"batch_size": ["25", "batch_size"]}}
+    gen = {
+        "_id": "untested",
+        "graph": graph,
+        "slots": {"batch_size": ["25", "batch_size"]},
+    }
     assert await one_image(gen) is None
 
 
-async def test_a_remote_output_download_resumes_after_restart(kit, tmp_path, monkeypatch):
+async def test_a_remote_output_download_resumes_after_restart(
+    kit, tmp_path, monkeypatch
+):
     async with async_tx() as conn:
-        await conn.execute(sa.insert(t.libraries).values(_id=OUT, path=str(tmp_path), name="Output"))
+        await conn.execute(
+            sa.insert(t.libraries).values(_id=OUT, path=str(tmp_path), name="Output")
+        )
     await kit.start()
     await kit.turn()
-    path, = kit.fake.finish(kit.fake.order[-1], images=1)
+    (path,) = kit.fake.finish(kit.fake.order[-1], images=1)
     manager = get_generation_manager()
     view = manager.client.view
 
@@ -879,8 +890,10 @@ async def test_a_known_private_batch_cannot_plan_or_start_a_run(kit):
     image = await _image(
         kit,
         positive=[{"kind": "text", "role": "prompt", "text": "fog"}],
-        composer={"private": True},
+        private=True,
     )
-    plan = await kit.client.post("/generate/runs/plan", json={"body": BODY, "image": image})
+    plan = await kit.client.post(
+        "/generate/runs/plan", json={"body": BODY, "image": image}
+    )
     assert plan.status_code == 400
     assert "private" in (await kit.start(image=image, expect=400))["detail"]

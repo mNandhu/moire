@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { resetConversations, resetLlm } from "./helpers";
+import { API, resetConversations, resetLlm, viewerUrl } from "./helpers";
 import { batches, FAKE_COMFY, prepareRunWorkflow, resetRun, RUNS } from "./runs";
 
 // Calibration for real: the server's own sweep on the fake ComfyUI, with no
@@ -159,6 +159,45 @@ test("not from a private draft taken into a conversation with nothing private in
   await expect(page).not.toHaveURL(/mode=conversation/);
   await refused(page);
   expect(plans).toEqual([]);
+});
+
+test("not from what a private batch made, though no conversation here knows it: Queue again, Edit and queue, Remix", async ({ page, request }) => {
+  type Queued = { _id: number; inputs: { private?: boolean } };
+  const sent = (path: RegExp) => page.waitForResponse(r => r.request().method() === "POST" && path.test(r.url())).then(r => r.json() as Promise<Queued>);
+  await page.goto("/generate");
+  await page.evaluate(() => localStorage.setItem("moire.generate.draftPrivate", "true"));
+  await page.reload();
+  await page.getByLabel("Prompt", { exact: true }).fill("harbour at dawn, boats, mist");
+  let queued = sent(/\/generate\/batches$/);
+  await page.getByRole("button", { name: /^Queue \d+ image/ }).click();
+  const batch = await queued;
+  expect(batch.inputs.private).toBe(true);
+  // As on another device, or once its conversation is deleted.
+  const forget = async () => {
+    await page.goto("/generations");
+    await page.evaluate(() => localStorage.clear());
+  };
+  await forget();
+  await page.goto(`/generations/${batch._id}`);
+  queued = sent(/\/requeue$/);
+  await page.getByRole("button", { name: "Queue again" }).click();
+  const again = await queued;
+  expect(again.inputs.private).toBe(true);
+  await expect(page).toHaveURL(new RegExp(`/generations/${again._id}$`));
+  await page.getByRole("button", { name: "Edit and queue" }).click();
+  await refused(page);
+
+  await forget();
+  const image = async () => {
+    const b = await (await request.get(`${API}/generate/batches/${batch._id}`)).json();
+    return b.requests.flatMap((r: { outputs: { image_id: string; in_library: boolean }[] }) => r.outputs).find((o: { in_library: boolean }) => o.in_library)?.image_id ?? "";
+  };
+  await expect.poll(image, { timeout: 60_000 }).not.toBe("");
+  await page.goto(viewerUrl(await image()));
+  await page.getByRole("button", { name: /^Remix/ }).click();
+  await page.getByRole("option").first().click();
+  await expect(page.getByText("Remixing an image")).toBeVisible();
+  await refused(page);
 });
 
 test("in a conversation: the card in its log, one run at a time, on reload and a phone, and stopped with its conversation", async ({ page, request }) => {

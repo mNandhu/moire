@@ -178,6 +178,7 @@ async def _info(
     image_id = img["_id"]
     async with async_conn() as conn:
         batch = await generation_batches.batch_of_image(conn, image_id)
+        private = await generation_batches.private_image(conn, image_id)
 
     workflow = None
     graph = None
@@ -197,6 +198,8 @@ async def _info(
         "workflow": workflow,
         "seed": gen.get("seed") if isinstance(gen.get("seed"), int) else None,
         "batch": batch,
+        # Made by a private batch, whether or not one still lists it.
+        "private": private,
     }
     return out, gen, graph, list(img.get("tags") or [])
 

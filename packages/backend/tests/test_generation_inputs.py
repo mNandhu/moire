@@ -55,6 +55,7 @@ COMMON = {
     "count": 5,
     "per_request": 2,
     "seed": {"mode": "fixed", "value": 42},
+    "private": True,
 }
 
 

@@ -216,15 +216,23 @@ export const madePrivately = (threads: readonly { turns: AppliedTurn[] }[], what
     return at >= 0 && privacy(turns).batch(at);
   });
 
-/** `madePrivately` for an image and the batch it came from, if known: More
- * seeds of a private image, which no conversation may list, are private too. */
+type MarkedInputs = { private?: boolean; seeds?: { of: string; batch: number } | null };
+
+/** Whether an image, as Remix reads it, was made privately: its batch's own
+ * mark, which outlives the conversation, or what the conversations here say
+ * (a batch from before the mark has only that). */
 export const imageMadePrivately = (
-  threads: Parameters<typeof madePrivately>[0], image: string,
-  batch: { id: number; inputs: { seeds?: { of: string; batch: number } | null } } | null | undefined,
-) => madePrivately(threads, { image, batch: batch?.id }) || seedsMadePrivately(threads, batch?.inputs.seeds);
+  threads: Parameters<typeof madePrivately>[0],
+  info: { image_id: string; private?: boolean; batch: { id: number; inputs: MarkedInputs } | null },
+) => !!info.private || madePrivately(threads, { image: info.image_id, batch: info.batch?.id }) || seedsMadePrivately(threads, info.batch?.inputs.seeds);
+
+/** The same of a batch. */
+export const batchMadePrivately = (
+  threads: Parameters<typeof madePrivately>[0], b: { _id: number; created_at: number; inputs: MarkedInputs },
+) => !!b.inputs.private || madePrivately(threads, { id: b._id, created: b.created_at }) || seedsMadePrivately(threads, b.inputs.seeds);
 
 /** The same of what a More seeds batch is of. */
-export const seedsMadePrivately = (threads: Parameters<typeof madePrivately>[0], seeds: { of: string; batch: number } | null | undefined) =>
+const seedsMadePrivately = (threads: Parameters<typeof madePrivately>[0], seeds: { of: string; batch: number } | null | undefined) =>
   !!seeds && madePrivately(threads, { image: seeds.of, batch: seeds.batch });
 
 /** What the user applied from proposals since the baseline was made (the

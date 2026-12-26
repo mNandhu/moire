@@ -58,7 +58,7 @@ from . import (
     writer,
 )
 from ..generate import prompt_edit
-from ..generate.batches import batch_of_image, made_privately
+from ..generate.batches import private_image
 from ..generate.errors import Invalid
 from ..generate.generator_graph import seeds_for, slot_value
 from ..generate.generators_store import load_generator
@@ -991,8 +991,8 @@ class ExperimentPlanner:
         if await memory.attachable(ids, ctx) != ids:
             raise Invalid("An image to match can't be shown to the model")
         async with async_conn() as conn:
-            batches = [await batch_of_image(conn, i) for i in ids]
-        if any(b and made_privately(b["inputs"]) for b in batches):
+            private = [await private_image(conn, i) for i in ids]
+        if any(private):
             raise Invalid("An image from a private turn can't be matched")
         plan: dict[str, Any] = {"references": references}
         if "checkpoint" in allowed:

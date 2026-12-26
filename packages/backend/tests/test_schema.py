@@ -57,6 +57,7 @@ def test_expected_tables_exist():
         "runs",
         "run_steps",
         "run_images",
+        "private_images",
         "calibration_findings",
         "calibration_dismissals",
     }

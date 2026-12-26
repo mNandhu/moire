@@ -312,7 +312,9 @@ belongs in this file.
   `docs/dev/llm-integration-plan.md`, "Conversations on every device")
 - **Private turn**: a turn whose content stays in the browser that wrote it,
   with everything made from it once it is applied. The server and other devices
-  get only its **place** (that there is one, and where).
+  get only its **place** (that there is one, and where). A Generation batch
+  made from it carries only a mark (`inputs.private`), which outlives the
+  conversation and goes on to Queue again, More seeds and remixes.
   (`features/generate/lib/threadShare.ts` decides, the server refuses the rest)
 - **Attachment**: the image the user added to a message by hand: one of the
   library's, or a **picture** of their own, which is in no library and never in

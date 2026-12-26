@@ -425,6 +425,8 @@ export type BatchInputs = {
   /** More seeds: the image it is of, and the batch the first of a chain of
    * them came from. */
   seeds?: { of: string; batch: number } | null;
+  /** Carries what a private turn wrote. */
+  private?: boolean;
 };
 
 export type Batch = {
@@ -609,14 +611,18 @@ export const updateLoraPreset = (id: string, p: Partial<Pick<LoraPreset, "name" 
   send<LoraPreset>(`/lora-presets/${encodeURIComponent(id)}`, "PUT", p);
 export const deleteLoraPreset = (id: string) =>
   send<{ ok: boolean }>(`/lora-presets/${encodeURIComponent(id)}`, "DELETE");
-export const queueBatch = (body: QueueBody) => send<Batch>("/batches", "POST", body);
+export const queueBatch = (body: QueueBody & { private: boolean }) => send<Batch>("/batches", "POST", body);
 /** How long a batch would take if queued now, from past runs. */
 export const estimateBatch = (body: EstimateBody, signal?: AbortSignal) =>
   apiJson<NewEstimate>(`${BASE}/estimate`, "POST", body, { signal });
 export const renameBatch = (id: number, name: string) => send<Batch>(`/batches/${id}`, "PATCH", { name });
-export const requeueBatch = (id: number) => send<Batch>(`/batches/${id}/requeue`, "POST");
-/** More images exactly as this one was made, each on a new seed. */
-export const moreSeeds = (imageId: string, count: number) => send<Batch>("/more-seeds", "POST", { image_id: imageId, count });
+/** Queue again. A batch marked private stays it; `secret` says so of one the
+ * conversations here know to be. */
+export const requeueBatch = (id: number, secret: boolean) => send<Batch>(`/batches/${id}/requeue`, "POST", { private: secret });
+/** More images exactly as this one was made, each on a new seed. `secret`
+ * as `requeueBatch`'s. */
+export const moreSeeds = (imageId: string, count: number, secret: boolean) =>
+  send<Batch>("/more-seeds", "POST", { image_id: imageId, count, private: secret });
 /** Null when the batch never ran: it is deleted rather than kept cancelled. */
 export const cancelBatch = (id: number) => send<Batch | null>(`/batches/${id}/cancel`, "POST");
 export const cancelRequest = (batchId: number, requestId: number) =>
@@ -713,6 +719,8 @@ export type RemixInfo = {
     images: number | null;
     index: number;
   } | null;
+  /** A private batch made it, whether or not one still lists it. */
+  private?: boolean;
 };
 
 /** What Remix starts the composer from (`?full=1`). */

@@ -293,7 +293,7 @@ export default function GeneratePage() {
   };
   const [lastSeed, noteSeed] = useLastSeed();
   const queue = useMutation({
-    mutationFn: () => queueBatch(queueBody(form)),
+    mutationFn: (secret: boolean) => queueBatch({ ...queueBody(form), private: secret }),
     onMutate: () => setRejected(null),
     // No toast: the button says so and the batch glows where it lands in the deck.
     onSuccess: (batch) => {
@@ -497,7 +497,7 @@ export default function GeneratePage() {
     failed: failed.length,
   });
   queueKey.current = () => {
-    if (!conversation && !blocked && !queue.isPending) queue.mutate();
+    if (!conversation && !blocked && !queue.isPending) queue.mutate(secret);
   };
 
   const usePicked = (values: Picked, checkpoint: string | null) =>
@@ -591,7 +591,7 @@ export default function GeneratePage() {
             : <span className="text-xs text-muted">Built-in</span>}
         </>}
         board={boardLayers} blocked={blocked} queuePending={queue.isPending}
-        enqueue={() => queue.mutateAsync()} queueBody={queueBody}
+        enqueue={queue.mutateAsync} queueBody={queueBody}
         switchDraft={draft => {
           history.quietly();
           history.reset();
@@ -642,7 +642,7 @@ export default function GeneratePage() {
                 connected,
                 pending: queue.isPending,
                 justQueued,
-                onQueue: () => queue.mutate(),
+                onQueue: () => queue.mutate(secret),
                 estimate,
               }}
             />

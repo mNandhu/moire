@@ -710,6 +710,8 @@ it("keeps a trial private when what it continues from came of a private turn", a
   const trials = () => fetch.mock.calls.filter(([url, init]) => String(url).endsWith("/llm/trials") && init?.method === "POST").map(([, init]) => JSON.parse(String(init?.body)));
   await waitFor(() => expect(trials()).toHaveLength(1));
   expect(trials()[0].private).toBe(true);
+  // Said to the server too: the batch keeps it once the conversation is gone.
+  expect(enqueue.mock.calls).toEqual([[true], [true]]);
   await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.filter(t => t.batch).map(t => t.batch!.private)).toEqual([true, true]));
 });
 
@@ -1654,7 +1656,7 @@ it("queues more seeds of an output beside it, the draft and the active image lef
   fireEvent.click(screen.getByRole("button", { name: "More seeds" }));
   await screen.findByRole("group", { name: "Batch 28 images" });
   const strip = () => screen.getByRole("group", { name: "Batch 28 images" });
-  expect(asked).toEqual([{ image_id: "second", count: 4 }]);
+  expect(asked).toEqual([{ image_id: "second", count: 4, private: false }]);
   // The original leads, then the new ones.
   expect(within(strip()).getAllByRole("button").map(b => b.getAttribute("aria-label")))
     .toEqual(["Select the original, #2", "Select image #3", "Select image #4"]);
@@ -1673,7 +1675,7 @@ it("queues more seeds of an output beside it, the draft and the active image lef
   // Another count, from the arrow beside it.
   fireEvent.click(screen.getAllByRole("button", { name: "How many more seeds" }).slice(-1)[0]);
   fireEvent.click(screen.getByRole("menuitem", { name: "8 images" }));
-  await waitFor(() => expect(asked[1]).toEqual({ image_id: "fourth", count: 8 }));
+  await waitFor(() => expect(asked[1]).toEqual({ image_id: "fourth", count: 8, private: false }));
 });
 
 it("still follows the draft's own batch when more seeds land after it", async () => {

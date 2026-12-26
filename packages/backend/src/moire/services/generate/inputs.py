@@ -202,6 +202,7 @@ REPLAY_KEYS = (
     "height",
     "count",
     "seed",
+    "private",
 )
 # The other keys: made again from the replayed ones (the prompt text, the
 # images per request), or not replayed at all (a test run or a run's step
@@ -285,6 +286,10 @@ def build_batch_inputs(
         # of them came from.
         "seeds": seeds,
     }
+    if body.get("private") is True:
+        # Carries what a private turn wrote: said by the browser, which alone
+        # knows, and kept by whatever is queued from this batch.
+        inputs["private"] = True
     positive = _parts(body.get("positive"))
     if positive is not None:
         # The layered composer: ordered parts, and its own state for

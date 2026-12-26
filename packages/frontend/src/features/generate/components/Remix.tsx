@@ -42,8 +42,8 @@ function useRemixInto() {
 function useOpenRemix() {
   const navigate = useNavigate();
   const { into } = useRemixInto();
-  return (form: GenerateForm, image: string, batch: RemixInfo["batch"]) => {
-    const secret = imageMadePrivately(readThreads(form), image, batch);
+  return (form: GenerateForm, info: RemixInfo) => {
+    const secret = imageMadePrivately(readThreads(form), info);
     if (into === "manual") {
       saveDraft(form);
       markDraftPrivate(secret);
@@ -95,7 +95,7 @@ export function useStartRemix(imageId: string) {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(imageId, true), queryFn: () => fetchRemix(imageId) });
       const form = edit(formFromRemix(doc, target, own && exact ? "same" : "new", loadDraft(), own));
-      open(form, imageId, doc.batch);
+      open(form, doc);
     } catch (e) {
       toast.push(e instanceof Error ? e.message : "Couldn't read this image", "error");
     }
@@ -191,7 +191,7 @@ export function RemixButton({ info, words }: {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(info.image_id, true), queryFn: () => fetchRemix(info.image_id) });
       const form = formFromRemix(doc, target, mine ? seedChoice : "new", loadDraft(), mine);
-      open(form, info.image_id, doc.batch);
+      open(form, doc);
       if (doc.prompt_from === "ai_tags") {
         toast.push("This image has no prompt. Remix used AI Tags");
       }

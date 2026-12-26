@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { briefPayload, emptyBrief } from "./brief";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import {
-  appliedChanges, baselinePrompt, baselineRest, comparisonsPayload, imageMadePrivately, madePrivately, MAX_SENT, outcomeBody, privateOutput, randomKey, readComparisons, readTrial,
+  appliedChanges, baselinePrompt, batchMadePrivately, baselineRest, comparisonsPayload, imageMadePrivately, madePrivately, MAX_SENT, outcomeBody, privateOutput, randomKey, readComparisons, readTrial,
   restoreBaseline, trialOf, validKey, withComparison, withEvidence, type BaselineInfo, type Comparison, type Trial,
 } from "./trials";
 
@@ -322,7 +322,17 @@ it("knows an image or a batch a private turn made in any conversation, and what 
   expect(madePrivately(left, { image: "d", batch: 1 })).toBe(false);
   expect(madePrivately(left, { image: "elsewhere" })).toBe(false);
   // More seeds queued from the image view: no conversation lists them, what they are of tells.
-  expect(imageMadePrivately(left, "new", { id: 9, inputs: { seeds: { of: "d", batch: 4 } } })).toBe(true);
-  expect(imageMadePrivately(left, "new", { id: 9, inputs: { seeds: { of: "x", batch: 1 } } })).toBe(false);
-  expect(imageMadePrivately(left, "new", { id: 4, inputs: {} })).toBe(true);
+  const image = (id: number, inputs = {}) => ({ image_id: "new", batch: { id, inputs } });
+  expect(imageMadePrivately(left, image(9, { seeds: { of: "d", batch: 4 } }))).toBe(true);
+  expect(imageMadePrivately(left, image(9, { seeds: { of: "x", batch: 1 } }))).toBe(false);
+  expect(imageMadePrivately(left, image(4))).toBe(true);
+});
+
+it("goes by the mark on the batch or the image when no conversation knows it", () => {
+  const batch = (inputs = {}) => ({ _id: 7, created_at: 9, inputs });
+  expect(batchMadePrivately([], batch({ private: true }))).toBe(true);
+  expect(batchMadePrivately([], batch())).toBe(false);
+  expect(batchMadePrivately([{ turns: [{ batch: { id: 7, created: 9, private: true } }] }], batch())).toBe(true);
+  expect(imageMadePrivately([], { image_id: "a", private: true, batch: null })).toBe(true);
+  expect(imageMadePrivately([], { image_id: "a", private: false, batch: null })).toBe(false);
 });

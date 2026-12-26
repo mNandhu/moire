@@ -455,7 +455,7 @@ class GenerationManager:
                 await fetch_missing(self.client, lib, fetch)
             except OSError:
                 log.warning("Couldn't save an output", exc_info=True)
-        node, every, by_run = await self._output_context(request_id)
+        node, every, by_run, private = await self._output_context(request_id)
         marked = indexed = False
         async with async_tx() as conn:
             had = await _outputs(conn, t.generation_requests.c._id == request_id)
@@ -492,6 +492,15 @@ class GenerationManager:
                     now = time.time()
                     await conn.execute(
                         sa.insert(marks),
+                        [{"image_id": i, "at": now} for i in dict.fromkeys(ids)],
+                    )
+                # The same for a private batch's.
+                secret = t.private_images
+                await conn.execute(sa.delete(secret).where(secret.c.image_id.in_(ids)))
+                if private:
+                    now = time.time()
+                    await conn.execute(
+                        sa.insert(secret),
                         [{"image_id": i, "at": now} for i in dict.fromkeys(ids)],
                     )
             if dropped := had.difference(ids):
@@ -549,11 +558,13 @@ class GenerationManager:
         at = self.started.get(prompt_id) if prompt_id else None
         return max(0.0, time.time() - at) if at is not None else None
 
-    async def _output_context(self, request_id: int) -> tuple[str | None, bool, bool]:
+    async def _output_context(
+        self, request_id: int
+    ) -> tuple[str | None, bool, bool, bool]:
         """Checkpoint loader node, whether every output gets an LLM check (a
         Conversation batch of at most ``llm_auto.EVERY_OUTPUT_MAX`` images; a
-        bigger one is left to the user's own setting), and whether a run
-        queued it."""
+        bigger one is left to the user's own setting), whether a run queued
+        it, and whether its batch is private."""
         async with async_conn() as conn:
             row = (
                 await conn.execute(
@@ -564,6 +575,9 @@ class GenerationManager:
                         ),
                         sa.func.json_extract(t.generation_batches.c.inputs, "$.count"),
                         ~NOT_RUN,
+                        sa.func.json_extract(
+                            t.generation_batches.c.inputs, "$.private"
+                        ),
                     )
                     .select_from(
                         t.generation_requests.join(
@@ -579,7 +593,12 @@ class GenerationManager:
         gen = await load_generator(gen_id) if gen_id else None
         slot = (gen or {}).get("slots", {}).get("checkpoint")
         every = bool(row and row[1]) and int(row[2] or 0) <= llm_auto.EVERY_OUTPUT_MAX
-        return (str(slot[0]) if slot else None), every, bool(row and row[3])
+        return (
+            str(slot[0]) if slot else None,
+            every,
+            bool(row and row[3]),
+            bool(row and row[4]),
+        )
 
     async def _close_finished_batches(self) -> None:
         b, r = t.generation_batches, t.generation_requests
@@ -1078,7 +1097,10 @@ class GenerationManager:
         if had:  # a tag's workflow counts name who made its images
             tag_index.invalidate()
 
-    async def requeue(self, batch_id: int) -> int:
+    async def requeue(self, batch_id: int, *, private: bool = False) -> int:
+        """Queue a batch's inputs again. A private one stays private;
+        ``private`` makes it so (the browser knows it of a batch from before
+        the mark)."""
         async with async_conn() as conn:
             row = (
                 await conn.execute(
@@ -1094,11 +1116,14 @@ class GenerationManager:
             "generator_id": row.generator_id,
             "name": None if row.auto_name else row.name,
         }
+        body["private"] = private or bool(body["private"])
         return await self.queue_batch(body)
 
-    async def more_seeds(self, image_id: str, count: int) -> int:
+    async def more_seeds(
+        self, image_id: str, count: int, *, private: bool = False
+    ) -> int:
         """Queue ``count`` more images as the batch of ``image_id`` made it,
-        each on a new seed."""
+        each on a new seed. ``private`` as :meth:`requeue`."""
         b = t.generation_batches.c
         async with async_conn() as conn:
             row = (
@@ -1117,6 +1142,7 @@ class GenerationManager:
             "seed": {"mode": "random", "value": None},
             "count": count,
         }
+        body["private"] = private or bool(body["private"])
         first = (row.inputs.get("seeds") or {}).get("batch") or row._id
         return await self.queue_batch(body, seeds={"of": image_id, "batch": first})
 

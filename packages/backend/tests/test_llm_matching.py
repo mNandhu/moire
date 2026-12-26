@@ -438,12 +438,9 @@ async def test_what_it_cant_start_with(kit, eye, seed):
     assert "can't be shown" in await why(references=[{"library": "L1:hid.png"}])
     seed("L1:own.png")
 
-    async def private(_conn, _id):
-        return {"inputs": {"private": True}}
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(experiment, "batch_of_image", private)
-        assert "private turn" in await why(references=[{"library": "L1:own.png"}])
+    with sync_tx() as conn:
+        conn.execute(sa.insert(t.private_images).values(image_id="L1:own.png", at=2e9))
+    assert "private turn" in await why(references=[{"library": "L1:own.png"}])
     eye.sees = False
     assert await why() == "This model can't see images"
     eye.sees = True

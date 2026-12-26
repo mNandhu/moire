@@ -7,9 +7,13 @@ import asyncio
 
 import pytest
 import pytest_asyncio
+import sqlalchemy as sa
 
+from moire.database import schema as t
+from moire.database.db import async_conn, async_tx
 from moire.services import activity
 from moire.services.generate import (
+    batches as generation_batches,
     comfy_history,
     comfy_settings,
     errors as generation_errors,
@@ -389,6 +393,48 @@ async def test_more_seeds_makes_the_image_again_on_new_seeds(client, comfy, seed
     assert got["original"] is None
     r = await client.post("/generate/more-seeds", json={"image_id": image})
     assert r.status_code == 404
+
+
+async def test_a_private_batch_marks_all_that_comes_of_it(client, comfy, seed):
+    await make_ready(client, comfy, seed)
+
+    async def queue(path="/generate/batches", **body):
+        r = await client.post(path, json=body)
+        assert r.status_code == 200, r.text
+        scanned(seed, comfy.finish(comfy.order[-1]))
+        await tick()
+        b = (await client.get(f"/generate/batches/{r.json()['_id']}")).json()
+        return b, b["requests"][0]["outputs"][0]["image_id"]
+
+    async def private(image):
+        async with async_conn() as conn:
+            return await generation_batches.private_image(conn, image)
+
+    plain, open_image = await queue(base="x")
+    assert "private" not in plain["inputs"] and not await private(open_image)
+    secret, image = await queue(base="x", private=True)
+    assert secret["inputs"]["private"] is True and await private(image)
+    # Queue again and More seeds keep it, whatever the browser remembers.
+    again, _ = await queue(f"/generate/batches/{secret['_id']}/requeue")
+    more, _ = await queue("/generate/more-seeds", image_id=image, count=1)
+    assert again["inputs"]["private"] is True and more["inputs"]["private"] is True
+    # And mark what the browser alone knows to be private.
+    again, _ = await queue(f"/generate/batches/{plain['_id']}/requeue", private=True)
+    more, _ = await queue(
+        "/generate/more-seeds", image_id=open_image, count=1, private=True
+    )
+    assert again["inputs"]["private"] is True and more["inputs"]["private"] is True
+
+    # The image's own mark stays once no batch lists it.
+    async with async_tx() as conn:
+        await conn.execute(sa.delete(t.generation_batches))
+    assert await private(image) and not await private(open_image)
+    # A much newer file at its path is another image.
+    async with async_tx() as conn:
+        await conn.execute(
+            sa.update(t.images).where(t.images.c._id == image).values(mtime=9e9)
+        )
+    assert not await private(image)
 
 
 async def test_manager_starts_with_comfyui_down(temp_db):

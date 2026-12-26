@@ -460,6 +460,23 @@ async def test_private_turns_never_persist(client, scene, history):
     assert _rows(t.llm_trials) == 0 and _rows(t.llm_outcomes) == 0
 
 
+async def test_a_private_mark_keeps_trials_and_judgments_off_the_server(
+    client, scene, history
+):
+    """The mark alone, though the caller says nothing of it: the conversation
+    that made it is gone, or on another device."""
+    await history(True)
+    with db.sync_tx() as conn:
+        conn.execute(
+            sa.update(t.generation_batches)
+            .where(t.generation_batches.c._id == scene["base"])
+            .values(inputs={**_inputs("1girl, rain"), "private": True})
+        )
+    assert (await _record(client, scene))["stored"] is False
+    assert (await _judge(client, scene, "event-0002"))["stored"] is False
+    assert _rows(t.llm_trials) == 0 and _rows(t.llm_outcomes) == 0
+
+
 async def test_a_multi_output_batch_counts_as_one_trial(client, scene, history):
     await history(True)
     await _record(

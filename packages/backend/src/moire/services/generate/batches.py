@@ -19,7 +19,7 @@ from .generator_discovery import fixed_values
 from .generator_graph import sampling_defaults, slot_value
 from .states import FAILED, HIDDEN, UNFINISHED
 from .generators_store import load_generator
-from .image_batch import NOT_TEST, image_batch
+from .image_batch import NOT_TEST, RUN_IMAGE_SLACK, image_batch
 
 if TYPE_CHECKING:
     from .jobs import GenerationManager
@@ -218,10 +218,28 @@ async def _original(conn, inputs: Any) -> dict[str, Any] | None:
 
 def made_privately(inputs: dict[str, Any]) -> bool:
     """Whether a batch says it came of a private turn. Pure."""
-    composer = inputs.get("composer")
-    return inputs.get("private") is True or (
-        isinstance(composer, dict) and composer.get("private") is True
-    )
+    return inputs.get("private") is True
+
+
+async def private_image(conn, image_id: str) -> bool:
+    """Whether a private batch made this image: its batch's word, or the
+    image's own mark once no batch lists it. A file much newer than the mark
+    is another image at the same path."""
+    batch = await batch_of_image(conn, image_id)
+    if batch is not None:
+        return made_privately(batch["inputs"])
+    m = t.private_images.c
+    row = (
+        await conn.execute(
+            sa.select(m.image_id)
+            .select_from(t.private_images.outerjoin(_i, _i.c._id == m.image_id))
+            .where(
+                m.image_id == image_id,
+                sa.func.coalesce(_i.c.mtime, 0) <= m.at + RUN_IMAGE_SLACK,
+            )
+        )
+    ).first()
+    return row is not None
 
 
 async def batch_of_image(conn, image_id: str) -> dict[str, Any] | None:

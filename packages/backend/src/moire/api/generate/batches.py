@@ -96,6 +96,8 @@ class BatchIn(BaseModel):
     #: Images per request; left out, the Generator's.
     per_request: int | None = Field(None, ge=1, le=PER_REQUEST_MAX)
     name: str | None = None
+    #: It carries what a private turn wrote.
+    private: bool = False
 
 
 class RenameIn(BaseModel):
@@ -105,6 +107,13 @@ class RenameIn(BaseModel):
 class MoreSeedsIn(BaseModel):
     image_id: str = Field(..., min_length=1)
     count: int = Field(4, ge=1, le=100)
+    #: Known private by the browser; a batch marked so stays it regardless.
+    private: bool = False
+
+
+class RequeueIn(BaseModel):
+    #: As :class:`MoreSeedsIn`'s.
+    private: bool = False
 
 
 class RetryIn(BaseModel):
@@ -169,17 +178,17 @@ async def more_seeds(body: MoreSeedsIn):
         raise HTTPException(status_code=404, detail="Image not found")
     m = get_generation_manager()
     try:
-        batch_id = await m.more_seeds(image["_id"], body.count)
+        batch_id = await m.more_seeds(image["_id"], body.count, private=body.private)
     except QUEUE_ERRORS as e:
         return queue_error(e)
     return await generation_batches.get_batch(batch_id, m)
 
 
 @router.post("/batches/{batch_id}/requeue")
-async def requeue_batch(batch_id: int):
+async def requeue_batch(batch_id: int, body: RequeueIn | None = None):
     m = get_generation_manager()
     try:
-        new_id = await m.requeue(batch_id)
+        new_id = await m.requeue(batch_id, private=bool(body and body.private))
     except QUEUE_ERRORS as e:
         return queue_error(e)
     return await generation_batches.get_batch(new_id, m)
