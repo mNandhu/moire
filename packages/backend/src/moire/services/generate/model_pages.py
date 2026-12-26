@@ -136,11 +136,12 @@ async def _checkpoints(conn, ids, lora: list[str]) -> list[dict[str, Any]]:
     LoRA of these names with each."""
     il = t.image_loras.c
     source: sa.FromClause = t.images
-    strength: sa.ColumnElement = sa.null()
+    strength: sa.ColumnElement = sa.literal(0)
+    strengths: sa.ColumnElement = sa.literal(0)
     where = [_I._id.in_(ids), _I.gen_model.is_not(None)]
     if lora:
         source = t.images.join(t.image_loras, il.image_id == _I._id)
-        strength = sa.func.avg(il.strength)
+        strength, strengths = sa.func.sum(il.strength), sa.func.count(il.strength)
         where.append(il.name.in_(lora))
     out: dict[str, dict[str, Any]] = {}
     rows = await conn.execute(
@@ -150,6 +151,7 @@ async def _checkpoints(conn, ids, lora: list[str]) -> list[dict[str, Any]]:
             sa.func.sum(sa.case((_I.score > 0, 1), else_=0)).label("scored"),
             sa.func.sum(sa.case((_I.score > 0, _I.score), else_=0)).label("score"),
             strength.label("strength"),
+            strengths.label("strengths"),
         )
         .select_from(source)
         .where(*where)
@@ -165,16 +167,22 @@ async def _checkpoints(conn, ids, lora: list[str]) -> list[dict[str, Any]]:
                 "count": 0,
                 "scored": 0,
                 "total": 0,
-                "strength": None if r.strength is None else round(r.strength, 2),
+                "strength": 0.0,
+                "strengths": 0,
             },
         )
         row["count"] += r.n
         row["scored"] += r.scored
         row["total"] += r.score
+        row["strength"] += r.strength or 0
+        row["strengths"] += r.strengths
     ranked = sorted(out.values(), key=lambda r: (-r["count"], r["key"]))[:USES]
     return [
         {
-            **{k: r[k] for k in ("key", "name", "count", "strength")},
+            **{k: r[k] for k in ("key", "name", "count")},
+            "strength": round(r["strength"] / r["strengths"], 2)
+            if r["strengths"]
+            else None,
             "scored": _scored(r["scored"], r["total"]),
         }
         for r in ranked

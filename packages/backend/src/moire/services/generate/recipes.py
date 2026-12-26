@@ -522,15 +522,14 @@ async def update(tag: str, patch: dict) -> dict | None:
     has_gender = "gender" in values
     gender = values.pop("gender", None)
     now = time.time()
-    others = (
-        _others(
-            edit := await _edit(key),
-            values["lora"],
-            await _bases_of(edit, values["lora"]),
-        )
-        if "lora" in values
-        else {}
-    )
+    others = {}
+    if values.get("lora"):
+        edit = await _edit(key)
+        if edit and edit["lora"] is None and edit["strength"] is not None:
+            # The strength set is the computed pick's: it stays with it.
+            mine = ((await recipe(key)) or {}).get("lora")
+            edit = {**edit, "lora": mine and mine["stem"]}
+        others = _others(edit, values["lora"], await _bases_of(edit, values["lora"]))
     async with async_tx() as conn:
         if has_gender:
             g = t.recipe_genders

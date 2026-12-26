@@ -2,7 +2,8 @@ import { useMemo, useRef, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Boxes, ExternalLink, Settings2, Wand2 } from "lucide-react";
 import { PageHeader } from "@/app/components/PageHeader";
-import { Button, ButtonLink } from "@/components/ui";
+import { Button, ButtonLink, Tooltip } from "@/components/ui";
+import { useToast } from "@/components/ui/Toasts";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useHeight } from "@/hooks/useHeight";
@@ -19,7 +20,8 @@ import { generatorFor } from "@/features/generate/components/InGenerate";
 import { BestImages } from "@/features/generate/components/models/BestImages";
 import { CheckpointSettings, LoraSettings, WorkflowSettings } from "@/features/generate/components/models/ModelSettings";
 import { Characters, Checkpoints, Details, Findings, Intro, LeftOut, Loras, MadeWith, UsedFor, UsedMost, Versions } from "@/features/generate/components/models/PageSections";
-import { baseOf, loraBases, switchCheckpoint, withLora, type Book } from "@/features/generate/lib/baseModels";
+import { baseOf, loraBases, type Book } from "@/features/generate/lib/baseModels";
+import { startOnCheckpoint, startWithLora } from "@/features/generate/lib/composerEdits";
 import { useComfyModels, useGenerators, useModelPage, useModelProfiles, usePresets, type Generator, type ModelPageData } from "@/features/generate/lib/generate";
 import { loadDraft, saveDraft } from "@/features/generate/lib/generateDraft";
 import { withEmbedding, type GenerateForm } from "@/features/generate/lib/generateForm";
@@ -39,7 +41,7 @@ const TABS: Record<Kind, { label: string; to: string }> = {
 
 /** What a page is of: one of Generate's workflows or one found in the images
  * by the same address, a model by its file where it is installed. */
-type Subject = { kind: ModelPageKind | null; title: string; file?: string; gen?: Generator; family?: WorkflowFamily; ready: boolean };
+type Subject = { kind: ModelPageKind | null; title: string; file?: string; unsure?: boolean; gen?: Generator; family?: WorkflowFamily; ready: boolean };
 
 function useSubject(kind: Kind, name: string): Subject {
   const { data: models, isPending: modelsPending } = useComfyModels();
@@ -52,12 +54,15 @@ function useSubject(kind: Kind, name: string): Subject {
     const family = families.find((f) => f.id !== null && f.id === (gen ? source : name));
     return { kind: generatorsPending ? null : gen ? "workflow" : "family", title: gen?.name ?? family?.name ?? "Workflow", gen, family, ready: !generatorsPending && !sigsPending };
   }
+  const match = kind === "lora" ? models?.matching.find((m) => m.stem === name) : undefined;
+  // Two files of its name, and no telling which.
+  const unsure = !!match && match.files.length > 1 && !match.name;
   const file = {
     checkpoint: () => models?.checkpoints.find((n) => ckptKey(n) === ckptKey(name)),
-    lora: () => models?.matching.find((m) => m.stem === name)?.name ?? models?.loras.find((n) => stemOf(n) === name),
+    lora: () => (unsure ? undefined : (match?.name ?? models?.loras.find((n) => stemOf(n) === name))),
     embedding: () => models?.embeddings.find((n) => stemOf(n) === name),
   }[kind]();
-  return { kind, title: stemOf(file ?? name), file, ready: !modelsPending };
+  return { kind, title: stemOf(file ?? name), file, unsure, ready: !modelsPending };
 }
 
 /** The gallery's filter for its images. */
@@ -73,7 +78,7 @@ const filtersOf = (kind: ModelPageKind | null, id: string, name: string | null |
 export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   const { name = "" } = useParams();
   const subject = useSubject(kind, name);
-  const { file, gen, family, ready } = subject;
+  const { file, unsure, gen, family, ready } = subject;
   const { data: page, isError } = useModelPage(subject.kind, name);
   const { data: profiles } = useModelProfiles();
   const { data: generators } = useGenerators();
@@ -98,8 +103,8 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
     const bases = kind === "lora" ? loraBases(name, profiles) : [baseOf(file ?? null, profiles) ?? ""].filter(Boolean);
     lead = (
       <>
-        {bases.length ? <span className="text-neutral-200">{bases.join(", ")}</span> : file && <span className="text-amber-300">Base model not set</span>}
-        {!file && `${bases.length ? " · " : ""}Not installed`}
+        {bases.length ? <span className="text-neutral-200">{bases.join(", ")}</span> : (file || unsure) && <span className="text-amber-300">Base model not set</span>}
+        {!file && !unsure && `${bases.length ? " · " : ""}Not installed`}
       </>
     );
   } else if (kind === "embedding") lead = file ? null : "Not installed";
@@ -109,7 +114,8 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
     lead = n ? `${n} ${n === 1 ? "version" : "versions"}` : null;
   }
 
-  const main = kind === "workflow" ? <UseWorkflow gen={gen ?? generatorFor(generators, { family: family?.id })} family={family} /> : page && file ? <UseInGenerate kind={kind} file={file} page={page} /> : null;
+  const main = kind === "workflow" ? <UseWorkflow gen={gen ?? generatorFor(generators, { family: family?.id })} family={family} /> : page && file ? <UseInGenerate kind={kind} file={file} page={page} />
+    : unsure ? <Tooltip content="Choose its file first" bubble><span className="block"><Button variant="primary" className={MAIN} disabled><Wand2 size={17} /> Use in Generate</Button></span></Tooltip> : null;
   return (
     <>
       <PageHeader
@@ -153,7 +159,7 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
                   {kind !== "embedding" && <Characters page={page} lora={kind === "lora"} />}
                 </div>
               </div>
-              <aside ref={sidebarRef} aria-label="Details" className="divide-y divide-line overflow-hidden rounded-xl border border-white/5 bg-surface shadow-panel lg:absolute lg:right-0 lg:top-0 lg:w-80">
+              <aside ref={sidebarRef} aria-label="Details" className="divide-y divide-line rounded-xl [&>section:last-child_ul]:rounded-b-xl border border-white/5 bg-surface shadow-panel lg:absolute lg:right-0 lg:top-0 lg:w-80">
                 {main && <div className="hidden p-4 lg:block">{main}</div>}
                 {kind === "lora" && <LoraSettings stem={name} file={file} />}
                 {kind === "checkpoint" && file && <CheckpointSettings file={file} />}
@@ -175,6 +181,7 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
 
 /** Generate's draft on this checkpoint, or with this LoRA or embedding. */
 function UseInGenerate({ kind, file, page }: { kind: "checkpoint" | "lora" | "embedding"; file: string; page: ModelPageData }) {
+  const { push } = useToast();
   const navigate = useNavigate();
   const { data: profiles } = useModelProfiles();
   const { data: presets } = usePresets();
@@ -182,14 +189,17 @@ function UseInGenerate({ kind, file, page }: { kind: "checkpoint" | "lora" | "em
   const { data: models } = useComfyModels();
   const go = () => {
     const draft = loadDraft();
-    const book: Book = { profiles, presets, own: generators?.find((g) => g._id === draft.workflow)?.sampling };
+    const book: Book = { profiles, presets };
+    const all = generators ?? [], installed = models?.checkpoints ?? [];
     const used = page.checkpoints.flatMap((c) => models?.checkpoints.find((n) => ckptKey(n) === c.key) ?? []);
-    const next: Record<typeof kind, () => GenerateForm> = {
-      checkpoint: () => switchCheckpoint(draft, file, book),
-      lora: () => withLora(draft, file, page.strength?.usual ?? LORA_STRENGTH, used, book),
-      embedding: () => withEmbedding(draft, file, !!page.sides && page.sides.negative > page.sides.positive),
+    const next: Record<typeof kind, () => { form: GenerateForm; to?: Generator }> = {
+      checkpoint: () => startOnCheckpoint(draft, file, all, installed, book),
+      lora: () => startWithLora(draft, file, page.strength?.usual ?? LORA_STRENGTH, used, all, installed, book),
+      embedding: () => ({ form: withEmbedding(draft, file, !!page.sides && page.sides.negative > page.sides.positive) }),
     };
-    saveDraft(next[kind]());
+    const { form, to } = next[kind]();
+    saveDraft(form);
+    if (to) push(`Switched to ${to.name}: the last workflow can't run ${stemOf(file)}`, "info");
     navigate("/generate");
   };
   return (

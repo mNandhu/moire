@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { Picker } from "@/components/ui/Picker";
 import { presetChoice, presetOptions, NONE, type PresetLike } from "@/features/generate/lib/presetOptions";
 
@@ -17,6 +18,7 @@ export function PresetPicker<P extends PresetLike>({
   noneLabel,
   noneDetail,
   showText,
+  trigger,
 }: {
   presets: readonly P[];
   loaded: boolean;
@@ -33,6 +35,8 @@ export function PresetPicker<P extends PresetLike>({
   noneDetail?: string;
   /** Each preset's text beside its name. */
   showText?: boolean;
+  /** As `Picker`'s, filling the picker's width. */
+  trigger?: ComponentProps<typeof Picker>["trigger"];
 }) {
   return (
     <Picker
@@ -48,6 +52,8 @@ export function PresetPicker<P extends PresetLike>({
         else onPick(choice.preset);
       }}
       className="w-full"
+      trigger={trigger}
+      fill={!!trigger}
     />
   );
 }

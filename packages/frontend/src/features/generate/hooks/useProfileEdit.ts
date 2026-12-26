@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { errorText } from "@/lib/api";
 import { useToast } from "@/components/ui/Toasts";
-import { GEN_KEY, GENERATORS_KEY, PROFILES_KEY, putProfile, type ModelKind, type ModelProfiles, type ProfilePatch } from "../lib/generate";
+import { GEN_KEY, GENERATORS_KEY, PROFILES_KEY, presetsQuery, putProfile, type ModelKind, type ModelProfiles, type ProfilePatch } from "../lib/generate";
 import { withPatch } from "../lib/baseModels";
 
 /** How long a change waits for the next, so a run of clicks is one save. */
@@ -41,6 +41,8 @@ async function save(qc: QueryClient, kind: ModelKind, name: string, patch: Profi
   tail = put.catch(() => {});
   try {
     const answer = await put;
+    // Before the profile that points at it.
+    if (patch.prefix_text !== undefined || patch.negative_text !== undefined) await qc.fetchQuery({ ...presetsQuery, staleTime: 0 }).catch(() => {});
     if (n === count) qc.setQueryData(PROFILES_KEY, answer);
     if ("bases" in patch) {
       // What a workflow runs, and which LoRA a character has for which.

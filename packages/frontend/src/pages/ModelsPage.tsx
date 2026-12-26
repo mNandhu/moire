@@ -11,6 +11,7 @@ import { fuzzyRank } from "@/lib/fuzzy";
 import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
 import { useSignatures } from "@/features/metadata/lib/rules";
 import { groupWorkflows } from "@/features/metadata/lib/workflows";
+import { SET_BASE, SetBase } from "@/features/generate/components/models/BasePickers";
 import { DefaultsFields, ModelPanel } from "@/features/generate/components/models/ModelPanel";
 import { ModelTile, TILES } from "@/features/generate/components/models/ModelTile";
 import { useProfileEdit } from "@/features/generate/hooks/useProfileEdit";
@@ -49,6 +50,8 @@ type Item = {
   line: string | null;
   /** Amber: something to settle. */
   todo?: string;
+  /** Whose base model is to be set, right on the tile. */
+  unset?: "checkpoint" | "lora";
   cover?: ModelCover;
   /** The filters it is listed under, All aside. */
   under: string[];
@@ -83,11 +86,11 @@ export default function ModelsPage() {
 
   const items: Item[] = useMemo(() => {
     const byUse = (a: Item, b: Item) => (b.cover?.images ?? 0) - (a.cover?.images ?? 0) || a.name.localeCompare(b.name);
-    const based = (bases: string[]) => (bases.length ? { line: bases.join(", "), under: bases } : { line: null, todo: "Set base model", under: [UNSET] });
+    const based = (bases: string[]) => (bases.length ? { line: bases.join(", "), under: bases } : { line: null, todo: SET_BASE, under: [UNSET] });
     if (tab === "checkpoints") {
       return (models?.checkpoints ?? []).map((n): Item => {
         const base = profiles?.checkpoints.find((c) => c.name === n)?.base;
-        return { id: n, name: stemOf(n), go: modelHref("checkpoint", n), cover: covers?.checkpoints[ckptKey(n)], ...based(base ? [base] : []) };
+        return { id: n, name: stemOf(n), go: modelHref("checkpoint", n), cover: covers?.checkpoints[ckptKey(n)], ...based(base ? [base] : []), ...(base ? {} : { unset: "checkpoint" }) };
       }).sort(byUse);
     }
     if (tab === "loras") {
@@ -95,9 +98,9 @@ export default function ModelsPage() {
       const absent = (models?.matching ?? []).filter((m) => !m.files.length);
       return [
         ...stems.map((s): Item => {
-          const own = based(profiles?.loras.find((l) => l.stem === s)?.bases ?? []);
+          const bases = profiles?.loras.find((l) => l.stem === s)?.bases ?? [];
           const unsure = models?.matching.some((m) => m.stem === s && m.files.length > 1 && !m.name);
-          return { id: s, name: s, go: modelHref("lora", s), cover: covers?.loras[s], ...own, ...(unsure ? { todo: "Choose its file" } : {}) };
+          return { id: s, name: s, go: modelHref("lora", s), cover: covers?.loras[s], ...based(bases), ...(unsure ? { todo: "Choose its file" } : bases.length ? {} : { unset: "lora" }) };
         }).sort(byUse),
         ...absent.map((m): Item => ({ id: m.stem, name: m.stem, go: modelHref("lora", m.stem), line: "Not installed", cover: covers?.loras[m.stem], under: [ABSENT], apart: true })).sort(byUse),
       ];
@@ -170,18 +173,21 @@ export default function ModelsPage() {
         </div>
         {loading ? (
           <div className={TILES} aria-busy="true" aria-label="Loading">
-            {Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="aspect-[4/5] rounded-none" />)}
+            {Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="aspect-[2/3] rounded-none" />)}
           </div>
         ) : shown.length ? (
           <div className={TILES}>
-            {shown.map((i) => (
-              <ModelTile key={i.id} name={i.name} src={i.cover?.thumb_url} to={i.go}
-                line={isChanged(drafts.get(tab === "checkpoints" ? `checkpoint:${ckptKey(i.id)}` : tab === "loras" ? `lora:${i.id}` : `workflow:${i.id}`)) ? <span className="text-amber-300">Unsaved changes</span> : <>
-                  {i.todo && <span className="text-amber-300">{i.todo}</span>}
+            {shown.map((i) => {
+              const changed = isChanged(drafts.get(tab === "checkpoints" ? `checkpoint:${ckptKey(i.id)}` : tab === "loras" ? `lora:${i.id}` : `workflow:${i.id}`));
+              const unset = profiles && !changed ? i.unset : undefined;
+              return <ModelTile key={i.id} name={i.name} src={i.cover?.thumb_url} to={i.go}
+                action={unset && <SetBase kind={unset} file={i.id} name={i.name} />}
+                line={changed ? <span className="text-amber-300">Unsaved changes</span> : <>
+                  {i.todo && <span className={cn("text-amber-300", unset && "invisible")}>{i.todo}</span>}
                   {i.todo ? " · " : i.line && `${i.line} · `}
                   {i.cover?.images ? imagesText(i.cover.images) : "No images yet"}
-                </>} />
-            ))}
+                </>} />;
+            })}
           </div>
         ) : q ? (
           <p className="py-10 text-center text-sm text-faint">No match</p>

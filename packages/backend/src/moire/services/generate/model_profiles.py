@@ -13,11 +13,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from collections import defaultdict
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
@@ -27,12 +29,19 @@ from ..tags import index as tag_index
 from .comfy_client import ComfyClient, ComfyError, ComfyUnreachable
 from .generator_graph import SAMPLING
 from .limits import CFG_RANGE, STEPS_RANGE
+from .preset_store import PresetError, clean_text
 
 log = logging.getLogger(__name__)
 
 KINDS = ("base", "checkpoint", "lora")
 #: The defaults a checkpoint or a base model can have.
 DEFAULTS = ("prefix", "negative", *SAMPLING)
+#: A checkpoint's own prefix and negative, as text: the preset kind and the
+#: default each stands for.
+OWN_TEXT = {
+    "prefix_text": ("positive", "prefix"),
+    "negative_text": ("negative", "negative"),
+}
 #: File headers read from ComfyUI at once.
 _READERS = 4
 _FOLDER = {"checkpoint": "checkpoints", "lora": "loras"}
@@ -80,6 +89,13 @@ def clean(kind: str, patch: dict[str, Any]) -> dict[str, Any]:
         out["bases"] = bases or None
     if kind == "lora":
         return out
+    if kind == "checkpoint":
+        for k in OWN_TEXT:
+            if patch.get(k) is not None:
+                try:
+                    out[k] = clean_text({"text": patch[k]})
+                except PresetError as e:
+                    raise ProfileError(str(e)) from e
     for k in ("prefix", "negative", "sampler", "scheduler"):
         if k in patch:
             v = patch[k]
@@ -113,7 +129,13 @@ async def update(kind: str, name: str, patch: dict[str, Any]) -> None:
     if values.get("bases", 0) is None:
         values["bases"] = sa.null()
     values["updated_at"] = time.time()
+    texts = {k: values.pop(k) for k in OWN_TEXT if k in values}
     async with async_tx() as conn:
+        for k, text in texts.items():
+            preset_kind, default = OWN_TEXT[k]
+            values[default] = await _own_preset(
+                conn, key, model_stem(name), preset_kind, text
+            )
         await conn.execute(
             sqlite_insert(_P)
             .values(kind=kind, key=key, **values)
@@ -128,6 +150,28 @@ async def update(kind: str, name: str, patch: dict[str, Any]) -> None:
                 *(_P.c[k].is_(None) for k in DEFAULTS),
             )
         )
+
+
+async def _own_preset(
+    conn: AsyncConnection, key: str, name: str, kind: str, text: str
+) -> str | None:
+    """Writes a checkpoint's own preset, named for it until it is renamed;
+    its id. No text: gone."""
+    p = t.prompt_presets
+    mine = sa.and_(p.c.model == key, p.c.kind == kind)
+    if not text:
+        await conn.execute(sa.delete(p).where(mine))
+        return None
+    now = time.time()
+    found = (await conn.execute(sa.select(p.c._id).where(mine))).scalar()
+    if found:
+        await conn.execute(
+            sa.update(p).where(p.c._id == found).values(text=text, updated_at=now)
+        )
+        return found
+    row = {"_id": uuid.uuid4().hex, "name": name[:80], "kind": kind, "text": text}
+    await conn.execute(sa.insert(p).values(**row, model=key, updated_at=now))
+    return row["_id"]
 
 
 async def read_files(client: ComfyClient) -> None:

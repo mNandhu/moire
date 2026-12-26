@@ -4,7 +4,7 @@
  */
 import { GEN_KEY } from "./generateKeys";
 import { testState } from "./generatorRunBar";
-import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, apiJson, httpError, isNotFound, jsonInit, retryUnlessNotFound } from "@/lib/api";
 import type { NewEstimate } from "./eta";
 import type { PresetRef } from "./generateForm";
@@ -112,6 +112,8 @@ export type Generator = {
   test: GeneratorTest | null;
   /** The base models it runs, each with all built on it; empty: any. */
   bases: string[];
+  /** Said by the user; else read from its checkpoint. */
+  bases_set: boolean;
 };
 
 /** ``[node id, input name]`` in the Generator's graph. */
@@ -285,8 +287,9 @@ export type ModelProfiles = {
 
 export type ModelKind = "base" | "checkpoint" | "lora";
 /** Null puts one back: the base model to what the file says, a default to
- * the base model's. */
-export type ProfilePatch = { bases?: string[] | null } & { [K in keyof ModelDefaults]?: ModelDefaults[K] | null };
+ * the base model's. The texts write a checkpoint's own preset, and make it
+ * its default; empty, that goes. */
+export type ProfilePatch = { bases?: string[] | null; prefix_text?: string; negative_text?: string } & { [K in keyof ModelDefaults]?: ModelDefaults[K] | null };
 
 /** Images made with a model (`name` as they spell it), and the best to show for it (null: none the
  * sensitivity filter lets through). */
@@ -408,7 +411,9 @@ export type Recipe = {
   candidates: { stem: string; file: string | null; images: number; strength: number | null; bases: string[] }[];
 };
 
-export type Preset = { _id: string; name: string; kind: "positive" | "negative"; text: string; updated_at: number };
+export type Preset = { _id: string; name: string; kind: "positive" | "negative"; text: string; updated_at: number;
+  /** The checkpoint (`ckptKey`) whose own it is. */
+  model?: string | null };
 
 /** A style LoRA's activation preset: the words it wants, by LoRA stem. */
 export type LoraPreset = { _id: string; stem: string; name: string; text: string; strength: number | null; updated_at: number };
@@ -850,8 +855,9 @@ export function useRemix(imageId: string, enabled = true) {
 /** The full read, when Remix is clicked. */
 export const fetchRemix = (imageId: string) => api<RemixDoc>(remixUrl(imageId, true));
 
+export const presetsQuery = queryOptions({ queryKey: PRESETS_KEY, queryFn: ({ signal }) => api<Preset[]>(`${BASE}/presets`, { signal }) });
 export function usePresets() {
-  return useQuery({ queryKey: PRESETS_KEY, queryFn: ({ signal }) => api<Preset[]>(`${BASE}/presets`, { signal }) });
+  return useQuery(presetsQuery);
 }
 
 /** The prefix and negative usually used with a checkpoint (Moiré's batches,

@@ -532,9 +532,10 @@ async def update(gen: dict[str, Any], patch: dict[str, Any]) -> None:
             if await has_work(gen["_id"]):
                 raise SetupError("Wait for its batches to finish or cancel them first")
             values.update(slots=slots, ready=False, test=None)
-    if patch.get("bases") is not None:
+    if "bases" in patch:
         # Nothing ComfyUI is sent: the test run stands.
-        values["bases"] = _bases(patch["bases"])
+        bases = patch["bases"]
+        values["bases"] = sa.null() if bases is None else _bases(bases)
     if isinstance(patch.get("defaults"), dict):
         values["source"] = {
             **(gen.get("source") or {}),

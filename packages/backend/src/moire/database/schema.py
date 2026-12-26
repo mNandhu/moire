@@ -470,6 +470,8 @@ prompt_presets = sa.Table(
     sa.Column("kind", sa.Text, nullable=False),
     sa.Column("text", sa.Text, nullable=False, server_default=""),
     sa.Column("updated_at", sa.Float),
+    # A checkpoint's own (its key), one of each kind, written on its page.
+    sa.Column("model", sa.Text),
 )
 
 # Activation presets for a style LoRA, by stem: the words a LoRA wants in the

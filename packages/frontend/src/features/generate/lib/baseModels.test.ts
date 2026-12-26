@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { baseOf, defaultsOf, fitLoras, fits, fittingCheckpoint, followDefaults, loraFor, sentLora, switchCheckpoint, withLora, withPatch, type Book } from "./baseModels";
-import { switchWorkflow } from "./composerEdits";
+import { startOnCheckpoint, startWithLora, switchWorkflow } from "./composerEdits";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import type { Generator, ModelProfiles, Preset, Recipe } from "./generate";
 
@@ -156,5 +156,39 @@ describe("withLora", () => {
   it("adds it once", () => {
     const f = withLora(form({ loras: [lora("any")] }), "any.safetensors", 0.6, [], book);
     expect(f.loras).toEqual([lora("any")]);
+  });
+  it("switches one back on that was off, at its own strength", () => {
+    const f = withLora(form({ loras: [{ ...lora("any"), strength: 0.3, off: true }] }), "any.safetensors", 0.6, [], book);
+    expect(f.loras).toEqual([{ ...lora("any"), strength: 0.3 }]);
+  });
+});
+
+describe("Use in Generate on a workflow that can't", () => {
+  const gen = (id: string, more: object) =>
+    ({ _id: id, kind: "custom", bases: [], ready: true, slots: { checkpoint: ["1", "x"], lora_model: ["1", 0] }, fixed: { checkpoint: null }, sampling: {}, ...more }) as unknown as Generator;
+  const builtin = gen("builtin", { kind: "builtin" });
+  const sdxl = gen("sdxl", { bases: ["SDXL"] });
+  const own = gen("own", { slots: { lora_model: ["1", 0] }, fixed: { checkpoint: "fox_il.safetensors" } });
+  const all = [builtin, sdxl, own];
+  const names = profiles.checkpoints.map((c) => c.name);
+
+  it("moves a checkpoint to one that runs it", () => {
+    const on = (workflow: string, file: string) => {
+      const { form: f, to } = startOnCheckpoint(form({ workflow, checkpoint: "fox_il.safetensors" }), file, all, names, book);
+      return [f.workflow, f.checkpoint, to?._id];
+    };
+    expect(on("sdxl", "hare_il.safetensors")).toEqual(["sdxl", "hare_il.safetensors", undefined]);
+    expect(on("sdxl", "crane_anima.safetensors")).toEqual(["builtin", "crane_anima.safetensors", "builtin"]);
+    // It loads its own.
+    expect(on("own", "hare_il.safetensors")).toEqual(["builtin", "hare_il.safetensors", "builtin"]);
+  });
+  it("moves a LoRA to one that takes it, unless its own checkpoint does", () => {
+    const on = (workflow: string, file: string) => {
+      const { form: f, to } = startWithLora(form({ workflow, checkpoint: "fox_il.safetensors", loras: [] }), file, 0.7, ["crane_anima.safetensors"], all, names, book);
+      return [f.workflow, f.checkpoint, f.loras.map((l) => !!l.off), to?._id];
+    };
+    expect(on("own", "flat.safetensors")).toEqual(["own", "fox_il.safetensors", [false], undefined]);
+    expect(on("sdxl", "ink.safetensors")).toEqual(["builtin", "crane_anima.safetensors", [false], "builtin"]);
+    expect(on("own", "ink.safetensors")).toEqual(["builtin", "crane_anima.safetensors", [false], "builtin"]);
   });
 });

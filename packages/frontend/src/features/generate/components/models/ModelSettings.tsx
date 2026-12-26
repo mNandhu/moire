@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Pencil } from "lucide-react";
+import { Pencil, RotateCcw } from "lucide-react";
 import { Button, Picker } from "@/components/ui";
 import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
@@ -50,13 +50,20 @@ function Settings({ draft, saving, onEdit, onCancel, onSave, children }: {
 export function CheckpointSettings({ file }: { file: string }) {
   const { data: models } = useComfyModels();
   const { data: profiles } = useModelProfiles();
+  const { data: presets } = usePresets();
   const { draft, set } = useDraft("checkpoint", file);
   const save = useSaveProfile("checkpoint", file);
   const [saving, setSaving] = useState(false);
   const saved = profiles?.checkpoints.find((c) => c.name === file);
   if (!profiles || !saved) return null;
   const p = (draft ? withPatch(profiles, "checkpoint", file, draft).checkpoints.find((c) => c.name === file) : undefined) ?? saved;
-  const change = (patch: ProfileDraft) => set(changeDraft(draft ?? {}, patch, saved));
+  // Typed back to what it was: no change.
+  const kept = (text: string | undefined, id: string | undefined) => (text === (presets?.find((x) => x._id === id)?.text ?? "") ? undefined : text);
+  const change = (patch: ProfileDraft) => set(changeDraft(draft ?? {}, {
+    ...patch,
+    ...("prefix_text" in patch && { prefix_text: kept(patch.prefix_text, saved.defaults.prefix) }),
+    ...("negative_text" in patch && { negative_text: kept(patch.negative_text, saved.defaults.negative) }),
+  }, saved));
   const onSave = async () => {
     setSaving(true);
     if (await save(draft!)) set(null);
@@ -69,7 +76,8 @@ export function CheckpointSettings({ file }: { file: string }) {
           <Field label="Base model">
             <BasePicker value={p.base} none="As the file says" placeholder={draft.bases === null ? "As the file says" : undefined} onChange={(b) => change({ bases: b ? [b] : null })} />
           </Field>
-          <DefaultsFields value={p.defaults} inherited={baseDefaults(p.base, profiles)} models={models} onPatch={change} />
+          <DefaultsFields value={p.defaults} inherited={baseDefaults(p.base, profiles)} models={models} onPatch={change}
+            own={{ model: ckptKey(file), name: stemOf(file), prefix: draft.prefix_text, negative: draft.negative_text }} />
         </div>
       ) : (
         <Rows>
@@ -85,7 +93,11 @@ export function CheckpointSettings({ file }: { file: string }) {
 function DefaultRows({ own, inherited }: { own: ModelDefaults; inherited: ModelDefaults }) {
   const { data: presets } = usePresets();
   const all = { ...inherited, ...own };
-  const preset = (id: string | undefined) => (id ? presets?.find((p) => p._id === id)?.name : undefined);
+  // Its own goes by what it says: its name is the checkpoint's.
+  const preset = (id: string | undefined) => {
+    const p = id ? presets?.find((x) => x._id === id) : undefined;
+    return p?.model ? p.text : p?.name;
+  };
   const rows: [keyof ModelDefaults, string, string | number | undefined, string][] = [
     ["prefix", "Prefix", preset(all.prefix), "None"],
     ["negative", "Negative", preset(all.negative), "None"],
@@ -188,10 +200,14 @@ export function WorkflowSettings({ gen, family }: { gen: Generator; family: Work
   const { draft, set } = useDraft("workflow", gen._id);
   const [saving, setSaving] = useState(false);
   const own = gen.checkpoint_default ?? gen.fixed.checkpoint;
+  // None picked is "Any" here, not the way back to what its checkpoint says.
+  const change = (bases: string[] | null) =>
+    set((bases ? [...bases].sort().join() === [...gen.bases].sort().join() : !gen.bases_set) ? {} : { bases });
+  const said = draft?.bases === undefined ? gen.bases_set : draft.bases !== null;
   const onSave = async () => {
     setSaving(true);
     try {
-      await putGenerator(gen._id, { bases: draft!.bases ?? [] });
+      await putGenerator(gen._id, { bases: draft!.bases });
       await qc.invalidateQueries({ queryKey: GENERATORS_KEY });
       set(null);
     } catch (e) {
@@ -203,9 +219,8 @@ export function WorkflowSettings({ gen, family }: { gen: Generator; family: Work
     <Settings draft={draft} saving={saving} onEdit={gen.kind === "custom" ? () => set({}) : undefined} onCancel={() => set(null)} onSave={() => void onSave()}>
       {draft && (
         <div className="border-b border-line p-4">
-        <Field label="Base models">
-          <BasesPicker label="Base models" value={draft.bases ?? gen.bases} none="Any"
-            onChange={(bases) => set(changeDraft(draft, { bases }, { bases: gen.bases, set: gen.bases.length > 0 }))} />
+        <Field label="Base models" action={said && <FieldAction label="Reset Base models" tip="Back to what its checkpoint says" onClick={() => change(null)}><RotateCcw size={12} /></FieldAction>}>
+          <BasesPicker label="Base models" value={draft.bases === undefined ? gen.bases : (draft.bases ?? [])} none="Any" unset={draft.bases === null ? "As its checkpoint says" : undefined} onChange={change} />
         </Field>
         </div>
       )}

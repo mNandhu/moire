@@ -283,7 +283,7 @@ function LinkList({ title, rows }: { title: string; rows: { name: string; detail
   if (!rows.length) return null;
   return (
     <PanelSection title={title}>
-      <ul className="divide-y divide-line text-sm">
+      <ul className="divide-y divide-line overflow-hidden text-sm">
         {(all ? rows : rows.slice(0, LISTED)).map((r) => (
           <li key={r.to}>
             <Link to={r.to} className="group block px-4 py-2.5 hover:bg-white/[0.03]">

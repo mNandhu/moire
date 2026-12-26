@@ -628,6 +628,12 @@ async def test_the_base_models_a_workflow_runs(client, seed):
     assert (await client.put(url, json={"bases": []})).json()["bases"] == []
     assert (await client.get(f"{url}/setup")).json()["bases"] == []
     assert (await client.put(url, json={"bases": [" "]})).status_code == 400
+    # Left out, nothing changes; null goes back to what its checkpoint says.
+    kept = (await client.put(url, json={"name": "Renamed"})).json()
+    assert kept["bases"] == [] and kept["bases_set"]
+    back = (await client.put(url, json={"bases": None})).json()
+    assert back["bases"] == gen["bases"] and not back["bases_set"]
+    assert (await client.get(f"{url}/setup")).json()["bases"] is None
 
 
 def test_a_workflow_is_for_the_kind_of_its_checkpoint():

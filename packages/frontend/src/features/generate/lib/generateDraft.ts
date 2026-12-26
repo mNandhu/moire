@@ -202,6 +202,21 @@ export function saveDraft(f: GenerateForm, storage: Pick<Storage, "setItem"> | n
   }
 }
 
+/** Which checkpoint defaults the draft last followed (`useFollowDefaults`). */
+export const FOLLOWED = "moire.generate.draftDefaults";
+
+/** Puts another recipe (a remix, a batch's) in the draft's place: it stands
+ * as it is, whatever defaults changed since the last one was open. */
+export function replaceDraft(f: GenerateForm, secret: boolean): void {
+  saveDraft(f);
+  markDraftPrivate(secret);
+  try {
+    safeStorage()?.removeItem(FOLLOWED);
+  } catch {
+    /* as the draft */
+  }
+}
+
 const DRAFT_PRIVATE_KEY = "moire.generate.draftPrivate";
 
 /** Whether the saved draft came of a private turn. Kept beside the draft,
@@ -214,7 +229,7 @@ export function draftIsPrivate(): boolean {
   }
 }
 
-/** Said with each `saveDraft` that puts another recipe in the draft's place;
+/** Said when another recipe takes the draft's place (`replaceDraft`);
  * one that changes a part of it leaves it as private as it was. */
 export function markDraftPrivate(on: boolean): void {
   try {

@@ -423,6 +423,7 @@ async def generator_view(
     fixed = fixed_values(gen["graph"], gen["slots"])
     default = checkpoint_default(gen)
     bases = gen.get("bases")
+    bases_set = bases is not None
     if bases is None:
         # Moiré's own graph runs whatever loads as one checkpoint file.
         bases = (
@@ -451,6 +452,7 @@ async def generator_view(
         # The base models it runs (the user's word, else what its checkpoint
         # says); empty: any.
         "bases": bases,
+        "bases_set": bases_set,
         "test": test,
     }
 

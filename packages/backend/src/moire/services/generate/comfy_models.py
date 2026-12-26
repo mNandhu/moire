@@ -8,7 +8,7 @@ stem two files share uses the user's pick from ``lora_choices``.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any
 
 import sqlalchemy as sa
@@ -130,7 +130,12 @@ async def matching() -> list[dict[str, Any]]:
         ).fetchall()
     choices = {r.stem: r.name for r in rows}
     loras = (await installed())["lora"]
-    return match_table([(model_stem(n), c) for n, c in used], loras, choices)
+    counts = [(model_stem(n), c) for n, c in used]
+    # Two files of one name need a pick whether or not an image used them.
+    seen = {s for s, _ in counts}
+    shared = Counter(model_stem(n) for n in loras)
+    counts += [(s, 0) for s, n in sorted(shared.items()) if n > 1 and s not in seen]
+    return match_table(counts, loras, choices)
 
 
 async def set_choice(stem: str, name: str | None) -> None:

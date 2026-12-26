@@ -17,6 +17,7 @@ const builtin: Generator = {
   checkpoint_default: null,
   test: null,
   bases: [],
+  bases_set: false,
 };
 
 const custom: Generator = {

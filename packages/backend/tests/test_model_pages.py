@@ -99,6 +99,16 @@ async def test_a_lora_says_which_checkpoints_and_strengths(client, seed):
     assert [x["name"] for x in got["loras"]] == ["ink"]
 
 
+async def test_a_strength_is_averaged_over_every_spelling_of_a_checkpoint(client, seed):
+    for i, model in enumerate(["hazel", "hazel", "x/Hazel.safetensors"]):
+        seed(f"L1:{i}.png", gen={"model": model})
+    await _loras(
+        ("L1:0.png", "rain", 0.5), ("L1:1.png", "rain", 0.5), ("L1:2.png", "rain", 1.1)
+    )
+    got = await _page(client, "lora", "rain")
+    assert [(c["count"], c["strength"]) for c in got["checkpoints"]] == [(3, 0.7)]
+
+
 async def test_settings_used_most_leave_out_what_a_run_tried(client, seed):
     def made(i, steps):
         gen = {"model": "hazel", "sampler": "euler", "steps": steps, "cfg": 5}

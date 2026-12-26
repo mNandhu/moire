@@ -25,6 +25,7 @@ const gen = (over: Partial<Generator> = {}): Generator => ({
   checkpoint_default: null,
   test: null,
   bases: [],
+  bases_set: false,
   ...over,
 });
 

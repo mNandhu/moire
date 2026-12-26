@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { fetchRemix, remixKey, useGenerators, useRemix, type Generator, type RemixInfo } from "@/features/generate/lib/generate";
 import type { GenerateForm, RemixFix } from "@/features/generate/lib/generateForm";
 import { formatTag } from "@/features/tags/lib/tags";
-import { loadDraft, markDraftPrivate, saveDraft } from "@/features/generate/lib/generateDraft";
+import { loadDraft, replaceDraft } from "@/features/generate/lib/generateDraft";
 import { readThreads } from "@/features/generate/lib/threadStore";
 import { imageMadePrivately } from "@/features/generate/lib/trials";
 import { formFromRemix, type SeedChoice } from "@/features/generate/lib/remixForm";
@@ -45,8 +45,7 @@ function useOpenRemix() {
   return (form: GenerateForm, info: RemixInfo) => {
     const secret = imageMadePrivately(readThreads(form), info);
     if (into === "manual") {
-      saveDraft(form);
-      markDraftPrivate(secret);
+      replaceDraft(form, secret);
     }
     navigate("/generate", { state: { remixForm: form, ...(into === "conversation" && { conversation: { private: secret } }) } satisfies RemixState });
   };

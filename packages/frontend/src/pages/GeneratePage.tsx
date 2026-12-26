@@ -86,7 +86,7 @@ export default function GeneratePage() {
   const toast = useToast();
   const { data: status } = useComfyStatus();
   const { data: settings } = useComfySettings();
-  const { data: models } = useComfyModels();
+  const { data: models, isError: noModels } = useComfyModels();
   const { data: generators } = useGenerators();
   const { data: presets } = usePresets();
   const { data: loraPresets } = useLoraPresets();
@@ -197,6 +197,7 @@ export default function GeneratePage() {
   const checkpoints = models?.checkpoints ?? NO_STRINGS;
   const known = useModelBook(gen, form.checkpoint);
   const { book, base } = known;
+  const modelsKnown = known.ready && (!!models || noModels);
   const chooseWorkflow = (id: string) => {
     const next = generators?.find((g) => g._id === id);
     setForm((f) => switchWorkflow(f, id, next, checkpoints, book));
@@ -210,14 +211,15 @@ export default function GeneratePage() {
   useFollowDefaults(form.checkpoint, book, history.setQuietly);
 
   useEffect(() => {
-    if (!asked || !generators?.some((g) => g._id === asked)) return;
+    // With what says which checkpoint it runs, and on what.
+    if (!asked || !generators?.some((g) => g._id === asked) || !modelsKnown) return;
     if (asked !== form.workflow) chooseWorkflow(asked);
     setParams((p) => {
       p.delete("workflow");
       return p;
     }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asked, generators]);
+  }, [asked, generators, modelsKnown]);
 
   const pool = useMemo(() => bareTagPool(tagAgg ?? []), [tagAgg]);
   const usage = useMemo(() => new Map((models?.matching ?? []).map((m) => [m.stem, m.images])), [models]);

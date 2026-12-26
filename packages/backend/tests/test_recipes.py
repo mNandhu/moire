@@ -324,3 +324,43 @@ async def test_a_cached_wardrobe_survives_its_callers(client, seed, monkeypatch)
     assert isinstance(look.signature, tuple)
     with pytest.raises(dataclasses.FrozenInstanceError):
         look.images = 0  # type: ignore[misc]
+
+
+async def test_the_strength_set_on_the_computed_lora_stays_with_it(monkeypatch):
+    saved = {"lora": None, "strength": 0.9, "other_loras": None}
+
+    async def found(tag):
+        return ("fern", ["fern"], {}, [])
+
+    async def edit(key):
+        return saved
+
+    async def recipe(tag):
+        return {"lora": {"stem": "fern_il", "strength": 0.9}}
+
+    async def bases(stems):
+        by = {"fern_il": ["Illustrious"], "fern_anima": ["Anima"]}
+        return {s: by[s] for s in stems}
+
+    monkeypatch.setattr(recipes, "character_key", found)
+    monkeypatch.setattr(recipes, "_edit", edit)
+    monkeypatch.setattr(recipes, "recipe", recipe)
+    monkeypatch.setattr(recipes.model_profiles, "lora_bases", bases)
+    await recipes.update("fern", {"lora": "fern_anima", "strength": 0.6})
+    async with db.async_conn() as conn:
+        row = (await conn.execute(sa.select(t.recipe_edits))).one()
+    assert (row.lora, row.strength) == ("fern_anima", 0.6)
+    assert row.other_loras == {"fern_il": 0.9}
+
+
+async def test_two_files_of_one_name_are_asked_about_before_any_image(client):
+    async with db.async_tx() as conn:
+        await conn.execute(
+            sa.insert(t.comfy_models),
+            [
+                {"kind": "lora", "name": n, "stem": recipes.model_stem(n)}
+                for n in ("a/ink.safetensors", "b/ink.safetensors", "rain.safetensors")
+            ],
+        )
+    got = await recipes.comfy_models.matching()
+    assert [(m["stem"], len(m["files"]), m["name"]) for m in got] == [("ink", 2, None)]

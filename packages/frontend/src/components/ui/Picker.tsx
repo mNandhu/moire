@@ -111,7 +111,7 @@ export function Picker({
   /** Called when the list closes, picked or not. */
   onClose?: () => void;
   /** An option kept at the top whatever the search ("Create …"); given the search text. */
-  pinned?: (query: string) => PickerOption;
+  pinned?: (query: string) => PickerOption | undefined;
   /** Tick the chosen option; without, it is only highlighted. */
   checks?: boolean;
   /** Under the list (an action like "Manage …"); clicking it is the caller's. */
@@ -168,7 +168,8 @@ export function Picker({
     const ranked = q
       ? fuzzyRank(q, options, (o) => (o.keywords ? `${o.label} ${o.keywords}` : o.label), options.length)
       : options.filter((o) => !o.searchOnly);
-    return pinned ? [pinned(q), ...ranked] : ranked;
+    const top = pinned?.(q);
+    return top ? [top, ...ranked] : ranked;
   }, [options, query, pinned]);
   const multiple = typeof value !== "string";
   const isOn = (o: PickerOption) => (multiple ? value.includes(o.value) : o.value === value);
@@ -245,7 +246,7 @@ export function Picker({
   useEffect(() => {
     if (!open) return;
     // A pinned option leads the list but a search still lands on its best match.
-    const first = pinned && shown.length > 1 ? 1 : 0;
+    const first = pinned?.(query.trim()) && shown.length > 1 ? 1 : 0;
     const i = query ? first : Math.max(0, shown.findIndex(isOn));
     setActive(i);
     // eslint-disable-next-line react-hooks/exhaustive-deps

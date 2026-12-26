@@ -44,7 +44,8 @@ class LoraChoice(BaseModel):
 
 class ProfileIn(BaseModel):
     """A change to a model's profile (``model_profiles.clean``): ``bases``, and
-    for a checkpoint or a base model its defaults, each null to unset it."""
+    for a checkpoint or a base model its defaults, each null to unset it. A
+    checkpoint's ``prefix_text`` and ``negative_text`` write its own preset."""
 
     kind: Literal["base", "checkpoint", "lora"]
     name: str

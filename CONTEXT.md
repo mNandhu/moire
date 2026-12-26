@@ -302,6 +302,8 @@ belongs in this file.
   steps and CFG Generate starts a checkpoint on; each missing one is its base
   model's (`model_profiles`, put together by `features/generate/lib/baseModels.ts`).
   Picking another checkpoint swaps them, but for what the user changed by hand.
+  Its prefix and negative are a shared preset or its **own preset**: text
+  written on its page, a `prompt_presets` row with `model` set, one of each kind.
 - **Models page** (`/models`): every checkpoint, LoRA, embedding and workflow
   as a picture. A **cover** is the best image it made: highest Score, newest
   among equals, a landscape one only where there is no other, never a quarantined one or one the sensitivity filter hides

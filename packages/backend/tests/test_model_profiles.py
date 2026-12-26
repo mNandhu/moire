@@ -264,3 +264,38 @@ async def test_a_quarantined_image_is_no_workflow_picture(client, seed):
     rows = (await client.get("/rules/signatures")).json()
     urls = {r["workflow_sig"]: r["sample_thumb_url"] for r in rows}
     assert "a.png" in urls["s"] and urls["q"] is None
+
+
+async def test_a_checkpoints_own_text_is_a_preset_of_its_own(client):
+    await _install(("checkpoint", "x/hazel_mix.safetensors"))
+    url = "/generate/presets"
+
+    async def own():
+        rows = (await client.get(url)).json()
+        return [(p["name"], p["kind"], p["text"]) for p in rows if p["model"]]
+
+    async def put(**patch):
+        got = (
+            await _put(client, "checkpoint", "x/hazel_mix.safetensors", **patch)
+        ).json()
+        return got["checkpoints"][0]["defaults"]
+
+    first = (await put(prefix_text=" soft light ", steps=30))["prefix"]
+    assert await own() == [("hazel_mix", "positive", "soft light")]
+    # Written again it is the same preset, whatever it is called by then.
+    await client.put(f"{url}/{first}", json={"name": "Soft"})
+    assert (await put(prefix_text="hard light"))["prefix"] == first
+    assert await own() == [("Soft", "positive", "hard light")]
+    # Another preset picked: its own is still there to go back to.
+    assert (await put(prefix="other"))["prefix"] == "other"
+    assert len(await own()) == 1
+    assert "prefix" not in await put(prefix_text="") and await own() == []
+    long = await client.put(
+        "/generate/comfyui/profiles",
+        json={
+            "kind": "checkpoint",
+            "name": "hazel_mix",
+            "patch": {"prefix_text": "x" * 5000},
+        },
+    )
+    assert long.status_code == 400

@@ -5,8 +5,8 @@
  */
 import type { Generator, Recipe } from "./generate";
 import type { GenerateForm } from "./generateForm";
-import { baseOf, defaultsOf, fitLoras, fittingCheckpoint, samplingDefaults, switchCheckpoint, type Book } from "./baseModels";
-import { ownCheckpoint } from "./generatorRunBar";
+import { baseOf, defaultsOf, fitLoras, fits, fittingCheckpoint, loraBases, samplingDefaults, switchCheckpoint, withLora, type Book } from "./baseModels";
+import { ownCheckpoint, runBarOf } from "./generatorRunBar";
 import { keepOff } from "./generateDraft";
 import { keepPicked, restoreWorn, strikeWorn, type OutfitPick } from "@/features/characters/lib/outfit";
 import { restoreOff, strikeOff, toggleOff } from "./recipe";
@@ -73,6 +73,36 @@ export function switchWorkflow(
     // A negative preset is one already.
     negative: !f.negative.trim() && !moved.negativePreset && next?.defaults ? next.defaults.negative : f.negative,
   };
+}
+
+/** The draft on the workflow it is on when that `runs`, else on the built-in,
+ * else on the first ready one that does. `to`: the one it moved to. */
+function onWorkflow(f: GenerateForm, generators: readonly Generator[], runs: (g: Generator) => boolean, installed: readonly string[], book: Book) {
+  const at = generators.find((g) => g._id === f.workflow) ?? generators[0];
+  const others = [...generators.filter((g) => g.kind === "builtin"), ...generators.filter((g) => g.kind !== "builtin" && g.ready)];
+  const to = at && !runs(at) ? others.find(runs) : undefined;
+  return { form: to ? switchWorkflow(f, to._id, to, installed, book) : f, to, book: { ...book, own: (to ?? at)?.sampling } };
+}
+
+/** The draft with checkpoint `file`, on a workflow that runs it. */
+export function startOnCheckpoint(f: GenerateForm, file: string, generators: readonly Generator[], installed: readonly string[], book: Book) {
+  const runs = (g: Generator) => runBarOf(g).checkpoint && fits(g.bases, baseOf(file, book.profiles), book.profiles);
+  const on = onWorkflow(f, generators, runs, installed, book);
+  return { form: switchCheckpoint(on.form, file, on.book), to: on.to };
+}
+
+/** The draft with style LoRA `file` (`withLora`), on a workflow that takes
+ * LoRAs and runs a checkpoint this one works with. */
+export function startWithLora(f: GenerateForm, file: string, strength: number, used: readonly string[], generators: readonly Generator[], installed: readonly string[], book: Book) {
+  const { profiles } = book;
+  const works = (c: string | null) => fits(loraBases(file, profiles), baseOf(c, profiles), profiles);
+  const checkpoint = works(f.checkpoint) ? f.checkpoint : (used.find(works) ?? f.checkpoint);
+  const runs = (g: Generator) => {
+    const bar = runBarOf(g);
+    return bar.loras && (bar.checkpoint ? fits(g.bases, baseOf(checkpoint, profiles), profiles) : works(g.fixed.checkpoint));
+  };
+  const on = onWorkflow(f, generators, runs, installed, book);
+  return { form: withLora(on.form, file, strength, used, on.book), to: on.to };
 }
 
 /** `character`'s identity `tag` struck for this batch, or brought back. */

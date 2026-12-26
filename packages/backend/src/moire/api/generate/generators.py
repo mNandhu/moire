@@ -145,7 +145,11 @@ async def generator_latest(generator_id: str):
 async def put_generator(generator_id: str, body: GeneratorPatch):
     gen = await _custom(generator_id)
     try:
-        await generator_setup.update(gen, body.model_dump(exclude_none=True))
+        patch = body.model_dump(exclude_none=True)
+        if "bases" in body.model_fields_set:
+            # Null is a value here: back to what its checkpoint says.
+            patch["bases"] = body.bases
+        await generator_setup.update(gen, patch)
     except SetupError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return await generation_batches.generator_view(

@@ -17,6 +17,12 @@ describe("changeDraft", () => {
     expect(changeDraft({}, { bases: ["SDXL"] }, { ...saved, set: true })).toEqual({});
     expect(changeDraft({}, { bases: null }, { ...saved, set: true })).toEqual({ bases: null });
   });
+  it("keeps text as typed, and takes back what is undefined", () => {
+    const typed = changeDraft({ prefix: "a" }, { prefix_text: "soft light", prefix: undefined }, saved);
+    expect(typed).toEqual({ prefix_text: "soft light" });
+    expect(changeDraft(typed, { prefix_text: "" }, saved)).toEqual({ prefix_text: "" });
+    expect(changeDraft(typed, { prefix: "b", prefix_text: undefined }, saved)).toEqual({ prefix: "b" });
+  });
   it("compares a LoRA's base models in any order, and its file", () => {
     const lora = { stem: "ink", bases: ["Anima", "SDXL"], set: true };
     expect(changeDraft({}, { bases: ["SDXL", "Anima"] }, lora)).toEqual({});

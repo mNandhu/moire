@@ -107,11 +107,13 @@ export function switchCheckpoint(f: GenerateForm, name: string, book: Book): Gen
   return { ...next, checkpoint: name, loras: fitLoras(f.loras, baseOf(name, profiles), profiles) };
 }
 
-/** The form with a style LoRA added, on the first of `used` (the checkpoints
+/** The form with a style LoRA added, or switched back on, on the first of `used` (the checkpoints
  * it was used with, most first) when it doesn't work with the current one. */
 export function withLora(f: GenerateForm, file: string, strength: number, used: readonly string[], book: Book): GenerateForm {
-  const has = f.loras.some((l) => l.name === file);
-  const next = has ? f : { ...f, loras: [...f.loras, { name: file, strength, preset: null }] };
+  const has = f.loras.find((l) => l.name === file);
+  // One switched off comes back on, as it was.
+  const on = { name: file, strength: has?.strength ?? strength, preset: has?.preset ?? null };
+  const next = { ...f, loras: has ? f.loras.map((l) => (l === has ? on : l)) : [...f.loras, on] };
   const works = (c: string | null) => fits(loraBases(file, book.profiles), baseOf(c, book.profiles), book.profiles);
   const other = f.checkpoint && !works(f.checkpoint) ? used.find(works) : undefined;
   return other ? switchCheckpoint(next, other, book) : next;
@@ -149,7 +151,7 @@ export const basesText = (bases: readonly string[]): string => bases.join(" or "
 
 /** The profiles with one model's changed, as the server will answer but for a
  * base model put back to what the file says: unknown until it does. Pure. */
-export function withPatch(p: ModelProfiles, kind: ModelKind, name: string, { bases, ...defaults }: ProfilePatch): ModelProfiles {
+export function withPatch(p: ModelProfiles, kind: ModelKind, name: string, { bases, prefix_text: _p, negative_text: _n, ...defaults }: ProfilePatch): ModelProfiles {
   const merged = (d: ModelDefaults): ModelDefaults =>
     Object.fromEntries(Object.entries({ ...d, ...defaults }).filter(([, v]) => v != null && v !== ""));
   if (kind === "lora") {

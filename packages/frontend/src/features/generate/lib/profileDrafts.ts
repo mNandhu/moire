@@ -30,11 +30,14 @@ export const isChanged = (d: ProfileDraft | undefined): boolean => !!d && Object
 
 type Saved = ModelProfiles["checkpoints"][number] | Pick<ModelProfiles["loras"][number], "bases" | "set">;
 
-/** `draft` with `patch`, less what comes to what is saved already. Pure. */
+/** `draft` with `patch`, less what comes to what is saved already;
+ * undefined takes a change back. Pure. */
 export function changeDraft(draft: ProfileDraft, patch: ProfileDraft, saved: Saved | undefined, file?: string): ProfileDraft {
   const own = saved && ("bases" in saved ? saved.bases : saved.base ? [saved.base] : []);
   const defaults = saved && "defaults" in saved ? saved.defaults : {};
   const same = ([k, v]: [string, unknown]) => {
+    if (v === undefined) return true;
+    if (k.endsWith("_text")) return false;
     if (k === "file") return v === file;
     if (k !== "bases") return v === (defaults[k as keyof typeof defaults] ?? null);
     const bases = v as string[] | null;

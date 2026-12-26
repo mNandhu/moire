@@ -84,6 +84,57 @@ test("a checkpoint's base model and defaults, set on its page, are what Generate
   }
 });
 
+test("a base model is set right on the tile; a checkpoint's prefix is a preset picked or its own text", async ({ page, request }) => {
+  const shared = (await (await request.post(`${API}/generate/presets`, { data: { name: "Paper grain", kind: "positive", text: "paper grain, soft light" } })).json()) as { _id: string };
+  const texts = async () => ((await (await request.get(`${API}/generate/presets`)).json()) as { name: string; text: string; model?: string | null }[]).filter((p) => p.model).map((p) => [p.name, p.text]);
+  try {
+    await page.goto("/models");
+    await page.getByRole("button", { name: "Set base model of hazel_mix_v2" }).click();
+    await page.getByRole("option", { name: /^NoobAI/ }).click();
+    await expect(page).toHaveURL(/\/models$/);
+    await expect(tile(page, "hazel_mix_v2")).toContainText("NoobAI");
+    await expect(page.getByRole("button", { name: "Set base model of hazel_mix_v2" })).toHaveCount(0);
+
+    await tile(page, "hazel_mix_v2").click();
+    const panel = page.getByRole("region", { name: "Settings" });
+    const prefix = panel.getByRole("button", { name: "Prefix", exact: true });
+    const text = panel.getByRole("textbox", { name: "Prefix text" });
+    await panel.getByRole("button", { name: "Edit" }).click();
+    // The last option of a long list is in reach, not cut off by the panel.
+    await panel.getByRole("button", { name: "Base model", exact: true }).click();
+    await page.getByRole("option").last().click({ trial: true });
+    await page.keyboard.press("Escape");
+    // A preset fills in its text.
+    await prefix.click();
+    await page.getByRole("option", { name: /^Paper grain/ }).click();
+    await expect(text).toHaveValue("paper grain, soft light");
+    // Typed over, it is the checkpoint's own; the preset stays as it was.
+    await text.fill("ink outline");
+    await expect(prefix).toContainText("hazel_mix_v2");
+    await panel.getByRole("button", { name: "Save" }).click();
+    await expect(panel.getByRole("button", { name: "Edit" })).toBeVisible();
+    await expect(panel).toContainText("ink outline");
+    expect(await texts()).toEqual([["hazel_mix_v2", "ink outline"]]);
+    // Both are there to pick again.
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await prefix.click();
+    await page.getByRole("option", { name: /^Paper grain/ }).click();
+    await expect(text).toHaveValue("paper grain, soft light");
+    await prefix.click();
+    await page.getByRole("option", { name: /^hazel_mix_v2/ }).click();
+    await expect(text).toHaveValue("ink outline");
+    await panel.getByRole("button", { name: "Cancel" }).click();
+
+    // Generate starts it on that text.
+    await page.getByRole("button", { name: "Use in Generate" }).click();
+    await expect(page).toHaveURL(/\/generate/);
+    await expect(page.getByRole("button", { name: "Prefix preset" })).toContainText("hazel_mix_v2");
+  } finally {
+    await put(request, "checkpoint", "hazel_mix_v2", { ...clear, prefix_text: "", bases: null });
+    await request.delete(`${API}/generate/presets/${shared._id}`);
+  }
+});
+
 test("a LoRA made for another base model is switched off, and comes back with a checkpoint that takes it", async ({ page }) => {
   await page.goto("/models?tab=loras");
   await expect(tile(page, "ink_wash")).toContainText("Anima");
