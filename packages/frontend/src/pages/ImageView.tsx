@@ -615,12 +615,13 @@ export default function ImageView() {
               key={markShown ? scoreMark.key : "kept"}
               aria-hidden="true"
               data-score-mark
-              // On the stage's free corner: above the phone sheet's peek or
-              // the filmstrip, and left of the panel where it slides over.
+              // On the image's own corner. What lies over the stage pushes it
+              // in only as far as it covers the image, which is centred there:
+              // the panel where it slides over, and the quarantine bar.
               className={`${markShown ? "score-stamp" : ""} pointer-events-none absolute right-4 z-30 transition-opacity duration-300 ${
-                infoOpen && !phone ? "sm:max-lg:right-[396px]" : ""
+                infoOpen && !phone ? "sm:max-lg:right-[max(16px,calc(396px-(100cqw-100%)/2))]" : ""
               } ${markShown && scoreMark.leaving && !markKept ? "opacity-0" : ""}`}
-              style={{ bottom: `calc(${stageInset} + 12px)` }}
+              style={{ bottom: quarantined ? "max(12px, calc(52px - (100cqh - 100%) / 2))" : "12px" }}
             >
               <ScoreMark score={cornerScore} className="text-[44px]" />
             </div>

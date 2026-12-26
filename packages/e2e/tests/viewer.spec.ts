@@ -144,6 +144,54 @@ test("a score set lands on the image and stays, or fades when Settings says so, 
   }
 });
 
+test("the score sits on the image's own corner, clear of the filmstrip, the quarantine bar and the panel", async ({ page, request }) => {
+  const { _id } = await imageByPath(request, "frieren/frieren_31.png");
+  const before = (await imageById(request, _id)).score ?? 0;
+  const put = (what: string, data: object) => request.post(`${API}/images/${encodeURIComponent(_id)}/${what}`, { data });
+  await put("score", { score: 4 });
+  try {
+    await page.goto(viewerUrl(_id));
+    const mark = page.locator("[data-score-mark]");
+    const image = page.getByRole("img", { name: "image", exact: true });
+    /** How far the mark sits in from the image's right and bottom edges. */
+    const gap = async () => {
+      const [m, i] = [(await mark.boundingBox())!, (await image.boundingBox())!];
+      return { right: Math.round(i.x + i.width - m.x - m.width), bottom: Math.round(i.y + i.height - m.y - m.height) };
+    };
+    await expect(page.getByRole("navigation", { name: "Filmstrip", exact: true })).toBeVisible();
+    await expect.poll(gap).toEqual({ right: 16, bottom: 12 });
+
+    // Quarantined, with no filmstrip to lift the bar: above the bar.
+    await page.keyboard.press("f");
+    await page.keyboard.press("x");
+    const bar = page.getByRole("note").filter({ hasText: "Quarantined image" });
+    await expect.poll(async () => {
+      const [m, b] = [(await mark.boundingBox())!, (await bar.boundingBox())!];
+      return m.y + m.height <= b.y;
+    }).toBe(true);
+    await bar.getByRole("button", { name: "Restore image" }).click();
+    await expect(bar).toHaveCount(0);
+
+    // On a tablet the panel slides over the stage: left of it.
+    await page.setViewportSize({ width: 820, height: 1100 });
+    const panel = page.getByRole("region", { name: "Image details" });
+    await expect.poll(async () => {
+      const [m, p, i] = [(await mark.boundingBox())!, (await panel.boundingBox())!, (await image.boundingBox())!];
+      return m.x + m.width <= p.x && m.x >= i.x;
+    }).toBe(true);
+    await page.getByRole("button", { name: "Collapse panel" }).click();
+    await expect.poll(gap).toEqual({ right: 16, bottom: 12 });
+
+    // On a phone the resting sheet lifts the image, and the mark with it.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(gap).toEqual({ right: 16, bottom: 12 });
+    await page.getByRole("button", { name: "Show details" }).click();
+    await expect.poll(gap).toEqual({ right: 16, bottom: 12 });
+  } finally {
+    await put("score", { score: before });
+  }
+});
+
 test("a path too long for two lines unfolds on a click", async ({ page, request }) => {
   const { _id } = await imageByPath(request, "frieren/frieren_31.png");
   await page.goto(viewerUrl(_id));
