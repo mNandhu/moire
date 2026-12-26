@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -10,6 +12,9 @@ from ...services.generate import (
     comfy_models,
     batches as generation_batches,
     estimate as generation_estimate,
+    model_profiles,
+    model_pages,
+    resource_covers,
 )
 from ...services.library import ops as library_ops
 from ...services.generate.jobs import get_generation_manager
@@ -35,6 +40,15 @@ class ComfyPatch(BaseModel):
 class LoraChoice(BaseModel):
     stem: str
     name: str | None = None
+
+
+class ProfileIn(BaseModel):
+    """A change to a model's profile (``model_profiles.clean``): ``bases``, and
+    for a checkpoint or a base model its defaults, each null to unset it."""
+
+    kind: Literal["base", "checkpoint", "lora"]
+    name: str
+    patch: dict[str, Any]
 
 
 # -- ComfyUI connection -----------------------------------------------------------
@@ -83,6 +97,36 @@ async def get_models():
         **{f"{k}s": v for k, v in (await comfy_models.sampling()).items()},
         "matching": await comfy_models.matching(),
     }
+
+
+@router.get("/comfyui/profiles")
+async def get_profiles():
+    """Each installed checkpoint's and LoRA's base model, and the defaults
+    set for them."""
+    return await model_profiles.view()
+
+
+@router.put("/comfyui/profiles")
+async def put_profile(body: ProfileIn):
+    try:
+        await model_profiles.update(body.kind, body.name, body.patch)
+    except model_profiles.ProfileError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return await model_profiles.view()
+
+
+@router.get("/comfyui/covers")
+async def get_covers():
+    """How many images used each checkpoint, LoRA and embedding, and the best
+    of them."""
+    return await resource_covers.view()
+
+
+@router.get("/comfyui/models/{kind}")
+async def get_model_page(kind: model_pages.Kind, name: str):
+    """What the library knows of one checkpoint, LoRA or embedding, by file
+    name or stem, or of one workflow, by id."""
+    return await model_pages.page(kind, name)
 
 
 @router.put("/comfyui/lora-choices")

@@ -21,13 +21,13 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
 from ..characters import attire
-from . import comfy_models, prompt_weights
+from . import comfy_models, model_profiles, prompt_weights
 from ..metadata import gen_metadata, rulesets
 from ..tags import categories as tag_categories
 from ..metadata import workflow_family
 from ..metadata.model_names import model_stem
 from ..metadata.prompt_parse import without_terms
-from .generator_discovery import check_slots, discover
+from .generator_discovery import base_settings, check_slots, discover
 from .limits import clamp_per_request
 from .generator_graph import SAMPLING, STOCK_LORA_LOADERS
 from ..metadata.prompt_parse import parse_prompt
@@ -159,11 +159,13 @@ async def setup_view(
     source: dict[str, Any],
     slots: dict[str, Any] | None = None,
     carry_from: tuple[dict[str, Any], dict[str, Any]] | None = None,
+    bases: list[str] | None = None,
 ) -> dict[str, Any]:
     """Everything the setup page shows: discovery, the slots (``slots`` when
     editing a saved Generator, else the proposal), the default Base and
     negative (a saved Generator's own, from ``source``) with the
-    Remove-from-Base offer, and what still blocks saving."""
+    Remove-from-Base offer, and what still blocks saving. ``bases``: the base
+    models a saved one is set to run."""
     d = discover(graph)
     proposed = dict(d["slots"])
     for side, field in (("positive", "prompt"), ("negative", "negative")):
@@ -218,6 +220,11 @@ async def setup_view(
         "defaults": {"base": base, "negative": negative},
         "offer": offer,
         "base_without": without_terms(base, drop, canonical_name) if offer else base,
+        # The base models it runs: as set, and what its checkpoint says.
+        "bases": bases,
+        "bases_read": model_profiles.workflow_bases(
+            base_settings(graph)["checkpoint"], (await model_profiles.bases())[0]
+        ),
     }
 
 
@@ -347,8 +354,10 @@ async def create(
     name: str,
     slots: Any,
     defaults: dict[str, str],
+    bases: list[str] | None = None,
 ) -> str:
     slots = clean_slots(slots)
+    bases = _bases(bases)
     problems = check_slots(graph, slots)
     if problems:
         raise SetupError(problems[0])
@@ -364,6 +373,7 @@ async def create(
                 source={**source, "defaults": clean_defaults(defaults)},
                 graph=graph,
                 slots=slots,
+                bases=sa.null() if bases is None else bases,
                 ready=False,
                 test=None,
                 created_at=now,
@@ -371,6 +381,13 @@ async def create(
             )
         )
     return gen_id
+
+
+def _bases(value: Any) -> list[str] | None:
+    try:
+        return model_profiles.clean_bases(value)
+    except model_profiles.ProfileError as e:
+        raise SetupError(str(e)) from e
 
 
 async def newer_version(gen: dict[str, Any]) -> dict[str, Any] | None:
@@ -515,6 +532,9 @@ async def update(gen: dict[str, Any], patch: dict[str, Any]) -> None:
             if await has_work(gen["_id"]):
                 raise SetupError("Wait for its batches to finish or cancel them first")
             values.update(slots=slots, ready=False, test=None)
+    if patch.get("bases") is not None:
+        # Nothing ComfyUI is sent: the test run stands.
+        values["bases"] = _bases(patch["bases"])
     if isinstance(patch.get("defaults"), dict):
         values["source"] = {
             **(gen.get("source") or {}),

@@ -39,6 +39,8 @@ class GeneratorIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     slots: dict[str, Any]
     defaults: dict[str, str] = {}
+    # The base models it runs; [] any, left out: what its checkpoint says.
+    bases: list[str] | None = None
 
 
 class GeneratorPatch(BaseModel):
@@ -47,6 +49,7 @@ class GeneratorPatch(BaseModel):
     source: dict[str, str] | None = None
     slots: dict[str, Any] | None = None
     defaults: dict[str, str] | None = None
+    bases: list[str] | None = None
 
 
 # -- Generators -------------------------------------------------------------------
@@ -91,7 +94,7 @@ async def create_generator(body: GeneratorIn):
     try:
         graph, source = await _source(body.source)
         gen_id = await generator_setup.create(
-            graph, source, body.name, body.slots, body.defaults
+            graph, source, body.name, body.slots, body.defaults, body.bases
         )
     except SetupError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -115,14 +118,19 @@ async def generator_setup_view(generator_id: str, image: str | None = None):
     gen = await _custom(generator_id)
     source = gen.get("source") or {}
     if not image:
-        return await generator_setup.setup_view(gen["graph"], source, gen["slots"])
+        return await generator_setup.setup_view(
+            gen["graph"], source, gen["slots"], bases=gen.get("bases")
+        )
     try:
         graph, new = await generator_setup.image_source(image)
     except SetupError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     new = {**new, "defaults": source.get("defaults")}
     return await generator_setup.setup_view(
-        graph, new, carry_from=(gen["slots"], gen["graph"])
+        graph,
+        new,
+        carry_from=(gen["slots"], gen["graph"]),
+        bases=gen.get("bases"),
     )
 
 

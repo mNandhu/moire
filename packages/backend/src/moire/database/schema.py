@@ -390,6 +390,37 @@ lora_choices = sa.Table(
     sa.Column("name", sa.Text, nullable=False),
 )
 
+# What an installed model's file says of itself (`base_models.META_KEYS` of
+# its safetensors metadata; {} when it says nothing), read once per name.
+model_files = sa.Table(
+    "model_files",
+    metadata,
+    sa.Column("kind", sa.Text, primary_key=True),  # checkpoint / lora
+    sa.Column("name", sa.Text, primary_key=True),
+    sa.Column("meta", sa.JSON, nullable=False),
+    sa.Column("read_at", sa.Float),
+)
+
+# What the user set for a model: the base models a checkpoint is (one) or a
+# LoRA works on, and the defaults Generate starts a checkpoint on. `key`:
+# `ckpt_key`, the LoRA's stem, or for kind "base" the base model's name, whose
+# defaults its checkpoints fall back on. NULL: not set. `prefix` and
+# `negative` are prompt presets' ids.
+model_profiles = sa.Table(
+    "model_profiles",
+    metadata,
+    sa.Column("kind", sa.Text, primary_key=True),  # base / checkpoint / lora
+    sa.Column("key", sa.Text, primary_key=True),
+    sa.Column("bases", sa.JSON),
+    sa.Column("prefix", sa.Text),
+    sa.Column("negative", sa.Text),
+    sa.Column("sampler", sa.Text),
+    sa.Column("scheduler", sa.Text),
+    sa.Column("steps", sa.Integer),
+    sa.Column("cfg", sa.Float),
+    sa.Column("updated_at", sa.Float),
+)
+
 # What the user changed in a character's computed recipe, keyed by the
 # character's page key. `dropped` is a JSON list of identity tags left out;
 # `lora` NULL keeps the computed pick, "" means no LoRA, else a LoRA stem;
@@ -401,6 +432,8 @@ recipe_edits = sa.Table(
     sa.Column("dropped", sa.JSON),
     sa.Column("lora", sa.Text),
     sa.Column("strength", sa.Float),
+    # LoRAs picked for other base models: {stem: strength or null}.
+    sa.Column("other_loras", sa.JSON),
     sa.Column("updated_at", sa.Float),
 )
 
@@ -504,6 +537,8 @@ generators = sa.Table(
     sa.Column("slots", sa.JSON, nullable=False),
     sa.Column("ready", sa.Boolean, server_default=sa.text("0")),
     sa.Column("test", sa.JSON),  # last test run: request state, error, image id
+    # Base models it runs, as the user set them: NULL not set, [] any.
+    sa.Column("bases", sa.JSON),
     sa.Column("created_at", sa.Float),
     sa.Column("updated_at", sa.Float),
 )

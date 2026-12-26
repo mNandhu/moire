@@ -179,6 +179,17 @@ async def _workflows(conn, in_ids) -> list[dict]:
     return [{"sig": r.sig, "generator": r.generator, "count": r.count} for r in rows]
 
 
+async def made_with(conn, ids, in_ids) -> dict[str, list[dict]]:
+    """When and with what some images were made: ``ids`` selects them,
+    ``in_ids`` is the condition on ``images``. A model's page reads it too."""
+    return {
+        "months": await _months(conn, in_ids),
+        "loras": await _loras(conn, ids),
+        "embeddings": await _embeddings(conn, ids),
+        "workflows": await _workflows(conn, in_ids),
+    }
+
+
 async def _weights(conn, ids, bases: list[str]) -> dict | None:
     """The prompt weights the tag was written at on these images: lowest,
     highest, the most common (the lowest on a tie) and how many of the
@@ -275,10 +286,7 @@ async def _detail(base: str, source: str, aliases: tuple[str, ...]) -> dict | No
             if not span[0]:
                 return None
             sources = await _sources(conn, bases)
-            months = await _months(conn, in_ids)
-            loras = await _loras(conn, ids)
-            embeddings = await _embeddings(conn, ids)
-            workflows = await _workflows(conn, in_ids)
+            made = await made_with(conn, ids, in_ids)
             weights = await _weights(conn, ids, bases)
             wide = span[0] > _WIDE_SHARE * await visible_count(conn)
             related = await _related(conn, ids, bases, wide)
@@ -294,10 +302,7 @@ async def _detail(base: str, source: str, aliases: tuple[str, ...]) -> dict | No
         "first_used": span[1],
         "last_used": span[2],
         "sources": sources,
-        "months": months,
-        "loras": loras,
-        "embeddings": embeddings,
-        "workflows": workflows,
+        **made,
         "weights": weights,
         "related": related,
         "thumb_image_id": pin,

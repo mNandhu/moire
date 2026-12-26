@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
+from ..images import covers
 from ..library import thumb_version
 from ..tags import index as tag_index
 from . import workflow_family, workflow_identity
@@ -34,11 +35,19 @@ async def list_signatures() -> list[dict[str, Any]]:
     cache (no visibility filter applies: quarantined images count too). Its
     inputs invalidate it: scans, deletes and reprojection (the ``gen``
     columns), and here a ruleset, a family name or an imported file. The
-    sample thumbnails' versioned URLs are added per request, so a rewritten
-    thumbnail never serves a stale ``?v=``."""
+    pictures are added per request: each version's best image (never a
+    quarantined one, whatever the sample is), its URL versioned as it is now."""
     rows = await tag_index.cached("views", "signatures", _signatures)
-    thumbs = await thumb_version.urls(r["sample_image_id"] for r in rows)
-    return [{**r, "sample_thumb_url": thumbs.get(r["sample_image_id"])} for r in rows]
+    async with async_conn() as conn:
+        best = await covers.best(conn, t.images.c.gen_workflow_sig, t.images)
+    thumbs = await thumb_version.urls(ids[0] for ids in best.values())
+    return [
+        {
+            **r,
+            "sample_thumb_url": thumbs.get((best.get(r["workflow_sig"]) or [None])[0]),
+        }
+        for r in rows
+    ]
 
 
 async def _signatures() -> list[dict[str, Any]]:

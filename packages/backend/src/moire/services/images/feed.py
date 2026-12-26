@@ -33,6 +33,7 @@ from . import (
 from ..tags import index as tag_index, kinds as tag_kinds
 from ..tags import sensitivity as tag_sensitivity
 from ..metadata import workflow_family
+from ..metadata.model_names import ckpt_key
 from ..characters.outfit_wear import wear_condition
 from ..tags.names import canonical_name
 
@@ -534,11 +535,27 @@ def feed_where(f: FeedFilter):
     return sa.and_(*conds) if conds else sa.true()
 
 
+async def _spellings(conn, models: list[str]) -> list[str]:
+    """Every name the library's images have for these checkpoints: with or
+    without a folder or extension it is the same one."""
+    keys = {ckpt_key(m) for m in models if m}
+    rows = await conn.execute(
+        sa.select(t.images.c.gen_model)
+        .where(t.images.c.gen_model.is_not(None))
+        .distinct()
+    )
+    found = [m for m in rows.scalars() if ckpt_key(m) in keys]
+    return sorted({*models, *found})
+
+
 async def _resolved(
     conn, f: FeedFilter, *, all_rows: bool = False, grouped: bool = False
 ) -> FeedFilter:
-    """``f`` with its workflow family expanded to signatures: one small lookup
-    up front, so the page query filters on a plain indexed ``IN`` list."""
+    """``f`` with its workflow family expanded to signatures and its
+    checkpoints to their spellings: small lookups up front, so the page query
+    filters on plain indexed ``IN`` lists."""
+    if f.model and any(f.model):
+        f = replace(f, model=await _spellings(conn, f.model))
     if f.workflow_id and f.family_sigs is None:
         sigs = await workflow_family.family_sigs(conn, f.workflow_id)
         f = replace(f, family_sigs=sigs)

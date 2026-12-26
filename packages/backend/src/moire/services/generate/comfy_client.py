@@ -156,13 +156,17 @@ class ComfyClient:
         return (await self._json("GET", "/object_info")) or {}
 
     async def lora_metadata(self, name: str) -> dict[str, Any] | None:
-        """A LoRA file's safetensors metadata (``GET /view_metadata/loras``);
-        ``None`` when the file has none."""
+        """A LoRA file's safetensors metadata; ``None`` when it has none."""
+        return await self.model_metadata("loras", name)
+
+    async def model_metadata(self, folder: str, name: str) -> dict[str, Any] | None:
+        """A model file's safetensors metadata (``GET /view_metadata/<folder>``,
+        ``loras`` or ``checkpoints``); ``None`` when the file has none."""
         # A header read: quick when ComfyUI is there; don't hold a dialog
         # up for the default timeout when it isn't.
         r = await self._request(
             "GET",
-            "/view_metadata/loras",
+            f"/view_metadata/{folder}",
             params={"filename": name},
             timeout=httpx.Timeout(15.0, connect=4.0),
         )
@@ -170,7 +174,7 @@ class ComfyClient:
             return None
         if r.status_code >= 400:
             raise ComfyError(
-                f"GET /view_metadata/loras: HTTP {r.status_code}", r.status_code
+                f"GET /view_metadata/{folder}: HTTP {r.status_code}", r.status_code
             )
         try:
             body = r.json()

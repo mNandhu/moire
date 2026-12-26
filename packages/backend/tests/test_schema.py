@@ -28,6 +28,8 @@ def test_expected_tables_exist():
         "workflow_files",
         "app_settings",
         "comfy_models",
+        "model_files",
+        "model_profiles",
         "lora_choices",
         "recipe_edits",
         "recipe_additions",

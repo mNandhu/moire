@@ -18,6 +18,7 @@ from ..services.images import (
     feed as image_feed,
     visibility as image_visibility,
 )
+from ..services.metadata.model_names import ckpt_key
 
 router = APIRouter()
 
@@ -28,7 +29,8 @@ async def list_models(
     quarantined: int | None = Query(default=None),
 ):
     """Distinct extracted checkpoints with image counts, for the model filter
-    dropdown. Sorted by frequency."""
+    dropdown: one entry however its images spell it, under the name most of
+    them have. Sorted by frequency."""
     stmt = (
         sa.select(t.images.c.gen_model, sa.func.count().label("count"))
         .where(t.images.c.gen_model.isnot(None), image_visibility.in_view(quarantined))
@@ -39,7 +41,13 @@ async def list_models(
         stmt = stmt.where(t.images.c.library_id == library_id)
     async with async_conn() as conn:
         rows = (await conn.execute(stmt)).fetchall()
-    return [{"model": r.gen_model, "count": r.count} for r in rows]
+    merged: dict[str, dict] = {}
+    for r in rows:
+        entry = merged.setdefault(
+            ckpt_key(r.gen_model), {"model": r.gen_model, "count": 0}
+        )
+        entry["count"] += r.count
+    return sorted(merged.values(), key=lambda e: -e["count"])
 
 
 @router.get("/workflows")

@@ -614,3 +614,26 @@ async def test_an_image_moire_made_joins_its_family(temp_db, seed):
             "sig-1",
             "sig-9",
         ]
+
+
+async def test_the_base_models_a_workflow_runs(client, seed):
+    gen = await _create(client, seed)
+    url = f"/generate/generators/{gen['_id']}"
+    setup = (await client.get(f"{url}/setup")).json()
+    # Not said: what its checkpoint points to, if anything.
+    assert setup["bases"] is None and setup["bases_read"] == gen["bases"]
+    got = (await client.put(url, json={"bases": ["sdxl", "Anima"]})).json()
+    assert got["bases"] == ["SDXL", "Anima"] and got["ready"] == gen["ready"]
+    # Any, whatever its checkpoint is.
+    assert (await client.put(url, json={"bases": []})).json()["bases"] == []
+    assert (await client.get(f"{url}/setup")).json()["bases"] == []
+    assert (await client.put(url, json={"bases": [" "]})).status_code == 400
+
+
+def test_a_workflow_is_for_the_kind_of_its_checkpoint():
+    from moire.services.generate.model_profiles import workflow_bases
+
+    assert workflow_bases("a/hazel.safetensors", {"hazel": "Illustrious"}) == ["SDXL"]
+    assert workflow_bases("rain_anima.safetensors", {}) == ["Anima"]
+    assert workflow_bases("hazel.safetensors", {"hazel": None}) == []
+    assert workflow_bases(None, {}) == []

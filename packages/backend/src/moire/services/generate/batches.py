@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 from ...database.db import async_conn, async_tx
 from ...database import schema as t
-from . import estimate as generation_estimate, generator_setup
+from . import estimate as generation_estimate, generator_setup, model_profiles
 from ..images import visibility as image_visibility
 from ..library import thumb_version
 from .generator_discovery import fixed_values
@@ -420,6 +420,18 @@ async def generator_view(
     if gen.get("test") and gen["test"].get("batch_id"):
         test = await test_status(int(gen["test"]["batch_id"]), manager)
     source = gen.get("source") or {}
+    fixed = fixed_values(gen["graph"], gen["slots"])
+    default = checkpoint_default(gen)
+    bases = gen.get("bases")
+    if bases is None:
+        # Moiré's own graph runs whatever loads as one checkpoint file.
+        bases = (
+            model_profiles.workflow_bases(
+                default or fixed["checkpoint"], (await model_profiles.bases())[0]
+            )
+            if gen["kind"] == "custom"
+            else []
+        )
     return {
         "_id": gen["_id"],
         "name": gen["name"],
@@ -433,9 +445,12 @@ async def generator_view(
         # What each exposed sampling setting is when left alone.
         "sampling": sampling_defaults(gen["graph"], gen["slots"]),
         # What the workflow sets itself where there's no slot (shown read-only).
-        "fixed": fixed_values(gen["graph"], gen["slots"]),
+        "fixed": fixed,
         # What a remix into it, and its test run, start on.
-        "checkpoint_default": checkpoint_default(gen),
+        "checkpoint_default": default,
+        # The base models it runs (the user's word, else what its checkpoint
+        # says); empty: any.
+        "bases": bases,
         "test": test,
     }
 

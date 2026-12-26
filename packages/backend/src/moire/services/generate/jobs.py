@@ -42,6 +42,7 @@ from . import (
     comfy_settings,
     estimate as generation_estimate,
     generator_test,
+    model_profiles,
 )
 from ..metadata import gen_metadata
 from .comfy_client import ComfyClient, ComfyError, ComfyRejected, ComfyUnreachable
@@ -148,6 +149,8 @@ class GenerationManager:
         self.current: int | None = None
         self._loop_task: asyncio.Task | None = None
         self._ws_task: asyncio.Task | None = None
+        # Reading what the installed model files say of themselves.
+        self._files_task: asyncio.Task | None = None
         self._wake = asyncio.Event()
         self._tick_lock = asyncio.Lock()
         # Held while a run's step is marked as sent and posted, and by what
@@ -168,7 +171,7 @@ class GenerationManager:
             self._loop_task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
-        tasks = [t for t in (self._loop_task, self._ws_task) if t]
+        tasks = [t for t in (self._loop_task, self._ws_task, self._files_task) if t]
         for task in tasks:
             task.cancel()
         # Wait for them to end: one caught mid-configure could otherwise be
@@ -184,6 +187,9 @@ class GenerationManager:
         if self._ws_task:
             self._ws_task.cancel()
             self._ws_task = None
+        if self._files_task:
+            self._files_task.cancel()
+            self._files_task = None
         if self.client:
             await self.client.aclose()
         self.client = None
@@ -218,9 +224,22 @@ class GenerationManager:
             try:
                 await comfy_models.refresh(self.client)
                 self._models_loaded = True
+                self._read_files(self.client)
             except (ComfyUnreachable, ComfyError) as e:
                 log.warning("ComfyUI model refresh failed: %s", e)
         return True
+
+    def _read_files(self, client: ComfyClient) -> None:
+        """Beside everything else: hundreds of files take a while, and until
+        one is read its name speaks for it."""
+        if self._files_task is None or self._files_task.done():
+            self._files_task = asyncio.create_task(self._file_reads(client))
+
+    async def _file_reads(self, client: ComfyClient) -> None:
+        try:
+            await model_profiles.read_files(client)
+        except Exception:
+            log.warning("Reading model files failed", exc_info=True)
 
     def _up(self) -> None:
         self.connected = True
