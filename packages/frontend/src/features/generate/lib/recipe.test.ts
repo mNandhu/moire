@@ -16,10 +16,8 @@ const recipe: Recipe = {
     { tag: "fang", dropped: false, added: true },
   ],
   outfit: ["porkpie_hat"],
-  lora: { stem: "hu_tao_v2", file: "chars/hu_tao_v2.safetensors", strength: 0.8, images: 4 },
+  lora: { stem: "hu_tao_v2", file: "chars/hu_tao_v2.safetensors", strength: 0.8, images: 4, bases: [], edited: false },
   loras: [],
-  lora_edited: false,
-  strength_edited: false,
   candidates: [],
 };
 

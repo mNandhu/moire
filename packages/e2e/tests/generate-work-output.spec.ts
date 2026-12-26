@@ -209,7 +209,7 @@ test("a character's LoRA switched off is sent without it", async ({ page, reques
   await settled(request);
   const made = await request.post(`${API}/tags/characters`, { data: { tag: "e2e_lora_girl", name: "Lora girl" } });
   expect([200, 409]).toContain(made.status());
-  expect((await request.put(`${API}/generate/recipes/e2e_lora_girl`, { data: { lora: "flat_color_xl" } })).ok()).toBeTruthy();
+  expect((await request.put(`${API}/generate/recipes/e2e_lora_girl`, { data: { loras: { "": { lora: "flat_color_xl" } } } })).ok()).toBeTruthy();
   await page.addInitScript((draft) => localStorage.setItem("moire.generate.draft", JSON.stringify(draft)), {
     characters: ["e2e_lora_girl"],
     prompt: "1girl",
@@ -233,7 +233,7 @@ test("on a phone every layer stays inside its card, and a character's LoRA stren
   const made = await request.post(`${API}/tags/characters`, { data: { tag: "e2e_lora_girl", name: "Lora girl" } });
   expect([200, 409]).toContain(made.status());
   const recipe = `${API}/generate/recipes/e2e_lora_girl`;
-  expect((await request.put(recipe, { data: { lora: "flat_color_xl", strength: 0.7 } })).ok()).toBeTruthy();
+  expect((await request.put(recipe, { data: { loras: { "": { lora: "flat_color_xl", strength: 0.7 } } } })).ok()).toBeTruthy();
   await page.addInitScript((draft) => localStorage.setItem("moire.generate.draft", JSON.stringify(draft)), {
     characters: ["e2e_lora_girl"],
     prompt: "1girl, 1girl, garden",

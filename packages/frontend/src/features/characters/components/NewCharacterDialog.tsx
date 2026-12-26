@@ -150,7 +150,7 @@ export function NewCharacterDialog({
       const made = await createCharacter({ tag: canonicalName(tag), ...(name.trim() ? { name: name.trim() } : {}) });
       try {
         if (identity.length || lora) {
-          await putRecipe(made.tag, { ...(identity.length ? { added: identity } : {}), ...(lora ? { lora } : {}) });
+          await putRecipe(made.tag, { ...(identity.length ? { added: identity } : {}), ...(lora ? { loras: { "": { lora } } } : {}) });
         }
         if (outfit.length) await putDefaultOutfit(made.tag, { added: outfit });
       } catch (e) {

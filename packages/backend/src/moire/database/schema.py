@@ -423,17 +423,15 @@ model_profiles = sa.Table(
 
 # What the user changed in a character's computed recipe, keyed by the
 # character's page key. `dropped` is a JSON list of identity tags left out;
-# `lora` NULL keeps the computed pick, "" means no LoRA, else a LoRA stem;
-# `strength` NULL keeps the computed one.
+# `loras` holds their LoRA for each base model the user chose one for,
+# {base model: {"lora": stem, "" for none, "strength": number or null}}; "" as
+# the base model is any other. A base model not in it keeps the computed pick.
 recipe_edits = sa.Table(
     "recipe_edits",
     metadata,
     sa.Column("tag", sa.Text, primary_key=True),
     sa.Column("dropped", sa.JSON),
-    sa.Column("lora", sa.Text),
-    sa.Column("strength", sa.Float),
-    # LoRAs picked for other base models: {stem: strength or null}.
-    sa.Column("other_loras", sa.JSON),
+    sa.Column("loras", sa.JSON),
     sa.Column("updated_at", sa.Float),
 )
 

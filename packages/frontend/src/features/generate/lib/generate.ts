@@ -386,6 +386,21 @@ export type OutfitBody = { name: string; character: string; tags: string[]; shar
 /** A character's computed recipe with the user's edits on top. */
 export type Gender = "girl" | "boy" | "other";
 
+/** A character's LoRA for some base models. */
+export type CharacterLora = {
+  stem: string;
+  /** The installed file the stem resolves to; null when not installed. */
+  file: string | null;
+  strength: number;
+  images: number;
+  /** Empty: any that no other row is for. */
+  bases: string[];
+  /** The user's pick, not the library's. */
+  edited: boolean;
+};
+/** `stem` null: none for these, by choice. */
+export type LoraRow = CharacterLora | (Omit<CharacterLora, "stem" | "strength"> & { stem: null; strength: null });
+
 export type Recipe = {
   tag: string;
   aliases: string[];
@@ -402,12 +417,10 @@ export type Recipe = {
   gender_set: boolean;
   /** Attire signature tags: the default outfit (shown in phase 4). */
   outfit: string[];
-  /** `file` is the installed file the stem resolves to; null when not installed. */
-  lora: { stem: string; file: string | null; strength: number; images: number } | null;
-  /** One for each base model it has a LoRA for, `lora` first. */
-  loras: { stem: string; file: string | null; strength: number; images: number; bases: string[] }[];
-  lora_edited: boolean;
-  strength_edited: boolean;
+  /** The one of `loras` to go by where no base model says which. */
+  lora: CharacterLora | null;
+  /** A row for each base model there is a LoRA for, or a no. */
+  loras: LoraRow[];
   candidates: { stem: string; file: string | null; images: number; strength: number | null; bases: string[] }[];
 };
 
@@ -431,8 +444,12 @@ export type PromptPart = {
   name?: string;
 };
 
-/** A recipe edit: dropped tags; lora a stem / file, "" none, null computed; strength or null. */
-export type RecipePatch = Partial<{ dropped: string[]; added: string[]; lora: string | null; strength: number | null; gender: Gender | null }>;
+/** The LoRA picked for a base model: a stem or file, "" for none; no
+ * strength is its usual one. Null: back to the library's pick. */
+export type CharacterLoraPick = { lora: string; strength?: number | null } | null;
+/** A recipe edit. `loras` by base model, those that change; "" is any
+ * without its own. */
+export type RecipePatch = Partial<{ dropped: string[]; added: string[]; loras: Record<string, CharacterLoraPick>; gender: Gender | null }>;
 
 export type BatchInputs = {
   base: string;

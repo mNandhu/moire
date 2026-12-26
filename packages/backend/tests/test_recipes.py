@@ -82,31 +82,17 @@ def test_identity_is_body_features_and_attire_the_outfit():
     assert outfit == ["porkpie_hat"]
 
 
-def test_edits_win_over_the_computed_recipe():
-    cands = [_use("hu_tao_v2", 5, 5, 5, 5, strength=0.75), _use("alt", 2, 2)]
-    chips, stem, strength, forced = recipes.apply_edits(
-        ["red_eyes", "smile"], cands, None
+def test_edits_drop_and_add_identity_tags():
+    chips = recipes.apply_edits(
+        ["red_eyes", "twintails"],
+        {"dropped": ["twintails"]},
+        ["smile", "red_eyes"],
     )
-    assert chips == [
-        {"tag": "red_eyes", "dropped": False, "added": False},
-        {"tag": "smile", "dropped": False, "added": False},
+    assert [(c["tag"], c["dropped"], c["added"]) for c in chips] == [
+        ("red_eyes", False, False),
+        ("twintails", True, False),
+        ("smile", False, True),
     ]
-    assert (stem, strength, forced) == ("hu_tao_v2", 0.75, False)
-
-    edit = {"dropped": ["smile"], "lora": "alt", "strength": None}
-    chips, stem, strength, forced = recipes.apply_edits(
-        ["red_eyes", "smile"], cands, edit
-    )
-    assert chips[1] == {"tag": "smile", "dropped": True, "added": False}
-    chips, *_ = recipes.apply_edits(["red_eyes"], cands, None, ["fang", "red_eyes"])
-    assert [(c["tag"], c["added"]) for c in chips] == [
-        ("red_eyes", False),
-        ("fang", True),
-    ]
-    assert (stem, strength, forced) == ("alt", recipes.DEFAULT_STRENGTH, True)
-
-    _, stem, strength, _ = recipes.apply_edits([], cands, {"lora": ""})
-    assert (stem, strength) == (None, None)
 
 
 def test_character_lora_wins_and_each_file_goes_in_once():
@@ -167,13 +153,19 @@ async def test_recipe_edit_and_queue(client, comfy, seed, monkeypatch):  # noqa:
         "file": "chars/hu_tao_v2.safetensors",
         "strength": 0.8,
         "images": 4,
+        "bases": [],
+        "edited": False,
     }
+    assert r["loras"] == [r["lora"]]
     assert [c["stem"] for c in r["candidates"]] == ["hu_tao_v2"]
 
     r = (
         await client.put(
             "/generate/recipes/hu_tao_(genshin_impact)",
-            json={"dropped": ["twintails"], "strength": 0.6},
+            json={
+                "dropped": ["twintails"],
+                "loras": {"": {"lora": "hu_tao_v2", "strength": 0.6}},
+            },
         )
     ).json()
     assert r["identity"][1] == {"tag": "twintails", "dropped": True, "added": False}
@@ -186,13 +178,24 @@ async def test_recipe_edit_and_queue(client, comfy, seed, monkeypatch):  # noqa:
     # What a check of an image knows them by: their look as the user has it.
     looks = await recipes.looks_of(["hu_tao_(genshin_impact)", "porkpie_hat"])
     assert looks == {"hu_tao_(genshin_impact)": ["red_eyes", "hair_flower"]}
-    assert r["lora"]["strength"] == 0.6 and r["strength_edited"] is True
+    assert (r["lora"]["strength"], r["lora"]["edited"]) == (0.6, True)
     r = (
-        await client.put("/generate/recipes/hu_tao_(genshin_impact)", json={"lora": ""})
+        await client.put(
+            "/generate/recipes/hu_tao_(genshin_impact)",
+            json={"loras": {"": {"lora": ""}}},
+        )
     ).json()
-    assert r["lora"] is None and r["lora_edited"] is True
+    assert r["lora"] is None
+    assert [(x["stem"], x["edited"]) for x in r["loras"]] == [(None, True)]
+    r = (
+        await client.put(
+            "/generate/recipes/hu_tao_(genshin_impact)", json={"loras": {"": None}}
+        )
+    ).json()
+    assert (r["lora"]["strength"], r["lora"]["edited"]) == (0.8, False)
     bad = await client.put(
-        "/generate/recipes/hu_tao_(genshin_impact)", json={"strength": "x"}
+        "/generate/recipes/hu_tao_(genshin_impact)",
+        json={"loras": {"Anima": {"lora": "a", "strength": "x"}}},
     )
     assert bad.status_code == 400
     # A gender set by hand wins over the images' until it's cleared.
@@ -326,31 +329,106 @@ async def test_a_cached_wardrobe_survives_its_callers(client, seed, monkeypatch)
         look.images = 0  # type: ignore[misc]
 
 
-async def test_the_strength_set_on_the_computed_lora_stays_with_it(monkeypatch):
-    saved = {"lora": None, "strength": 0.9, "other_loras": None}
+def _rows(picks, cands, have, bases):
+    got = recipes.lora_rows(
+        {b: {"lora": s, "strength": n} for b, (s, n) in picks.items()},
+        [_use(s, 9, 9, 9, 9, strength=n) for s, n in cands],
+        have,
+        bases,
+    )
+    return [(r.bases, r.stem, r.strength, r.edited) for r in got]
 
+
+def test_a_character_has_a_lora_for_each_base_model_or_none():
+    bases = {"il": ["Illustrious"], "an": ["Anima"], "an2": ["Anima"], "who": []}
+    cands = [("an", 0.8), ("il", 0.7), ("an2", 1.0), ("who", 1.0)]
+    have = {"il", "an", "an2", "who"}
+    il, an = (["Illustrious"], "il", 0.7, False), (["Anima"], "an", 0.8, False)
+    assert _rows({}, cands, have, bases) == [il, an]
+    # The user's for one leaves the other's; none is for that one only.
+    assert _rows({"Anima": ("an2", 0.5)}, cands, have, bases) == [
+        il,
+        (["Anima"], "an2", 0.5, True),
+    ]
+    assert _rows({"Anima": ("", None)}, cands, have, bases) == [
+        il,
+        (["Anima"], None, None, True),
+    ]
+    # For any: nothing of the library's, but the user's own for one.
+    assert _rows({"": ("", None), "Illustrious": ("il", None)}, cands, have, bases) == [
+        (["Illustrious"], "il", 0.7, True),
+        ([], None, None, True),
+    ]
+    # Of the others only what ComfyUI has.
+    assert _rows({}, cands, {"an"}, bases) == [an]
+
+
+def test_a_lora_for_two_base_models_is_one_row_until_one_has_its_own():
+    bases = {"both": ["Pony", "Anima"], "an": ["Anima"]}
+    row = lambda *b, e=False: (list(b), "both", 0.6, e)  # noqa: E731
+    cands = [("both", 0.6)]
+    assert _rows({}, cands, set(), bases) == [row("Pony", "Anima")]
+    picks = {"Pony": ("both", 0.6), "Anima": ("both", 0.6)}
+    assert _rows(picks, cands, set(), bases) == [row("Pony", "Anima", e=True)]
+    assert _rows({"Anima": ("an", 1)}, cands, set(), bases) == [
+        row("Pony"),
+        (["Anima"], "an", 1, True),
+    ]
+
+
+async def test_loras_are_picked_by_base_model(client, monkeypatch):
     async def found(tag):
         return ("fern", ["fern"], {}, [])
 
-    async def edit(key):
-        return saved
+    async def saved():
+        async with db.async_conn() as conn:
+            return (await conn.execute(sa.select(t.recipe_edits.c.loras))).scalar()
 
-    async def recipe(tag):
-        return {"lora": {"stem": "fern_il", "strength": 0.9}}
-
-    async def bases(stems):
-        by = {"fern_il": ["Illustrious"], "fern_anima": ["Anima"]}
-        return {s: by[s] for s in stems}
+    async def nothing(tag):
+        return {}
 
     monkeypatch.setattr(recipes, "character_key", found)
-    monkeypatch.setattr(recipes, "_edit", edit)
-    monkeypatch.setattr(recipes, "recipe", recipe)
-    monkeypatch.setattr(recipes.model_profiles, "lora_bases", bases)
-    await recipes.update("fern", {"lora": "fern_anima", "strength": 0.6})
-    async with db.async_conn() as conn:
-        row = (await conn.execute(sa.select(t.recipe_edits))).one()
-    assert (row.lora, row.strength) == ("fern_anima", 0.6)
-    assert row.other_loras == {"fern_il": 0.9}
+    monkeypatch.setattr(recipes, "recipe", nothing)
+    il = {"lora": "fern_illustrious", "strength": 0.6}
+    await recipes.update("fern", {"loras": {"Illustrious": il}})
+    await recipes.update("fern", {"loras": {"anima": {"lora": ""}}})
+    none = {"lora": "", "strength": None}
+    assert await saved() == {"Illustrious": il, "Anima": none}
+    # For any base model: kept to those it is for, where that is known.
+    await recipes.update("fern", {"loras": {"": {"lora": "x/fern_pony.safetensors"}}})
+    pony = {"lora": "fern_pony", "strength": None}
+    assert await saved() == {"Illustrious": il, "Anima": none, "Pony": pony}
+    await recipes.update("fern", {"loras": {"": {"lora": "fern"}, "Pony": None}})
+    assert await saved() == {
+        "Illustrious": il,
+        "Anima": none,
+        "": {"lora": "fern", "strength": None},
+    }
+
+
+def test_old_picks_move_to_their_base_models(client):
+    with db.sync_tx() as conn:
+        for column in ("lora TEXT", "strength FLOAT", "other_loras JSON"):
+            conn.execute(sa.text(f"ALTER TABLE recipe_edits ADD COLUMN {column}"))
+        conn.execute(
+            sa.text(
+                "INSERT INTO recipe_edits (tag, lora, strength, other_loras) VALUES"
+                " ('fern', 'fern_il', 0.7, '{\"fern_anima\": null}'),"
+                " ('frieren', '', NULL, NULL), ('stark', NULL, NULL, NULL)"
+            )
+        )
+        recipes.move_old_loras(conn)
+        got = dict(
+            conn.execute(sa.select(t.recipe_edits.c.tag, t.recipe_edits.c.loras)).all()
+        )
+    assert got == {
+        "fern": {
+            "Illustrious": {"lora": "fern_il", "strength": 0.7},
+            "Anima": {"lora": "fern_anima", "strength": None},
+        },
+        "frieren": {"": {"lora": "", "strength": None}},
+        "stark": None,
+    }
 
 
 async def test_two_files_of_one_name_are_asked_about_before_any_image(client):

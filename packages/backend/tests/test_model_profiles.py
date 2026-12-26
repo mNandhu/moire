@@ -6,7 +6,7 @@ import sqlalchemy as sa
 
 from moire.database import schema as t
 from moire.database.db import async_conn, async_tx
-from moire.services.generate import model_profiles, recipes
+from moire.services.generate import model_profiles
 from moire.services.generate.comfy_client import ComfyError
 from moire.services.metadata import base_models as bm
 
@@ -179,41 +179,6 @@ async def test_the_library_says_what_an_unnamed_lora_runs_on(client, seed):
             ],
         )
     assert (await model_profiles.bases())[1] == {"rain": ["Illustrious"], "fog": []}
-
-
-def test_a_character_has_one_lora_for_each_base_model():
-    use = lambda s, n=1.0: recipes.LoraUse(s, 9, 9, 9.0, 9.0, n)  # noqa: E731
-    bases = {
-        "illu": ["Illustrious"],
-        "anima": ["Anima"],
-        "anima2": ["Anima"],
-        "who": [],
-    }
-    got = recipes.per_base(
-        ("illu", 0.7),
-        {},
-        [use("illu"), use("anima", 0.8), use("anima2"), use("who")],
-        bases,
-    )
-    assert got == [("illu", 0.7), ("anima", 0.8)]
-    # The user's other pick comes before what the library has.
-    assert recipes.per_base(("illu", 0.7), {"anima2": 0.5}, [use("anima")], bases)[
-        1
-    ] == ("anima2", 0.5)
-    assert recipes.per_base(None, {}, [use("illu")], bases) == []
-
-
-def test_picking_a_lora_keeps_the_picks_for_other_base_models():
-    bases = {"illu": ["Illustrious"], "illu2": ["Illustrious"], "anima": ["Anima"]}
-    edit = {"lora": "illu", "strength": 0.7, "other_loras": None}
-    assert recipes._others(edit, "anima", bases) == {"illu": 0.7}
-    assert recipes._others(edit, "illu2", bases) == {}
-    assert recipes._others(
-        {"lora": "anima", "strength": None, "other_loras": {"illu": 0.7}},
-        "illu2",
-        bases,
-    ) == {"anima": None}
-    assert recipes._others(edit, "", bases) == {}
 
 
 async def test_covers_are_the_best_image_of_each(client, seed):

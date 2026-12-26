@@ -33,7 +33,10 @@ async def test_made_character_lives_until_images_have_it(client, seed, monkeypat
     # Its recipe takes added identity tags and a LoRA like any other.
     r = await client.put(
         f"/generate/recipes/{FERN}",
-        json={"added": ["purple hair"], "lora": "fern_illu.safetensors"},
+        json={
+            "added": ["purple hair"],
+            "loras": {"": {"lora": "fern_illu.safetensors"}},
+        },
     )
     assert r.status_code == 200
     rec = r.json()

@@ -6,7 +6,7 @@ import { useModelProfiles } from "../../lib/generate";
 const NONE = "\u0000none";
 
 /** The base models there are, those built on another under it. */
-function useBaseOptions(): PickerOption[] {
+export function useBaseOptions(): PickerOption[] {
   const { data } = useModelProfiles();
   return (data?.bases ?? []).map((b) => ({ value: b.name, label: b.name, detail: b.parent ? `on ${b.parent}` : undefined }));
 }

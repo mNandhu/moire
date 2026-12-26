@@ -11,8 +11,9 @@ A recipe is computed from the library, with the user's edits on top (the
 - a LoRA: one mostly used with this character, picked by the images where the
   character was prompted and the tagger confirmed it (else just prompted),
   scored images counting more, at its usual strength. A LoRA works on some base
-  models only, so ``loras`` has one for each: the user's picks, then the best
-  of the rest; Generate sends the first that fits its checkpoint.
+  models only, so ``loras`` has a row for each: the user's pick for it (which
+  may be none), else the best of the library's. Generate sends the one nearest
+  its checkpoint's base model.
 
 The pick is by stem (``image_loras.name``); the installed file it resolves to
 comes from :mod:`services.generate.comfy_models`, so ComfyUI gets a name it has.
@@ -20,8 +21,10 @@ comes from :mod:`services.generate.comfy_models`, so ComfyUI gets a name it has.
 
 from __future__ import annotations
 
+import json
 import re
 import time
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -117,58 +120,126 @@ def split_signature(sig: list[str]) -> tuple[list[str], list[str]]:
 
 
 def apply_edits(
-    identity: list[str],
-    candidates: list[LoraUse],
-    edit: dict[str, Any] | None,
-    added: list[str] = (),
-) -> tuple[list[dict], str | None, float | None, bool]:
-    """Identity chips (computed ones with their dropped flag, then the ones
-    the user added), the LoRA stem and strength, and whether the LoRA is the
-    user's choice. Pure."""
-    edit = edit or {}
-    dropped = set(edit.get("dropped") or [])
-    chips = [{"tag": s, "dropped": s in dropped, "added": False} for s in identity]
+    identity: list[str], edit: dict[str, Any] | None, added: list[str] = ()
+) -> list[dict]:
+    """Identity chips: the computed ones with their dropped flag, then the
+    ones the user added. Pure."""
+    dropped = set((edit or {}).get("dropped") or [])
     have = set(identity)
-    chips += [
-        {"tag": a, "dropped": False, "added": True}
-        for a in dict.fromkeys(added)
-        if a not in have
+    return [
+        *({"tag": s, "dropped": s in dropped, "added": False} for s in identity),
+        *(
+            {"tag": a, "dropped": False, "added": True}
+            for a in dict.fromkeys(added)
+            if a not in have
+        ),
     ]
-    forced = edit.get("lora")
-    if forced is None:
-        stem = candidates[0].stem if candidates else None
-    else:
-        stem = forced or None
-    usual = next((c.strength for c in candidates if c.stem == stem), None)
-    strength = edit.get("strength")
-    if strength is None:
-        strength = usual if usual is not None else DEFAULT_STRENGTH
-    return chips, stem, (round(strength, 2) if stem else None), forced is not None
 
 
-def per_base(
-    first: tuple[str, float] | None,
-    others: dict[str, float | None],
+#: Among the user's picks: any base model without one of its own.
+ANY = ""
+
+
+@dataclass
+class LoraRow:
+    """A character's LoRA for some base models; none for them: ``stem``
+    None. No ``bases``: for any not in another row."""
+
+    bases: list[str]
+    stem: str | None
+    strength: float | None
+    edited: bool
+
+
+def lora_rows(
+    picks: dict[str, dict[str, Any]],
     candidates: list[LoraUse],
+    installed: Collection[str],
     bases: dict[str, list[str]],
-) -> list[tuple[str, float]]:
-    """The LoRAs a character has, (stem, strength), at most one for a base
-    model: the recipe's own first, the user's other picks, then what the
-    library has for base models none of them covers. Pure."""
-    if first is None:
-        return []
+) -> list[LoraRow]:
+    """The user's picks, then what the library has for the base models they
+    leave: its best, and of the others only those ComfyUI has. By base
+    model, in the order those are listed. Pure."""
     usual = {c.stem: c.strength for c in candidates}
-    out = [first]
-    for stem in [*others, *usual]:
-        # One of an unknown base model stands beside nothing: it may be the same.
-        if any(
-            base_models.overlap(bases.get(stem, []), bases.get(s, [])) for s, _ in out
-        ):
+
+    def at(stem: str, strength: float | None) -> float:
+        s = usual.get(stem) if strength is None else strength
+        return round(DEFAULT_STRENGTH if s is None else s, 2)
+
+    rows: list[LoraRow] = []
+    for base, pick in picks.items():
+        stem = pick["lora"] or None
+        row = LoraRow(
+            [base] if base else [],
+            stem,
+            at(stem, pick.get("strength")) if stem else None,
+            True,
+        )
+        # One LoRA for two base models it says it is for is one row.
+        own = bases.get(stem, []) if stem else []
+        same = next(
+            (
+                r
+                for r in rows
+                if (r.stem, r.strength) == (row.stem, row.strength)
+                and r.bases
+                and {*r.bases, *row.bases} <= set(own)
+            ),
+            None,
+        )
+        if same and row.bases:
+            same.bases += row.bases
+        else:
+            rows.append(row)
+    found: list[LoraRow] = []
+    for i, c in enumerate(candidates if ANY not in picks else []):
+        own = bases.get(c.stem, [])
+        left = [b for b in own if b not in picks]
+        if (i and c.stem not in installed) or (own and not left):
             continue
-        s = others.get(stem)
-        s = usual.get(stem) if s is None else s
-        out.append((stem, round(DEFAULT_STRENGTH if s is None else s, 2)))
-    return out
+        # One of an unknown base model stands beside nothing: it may be the same.
+        if not own and picks:
+            continue
+        if any(base_models.overlap(own, bases.get(r.stem, [])) for r in found):
+            continue
+        found.append(LoraRow(left, c.stem, at(c.stem, None), False))
+    order = {b: i for i, b in enumerate(base_models.KNOWN)}
+    last = len(order)
+    return sorted(
+        rows + found,
+        key=lambda r: min((order.get(b, last) for b in r.bases), default=last + 1),
+    )
+
+
+def first_lora(rows: list[LoraRow], candidates: list[LoraUse]) -> LoraRow | None:
+    """The one to go by where no base model says which: the user's before the
+    library's, then the most theirs. Pure."""
+    rank = {c.stem: i for i, c in enumerate(candidates)}
+    return min(
+        (r for r in rows if r.stem),
+        key=lambda r: (not r.edited, rank.get(r.stem, len(rank))),
+        default=None,
+    )
+
+
+def move_old_loras(conn: sa.Connection) -> None:
+    """The picks of a database from before they were kept by base model: one
+    LoRA with a strength, and others beside it."""
+    e = t.recipe_edits
+    had = {r[1] for r in conn.execute(sa.text("PRAGMA table_info(recipe_edits)"))}
+    if not {"lora", "strength", "other_loras"} <= had:
+        return
+    old = sa.text(
+        "SELECT tag, lora, strength, other_loras FROM recipe_edits"
+        " WHERE lora IS NOT NULL AND loras IS NULL"
+    )
+    for tag, lora, strength, others in conn.execute(old).fetchall():
+        picks: dict[str, dict[str, Any]] = {}
+        both = {lora: strength, **(json.loads(others or "null") or {})}
+        for stem, n in both.items():
+            base = base_models.guess(stem) or ANY
+            picks.setdefault(base, {"lora": stem, "strength": n})
+        conn.execute(sa.update(e).where(e.c.tag == tag).values(loras=picks))
 
 
 class RecipeError(ValueError):
@@ -338,9 +409,7 @@ async def looks_of(tags: list[str]) -> dict[str, list[str]]:
             continue
         key, names, key_of, rows = found
         look = await characters.look_of(gen, key, names, key_of, rows)
-        chips, *_ = apply_edits(
-            _split(look)[0], [], await _edit(key), await _added(key)
-        )
+        chips = apply_edits(_split(look)[0], await _edit(key), await _added(key))
         out[tag] = [c["tag"] for c in chips if not c["dropped"]]
     return out
 
@@ -374,17 +443,27 @@ async def recipe(tag: str) -> dict | None:
         await _uses(names), names, count / total if total else 0.0
     )
     edit = await _edit(key)
-    chips, stem, strength, forced = apply_edits(
-        identity, candidates, edit, await _added(key)
-    )
-    others = (edit or {}).get("other_loras") or {}
-    stems = [*([stem] if stem else []), *others, *(c.stem for c in candidates)]
+    chips = apply_edits(identity, edit, await _added(key))
+    picks = (edit or {}).get("loras") or {}
+    stems = [*(p["lora"] for p in picks.values() if p["lora"])]
+    stems += [c.stem for c in candidates]
     files = await _files(stems)
     bases = await model_profiles.lora_bases(stems)
-    # The library's own suggestions only when ComfyUI has them.
-    have = [c for c in candidates if files.get(c.stem)]
-    loras = per_base((stem, strength) if stem else None, others, have, bases)
+    have = {s for s in stems if files.get(s)}
+    rows = lora_rows(picks, candidates, have, bases)
     used = {c.stem: c for c in candidates}
+
+    def shown(r: LoraRow) -> dict[str, Any]:
+        return {
+            "stem": r.stem,
+            "file": files.get(r.stem) if r.stem else None,
+            "strength": r.strength,
+            "images": used[r.stem].images if r.stem in used else 0,
+            "bases": r.bases,
+            "edited": r.edited,
+        }
+
+    first = first_lora(rows, candidates)
     return {
         "tag": key,
         "aliases": names[1:],
@@ -398,27 +477,10 @@ async def recipe(tag: str) -> dict | None:
         "gender_read": read,
         "gender_set": set_gender is not None,
         "outfit": outfit,
-        "lora": None
-        if stem is None
-        else {
-            "stem": stem,
-            "file": files.get(stem),
-            "strength": strength,
-            "images": used[stem].images if stem in used else 0,
-        },
-        # One for each base model there is one for, ``lora`` first.
-        "loras": [
-            {
-                "stem": s,
-                "file": files.get(s),
-                "strength": n,
-                "images": used[s].images if s in used else 0,
-                "bases": bases.get(s, []),
-            }
-            for s, n in loras
-        ],
-        "lora_edited": forced,
-        "strength_edited": bool(edit and edit.get("strength") is not None),
+        # Where no base model says which.
+        "lora": shown(first) if first else None,
+        # A row for each base model there is one, or a no, for.
+        "loras": [shown(r) for r in rows],
         "candidates": [
             {
                 "stem": c.stem,
@@ -448,10 +510,11 @@ async def _files(stems: list[str]) -> dict[str, str | None]:
 
 def clean(patch: dict) -> dict:
     """A recipe edit from the API. ``dropped`` a list of tags; ``added`` the
-    identity tags the user added (replaces the list); ``lora`` a stem
-    or file name ("" = no LoRA, null = back to the computed pick);
-    ``strength`` a number or null; ``gender`` girl, boy or other, or null
-    (back to the one their images say)."""
+    identity tags the user added (replaces the list); ``loras`` the base
+    models to change ("" = any without its own), each a ``lora`` (a stem or
+    file name, "" = none) with its ``strength`` (null = the usual), or null
+    (back to the computed pick); ``gender`` girl, boy or other, or null (back
+    to the one their images say)."""
     out: dict[str, Any] = {}
     if "gender" in patch:
         g = patch["gender"]
@@ -470,46 +533,47 @@ def clean(patch: dict) -> dict:
         out["added"] = list(dict.fromkeys(canonical_tag(x) for x in a if x.strip()))[
             :40
         ]
-    if "lora" in patch:
-        lo = patch["lora"]
-        if lo is not None and not isinstance(lo, str):
-            raise RecipeError('lora must be a name, "" or null')
-        out["lora"] = None if lo is None else (model_stem(lo) if lo.strip() else "")
-    if "strength" in patch:
-        s = patch["strength"]
-        if s is not None and (
-            isinstance(s, bool) or not isinstance(s, (int, float)) or not -4 <= s <= 4
-        ):
-            raise RecipeError("strength must be a number from -4 to 4, or null")
-        out["strength"] = None if s is None else float(s)
+    if "loras" in patch:
+        picks = patch["loras"]
+        if not isinstance(picks, dict):
+            raise RecipeError("loras must have a LoRA for each base model")
+        out["loras"] = {}
+        for name, pick in picks.items():
+            base = base_models.clean_name(name) if name else ANY
+            if base is None:
+                raise RecipeError("a base model needs a name")
+            out["loras"][base] = None if pick is None else _clean_pick(pick)
     return out
 
 
-def _others(
-    edit: dict[str, Any] | None, lora: str | None, bases: dict[str, list[str]]
-) -> dict[str, float | None]:
-    """The user's picks for other base models once ``lora`` is picked: those
-    before it, less any it takes the place of. None picked, or "no LoRA":
-    none. Pure."""
-    if not lora:
-        return {}
-    edit = edit or {}
-    before = dict(edit.get("other_loras") or {})
-    if edit.get("lora"):
-        before = {edit["lora"]: edit.get("strength"), **before}
+def _clean_pick(pick: Any) -> dict[str, Any]:
+    lora = pick.get("lora") if isinstance(pick, dict) else None
+    if not isinstance(lora, str):
+        raise RecipeError('lora must be a name, or "" for none')
+    s = pick.get("strength")
+    if s is not None and (
+        isinstance(s, bool) or not isinstance(s, (int, float)) or not -4 <= s <= 4
+    ):
+        raise RecipeError("strength must be a number from -4 to 4, or null")
     return {
-        s: n
-        for s, n in before.items()
-        if s != lora and not base_models.overlap(bases.get(s, []), bases.get(lora, []))
+        "lora": model_stem(lora) if lora.strip() else "",
+        "strength": None if s is None else float(s),
     }
 
 
-async def _bases_of(
-    edit: dict[str, Any] | None, lora: str | None
-) -> dict[str, list[str]]:
-    edit = edit or {}
-    stems = [lora, edit.get("lora"), *(edit.get("other_loras") or {})]
-    return await model_profiles.lora_bases([s for s in stems if s])
+async def _placed(
+    picks: dict[str, dict[str, Any] | None],
+) -> dict[str, dict[str, Any] | None]:
+    """A LoRA picked for any base model goes to those it is for, once that
+    is known: elsewhere it would be sent where it doesn't work."""
+    pick = picks.get(ANY)
+    if not pick or not pick["lora"]:
+        return picks
+    own = (await model_profiles.lora_bases([pick["lora"]]))[pick["lora"]]
+    if not own:
+        return picks
+    rest = {b: p for b, p in picks.items() if b != ANY}
+    return {**{b: pick for b in own}, **rest}
 
 
 async def update(tag: str, patch: dict) -> dict | None:
@@ -522,14 +586,7 @@ async def update(tag: str, patch: dict) -> dict | None:
     has_gender = "gender" in values
     gender = values.pop("gender", None)
     now = time.time()
-    others = {}
-    if values.get("lora"):
-        edit = await _edit(key)
-        if edit and edit["lora"] is None and edit["strength"] is not None:
-            # The strength set is the computed pick's: it stays with it.
-            mine = ((await recipe(key)) or {}).get("lora")
-            edit = {**edit, "lora": mine and mine["stem"]}
-        others = _others(edit, values["lora"], await _bases_of(edit, values["lora"]))
+    picks = await _placed(values.pop("loras", {}))
     async with async_tx() as conn:
         if has_gender:
             g = t.recipe_genders
@@ -541,8 +598,13 @@ async def update(tag: str, patch: dict) -> dict | None:
                 await conn.execute(
                     stmt.on_conflict_do_update(index_elements=["tag"], set_=row)
                 )
-        if "lora" in values:
-            values["other_loras"] = others
+        if picks:
+            e = t.recipe_edits
+            before = (
+                await conn.execute(sa.select(e.c.loras).where(e.c.tag == key))
+            ).scalar()
+            kept = {**(before or {}), **picks}
+            values["loras"] = {b: p for b, p in kept.items() if p} or sa.null()
         if values:
             values["updated_at"] = now
             stmt = sqlite_insert(t.recipe_edits).values(tag=key, **values)

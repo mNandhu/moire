@@ -198,7 +198,7 @@ function CharacterRow({
       </button>
       </div>
       {onOutfit && <WearsLine character={value} outfit={outfit} onOutfit={onOutfit} folded={!expanded} />}
-      {lora && <CharacterLora lora={lora} misfit={misfit} onStrength={(n) => setStrength(n, lora.stem)} switched={loraSwitch} blocked={loraBlocked} />}
+      {lora && <CharacterLora lora={lora} misfit={misfit} onStrength={(n) => setStrength(n, lora)} switched={loraSwitch} blocked={loraBlocked} />}
       {recipe && prompt !== undefined && onPrompt && (
         <PromptRepeats
           repeats={tagRepeats([...characterTags(recipe, off?.tags), ...wornTags(outfit)], prompt)}

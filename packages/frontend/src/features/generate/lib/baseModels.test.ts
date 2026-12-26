@@ -126,7 +126,7 @@ describe("a workflow's base models", () => {
 });
 
 describe("loraFor", () => {
-  const of = (stem: string, bases: string[]) => ({ stem, file: `${stem}.safetensors`, bases });
+  const of = (stem: string | null, bases: string[], file: string | null = `${stem}.safetensors`) => ({ stem, file: stem && file, bases });
   const a = of("girl_il", ["Illustrious"]), b = of("girl_anima", ["Anima"]);
   const r = { lora: a, loras: [a, b] } as unknown as Pick<Recipe, "lora" | "loras">;
   it("is the one made for the checkpoint", () => {
@@ -138,6 +138,21 @@ describe("loraFor", () => {
     const only = { lora: a, loras: [a] } as unknown as typeof r;
     expect(loraFor(only, "Anima", profiles)).toEqual({ lora: a, misfit: ["Illustrious"] });
     expect(sentLora(only, "Anima", profiles)).toBeNull();
+  });
+  it("is the nearest base model's, or none where that says none", () => {
+    const xl = of("girl_xl", ["SDXL"]), any = of(null, []);
+    const rows = (...loras: unknown[]) => ({ lora: a, loras }) as unknown as typeof r;
+    expect(sentLora(rows(xl, a), "NoobAI", profiles)?.stem).toBe("girl_il");
+    expect(sentLora(rows(xl, a), "SDXL", profiles)?.stem).toBe("girl_xl");
+    expect(loraFor(rows(xl, a, of(null, ["NoobAI"])), "NoobAI", profiles)).toEqual({ lora: null, misfit: null });
+    expect(loraFor(rows(a, any), "Anima", profiles)).toEqual({ lora: null, misfit: null });
+    expect(sentLora(rows(a, any), "Illustrious", profiles)?.stem).toBe("girl_il");
+  });
+  it("goes past one that isn't installed", () => {
+    const gone = of("girl_il2", ["Illustrious"], null), xl = of("girl_xl", ["SDXL"]);
+    const rows = (...loras: unknown[]) => ({ lora: gone, loras }) as unknown as typeof r;
+    expect(sentLora(rows(gone, xl), "Illustrious", profiles)?.stem).toBe("girl_xl");
+    expect(loraFor(rows(gone), "Illustrious", profiles)).toEqual({ lora: gone, misfit: null });
   });
 });
 

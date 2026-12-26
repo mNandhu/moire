@@ -49,6 +49,14 @@ def _group_outputs() -> None:
         conn.execute(image_batch.group_all_outputs())
 
 
+def _loras_by_base() -> None:
+    from ...database.db import sync_tx
+    from ..generate import recipes
+
+    with sync_tx() as conn:
+        recipes.move_old_loras(conn)
+
+
 _MIGRATIONS: tuple[tuple[str, Callable[[], None] | None, bool], ...] = (
     # Images indexed before the shuffle order existed get their random key.
     ("shuffle_keys", _fill_shuffle_keys, False),
@@ -57,6 +65,8 @@ _MIGRATIONS: tuple[tuple[str, Callable[[], None] | None, bool], ...] = (
     # Groups made before they told checkpoints and Queue presses apart. The
     # step is for outputs without metadata, which reprojection doesn't reach.
     ("batch_groups", _group_outputs, True),
+    # A character's LoRA picks, kept by LoRA before they were by base model.
+    ("loras_by_base", _loras_by_base, False),
 )
 
 

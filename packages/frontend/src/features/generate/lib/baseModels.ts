@@ -140,14 +140,22 @@ export function fittingCheckpoint(current: string | null, gen: Generator | undef
   return own && ok(own) ? own : (known ?? current);
 }
 
-/** The LoRA a character has for a checkpoint of `base`: the first that works
- * with it. `misfit`: it has some, for others only. */
+/** The LoRA a character has for a checkpoint of `base`: the row for it, else
+ * for the nearest it is built on, else for any; none where that row says so.
+ * An absent one gives way to an installed one further on. `misfit`: it has
+ * some, for others only. */
 export function loraFor(r: Pick<Recipe, "lora" | "loras">, base: string | null, profiles: ModelProfiles | undefined): { lora: Recipe["lora"]; misfit: string[] | null } {
-  // Installed ones first: an absent one is only worth showing alone.
-  const fitting = r.loras.filter((l) => fits(l.bases, base, profiles));
-  const lora = fitting.find((l) => l.file) ?? fitting[0];
-  if (lora) return { lora, misfit: null };
-  return { lora: r.lora, misfit: r.lora ? (r.loras.find((l) => l.stem === r.lora!.stem)?.bases ?? []) : null };
+  const real = r.loras.filter((l) => l.stem !== null);
+  if (!base) return { lora: r.lora?.file ? r.lora : (real.find((l) => l.file) ?? r.lora), misfit: null };
+  const rows = [...lineage(base, profiles).flatMap((b) => r.loras.filter((l) => l.bases.includes(b))), ...r.loras.filter((l) => !l.bases.length)];
+  let absent: Recipe["lora"] = null;
+  for (const l of rows) {
+    if (l.stem === null) return { lora: absent, misfit: null };
+    if (l.file) return { lora: l, misfit: null };
+    absent ??= l;
+  }
+  if (absent) return { lora: absent, misfit: null };
+  return { lora: r.lora, misfit: r.lora?.bases ?? null };
 }
 
 /** The LoRA a character's block sends: none where all it has are for others. */

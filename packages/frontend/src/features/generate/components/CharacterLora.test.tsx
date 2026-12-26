@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CharacterLora } from "./CharacterBlock";
 
 afterEach(cleanup);
-const lora = { stem: "her_lora", file: "her_lora.safetensors", strength: 0.7, images: 3 };
+const lora = { stem: "her_lora", file: "her_lora.safetensors", strength: 0.7, images: 3, bases: [], edited: false };
 
 it("steps the strength from the card", () => {
   const onStrength = vi.fn();
