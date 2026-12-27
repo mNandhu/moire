@@ -4,7 +4,7 @@ import { Check, CircleAlert, FlaskConical, Loader2, Lock, Wand2 } from "lucide-r
 import { Button, Card } from "@/components/ui";
 import { BatchName, CheckpointPicker, CountStepper, FixedValue, SeedControl, SizePicker } from "./fields";
 import { SamplingControl } from "./SamplingControl";
-import { shownName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { canRunTest, testState, type RunBar as RunBarSlots } from "@/features/generate/lib/generatorRunBar";
 import { GENERATORS_KEY, RejectedError, refreshModels, startTest, type ComfyModels, type Generator, type NodeError } from "@/features/generate/lib/generate";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
@@ -218,6 +218,7 @@ export function RunBar({
   const { ready, connected } = run;
   const pickCheckpoint = usePickCheckpoint(gen, setForm);
   const { sampling } = useModelBook(gen, form.checkpoint);
+  const nameOf = useModelName();
   const hasSampling = bar.sampling;
   const ownBatchSize = bar.batchSize;
   const checkpoints = models?.checkpoints ?? NO_STRINGS;
@@ -253,7 +254,7 @@ export function RunBar({
             ) : (
               <FixedValue
                 label="Checkpoint"
-                value={gen?.fixed.checkpoint ? shownName(gen.fixed.checkpoint) : null}
+                value={gen?.fixed.checkpoint ? nameOf("checkpoint", gen.fixed.checkpoint) : null}
                 why={`${gen?.name ?? "This workflow"} loads its checkpoint itself. To choose one here, map its checkpoint in the workflow's setup.`}
                 fix={setupLink}
               />

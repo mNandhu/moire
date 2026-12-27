@@ -34,7 +34,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from . import comfy_text, prompt_guess, workflow_identity
-from .model_names import model_stem
+from .model_names import model_stem, name_now
 from .prompt_parse import EMBEDDING_TOKEN, parse_prompt
 from ..tags.names import canonical_name
 from ..tags.rules import apply_rule_weights, apply_rules
@@ -834,4 +834,7 @@ def derive(
         g["prompt_weights"] = apply_rule_weights(
             g.get("prompt_weights") or {}, config.rules
         )
+        # After `group_id`, which keeps a batch together whatever its files
+        # are called now.
+        name_now(g, config.renamed)
     return g

@@ -4,6 +4,7 @@
  * trial's diff as short chips, and the observation a trial counts in.
  * Pure. */
 
+import { namedChange, type NameOf } from "@/features/metadata/lib/modelNames";
 import type { Comparison, Effect, Evidence, Preference, Side, Trial } from "./trials";
 import { validKey } from "./trials";
 
@@ -146,8 +147,8 @@ export function changeText(c: Change): string {
 }
 
 /** The diff's chips: the first `max`, and how many more. */
-export function diffChips(diff: Change[], max = 4): { chips: Chip[]; more: Chip[] } {
-  const all = diff.map((c): Chip => ({ text: changeText(c), tone: c.by === "user" ? "user" : "change" }));
+export function diffChips(diff: Change[], nameOf?: NameOf, max = 4): { chips: Chip[]; more: Chip[] } {
+  const all = diff.map((c): Chip => ({ text: changeText(nameOf ? namedChange(c, nameOf) : c), tone: c.by === "user" ? "user" : "change" }));
   return all.length > max + 1 ? { chips: all.slice(0, max), more: all.slice(max) } : { chips: all, more: [] };
 }
 

@@ -1,3 +1,4 @@
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Dices, Gem, History, Layers, Shuffle, Sparkles, Star, Workflow } from "lucide-react";
@@ -107,6 +108,7 @@ export default function DiscoverPage() {
     [characterImages.data, picture],
   );
 
+  const nameOf = useModelName();
   const models = useQuery(imageModelsQuery);
   const model = heldPick(held, "model", deal, models.data, (data) =>
     pickOne(data.filter((m) => m.count > 0)),
@@ -264,13 +266,13 @@ export default function DiscoverPage() {
           {model && modelFilters && shown(`model:${model.model}`, modelImages) && (
             <DiscoverSection
               label="Model"
-              title={model.model}
+              title={nameOf("checkpoint", model.model)}
               icon={Layers}
               tint="violet"
               cover={modelImages.data?.[0]?.thumb_url}
               viewAll={shuffled(modelFilters)}
             >
-              <ImageStrip name="discover:model" context={model.model} items={modelImages.data} pending={modelImages.isPending} filters={modelFilters} placeholders={expected(model.count)} />
+              <ImageStrip name="discover:model" context={nameOf("checkpoint", model.model)} items={modelImages.data} pending={modelImages.isPending} filters={modelFilters} placeholders={expected(model.count)} />
             </DiscoverSection>
           )}
         </div>

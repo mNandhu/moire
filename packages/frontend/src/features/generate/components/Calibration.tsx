@@ -1,3 +1,5 @@
+import { useModelName } from "@/features/civitai/hooks/useModelName";
+import type { NameOf } from "@/features/metadata/lib/modelNames";
 import { createContext, Suspense, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -56,12 +58,13 @@ export function CalibrationHost({ children, ...props }: HostProps) {
   );
 }
 
-const triedText = (f: Finding) => f.tried.map(t => valueText(t.value)).join(", ");
+const triedText = (f: Finding, nameOf: NameOf) => f.tried.map(t => valueText(t.value, nameOf)).join(", ");
 
 /** What was found for a checkpoint in this workflow, and the way to a
  * calibration; the first time, an offer that can be turned down. In a list
  * (`list`), it is closed before anything opens. */
 export function CheckpointFindings({ checkpoint, workflow, list }: { checkpoint: string | null; workflow: string; list?: PickerList }) {
+  const nameOf = useModelName();
   const host = useCalibration();
   const mine = host?.workflow === workflow;
   const { data } = useFindings(workflow, checkpoint, mine);
@@ -80,13 +83,13 @@ export function CheckpointFindings({ checkpoint, workflow, list }: { checkpoint:
       <ul className="space-y-1">
         {data.findings.map(f => (
           <li key={f.id} className="flex items-center gap-2">
-            <Tooltip content={`Among ${triedText(f)}`} className="min-w-0 flex-1">
+            <Tooltip content={`Among ${triedText(f, nameOf)}`} className="min-w-0 flex-1">
               <span className="min-w-0 [overflow-wrap:anywhere]">
-                <span className="text-neutral-100">{SETTING[f.setting]} {valueText(f.pick.value)}</span>
+                <span className="text-neutral-100">{SETTING[f.setting]} {valueText(f.pick.value, nameOf)}</span>
                 <span className="text-faint"> · one prompt, one seed{f.outdated && ", workflow edited since"}</span>
               </span>
             </Tooltip>
-            <Button size="sm" className={cn("shrink-0 px-2", size)} aria-label={`Use ${SETTING[f.setting]} ${valueText(f.pick.value)}`}
+            <Button size="sm" className={cn("shrink-0 px-2", size)} aria-label={`Use ${SETTING[f.setting]} ${valueText(f.pick.value, nameOf)}`}
               onClick={leave(() => host.use([{ setting: f.setting, value: f.pick.value }], checkpoint))}>Use</Button>
             <IconButton name="Remove" icon={X} onClick={() => remove.mutate(f.id)} />
           </li>

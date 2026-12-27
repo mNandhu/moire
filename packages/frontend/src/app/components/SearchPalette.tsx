@@ -1,3 +1,4 @@
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useNavigateNow } from "@/hooks/useNavigateNow";
@@ -93,6 +94,7 @@ function SearchBody({ onClose }: { onClose: () => void }) {
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
 
+  const nameOf = useModelName();
   const characters = useCharacters();
   // Lists that rarely change between opens: refetched at most once a minute.
   const tags = useTagBrowse("all", { staleTime: 60_000 });
@@ -128,11 +130,11 @@ function SearchBody({ onClose }: { onClose: () => void }) {
       ...generationItems(batches.data ?? NONE),
       ...imageItems(imageHits ?? NONE, allFilesFor),
       ...libraryItems(libraries.data ?? NONE),
-      ...resourceItems("loras", loras.data ?? NONE),
-      ...resourceItems("embeddings", embeddings.data ?? NONE),
-      ...resourceItems("checkpoints", (models.data ?? NONE).map((m) => ({ name: m.model, count: m.count }))),
+      ...resourceItems("loras", loras.data ?? NONE, nameOf),
+      ...resourceItems("embeddings", embeddings.data ?? NONE, nameOf),
+      ...resourceItems("checkpoints", (models.data ?? NONE).map((m) => ({ name: m.model, count: m.count })), nameOf),
     ],
-    [characters.data, tags.data, groups.data, workflows.data, batches.data, imageHits, allFilesFor, libraries.data, loras.data, embeddings.data, models.data],
+    [characters.data, tags.data, groups.data, workflows.data, batches.data, imageHits, allFilesFor, libraries.data, loras.data, embeddings.data, models.data, nameOf],
   );
   const sections = useMemo(() => searchSections(query, items), [query, items]);
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);

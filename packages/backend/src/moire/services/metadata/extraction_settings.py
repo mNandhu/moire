@@ -10,7 +10,7 @@ can guess (or stop guessing) any image whose graph has no readable prompt.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import sqlalchemy as sa
@@ -19,7 +19,8 @@ from ...database import schema as t
 from ...database.db import async_conn, sync_conn
 from ..ai import settings as ai_settings
 from .. import app_settings
-from . import prompt_guess
+from . import model_aliases, prompt_guess
+from .model_names import Renamed
 from ..tags import rules as tag_rules
 
 _ROW = "extraction"
@@ -36,6 +37,9 @@ class ExtractionConfig:
     keywords: prompt_guess.Keywords
     positive_only: bool
     rules: dict[str, list[str]]
+    #: Model files renamed since (`model_names.name_now`). Never in a stamp:
+    #: a rename derives the images it concerns itself.
+    renamed: Renamed = field(default_factory=dict)
 
 
 def _lists(doc: dict | None) -> tuple[list[str], list[str]]:
@@ -52,11 +56,12 @@ def _keywords(doc: dict | None) -> prompt_guess.Keywords:
     return prompt_guess.Keywords(frozenset(pos), frozenset(neg))
 
 
-def _config(keywords_doc, ai_doc, rules) -> ExtractionConfig:
+def _config(keywords_doc, ai_doc, rules, renamed) -> ExtractionConfig:
     return ExtractionConfig(
         keywords=_keywords(keywords_doc),
         positive_only=ai_settings.prompt_positive_only(ai_doc),
         rules=rules,
+        renamed=renamed,
     )
 
 
@@ -67,6 +72,7 @@ def load_sync() -> ExtractionConfig:
             conn.execute(app_settings.doc_stmt(_ROW)).scalar(),
             conn.execute(app_settings.doc_stmt(ai_settings.ROW)).scalar(),
             tag_rules.load_rules_sync(conn),
+            model_aliases.load_sync(conn),
         )
 
 
@@ -77,6 +83,7 @@ async def load() -> ExtractionConfig:
             (await conn.execute(app_settings.doc_stmt(_ROW))).scalar(),
             (await conn.execute(app_settings.doc_stmt(ai_settings.ROW))).scalar(),
             await tag_rules.load_rules(conn),
+            await model_aliases.load(conn),
         )
 
 

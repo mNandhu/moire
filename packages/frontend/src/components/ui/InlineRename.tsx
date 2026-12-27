@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Check, Pencil } from "lucide-react";
 import { cn } from "@/lib/cn";
 
@@ -14,6 +14,7 @@ import { cn } from "@/lib/cn";
  */
 export function InlineRename({
   value,
+  view,
   onCommit,
   label,
   reset,
@@ -24,6 +25,8 @@ export function InlineRename({
   onDone,
 }: {
   value: string;
+  /** How the name is drawn while it isn't edited, when not as plain text. */
+  view?: ReactNode;
   onCommit: (name: string) => void;
   /** What is named: the field is "<label> name", the pencil "Rename <label>". */
   label: string;
@@ -102,7 +105,7 @@ export function InlineRename({
               close();
               reset.onReset();
             }}
-            className="shrink-0 text-xs text-muted hover:text-neutral-100"
+            className="min-w-0 text-left text-xs font-normal tracking-normal text-muted [overflow-wrap:anywhere] hover:text-neutral-100"
           >
             {reset.label}
           </button>
@@ -112,7 +115,7 @@ export function InlineRename({
   }
   return (
     <span key="view" className={cn("flex min-w-0 items-center gap-2", className)}>
-      <span className={textClassName}>{value}</span>
+      <span className={textClassName}>{view ?? value}</span>
       <button
         type="button"
         aria-label={`Rename ${label}`}

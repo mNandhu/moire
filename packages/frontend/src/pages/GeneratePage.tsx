@@ -1,3 +1,5 @@
+import { useModelNames } from "@/features/metadata/lib/modelNamesApi";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { useLastSeed } from "@/features/generate/hooks/useLastSeed";
 import { AssistantProvider } from "@/features/generate/components/AssistantProvider";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -52,7 +54,7 @@ import {
   type Recipe,
 } from "@/features/generate/lib/generate";
 import { nameWords, onLoras, previewText, toParts, toEstimateBody, toQueueBody, type GenerateForm } from "@/features/generate/lib/generateForm";
-import { draftIsPrivate, loadDraft, rekeyCast } from "@/features/generate/lib/generateDraft";
+import { draftIsPrivate, loadDraft, rekeyCast, rekeyModels } from "@/features/generate/lib/generateDraft";
 import { sentLora, switchCheckpoint } from "@/features/generate/lib/baseModels";
 import { useFollowDefaults, useModelBook } from "@/features/generate/hooks/useModelBook";
 import { settleFresh, switchWorkflow } from "@/features/generate/lib/composerEdits";
@@ -244,6 +246,12 @@ export default function GeneratePage() {
     loras: new Set([...refused.loras, ...noLoras.flatMap((l) => (gone(l.name) ? [l.name] : []))]),
   };
   const { data: everyone } = useCharacters();
+  const nameOf = useModelName();
+  // A model file renamed since the draft was saved.
+  const files = useModelNames().data?.renamed;
+  useEffect(() => {
+    if (files?.length) history.setQuietly((f) => rekeyModels(f, files));
+  }, [files, history]);
   const { recipes, missing, failed } = useRecipes(form.characters);
   // A character picked under another of its names (a batch queued before
   // its tag changed) answers under its page key: take that one, or its
@@ -537,7 +545,7 @@ export default function GeneratePage() {
       <p className="text-faint">{negative || "(no negative)"}</p>
       {sentLoras.length > 0 && (
         <p className="text-muted">
-          {sentLoras.map((l) => `<lora:${stemOf(l.name)}:${l.strength}>`).join(" ")}
+          {sentLoras.map((l) => `<lora:${nameOf("lora", l.name)}:${l.strength}>`).join(" ")}
         </p>
       )}
     </div>

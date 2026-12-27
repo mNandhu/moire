@@ -30,6 +30,8 @@ def test_expected_tables_exist():
         "civitai_links",
         "comfy_models",
         "model_files",
+        "model_labels",
+        "model_aliases",
         "model_profiles",
         "lora_choices",
         "recipe_edits",

@@ -418,6 +418,28 @@ civitai_links = sa.Table(
     sa.Column("checked_at", sa.Float, nullable=False),
 )
 
+# The user's own names for models, shown in place of the file's
+# (services/generate/model_renames.py). `key`: `model_names.key_of`.
+model_labels = sa.Table(
+    "model_labels",
+    metadata,
+    sa.Column("kind", sa.Text, primary_key=True),  # checkpoint / lora / embedding
+    sa.Column("key", sa.Text, primary_key=True),
+    sa.Column("label", sa.Text, nullable=False),
+    sa.Column("updated_at", sa.Float),
+)
+
+# Model files renamed since: the key one had, and the stem it has now. Images
+# made before the rename still name the old one in their files, so deriving
+# `gen` reads this (`model_names.name_now`).
+model_aliases = sa.Table(
+    "model_aliases",
+    metadata,
+    sa.Column("kind", sa.Text, primary_key=True),
+    sa.Column("key", sa.Text, primary_key=True),
+    sa.Column("stem", sa.Text, nullable=False),
+)
+
 # What the user set for a model: the base models a checkpoint is (one) or a
 # LoRA works on, and the defaults Generate starts a checkpoint on. `key`:
 # `ckpt_key`, the LoRA's stem, or for kind "base" the base model's name, whose

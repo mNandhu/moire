@@ -14,6 +14,7 @@ from ...services.generate import (
     estimate as generation_estimate,
     model_profiles,
     model_pages,
+    model_renames,
     resource_covers,
 )
 from ...services.library import ops as library_ops
@@ -50,6 +51,14 @@ class ProfileIn(BaseModel):
     kind: Literal["base", "checkpoint", "lora"]
     name: str
     patch: dict[str, Any]
+
+
+class ModelNameIn(BaseModel):
+    """The user's own name for a model; null goes back to its original one."""
+
+    kind: Literal["checkpoint", "lora", "embedding"]
+    name: str
+    label: str | None = None
 
 
 # -- ComfyUI connection -----------------------------------------------------------
@@ -115,6 +124,21 @@ async def put_profile(body: ProfileIn):
     except model_profiles.ProfileError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return await model_profiles.view()
+
+
+@router.get("/comfyui/names")
+async def get_model_names():
+    """The user's own names for models, and the files renamed since."""
+    return await model_renames.view()
+
+
+@router.put("/comfyui/names")
+async def put_model_name(body: ModelNameIn):
+    try:
+        await model_renames.set_label(body.kind, body.name, body.label)
+    except model_renames.RenameError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return await model_renames.view()
 
 
 @router.get("/comfyui/covers")

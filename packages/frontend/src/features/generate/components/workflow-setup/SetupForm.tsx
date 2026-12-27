@@ -14,7 +14,7 @@ import {
   setReadsWeights,
   tickGroup,
 } from "@/features/generate/lib/generatorSetup";
-import { shownName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { BasesPicker } from "@/features/generate/components/models/BasePickers";
 import { PromptSlot } from "./PromptSlot";
 import { NumberStepper } from "@/components/ui/NumberStepper";
@@ -37,6 +37,7 @@ export function SetupForm({
 }) {
   const [slots, setSlots] = useState<GeneratorSlots>(setup.slots);
   const [name, setName] = useState(initialName);
+  const nameOf = useModelName();
   const [base, setBase] = useState(setup.defaults.base);
   const [negative, setNegative] = useState(setup.defaults.negative);
   const [lorasOn, setLorasOn] = useState(!!setup.slots.lora_model || !setup.found.lora);
@@ -78,7 +79,7 @@ export function SetupForm({
           <SetupRow label="Checkpoint">
             {ckpt ? (
               <>
-                <div className="truncate">{shownName(ckpt.value)}</div>
+                <div className="truncate">{nameOf("checkpoint", ckpt.value)}</div>
                 {ckpt.installed === false && <div className="text-xs text-amber-200">Not on ComfyUI</div>}
                 <Checkbox
                   checked={!!slots.checkpoint}
@@ -110,7 +111,7 @@ export function SetupForm({
                     onChange={(on) => setSlots(leaveOut(slots, l.node, !on))}
                     label={
                       <span className="flex items-baseline gap-2">
-                        <span className={cn("min-w-0 truncate", out && "text-faint line-through")}>{shownName(l.name)}</span>
+                        <span className={cn("min-w-0 truncate", out && "text-faint line-through")}>{nameOf("lora", l.name)}</span>
                         {l.strength != null && <span className="text-xs text-faint">{+l.strength.toFixed(2)}</span>}
                       </span>
                     }

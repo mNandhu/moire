@@ -159,7 +159,7 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
           <p aria-live="polite" className="mr-auto min-w-0 text-xs text-muted">
             {actions.error ? <span role="alert" className="text-red-300">{actions.error}</span> : line?.text ?? (!ask && `${made.length} of ${tiles.length} made`)}
           </p>
-          {ask && near.length > 0 && button(hidden ? `Also try ${near.length} close to ${on!.caption}` : `Also try ${near.map(valueText).join(" and ")}`, "closer", false)}
+          {ask && near.length > 0 && button(hidden ? `Also try ${near.length} close to ${on!.caption}` : `Also try ${near.map((v) => valueText(v)).join(" and ")}`, "closer", false)}
           {ask?.next && button("Finish", "finish", false)}
           {ask && button(useText, ask.next ? "next" : "finish", true)}
         </div>

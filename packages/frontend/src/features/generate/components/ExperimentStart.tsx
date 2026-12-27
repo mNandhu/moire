@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { etaLabel } from "@/lib/format";
-import { shownName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { Segmented } from "@/components/ui/Segmented";
 import { cn } from "@/lib/cn";
 import { TOUCH } from "@/lib/screen";
@@ -54,6 +54,7 @@ const REFERENCES = 4, CHECKPOINTS = 6;
 const MODES = [{ value: "supervised", label: "Supervised" }, { value: "auto", label: "Auto" }] as const;
 
 export function ExperimentStart({ body: build, from, goal: typed, match, checkpoint, blocked, weights, given, where, started, close }: ExperimentProps & { close: () => void }) {
+  const nameOf = useModelName();
   const [prompt, setPrompt] = useState(true);
   const [weigh, setWeigh] = useState(true);
   const [mode, setMode] = useState<RunMode>("supervised");
@@ -134,10 +135,10 @@ export function ExperimentStart({ body: build, from, goal: typed, match, checkpo
         </>}
       </PanelRow>
       {matching && checkpoint && checkpoint.all.length > 1 && <PanelRow name="Checkpoints">
-        <span className="min-w-0 px-1 text-neutral-200 [overflow-wrap:anywhere]">{shownName(checkpoint.now)} <span className="text-faint">current</span></span>
-        {others.map(c => <Chip key={c} on name={`Checkpoint ${shownName(c)}`} toggle={() => setOthers(all => all.filter(x => x !== c))}>{shownName(c)}</Chip>)}
+        <span className="min-w-0 px-1 text-neutral-200 [overflow-wrap:anywhere]">{nameOf("checkpoint", checkpoint.now)} <span className="text-faint">current</span></span>
+        {others.map(c => <Chip key={c} on name={`Checkpoint ${nameOf("checkpoint", c)}`} toggle={() => setOthers(all => all.filter(x => x !== c))}>{nameOf("checkpoint", c)}</Chip>)}
         {others.length < CHECKPOINTS && <Picker aria-label="Add a checkpoint" value="" searchable portal onChange={c => setOthers(all => [...all, c])}
-          options={checkpoint.all.filter(c => c !== checkpoint.now && !others.includes(c)).map(c => ({ value: c, label: shownName(c) }))}
+          options={checkpoint.all.filter(c => c !== checkpoint.now && !others.includes(c)).map(c => ({ value: c, label: nameOf("checkpoint", c), keywords: c }))}
           trigger={() => <AddMark />} />}
       </PanelRow>}
       <PanelRow name="Mode">

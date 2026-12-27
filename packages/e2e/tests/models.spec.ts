@@ -343,3 +343,45 @@ test("Models' tabs fit a tablet, and its filters a finger", async ({ page }) => 
   const filter = page.getByRole("button", { name: /^All/ });
   await expect.poll(async () => (await filter.boundingBox())!.height).toBeGreaterThanOrEqual(40);
 });
+
+test("a model goes by the name the user gives it, everywhere, and is still found by its file's", async ({ page, request }) => {
+  const heading = (name: string) => page.getByRole("heading", { name, level: 1 });
+  const rename = async (to: string) => {
+    await page.getByRole("button", { name: "Rename model" }).click();
+    await page.getByRole("textbox", { name: "Model name" }).fill(to);
+    await page.getByRole("textbox", { name: "Model name" }).press("Enter");
+  };
+  try {
+    await page.goto("/models/checkpoints/hazel_mix_v2");
+    await rename("Quiet Hazel");
+    await expect(heading("Quiet Hazel")).toBeVisible();
+    await expect(page.getByText("hazel_mix_v2")).toHaveCount(0);
+    await page.goto("/models/loras/ink_wash");
+    await rename("Brushwork");
+    await expect(heading("Brushwork")).toBeVisible();
+
+    await page.goto("/models");
+    await expect(tile(page, "Quiet Hazel")).toBeVisible();
+    await expect(tile(page, "hazel_mix_v2")).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Search models" }).fill("hazel_mix");
+    await expect(tile(page, "Quiet Hazel")).toBeVisible();
+
+    // Generate lists it by its name, and finds it by either.
+    await page.goto("/generate");
+    await page.getByRole("button", { name: "Checkpoint", exact: true }).click();
+    await page.getByRole("combobox").last().fill("hazel_mix");
+    await page.getByRole("option", { name: /Quiet Hazel/ }).click();
+    await expect(page.getByRole("button", { name: "Checkpoint", exact: true })).toContainText("Quiet Hazel");
+    // What is sent stays the file.
+    expect(await page.evaluate(() => Object.values(localStorage).join())).toContain("hazel_mix_v2.safetensors");
+
+    // The original shows while renaming, and one press goes back to it.
+    await page.goto("/models/loras/ink_wash");
+    await page.getByRole("button", { name: "Rename model" }).click();
+    await page.getByRole("button", { name: "Back to ink_wash" }).click();
+    await expect(heading("ink_wash")).toBeVisible();
+  } finally {
+    for (const [kind, name] of [["checkpoint", "hazel_mix_v2"], ["lora", "ink_wash"]])
+      await request.put(`${API}/generate/comfyui/names`, { data: { kind, name, label: null } });
+  }
+});

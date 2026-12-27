@@ -1,4 +1,4 @@
-import { bareName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import type { Ref } from "react";
 import { X } from "lucide-react";
 import { withoutFilters, type FilterChip, type Filters } from "@/features/images/lib/imageFilter";
@@ -117,6 +117,7 @@ export function GalleryFilterPanel({
 }) {
   const { workflowPickerOptions, modelOptions, loraOptions, embeddingOptions } = options;
   const inQuery = namedIn(filters.q);
+  const nameOf = useModelName();
   return (
     <div
       ref={panelRef}
@@ -215,7 +216,7 @@ export function GalleryFilterPanel({
               onChange={(model) => setFilters({ ...filters, model: model || undefined })}
               options={[
                 { value: "", label: "Any model" },
-                ...modelOptions.map((m) => ({ value: m.model, label: bareName(m.model), hint: m.count.toLocaleString() })),
+                ...modelOptions.map((m) => ({ value: m.model, label: nameOf("checkpoint", m.model), keywords: m.model, hint: m.count.toLocaleString() })),
               ]}
             />
           </div>
@@ -231,7 +232,7 @@ export function GalleryFilterPanel({
               onChange={(name) => setFilters({ ...filters, q: withTerm(filters.q, term("lora", name)) })}
               options={loraOptions
                 .filter((l) => !inQuery.lora.has(l.name))
-                .map((l) => ({ value: l.name, label: bareName(l.name), hint: l.count.toLocaleString() }))}
+                .map((l) => ({ value: l.name, label: nameOf("lora", l.name), keywords: l.name, hint: l.count.toLocaleString() }))}
               searchable
             />
           </div>
@@ -246,7 +247,7 @@ export function GalleryFilterPanel({
               onChange={(name) => setFilters({ ...filters, q: withTerm(filters.q, term("embedding", name)) })}
               options={embeddingOptions
                 .filter((o) => !inQuery.embedding.has(o.name))
-                .map((o) => ({ value: o.name, label: bareName(o.name), hint: o.count.toLocaleString() }))}
+                .map((o) => ({ value: o.name, label: nameOf("embedding", o.name), keywords: o.name, hint: o.count.toLocaleString() }))}
               searchable
             />
           </div>

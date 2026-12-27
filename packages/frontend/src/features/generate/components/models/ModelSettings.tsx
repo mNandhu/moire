@@ -5,7 +5,8 @@ import { Pencil, RotateCcw } from "lucide-react";
 import { Button, Picker } from "@/components/ui";
 import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
-import { ckptKey, shownName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
+import { ckptKey } from "@/features/metadata/lib/modelNames";
 import type { WorkflowFamily } from "@/features/metadata/lib/workflows";
 import { useSaveProfile } from "../../hooks/useProfileEdit";
 import { baseDefaults, withPatch } from "../../lib/baseModels";
@@ -61,6 +62,7 @@ function Settings({ draft, saving, onEdit, onCancel, onSave, children }: {
 
 /** An installed checkpoint's base model and what Generate starts it on. */
 export function CheckpointSettings({ file }: { file: string }) {
+  const nameOf = useModelName();
   const { data: models } = useComfyModels();
   const { data: profiles } = useModelProfiles();
   const { data: presets } = usePresets();
@@ -90,7 +92,7 @@ export function CheckpointSettings({ file }: { file: string }) {
             <BasePicker value={p.base} none="As the file says" placeholder={draft.bases === null ? "As the file says" : undefined} onChange={(b) => change({ bases: b ? [b] : null })} />
           </Field>
           <DefaultsFields value={p.defaults} inherited={baseDefaults(p.base, profiles)} models={models} onPatch={change}
-            own={{ model: ckptKey(file), name: shownName(file), prefix: draft.prefix_text, negative: draft.negative_text }} />
+            own={{ model: ckptKey(file), name: nameOf("checkpoint", file), prefix: draft.prefix_text, negative: draft.negative_text }} />
         </div>
       ) : (
         <Rows>
@@ -208,6 +210,7 @@ export function LoraSettings({ stem, file }: { stem: string; file: string | unde
 
 /** The base models one of Generate's workflows runs, and how it is set up. */
 export function WorkflowSettings({ gen, family }: { gen: Generator; family: WorkflowFamily | undefined }) {
+  const nameOf = useModelName();
   const qc = useQueryClient();
   const { push } = useToast();
   const { draft, set } = useDraft("workflow", gen._id);
@@ -239,7 +242,7 @@ export function WorkflowSettings({ gen, family }: { gen: Generator; family: Work
       )}
       <Rows>
         {!draft && <Row label="Base models" dim={!gen.bases.length}>{gen.bases.join(", ") || "Any"}</Row>}
-        {own && <Row label="Its checkpoint"><Link to={modelHref("checkpoint", own)} className="hover:text-white hover:underline">{shownName(own)}</Link></Row>}
+        {own && <Row label="Its checkpoint"><Link to={modelHref("checkpoint", own)} className="hover:text-white hover:underline">{nameOf("checkpoint", own)}</Link></Row>}
         <Row label="Test run"><TestBadge gen={gen} plain /></Row>
         {family?.id && <Row label="Set up from"><Link to={modelHref("workflow", family.id)} className="hover:text-white hover:underline">{family.name}</Link></Row>}
       </Rows>

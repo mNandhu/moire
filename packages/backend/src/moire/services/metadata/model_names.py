@@ -4,6 +4,7 @@ stem, and the key a checkpoint's evidence is kept under. Pure; the frontend's ``
 from __future__ import annotations
 
 import re
+from typing import Any
 
 _MODEL_EXT = re.compile(r"\.(?:safetensors|ckpt|pt|pth|bin)$", re.IGNORECASE)
 
@@ -39,3 +40,50 @@ def ckpt_key(name: str | None) -> str:
     while ext := next((e for e in _CKPT_EXT if key.endswith(e) and key != e), None):
         key = key[: -len(ext)]
     return key
+
+
+def key_of(kind: str, name: str) -> str:
+    """What a checkpoint's, LoRA's or embedding's own rows are kept under."""
+    return ckpt_key(name) if kind == "checkpoint" else model_stem(name)
+
+
+# -- Files renamed since ----------------------------------------------------------
+
+#: kind -> the key a file had -> the stem it has now (``model_aliases``).
+Renamed = dict[str, dict[str, str]]
+
+_ANY_EXT = re.compile(r"\.(?:safetensors|ckpt|pth|pt|bin|gguf|sft)$", re.IGNORECASE)
+
+
+def has_ext(name: str) -> bool:
+    return bool(_ANY_EXT.search(name))
+
+
+def with_stem(name: str, stem: str) -> str:
+    """``name`` with another stem, in its folder and with its extension."""
+    cut = max(name.rfind("/"), name.rfind("\\")) + 1
+    ext = _ANY_EXT.search(name)
+    return name[:cut] + stem + (ext[0] if ext else "")
+
+
+def name_now(gen: dict[str, Any], renamed: Renamed) -> None:
+    """The checkpoint, LoRAs and embeddings of a derived ``gen`` by the names
+    their files have now, in place. An image that used one file under both
+    names has it once."""
+
+    def now(kind: str, name: Any) -> Any:
+        old = renamed.get(kind)
+        if not old or not isinstance(name, str):
+            return name
+        stem = old.get(key_of(kind, name))
+        return with_stem(name, stem) if stem else name
+
+    gen["model"] = now("checkpoint", gen.get("model"))
+    for kind, field in (("lora", "loras"), ("embedding", "embeddings")):
+        if not renamed.get(kind) or not gen.get(field):
+            continue
+        out: dict[tuple[Any, Any], dict[str, Any]] = {}
+        for item in gen[field]:
+            item = {**item, "name": now(kind, item.get("name"))}
+            out.setdefault((item["name"], item.get("negative")), item)
+        gen[field] = list(out.values())

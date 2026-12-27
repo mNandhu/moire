@@ -1,4 +1,4 @@
-import { bareName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { galleryHref, type Filters } from "@/features/images/lib/imageFilter";
@@ -52,6 +52,7 @@ export function MadeWithChips({
   heading: "h2" | "h3";
   detailed?: boolean;
 }) {
+  const nameOf = useModelName();
   if (!loras.length && !embeddings.length && !workflows.length) return null;
   const Heading = heading;
   const share = (n: number) => `${Math.round((n / (total || 1)) * 100)}%`;
@@ -74,7 +75,7 @@ export function MadeWithChips({
                 ]
                   .filter(Boolean)
                   .join(", ")}
-                label={bareName(l.name)}
+                label={nameOf("lora", l.name)}
                 share={[share(l.count), strength !== null && `@${strength}`].filter(Boolean).join(" ")}
               />
             );
@@ -88,7 +89,7 @@ export function MadeWithChips({
               key={e.name}
               to={galleryHref({ ...base, q: withTerm(base?.q ?? "", term("embedding", e.name)) })}
               detail={`${e.count.toLocaleString()} images`}
-              label={bareName(e.name)}
+              label={nameOf("embedding", e.name)}
               share={share(e.count)}
             />
           ))}

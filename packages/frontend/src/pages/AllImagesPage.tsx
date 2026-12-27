@@ -1,3 +1,4 @@
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useNavigateNow } from "@/hooks/useNavigateNow";
@@ -136,6 +137,7 @@ export default function AllImagesPage() {
   // Read once, not polled: the name is all the chip and title need.
   const [genBatch] = useBatchList(filters.genBatch != null ? [filters.genBatch] : []);
   const genBatchName = genBatch?.name;
+  const nameOf = useModelName();
   const filterChips = useMemo(
     () =>
       activeFilterChips(
@@ -146,8 +148,9 @@ export default function AllImagesPage() {
         },
         (key) => workflowFilterName(workflowFamilies, key, generators),
         () => genBatchName,
+        (model) => nameOf("checkpoint", model),
       ).filter((chip) => chip.key !== "library" || !scopeInTabs),
-    [filters, libs, workflowFamilies, generators, scopeInTabs, genBatchName],
+    [filters, libs, workflowFamilies, generators, scopeInTabs, genBatchName, nameOf],
   );
   const galleryNames = useMemo<GalleryNames>(
     () => ({
@@ -171,10 +174,11 @@ export default function AllImagesPage() {
     () =>
       galleryContext(filters.q, filterChips, {
         outfits: knownOutfits,
+        nameOf,
         library: scopeInTabs && filters.libraryId ? galleryNames.library?.(filters.libraryId) : undefined,
         batch: !!filters.groupId,
       }),
-    [filters, knownOutfits, filterChips, scopeInTabs, galleryNames],
+    [filters, knownOutfits, filterChips, scopeInTabs, galleryNames, nameOf],
   );
 
   // An empty feed while its library is still scanning (or queued) is not

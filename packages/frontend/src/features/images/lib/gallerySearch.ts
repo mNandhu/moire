@@ -66,6 +66,12 @@ export function serverQuery(text: string, kind: "file" | "promptText"): string |
   return asked.length >= SERVER_MIN[kind] ? asked : null;
 }
 
+/** What finds a row: the name it shows, and a model's file name too. */
+const textsOf = (r: TagSuggestion): string | string[] => {
+  const id = r._id.slice(r._id.indexOf(":") + 1);
+  return r.label == null ? id : r._id.startsWith(RESOURCE_PREFIXES.workflow) ? r.label : [r.label, id];
+};
+
 /**
  * The rows for typed text. A tag spelled exactly as typed leads; then
  * "every tag holding it" (a partial match, unless it only repeats a tag row),
@@ -91,7 +97,7 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
     const prefix = TERM_KINDS[kind].prefix;
     const ofKind = src.resources.filter((r) => r._id.startsWith(prefix));
     const rows = rest
-      ? fuzzyRank(rest, ofKind, (r) => r.label ?? r._id.slice(prefix.length), MAX_ROWS)
+      ? fuzzyRank(rest, ofKind, textsOf, MAX_ROWS)
       : [...ofKind].sort((a, b) => b.count - a.count).slice(0, MAX_ROWS);
     return fresh(rows.map((r) => withSource(r)));
   }
@@ -106,7 +112,7 @@ export function gallerySuggestions(text: string, src: GallerySources): TagSugges
   const exact = tags.length && norm(bare(tags[0]._id)) === norm(q) ? tags.slice(0, 1) : [];
   const libs = fresh(libraryRows(q, src.libraries)).slice(0, MAX_ROWS);
   const res = fresh([
-    ...fuzzyRank(q, src.resources, (r) => r.label ?? r._id.slice(r._id.indexOf(":") + 1), MAX_ROWS).map((r) => withSource(r)),
+    ...fuzzyRank(q, src.resources, textsOf, MAX_ROWS).map((r) => withSource(r)),
     // A level only once its name is plain: `gen` is more likely a tag.
     ...(norm(q).length >= LEVEL_MIN ? levelRows(q, src.levels) : []),
   ]);

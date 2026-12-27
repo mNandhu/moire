@@ -1,4 +1,4 @@
-import { bareName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { useCopy } from "@/hooks/useCopy";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -347,6 +347,7 @@ export function GenPanel({
 }) {
   const { data: remix } = useRemix(imageId, !!gen?.source);
   const identity = useHoveredIdentity();
+  const nameOf = useModelName();
   // A document read under another filter level (cached from before a change
   // here, or one made on another device) may leave words unmarked: its
   // prompts wait for the fresh one rather than show them.
@@ -435,7 +436,7 @@ export function GenPanel({
           </div>
           {gen.model && (
             <ResourceRow
-              name={bareName(gen.model)}
+              name={nameOf("checkpoint", gen.model)}
               badge="Checkpoint"
               to={galleryHref({ model: gen.model })}
             />
@@ -443,7 +444,7 @@ export function GenPanel({
           {gen.loras?.map((l) => (
             <ResourceRow
               key={l.name}
-              name={bareName(l.name)}
+              name={nameOf("lora", l.name)}
               badge="LoRA"
               sub={l.strength != null ? `Strength ${l.strength}` : undefined}
               to={galleryHref({ q: termText(term("lora", l.name)) })}
@@ -452,7 +453,7 @@ export function GenPanel({
           {gen.embeddings?.map((e) => (
             <ResourceRow
               key={`${e.name}:${e.negative}`}
-              name={bareName(e.name)}
+              name={nameOf("embedding", e.name)}
               badge="Embedding"
               sub={e.negative ? "In the negative prompt" : undefined}
               to={galleryHref({ q: termText(term("embedding", e.name)) })}

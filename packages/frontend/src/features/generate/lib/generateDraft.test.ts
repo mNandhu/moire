@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BLOCKS, DEFAULT_FORM, type GenerateForm } from "./generateForm";
-import { loadDraft, rekeyCast, unescapeCast, validBlocks } from "./generateDraft";
+import { loadDraft, rekeyCast, rekeyModels, unescapeCast, validBlocks } from "./generateDraft";
 import { MAX_CHARACTERS } from "./generationLimits";
 
 const draft = (d: unknown) => loadDraft({ getItem: () => JSON.stringify(d) });
@@ -129,5 +129,28 @@ describe("rekeyCast", () => {
   it("is the same form when nothing moves", () => {
     expect(rekeyCast(f, (t) => t)).toBe(f);
     expect(unescapeCast(f)).toBe(f);
+  });
+});
+
+describe("rekeyModels", () => {
+  const renamed = [
+    { kind: "checkpoint" as const, key: "old_mix", stem: "new_mix" },
+    { kind: "lora" as const, key: "old_style", stem: "new_style" },
+    { kind: "embedding" as const, key: "old_neg", stem: "new_neg" },
+  ];
+  it("follows files renamed since, folder and extension kept", () => {
+    const f = draft({
+      checkpoint: "sub/Old_Mix.safetensors",
+      loras: [{ name: "old_style.safetensors", strength: 0.6 }, { name: "other.safetensors", strength: 1 }],
+      blocks: [...DEFAULT_BLOCKS, { kind: "embedding", id: "e", name: "old_neg" }],
+    });
+    const out = rekeyModels(f, renamed);
+    expect(out.checkpoint).toBe("sub/new_mix.safetensors");
+    expect(out.loras.map((l) => l.name)).toEqual(["new_style.safetensors", "other.safetensors"]);
+    expect(out.blocks[out.blocks.length - 1]).toEqual({ kind: "embedding", id: "e", name: "new_neg" });
+  });
+  it("is the same draft when it uses none of them", () => {
+    const f = draft({ checkpoint: "other.safetensors", loras: [{ name: "a.safetensors", strength: 1 }] });
+    expect(rekeyModels(f, renamed)).toBe(f);
   });
 });

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { MoireMark } from "@/components/ui/Logo";
-import { ckptKey, shownName, stemOf } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
+import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
 import { baseOf, basesText, goingWith, loraBases } from "../../lib/baseModels";
 import { useComfyModels, useModelCovers, useModelProfiles, type ModelCover } from "../../lib/generate";
 import { modelHref } from "../../lib/modelPage";
@@ -20,17 +21,18 @@ export function useCompanions(kind: Kind | null, name: string, bases: readonly s
   const { data: models } = useComfyModels();
   const { data: profiles } = useModelProfiles();
   const { data: covers } = useModelCovers();
+  const nameOf = useModelName();
   if (!kind || !models || !profiles || !covers) return [];
   const known = bases.length > 0 && kind !== "embedding";
   const found = known ? goingWith(bases, models.checkpoints, models.loras, profiles)
     : { checkpoints: kind === "checkpoint" || kind === "workflow" ? models.checkpoints : [], loras: kind === "lora" ? models.loras : [] };
   const byUse = (a: Companion, b: Companion) => Number(!!b.cover?.thumb_url) - Number(!!a.cover?.thumb_url) || (b.cover?.images ?? 0) - (a.cover?.images ?? 0) || a.name.localeCompare(b.name);
   const checkpoints = found.checkpoints.filter((c) => kind !== "checkpoint" || ckptKey(c) !== ckptKey(name))
-    .map((c): Companion => ({ id: c, name: shownName(c), to: modelHref("checkpoint", c), bases: baseOf(c, profiles) ?? "", cover: covers.checkpoints[ckptKey(c)] })).sort(byUse);
+    .map((c): Companion => ({ id: c, name: nameOf("checkpoint", c), to: modelHref("checkpoint", c), bases: baseOf(c, profiles) ?? "", cover: covers.checkpoints[ckptKey(c)] })).sort(byUse);
   const loras = [...new Set(found.loras.map(stemOf))].filter((l) => kind !== "lora" || l !== name)
-    .map((l): Companion => ({ id: l, name: shownName(l), to: modelHref("lora", l), bases: loraBases(l, profiles).join(", "), cover: covers.loras[l] })).sort(byUse);
+    .map((l): Companion => ({ id: l, name: nameOf("lora", l), to: modelHref("lora", l), bases: loraBases(l, profiles).join(", "), cover: covers.loras[l] })).sort(byUse);
   const embeddings = kind !== "embedding" ? [] : models.embeddings.map(stemOf).filter((n) => n !== name)
-    .map((n): Companion => ({ id: n, name: shownName(n), to: modelHref("embedding", n), cover: covers.embeddings[n] })).sort(byUse);
+    .map((n): Companion => ({ id: n, name: nameOf("embedding", n), to: modelHref("embedding", n), cover: covers.embeddings[n] })).sort(byUse);
   const on = known ? ` on ${basesText(bases)}` : "";
   const rows = [
     { title: known ? `LoRAs for ${basesText(bases)}` : "Other LoRAs", all: "/models?tab=loras", items: loras },

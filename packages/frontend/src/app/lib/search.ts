@@ -6,7 +6,7 @@
  * exception: too many to hold, the server finds them by file name
  * (`/images/search`) and their rows are ranked here with the rest.
  */
-import { bareName } from "@/features/metadata/lib/modelNames";
+import { shownName, stemOf, type ModelKind } from "@/features/metadata/lib/modelNames";
 import { fuzzyScore } from "@/lib/fuzzy";
 import { displayName, characterHref, tagHref, type CharacterEntry } from "@/features/characters/lib/character";
 import { formatTag, tagQueryText } from "@/features/tags/lib/tags";
@@ -203,11 +203,14 @@ export function libraryItems(rows: readonly Library[]): SearchItem[] {
 export function resourceItems(
   group: "loras" | "embeddings" | "checkpoints",
   rows: readonly { name: string; count: number }[],
+  nameOf: (kind: ModelKind, name: string) => string = (_, name) => shownName(name),
 ): SearchItem[] {
+  const kind = ({ loras: "lora", embeddings: "embedding", checkpoints: "checkpoint" } as const)[group];
   return rows.map((r) => ({
     key: `${group}:${r.name}`,
     group,
-    label: bareName(r.name),
+    label: nameOf(kind, r.name),
+    also: [stemOf(r.name)],
     hint: count(r.count),
     href: galleryHref(
       group === "loras"

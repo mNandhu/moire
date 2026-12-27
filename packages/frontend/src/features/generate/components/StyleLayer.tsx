@@ -23,7 +23,7 @@ import { PresetDialogShell } from "./PresetDialogShell";
 import { PresetPicker } from "./PresetPicker";
 import { ExpandButton } from "./Layers";
 import { NumberStepper } from "@/components/ui/NumberStepper";
-import { shownName, stemOf } from "@/features/metadata/lib/modelNames";
+import { stemOf } from "@/features/metadata/lib/modelNames";
 import { DownloadSize } from "@/features/civitai/components/parts";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { usePicked } from "@/features/civitai/hooks/usePicked";
@@ -58,6 +58,7 @@ export function LoraPresetDialog({
   initialText: string;
   onSaved: (p: LoraPreset | null) => void;
 }) {
+  const nameOf = useModelName();
   const [name, setName] = useState(preset?.name ?? "");
   const [text, setText] = useState(preset?.text ?? initialText);
   const [strength, setStrength] = useState(preset?.strength != null ? String(preset.strength) : "");
@@ -70,7 +71,7 @@ export function LoraPresetDialog({
       title={
         <span className="flex items-baseline gap-2.5">
           {preset ? "Edit preset" : "New preset"}
-          <span className="truncate font-mono text-xs font-normal text-muted">{shownName(lora)}</span>
+          <span className="truncate font-mono text-xs font-normal text-muted">{nameOf("lora", lora)}</span>
         </span>
       }
       editing={!!preset}
@@ -309,12 +310,13 @@ export function StyleLayer({
       .map((n) => ({
         value: n,
         label: nameOf("lora", n),
+        keywords: n,
         detail: n.includes("/") ? n : undefined,
         hint: usage.get(stemOf(n)) ? usage.get(stemOf(n))!.toLocaleString() : undefined,
       }))
       .map((o): PickerOption => {
         const forBases = loraBases(o.value, profiles);
-        const named = forBases.length ? { detail: o.detail ?? basesText(forBases), keywords: forBases.join(" ") } : {};
+        const named = forBases.length ? { detail: o.detail ?? basesText(forBases), keywords: `${o.keywords} ${forBases.join(" ")}` } : {};
         return fits(forBases, base, profiles) ? { ...o, ...named } : { ...o, ...named, dim: true, group: "Other base models" };
       })
       .sort((a, b) => Number(!!a.dim) - Number(!!b.dim) || (usage.get(stemOf(b.value)) ?? 0) - (usage.get(stemOf(a.value)) ?? 0));

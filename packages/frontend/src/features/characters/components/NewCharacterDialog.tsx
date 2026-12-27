@@ -17,7 +17,7 @@ import { canonicalName, formatTag, unescapeParens } from "@/features/tags/lib/ta
 import { createCharacter } from "@/features/tags/lib/tagMutations";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
 import { putDefaultOutfit, putRecipe, useCharacterNames, useComfyModels, useLoraWords } from "@/features/generate/lib/generate";
-import { shownName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { errorText } from "@/lib/api";
 import { postAiTagImage, postAiTagImageUrl } from "@/features/ai/lib/ai";
 import { pastedLink, refill } from "@/features/characters/lib/pictureTags";
@@ -59,6 +59,7 @@ export function NewCharacterDialog({
   const { data: names } = useCharacterNames();
   const { data: everyone } = useCharacters();
   const { data: models } = useComfyModels();
+  const nameOf = useModelName();
   // All its frequent training tags: for a character, hair and eyes are the point.
   const { data: words } = useLoraWords(lora || null, { describe: true });
 
@@ -234,7 +235,7 @@ export function NewCharacterDialog({
             value={lora}
             options={[
               { value: "", label: "None" },
-              ...(models?.loras ?? []).map((n) => ({ value: n, label: shownName(n), detail: n.includes("/") ? n : undefined })),
+              ...(models?.loras ?? []).map((n) => ({ value: n, label: nameOf("lora", n), keywords: n, detail: n.includes("/") ? n : undefined })),
             ]}
             onChange={setLora}
             placeholder="None"

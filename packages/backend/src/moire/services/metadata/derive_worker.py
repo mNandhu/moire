@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import gen_metadata
+from .model_names import Renamed
 from .prompt_guess import Keywords
 
 logger = logging.getLogger("moire.reproject")
@@ -60,10 +61,11 @@ class Config:
     keywords: Keywords
     positive_only: bool
     rules: dict[str, list[str]]
+    renamed: Renamed
 
     @classmethod
     def of(cls, config: Any) -> Config:
-        return cls(config.keywords, config.positive_only, config.rules)
+        return cls(config.keywords, config.positive_only, config.rules, config.renamed)
 
 
 def derive_rows(

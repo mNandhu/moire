@@ -1,3 +1,5 @@
+import { useModelName } from "@/features/civitai/hooks/useModelName";
+import type { NameOf } from "@/features/metadata/lib/modelNames";
 import { GitBranch, Star } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
@@ -11,9 +13,9 @@ import { Segments } from "./Segments";
 import { Traits, VERDICTS } from "./RunTiles";
 
 /** What a step changed, as the larger view says it: a setting named. */
-function stepText(step: RunStep): string {
-  if (step.data.setting) return `${SETTING[step.data.setting]} ${valueText(step.data.value)}`;
-  return triedText(step);
+function stepText(step: RunStep, nameOf: NameOf): string {
+  if (step.data.setting) return `${SETTING[step.data.setting]} ${valueText(step.data.value, nameOf)}`;
+  return triedText(step, nameOf);
 }
 
 const READ = { closer: "closer", same: "about the same", worse: "worse", unsure: "couldn't tell" };
@@ -57,6 +59,7 @@ export function RunViewer({ run, step, best, label, actions, show, onClose, more
 }) {
   const [beside, setBeside] = useState<"best" | "reference">();
   const reference = useReference(run);
+  const nameOf = useModelName();
   const touch = useMediaQuery(TOUCH);
   const seen = run.steps.filter(viewable);
   const at = seen.findIndex(s => s.n === step.n);
@@ -75,7 +78,7 @@ export function RunViewer({ run, step, best, label, actions, show, onClose, more
     <ImageFrame key={pair ? beside : "one"} label={`${label(step)}, larger`} onClose={onClose}
       images={pair ? [pair, image(step)] : [image(step)]} start={1}
       step={{ previous: go(-1), next: go(1) }}>
-      <p className="text-sm text-neutral-100 [overflow-wrap:anywhere]">{stepText(step)}</p>
+      <p className="text-sm text-neutral-100 [overflow-wrap:anywhere]">{stepText(step, nameOf)}</p>
       {step.checks.length ? <Traits run={run} step={step} shows /> : <Reading step={step} />}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         {judged && <Segments label="Closer to the goal?" options={VERDICTS} pick={v => { if (!actions.busy) void actions.verdict(step.n, v); }}

@@ -23,6 +23,7 @@ from .ai.jobs import get_ai_job_manager
 from .ai.settings import get_ai_settings
 from .ai.tagger import get_tagger_manager
 from .ai.face_worker import get_face_worker
+from .generate import model_renames
 from .generate.jobs import get_generation_manager
 from .generate.runs.engine import get_run_engine
 from .metadata import derive_worker
@@ -55,6 +56,8 @@ async def start() -> None:
     # One-off data migrations (services/tags/migrations.py), before the AI
     # worker and the watchers can write tags in the new spelling alongside old.
     await anyio.to_thread.run_sync(tag_migrations.run_pending)  # type: ignore[attr-defined]
+    # Images a stop left under the old name of a renamed model file.
+    await anyio.to_thread.run_sync(model_renames.settle)  # type: ignore[attr-defined]
     # Images an outer library indexed from a library inside it belong to the
     # inner one; fold them in (a no-op without nested libraries).
     try:

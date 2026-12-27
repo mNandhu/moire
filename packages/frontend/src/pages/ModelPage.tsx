@@ -12,6 +12,8 @@ import { ambientPalette } from "@/lib/blurhash";
 import { useImageGroups } from "@/features/images/hooks/useImageFeed";
 import { galleryHref, DEFAULT_FILTERS, type Filters } from "@/features/images/lib/imageFilter";
 import { term, termText } from "@/features/images/lib/query";
+import { useToast } from "@/components/ui/Toasts";
+import { useSetModelName } from "@/features/metadata/lib/modelNamesApi";
 import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
 import { useSignatures } from "@/features/metadata/lib/rules";
 import { groupWorkflows, type WorkflowFamily } from "@/features/metadata/lib/workflows";
@@ -22,7 +24,7 @@ import { useFreshModels } from "@/features/generate/hooks/useFreshModels";
 import { BestImages } from "@/features/generate/components/models/BestImages";
 import { UseInGenerate } from "@/features/generate/components/models/UseInGenerate";
 import { CivitaiLink } from "@/features/civitai/components/CivitaiLink";
-import { useModelName } from "@/features/civitai/hooks/useModelName";
+import { useModelName, useOriginalName } from "@/features/civitai/hooks/useModelName";
 import { GoesWith, NoImages, useCompanions } from "@/features/generate/components/models/GoesWith";
 import { CheckpointSettings, LoraSettings, WorkflowSettings } from "@/features/generate/components/models/ModelSettings";
 import { Characters, Checkpoints, Details, Findings, Intro, LeftOut, Loras, MadeWith, UsedFor, UsedMost, Versions } from "@/features/generate/components/models/PageSections";
@@ -92,6 +94,9 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
 
   // One that isn't installed goes by its images' spelling.
   const nameOf = useModelName();
+  const originalOf = useOriginalName();
+  const rename = useSetModelName(kind === "workflow" ? "lora" : kind, file ?? name);
+  const { push } = useToast();
   const title = kind === "workflow" ? subject.title : nameOf(kind, file ?? page?.name ?? subject.title);
   const filters: Filters = useMemo(() => ({ ...DEFAULT_FILTERS, ...filtersOf(subject.kind, name, page?.name) }), [subject.kind, page?.name, name]);
   // The best of each batch: a row of one prompt's says little.
@@ -154,7 +159,8 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
           <div className="space-y-4" aria-busy="true"><Skeleton className="h-8 w-64" /><Skeleton className="h-[26rem] w-full rounded-xl sm:h-[clamp(26rem,64vh,42rem)]" /></div>
         ) : (
           <div className="space-y-5">
-            <Intro title={title} page={page} lead={lead} />
+            <Intro title={title} page={page} lead={lead}
+              rename={kind === "workflow" ? undefined : { original: originalOf(kind, file ?? page.name ?? name), save: (label) => rename.mutate(label, { onError: (e) => push(e.message, "error") }) }} />
             {/* Laid out as a character's page: the panel over the right edge,
                 the images flowing round it. */}
             <div className="relative flex flex-col gap-8" style={{ minHeight: sidebarHeight || undefined }}>

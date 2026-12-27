@@ -4,7 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Wand2 } from "lucide-react";
 import { Button } from "@/components/ui";
 import { useToast } from "@/components/ui/Toasts";
-import { ckptKey, shownName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
+import { ckptKey } from "@/features/metadata/lib/modelNames";
 import type { Book } from "../../lib/baseModels";
 import { startOnCheckpoint, startWithLora } from "../../lib/composerEdits";
 import { PROFILES_KEY, useComfyModels, useGenerators, useModelProfiles, usePresets, type Generator, type ModelPageData, type ModelProfiles } from "../../lib/generate";
@@ -28,6 +29,7 @@ export function UseInGenerate({ kind, file, page, pick }: {
   const pickVersion = usePickVersion();
   const [busy, setBusy] = useState(false);
   const { push } = useToast();
+  const nameOf = useModelName();
   const navigate = useNavigate();
   const { data: profiles } = useModelProfiles();
   const { data: presets } = usePresets();
@@ -55,7 +57,7 @@ export function UseInGenerate({ kind, file, page, pick }: {
     };
     const { form, to } = next[kind]();
     saveDraft(form);
-    if (to) push(`Switched to ${to.name}: the last workflow can't run ${shownName(file)}`, "info");
+    if (to) push(`Switched to ${to.name}: the last workflow can't run ${nameOf(kind, file)}`, "info");
     navigate("/generate");
   };
   return (

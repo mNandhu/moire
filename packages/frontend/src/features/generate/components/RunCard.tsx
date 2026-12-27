@@ -11,7 +11,7 @@ import { useLocalPref } from "@/hooks/useLocalPref";
 import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { focusables } from "@/hooks/useModalKeys";
-import { shownName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import {
   experimentTiles, hiddenTiles, limitText, openSection, pendingStep, picked, runLine, runShape, secondsText, SETTING, stepChange, stepText, sweepSections, useRunActions, valueText, viewable,
   type Run, type RunActions, type RunStep, type Setting, type SettingValue, type Shape,
@@ -89,6 +89,7 @@ export function RunCard(props: RunCardProps) {
 
 function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continueFrom, ready, takePicked, canUseWorkflow, opened, close }: RunCardProps & { run: Run; shell: string }) {
   const actions = useRunActions(id);
+  const nameOf = useModelName();
   const { card, onFocus } = useKeepFocus();
   useRunInView(id, card);
   const touch = useMediaQuery(TOUCH);
@@ -96,7 +97,7 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
   const { ratio, shape } = runShape(run);
   const experiment = run.kind === "experiment";
   const checkpoint = run.checkpoint;
-  const title = experiment ? run.goal : `Calibration${checkpoint ? `, ${shownName(checkpoint)}` : ""}`;
+  const title = experiment ? run.goal : `Calibration${checkpoint ? `, ${nameOf("checkpoint", checkpoint)}` : ""}`;
   const line = run.asking ? null : runLine(run);
   const live = run.state !== "ended";
   const now = pendingStep(run)?.progress;
@@ -115,7 +116,7 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
   const end = run.summary;
   const start = step(end?.baseline), candidate = step(end?.candidate);
   const shut = () => setView(undefined);
-  const tiles = experimentTiles(run).filter(t => t.kind !== "asked");
+  const tiles = experimentTiles(run, nameOf).filter(t => t.kind !== "asked");
   const images = tiles.filter(t => viewable(t.step));
   const short = !live && images.length > 6;
   const [expanded, setExpanded] = useState(false);
@@ -170,7 +171,7 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
         </p>}
         {actions.error && <p role="alert" className="text-xs text-red-300 [overflow-wrap:anywhere]">{actions.error}</p>}
         {end && viewable(candidate) && <div className="space-y-2">
-          <p className="text-neutral-100 [overflow-wrap:anywhere]">{end.changes.map(stepChange).join(", ") || stepText(candidate)}</p>
+          <p className="text-neutral-100 [overflow-wrap:anywhere]">{end.changes.map(c => stepChange(c, nameOf)).join(", ") || stepText(candidate, nameOf)}</p>
           <div className="flex flex-wrap gap-2">
             {takeStep && <Button size="sm" variant="primary" disabled={ready && !ready(candidate.image_id)} className={small} onClick={() => takeStep(candidate)}>Use recipe</Button>}
             {continueFrom && <Button size="sm" disabled={ready && !ready(candidate.image_id)} className={small} onClick={() => continueFrom(candidate)}>Continue from this</Button>}
@@ -222,7 +223,7 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
       )}
       {view === "ends" && viewable(start) && viewable(candidate) && (
         <ImageFrame label="Start and best, larger" onClose={shut} start={1} images={[frame(start, "Start"), frame(candidate, "Best")]}>
-          <p className="text-sm text-neutral-100">{end?.changes.map(stepChange).join(", ") || stepText(candidate)}</p>
+          <p className="text-sm text-neutral-100">{end?.changes.map(c => stepChange(c, nameOf)).join(", ") || stepText(candidate, nameOf)}</p>
         </ImageFrame>
       )}
     </section>
@@ -235,14 +236,15 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
 }) {
   const touch = useMediaQuery(TOUCH);
   const [salt] = useLocalPref(HIDE_KEY, "");
+  const nameOf = useModelName();
   const [chosen, setChosen] = useState<{ section: number; n: number }>();
   // Open, and whether at one image (true) or all.
   const [picking, setPicking] = useState<{ one: boolean }>();
-  const now = openSection(run);
+  const now = openSection(run, nameOf);
   const n = now && chosen?.section === now.stages[0] ? chosen.n : undefined;
   const choose = (n: number) => { if (now) setChosen({ section: now.stages[0], n }); };
   return <>
-    {sweepSections(run).map(s => {
+    {sweepSections(run, nameOf).map(s => {
       const current = s.setting === now?.setting && s.stages[0] === now.stages[0];
       const hidden = current && !!salt;
       return (
@@ -276,10 +278,11 @@ function Sweep({ run, actions, shape, ratio, dense, open, tagOf }: {
 /** What a calibration came to, and Use. */
 function PickedRow({ values, use, unavailable }: { values: Picked; use?: (v: Picked) => void; unavailable?: boolean }) {
   const touch = useMediaQuery(TOUCH);
+  const nameOf = useModelName();
   if (!values.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3">
-      <p className="min-w-0 text-neutral-100 [overflow-wrap:anywhere]">{values.map(v => `${SETTING[v.setting]} ${valueText(v.value)}`).join(", ")}</p>
+      <p className="min-w-0 text-neutral-100 [overflow-wrap:anywhere]">{values.map(v => `${SETTING[v.setting]} ${valueText(v.value, nameOf)}`).join(", ")}</p>
       {use && <Tooltip content={unavailable ? "This workflow is no longer available" : undefined}><Button size="sm" variant="primary" aria-disabled={unavailable || undefined} className={touch ? "h-11" : ""} onClick={() => { if (!unavailable) use(values); }}>Use</Button></Tooltip>}
     </div>
   );

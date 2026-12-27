@@ -312,6 +312,15 @@ belongs in this file.
   the version id in a name CivitAI's node pack saved
   (`civitai_<versionId>_<name>`), then the file's hash. That prefix stays on
   disk, since the node pack goes by it, and is never shown.
+- **Model name**: what a checkpoint, LoRA or embedding is called on screen: the
+  user's own name (`model_labels`, the pencil on its page), else CivitAI's for
+  a file its node pack saved, else the file's. Only shown, through
+  `useModelName`; every key, query and graph holds the file's, and search
+  finds it by either.
+- **Renamed model file**: the file itself under another name in ComfyUI
+  (`model_renames.moved`). What Moiré keeps under the old name moves along, and
+  the old name stays an alias (`model_aliases`) for the images whose files
+  still say it: `gen` always has the name of today.
 - **Pick**: a CivitAI version put into Generate before it is installed. The
   draft holds the name its file will have once the node pack saves it, and its
   link is kept from then on, so its name and base model are known at once.

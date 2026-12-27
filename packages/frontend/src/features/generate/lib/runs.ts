@@ -2,6 +2,7 @@
  * (docs/dev/llm-memory.md, "M5 runs"). The browser starts one, shows it and
  * answers it; everything here is as the server says. */
 
+import { namedChange, type NameOf } from "@/features/metadata/lib/modelNames";
 import { splitWeight } from "@/features/tags/lib/tags";
 import { api, apiJson, httpError, isNotFound, jsonInit } from "@/lib/api";
 import type { QueueBody } from "./generate";
@@ -357,8 +358,8 @@ const said = (x: string) => {
 
 /** One change as a tile's caption says it: "+heavy fog", "fog 1 → 1.2",
  * "mist → fog"; the negative's named. Settings as the server words them. Pure. */
-export function stepChange(c: RunChange): string {
-  if (c.field !== "prompt" && c.field !== "negative") return c.text;
+export function stepChange(c: RunChange, nameOf?: NameOf): string {
+  if (c.field !== "prompt" && c.field !== "negative") return nameOf ? namedChange(c, nameOf).text : c.text;
   const head = c.field === "negative" ? "Negative " : "";
   const before = String(c.before ?? ""), after = String(c.after ?? "");
   if (!before) return `${head}+${said(after)}`;
@@ -369,16 +370,16 @@ export function stepChange(c: RunChange): string {
 
 /** What a step tried: "Start", its changes, or a name for what isn't a
  * change of the recipe ("New seed"). Pure. */
-export const stepText = (s: Pick<RunStep, "baseline" | "change" | "data">) =>
-  s.baseline ? "Start" : s.data.lever === "draft" ? s.data.label || "" : s.change.map(stepChange).join(", ") || s.data.label || "";
+export const stepText = (s: Pick<RunStep, "baseline" | "change" | "data">, nameOf?: NameOf) =>
+  s.baseline ? "Start" : s.data.lever === "draft" ? s.data.label || "" : s.change.map(c => stepChange(c, nameOf)).join(", ") || s.data.label || "";
 
 export const sameValue = (a: SettingValue | undefined, b: SettingValue | undefined) =>
   typeof a === "object" && a && typeof b === "object" && b ? a.sampler === b.sampler && a.scheduler === b.scheduler : a === b;
 /** A setting's value in words: "7", "euler a karras", a checkpoint's name. Pure. */
-export function valueText(v: SettingValue | undefined): string {
+export function valueText(v: SettingValue | undefined, nameOf?: NameOf): string {
   if (v == null) return "";
   if (typeof v === "number") return String(v);
-  if (typeof v === "string") return v.split(/[\\/]/).pop()!.replace(/\.(safetensors|ckpt|sft|gguf|pt)$/i, "");
+  if (typeof v === "string") return nameOf ? nameOf("checkpoint", v) : v.split(/[\\/]/).pop()!.replace(/\.(safetensors|ckpt|sft|gguf|pt)$/i, "");
   const sampler = (v.sampler ?? "").replace(/_ancestral$/, " a").replace(/_/g, " ");
   return v.scheduler && v.scheduler !== "normal" ? `${sampler} ${v.scheduler.replace(/_/g, " ")}` : sampler;
 }
@@ -417,14 +418,14 @@ export type Tile = {
  * one's place is there while it is chosen, and a change to approve takes it.
  * A verdict is asked in a row of its own under them: the image it is about
  * stays where it was made. Pure. */
-export function experimentTiles(run: Run): Tile[] {
+export function experimentTiles(run: Run, nameOf?: NameOf): Tile[] {
   const out = run.steps.flatMap((step): Tile[] => {
     if (step.state === "skipped" || step.state === "proposed") return [];
-    const caption = stepText(step);
+    const caption = stepText(step, nameOf);
     return [{ key: `s${step.n}`, kind: "step", step, caption }];
   });
   if (run.asking) out.push({ key: "asked", kind: "asked", caption: "" });
-  if (run.held) return [...out, { key: `s${run.held.n}`, kind: "held", caption: run.held.change.map(stepChange).join(", ") }];
+  if (run.held) return [...out, { key: `s${run.held.n}`, kind: "held", caption: run.held.change.map(c => stepChange(c, nameOf)).join(", ") }];
   const next = run.steps.reduce((n, s) => Math.max(n, s.n), -1) + 1;
   if (run.state === "running" && !pendingStep(run) && run.images.used < run.images.cap) {
     out.push({ key: `s${next}`, kind: "next", caption: "" });
@@ -437,7 +438,7 @@ export type Section = { setting: Setting; /** Its stages' places in the run. */ 
 /** A calibration's tiles, a row of values per setting. All a setting's values
  * have their place from the start, in order of size, so nothing moves as the
  * images come; once ended only those tried. Pure. */
-export function sweepSections(run: Run): Section[] {
+export function sweepSections(run: Run, nameOf?: NameOf): Section[] {
   const begun = run.stages.map((stage, index) => ({ stage, index })).filter(x => x.stage.begun);
   const live = run.state !== "ended" && run.state !== "stopping";
   return begun.filter(x => !x.stage.closer).map(({ stage: root, index }) => {
@@ -445,11 +446,11 @@ export function sweepSections(run: Run): Section[] {
     const first = run.steps.find(s => root.base == null ? s.baseline : s.n === root.base);
     const setting = root.setting;
     const every: Tile[] = [
-      { key: `${index}:start`, kind: first ? "step" : "planned", step: first, value: root.start, now: true, stage: index, caption: valueText(root.start) },
+      { key: `${index}:start`, kind: first ? "step" : "planned", step: first, value: root.start, now: true, stage: index, caption: valueText(root.start, nameOf) },
       ...own.flatMap(({ stage, index: at }) => stage.values.map((value): Tile => {
         // Made again after a failure: the last one stands.
         const step = run.steps.filter(s => s.data.stage === at && sameValue(s.data.value, value)).pop();
-        return { key: `${index}:${JSON.stringify(value)}`, kind: step ? "step" : "planned", step, value, stage: at, caption: valueText(value) };
+        return { key: `${index}:${JSON.stringify(value)}`, kind: step ? "step" : "planned", step, value, stage: at, caption: valueText(value, nameOf) };
       })),
     ];
     const tiles = every.filter(t => t.kind !== "planned" || live);
@@ -460,8 +461,8 @@ export function sweepSections(run: Run): Section[] {
 
 /** The setting a calibration is on: the one asked about, else the last begun
  * while it goes on. None once that is picked. Pure. */
-export function openSection(run: Run): Section | undefined {
-  const all = sweepSections(run);
+export function openSection(run: Run, nameOf?: NameOf): Section | undefined {
+  const all = sweepSections(run, nameOf);
   if (run.pick) return all.find(s => s.stages.includes(run.pick!.stage));
   const last = all[all.length - 1];
   return run.state !== "ended" && run.state !== "stopping" && last?.pick == null ? last : undefined;

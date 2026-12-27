@@ -1,3 +1,4 @@
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { useRef, useState } from "react";
 import { ChevronDown, Equal, Plus, RotateCcw, TrendingDown, TrendingUp, X } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -86,7 +87,8 @@ const LEAD_MAX = 20;
  * rates: the one change itself, else how many the chips before it list. */
 function ChangeRow({ trial, state, seeds, judge }: Pick<CompareProps, "seeds" | "state" | "judge"> & { trial: Trial }) {
   const [all, setAll] = useState(false);
-  const { chips, more } = diffChips(trial.diff);
+  const nameOf = useModelName();
+  const { chips, more } = diffChips(trial.diff, nameOf);
   const caveats = caveatChips({ evidence: state.comparison?.evidence, baselineSeed: seeds?.baseline, outputSeed: seeds?.output })
     .map((c, i) => <ChipView key={"r" + i} chip={c} />);
   const only = trial.diff.length === 1 && chips[0].text.length <= LEAD_MAX ? chips[0] : undefined;

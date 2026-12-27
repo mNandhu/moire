@@ -1,3 +1,5 @@
+import { useModelName } from "@/features/civitai/hooks/useModelName";
+import { namedChange } from "@/features/metadata/lib/modelNames";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Circle, CircleCheck, Minus, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -126,7 +128,8 @@ export function HeldTile({ held, step, approve, skip, off }: {
   held: NonNullable<Run["held"]>; step?: RunStep; approve: () => void; skip: () => void; off: boolean;
 }) {
   const touch = useMediaQuery(TOUCH);
-  const change = held.change.map(({ field, before, after, text }) => {
+  const nameOf = useModelName();
+  const change = held.change.map((c) => namedChange(c, nameOf)).map(({ field, before, after, text }) => {
     const plain = (v: string | number) => String(v).replace(/_/g, " ");
     const negative = field === "negative";
     const say = (words: string) => negative ? `Negative: ${words[0].toLowerCase()}${words.slice(1)}` : words;
@@ -139,7 +142,7 @@ export function HeldTile({ held, step, approve, skip, off }: {
       return say(`“${plain(left?.[1] ?? before)}” ${left?.[2] ?? 1} to ${right?.[2] ?? 1}`);
     }
     return say(`Replace “${plain(before)}” with “${plain(after)}”`);
-  }).join(", ") || (step ? stepText(step) : "");
+  }).join(", ") || (step ? stepText(step, nameOf) : "");
   return (
     <li data-asks className="col-span-2 min-w-0 self-start space-y-2 rounded-lg border border-amber-400/50 bg-canvas/40 p-2.5 [@container_(max-width:26.9rem)]:col-span-full">
       <p className="text-sm font-medium text-neutral-100 [overflow-wrap:anywhere]">{change}</p>

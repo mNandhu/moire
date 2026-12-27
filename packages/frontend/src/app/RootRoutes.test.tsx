@@ -39,6 +39,8 @@ function stubFetch(images: unknown[]) {
         url.includes("/api/v1/libraries") ||
         url.includes("/api/v1/tags") ||
         url.includes("/api/v1/images/models") ||
+        url.includes("/api/v1/images/loras") ||
+        url.includes("/api/v1/images/embeddings") ||
         url.includes("/api/v1/images/workflows") ||
         url.includes("/api/v1/rules/")
           ? []

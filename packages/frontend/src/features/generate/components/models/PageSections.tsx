@@ -2,13 +2,15 @@ import { plural } from "@/lib/format";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Tooltip } from "@/components/ui";
+import { InlineRename } from "@/components/ui/InlineRename";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
 import { characterHref, displayName } from "@/features/characters/lib/character";
 import { useCharacters } from "@/features/characters/lib/queries";
 import { galleryHref, type Filters } from "@/features/images/lib/imageFilter";
 import { allOf, term, type Term } from "@/features/images/lib/query";
 import { useDropped } from "@/features/llm/lib/adviceApi";
-import { shownName, stemOf } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
+import { stemOf } from "@/features/metadata/lib/modelNames";
 import { formatUsedRange, type WorkflowFamily } from "@/features/metadata/lib/workflows";
 import { MonthChart } from "@/features/tags/components/stats/MonthChart";
 import { useTagWorkflows } from "@/features/tags/hooks/useTagWorkflows";
@@ -31,11 +33,15 @@ const TAGS = 14;
 export const Heading = ({ children }: { children: ReactNode }) => <h2 className="mb-2 text-2xs uppercase tracking-wider text-faint">{children}</h2>;
 
 /** Its name, large, and what there is of it. */
-export function Intro({ title, page, lead }: { title: string; page: ModelPageData; lead: ReactNode }) {
+export function Intro({ title, page, lead, rename }: { title: string; page: ModelPageData; lead: ReactNode; rename?: { original: string; save: (label: string | null) => void } }) {
   const { average } = page.scored;
   return (
     <div>
-      <h2 className="text-3xl font-semibold leading-tight tracking-tight text-neutral-50 [overflow-wrap:anywhere]"><Breakable name={title} /></h2>
+      <h2 className="text-3xl font-semibold leading-tight tracking-tight text-neutral-50 [overflow-wrap:anywhere]">
+        {rename ? <InlineRename value={title} label="model" view={<Breakable name={title} />} iconSize={16}
+          reset={title !== rename.original ? { label: `Back to ${rename.original}`, onReset: () => rename.save(null) } : null}
+          onCommit={(name) => { if (name !== title) rename.save(name && name !== rename.original ? name : null); }} /> : <Breakable name={title} />}
+      </h2>
       <p className="mt-1 text-sm tabular-nums text-muted">
         {lead}{!!lead && page.images > 0 && " · "}
         {page.images > 0 && plural(page.images, "image")}
@@ -183,6 +189,7 @@ export function ModelRow({ to, src, name, detail, count }: { to: string; src?: s
 export const ModelRows = ({ children }: { children: ReactNode }) => <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(18rem,100%),1fr))] gap-x-8">{children}</ul>;
 
 export function Checkpoints({ page }: { page: ModelPageData }) {
+  const nameOf = useModelName();
   const { data: covers } = useModelCovers();
   if (!page.checkpoints.length) return null;
   return (
@@ -190,7 +197,7 @@ export function Checkpoints({ page }: { page: ModelPageData }) {
       <Heading>Checkpoints</Heading>
       <ModelRows>
         {page.checkpoints.map((c) => (
-          <ModelRow key={c.key} to={modelHref("checkpoint", c.key)} src={covers?.checkpoints[c.key]?.thumb_url} name={c.name} count={c.count}
+          <ModelRow key={c.key} to={modelHref("checkpoint", c.key)} src={covers?.checkpoints[c.key]?.thumb_url} name={nameOf("checkpoint", c.name)} count={c.count}
             detail={<>{c.strength != null && <span>at {c.strength}</span>}{c.scored.average != null && <span>★ {c.scored.average.toFixed(1)}</span>}</>} />
         ))}
       </ModelRows>
@@ -199,6 +206,7 @@ export function Checkpoints({ page }: { page: ModelPageData }) {
 }
 
 export function Loras({ page }: { page: ModelPageData }) {
+  const nameOf = useModelName();
   const { data: covers } = useModelCovers();
   if (!page.loras.length) return null;
   return (
@@ -206,7 +214,7 @@ export function Loras({ page }: { page: ModelPageData }) {
       <Heading>LoRAs</Heading>
       <ModelRows>
         {page.loras.map((l) => (
-          <ModelRow key={l.name} to={modelHref("lora", l.name)} src={covers?.loras[stemOf(l.name)]?.thumb_url} name={shownName(l.name)} count={l.count}
+          <ModelRow key={l.name} to={modelHref("lora", l.name)} src={covers?.loras[stemOf(l.name)]?.thumb_url} name={nameOf("lora", l.name)} count={l.count}
             detail={l.strength != null && <span>at {l.strength}</span>} />
         ))}
       </ModelRows>
@@ -245,13 +253,14 @@ export function Characters({ page, lora }: { page: ModelPageData; lora: boolean 
 
 /** What was picked in its calibrations. */
 export function Findings({ page }: { page: ModelPageData }) {
+  const nameOf = useModelName();
   const { data: generators } = useGenerators();
   if (!page.findings.length) return null;
   return (
     <PanelSection title="Calibrated">
       <Rows>
         {page.findings.map((f) => (
-          <Row key={`${f.workflow}:${f.setting}`} label={<span className="tabular-nums text-neutral-100">{SETTING[f.setting]} {valueText(f.value)}</span>}>
+          <Row key={`${f.workflow}:${f.setting}`} label={<span className="tabular-nums text-neutral-100">{SETTING[f.setting]} {valueText(f.value, nameOf)}</span>}>
             <Dim>{generators?.find((g) => g._id === f.workflow)?.name}</Dim>
           </Row>
         ))}
@@ -263,6 +272,7 @@ export function Findings({ page }: { page: ModelPageData }) {
 /** The workflows (not of a workflow's own page) and embeddings its images
  * were made with, and each one's share of them. */
 export function MadeWith({ page, filters, workflow }: { page: ModelPageData; filters: Filters; workflow: boolean }) {
+  const nameOf = useModelName();
   const workflows = useTagWorkflows(page.workflows);
   const href = (f: Partial<Filters>) => {
     const id = f.generator ?? f.workflow;
@@ -272,7 +282,7 @@ export function MadeWith({ page, filters, workflow }: { page: ModelPageData; fil
   return (
     <>
       {!workflow && <LinkList title="Workflows" rows={workflows.map((w) => ({ name: w.name, detail: share(w.count), to: href(w.filter) }))} />}
-      <LinkList title="Embeddings" rows={page.embeddings.map((e) => ({ name: e.name, detail: share(e.count), to: modelHref("embedding", e.name) }))} />
+      <LinkList title="Embeddings" rows={page.embeddings.map((e) => ({ name: nameOf("embedding", e.name), detail: share(e.count), to: modelHref("embedding", e.name) }))} />
     </>
   );
 }

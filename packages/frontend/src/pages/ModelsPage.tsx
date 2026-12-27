@@ -160,7 +160,7 @@ export default function ModelsPage() {
   const at = filters.some((f) => f.id === filter) ? filter : ALL;
   const listed = items.filter((i) => (at === ALL ? !i.apart : i.under.includes(at)));
   const q = query.trim();
-  const shown = q ? fuzzyRank(q, listed, (i) => `${i.name} ${i.line ?? ""}`, listed.length) : listed;
+  const shown = q ? fuzzyRank(q, listed, (i) => `${i.name} ${i.line ?? ""} ${tab === "workflows" ? "" : stemOf(i.id)}`, listed.length) : listed;
   const close = () => put({ open: null });
   // A base model's own defaults: offered while its checkpoints are listed.
   const base = tab === "checkpoints" && ![ALL, UNSET, ABSENT].includes(at) ? at : null;

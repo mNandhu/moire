@@ -1,3 +1,5 @@
+import { MODEL_EXT, modelKey, type ModelKind } from "@/features/metadata/lib/modelNames";
+import type { ModelNames } from "@/features/metadata/lib/modelNamesApi";
 import { unescapeParens } from "@/features/tags/lib/tags";
 /**
  * Reading the Generate draft (kept in localStorage so a half-written prompt
@@ -135,6 +137,22 @@ export function rekeyCast(f: GenerateForm, rename: (tag: string) => string): Gen
 /** A character picked under a prompt-escaped name (`a_\\(b\\)`, saved that
  * way before making one unescaped it) under the name it has now, `a_(b)`. */
 export const unescapeCast = (f: GenerateForm) => rekeyCast(f, unescapeParens);
+
+/** `f` with the model files renamed since by the names they have now; the
+ * same `f` when it uses none of them. Pure. */
+export function rekeyModels(f: GenerateForm, renamed: ModelNames["renamed"]): GenerateForm {
+  const now = new Map(renamed.map((r) => [`${r.kind}:${r.key}`, r.stem]));
+  const file = <T extends string | null>(kind: ModelKind, name: T): T => {
+    const to = name && now.get(`${kind}:${modelKey(kind, name)}`);
+    return to ? (name.replace(/[^\\/]*$/, (last) => to + (MODEL_EXT.exec(last)?.[0] ?? "")) as T) : name;
+  };
+  const checkpoint = file("checkpoint", f.checkpoint);
+  const loras = f.loras.map((l) => ({ ...l, name: file("lora", l.name) }));
+  const blocks = f.blocks.map((b) => (b.kind === "embedding" ? { ...b, name: file("embedding", b.name) } : b));
+  const same = checkpoint === f.checkpoint && loras.every((l, i) => l.name === f.loras[i].name)
+    && blocks.every((b, i) => b === f.blocks[i] || (b.kind === "embedding" && b.name === (f.blocks[i] as typeof b).name));
+  return same ? f : { ...f, checkpoint, loras, blocks };
+}
 
 /** `f` with only its first `n` characters, and the state of those. Pure. */
 function firstCast(f: GenerateForm, n: number): GenerateForm {

@@ -20,7 +20,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
-from ..metadata.model_names import ckpt_key, model_stem, saved_version
+from ..metadata.model_names import key_of, saved_version
 from . import client, settings, shape
 
 log = logging.getLogger(__name__)
@@ -39,10 +39,6 @@ _failed_at = 0.0
 
 class LinkError(ValueError):
     pass
-
-
-def key_of(kind: str, name: str) -> str:
-    return ckpt_key(name) if kind == "checkpoint" else model_stem(name)
 
 
 def file_hash(meta: dict[str, Any] | None) -> str | None:

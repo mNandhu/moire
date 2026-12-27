@@ -1,3 +1,4 @@
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui";
@@ -93,16 +94,17 @@ export function useFilterOptions(filters: Filters, filtersOpen: boolean, ready: 
     [outfitList, starterList],
   );
   const tagNames = useMemo(() => new Set(tagOptions.map((t) => t._id.slice(t._id.indexOf(":") + 1))), [tagOptions]);
+  const nameOf = useModelName();
   const resourceSuggestions = useMemo(
     () => [
-      ...loraOptions.map((o) => ({ _id: RESOURCE_PREFIXES.lora + o.name, count: o.count })),
-      ...embeddingOptions.map((o) => ({ _id: RESOURCE_PREFIXES.embedding + o.name, count: o.count })),
+      ...loraOptions.map((o) => ({ _id: RESOURCE_PREFIXES.lora + o.name, label: nameOf("lora", o.name), count: o.count })),
+      ...embeddingOptions.map((o) => ({ _id: RESOURCE_PREFIXES.embedding + o.name, label: nameOf("embedding", o.name), count: o.count })),
       ...knownOutfits.map((o) => ({ _id: RESOURCE_PREFIXES.outfit + o.name, count: 0 })),
-      ...modelOptions.map((o) => ({ _id: RESOURCE_PREFIXES.model + o.model, count: o.count })),
+      ...modelOptions.map((o) => ({ _id: RESOURCE_PREFIXES.model + o.model, label: nameOf("checkpoint", o.model), count: o.count })),
       // By id (two families may share a name); the row shows the name.
       ...searchWorkflowList.map((w) => ({ _id: RESOURCE_PREFIXES.workflow + w.id, label: w.name, count: w.count })),
     ],
-    [loraOptions, embeddingOptions, knownOutfits, modelOptions, searchWorkflowList],
+    [loraOptions, embeddingOptions, knownOutfits, modelOptions, searchWorkflowList, nameOf],
   );
   // Characters and libraries the search box offers, by every name they go by.
   const { data: characterList } = useCharacters({ enabled: ready });

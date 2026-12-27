@@ -347,13 +347,18 @@ def _term_cond(f: FeedFilter, term: query_lang.Term):
     if kind == "lora":
         lo = t.image_loras.c
         return sa.exists(
-            sa.select(1).where(lo.image_id == t.images.c._id, lo.name == term.value)
+            sa.select(1).where(
+                lo.image_id == t.images.c._id, lo.name == _file_now("lora", term.value)
+            )
         )
     if kind == "embedding":
         # Either prompt side.
         em = t.image_embeddings.c
         return sa.exists(
-            sa.select(1).where(em.image_id == t.images.c._id, em.name == term.value)
+            sa.select(1).where(
+                em.image_id == t.images.c._id,
+                em.name == _file_now("embedding", term.value),
+            )
         )
     if kind == "file":
         return image_search.name_matches(term.value)
@@ -541,10 +546,23 @@ def feed_where(f: FeedFilter):
     return sa.and_(*conds) if conds else sa.true()
 
 
+def _file_now(kind: str, name: str):
+    """SQL: the name a LoRA or embedding has now, its file renamed since or
+    not: a link or a saved search by the old one still finds its images."""
+    a = t.model_aliases.c
+    stem = sa.select(a.stem).where(a.kind == kind, a.key == name).scalar_subquery()
+    return sa.func.coalesce(stem, name)
+
+
 async def _spellings(conn, models: list[str]) -> list[str]:
     """Every name the library's images have for these checkpoints: with or
     without a folder or extension it is the same one."""
     keys = {ckpt_key(m) for m in models if m}
+    a = t.model_aliases.c
+    renamed = await conn.execute(
+        sa.select(a.stem).where(a.kind == "checkpoint", a.key.in_(keys))
+    )
+    keys |= {ckpt_key(s) for s in renamed.scalars()}
     rows = await conn.execute(
         sa.select(t.images.c.gen_model)
         .where(t.images.c.gen_model.is_not(None))

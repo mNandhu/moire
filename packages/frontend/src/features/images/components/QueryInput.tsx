@@ -1,4 +1,5 @@
-import { bareName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
+import type { NameOf } from "@/features/metadata/lib/modelNames";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
@@ -80,7 +81,7 @@ const NO_RESOURCES: TagSuggestion[] = [];
 /** What a term's chip says: its kind (or tag group) and its name. */
 function termLabel(
   t: Term,
-  { characters, outfits, groupOfTag }: { characters: readonly SearchCharacter[]; outfits: readonly KnownOutfit[]; groupOfTag: (tag: string) => string | null },
+  { characters, outfits, groupOfTag, nameOf }: { nameOf: NameOf; characters: readonly SearchCharacter[]; outfits: readonly KnownOutfit[]; groupOfTag: (tag: string) => string | null },
 ): { kind: string | null; name: string } {
   switch (t.kind) {
     case "character": {
@@ -90,9 +91,9 @@ function termLabel(
     case "outfit":
       return { kind: "Outfit", name: outfitName(t.value, outfits) };
     case "lora":
-      return { kind: "LoRA", name: bareName(t.value) };
+      return { kind: "LoRA", name: nameOf("lora", t.value) };
     case "embedding":
-      return { kind: "Embedding", name: bareName(t.value) };
+      return { kind: "Embedding", name: nameOf("embedding", t.value) };
     case "file":
       return { kind: "File", name: t.value };
     case "in_prompt":
@@ -164,6 +165,7 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
     setEditing(null);
   }, [q, rejected]);
 
+  const nameOf = useModelName();
   const check = useMemo(() => checkPieces(pieces), [pieces]);
   const { data: tagGroups } = useTagGroups({ enabled: pieces.length > 0 });
   const groupOfTag = (tag: string) => {
@@ -369,7 +371,7 @@ export const QueryInput = forwardRef<HTMLInputElement, Props>(function QueryInpu
         </span>
       );
     if (info.type === "term") {
-      const { kind, name } = termLabel(info.term, { characters, outfits, groupOfTag });
+      const { kind, name } = termLabel(info.term, { characters, outfits, groupOfTag, nameOf });
       const label = info.negated ? `not ${name}` : name;
       return mark(
         <span

@@ -73,12 +73,12 @@ export function CheckpointList({ value, options: installed, onChange, prompt = "
     const name = nameOf("checkpoint", n);
     const base = baseOf(n, profiles);
     const apart = some ? (runs(n) ? { group: "For this workflow" } : { group: "Other base models", dim: true }) : {};
-    if (!workflow) return { value: n, label: name, detail: n.includes("/") ? n : undefined, ...apart };
+    if (!workflow) return { value: n, label: name, keywords: n, detail: n.includes("/") ? n : undefined, ...apart };
     const key = ckptKey(n);
     const folder = options.some(x => x !== n && ckptKey(x) === key) ? n.split(/[\\/]/).slice(0, -1).join("/") : undefined;
     const row = rows.get(key);
     const inUse = n === value;
-    return { value: n, label: name, name: rowText(name, folder, base, inUse, row), keywords: base ?? undefined, ...apart,
+    return { value: n, label: name, name: rowText(name, folder, base, inUse, row), keywords: `${n} ${base ?? ""}`, ...apart,
       content: <Row name={name} folder={folder} base={base} inUse={inUse} row={row} loading={!!asked && isPending} /> };
   });
   return (

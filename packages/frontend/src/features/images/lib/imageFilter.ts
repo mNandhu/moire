@@ -6,6 +6,7 @@
 //
 // See CONTEXT.md › Frontend › Image filter.
 
+import { shownName } from "@/features/metadata/lib/modelNames";
 import { plural } from "@/lib/format";
 
 // The three image payloads. The backend pins their key sets in
@@ -490,7 +491,8 @@ function rangeLabel(name: string, min?: number, max?: number): string {
  * search input already shows them as chips), as are batch grouping and drill-in, which have their own
  * toggle and back control (`leaveGroup`). `libraryName` resolves an id to a
  * display name; `workflowName` does the same for a workflow family id, a
- * version signature or a Generator; `batchName` names a Generation batch.
+ * version signature or a Generator; `batchName` names a Generation batch,
+ * `modelName` a checkpoint.
  */
 export function activeFilterChips(
   filters: Filters,
@@ -498,6 +500,7 @@ export function activeFilterChips(
   workflowName: (key: Pick<Filters, "workflow" | "workflowSig" | "generator">) => string | undefined = () =>
     undefined,
   batchName: (id: number) => string | undefined = () => undefined,
+  modelName: (model: string) => string = shownName,
 ): FilterChip[] {
   const f = normalizeFilters(filters);
   const chips: FilterChip[] = [];
@@ -532,7 +535,7 @@ export function activeFilterChips(
       generator: undefined,
     });
   }
-  if (f.model) add("model", `Model: ${f.model}`, { model: undefined });
+  if (f.model) add("model", `Model: ${modelName(f.model)}`, { model: undefined });
   if (f.shape.length) add("shape", `Size: ${f.shape.join(", ")}`, { shape: [] });
   if (f.minW != null || f.maxW != null) {
     add("width", rangeLabel("Width", f.minW, f.maxW), { minW: undefined, maxW: undefined });

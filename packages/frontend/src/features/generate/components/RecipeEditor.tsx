@@ -15,7 +15,8 @@ import { FieldLabel } from "@/components/ui/FieldLabel";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import { LoraFold } from "./LoraFold";
 import { useBaseOptions } from "./models/BasePickers";
-import { shownName, stemOf } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
+import { stemOf } from "@/features/metadata/lib/modelNames";
 import { TagAddInput } from "@/features/tags/components/TagAddInput";
 import { TagPill } from "./TagPill";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -38,17 +39,18 @@ function LoraRowEdit({ row, recipe, installed, invalid, label, onPick, onStrengt
   onReset?: () => void;
 }) {
   const { data: profiles } = useModelProfiles();
+  const nameOf = useModelName();
   const { bases, lora } = row;
   const opts: PickerOption[] = useMemo(() => {
     const runs = (made: readonly string[]) => !bases.length || bases.some((b) => fits(made, b, profiles));
     const used = recipe.candidates.map((c) => ({
       runs: runs(c.bases),
-      option: { value: c.file ?? c.stem, label: c.stem, detail: basesText(c.bases) || undefined, hint: c.images.toLocaleString(), dim: !c.file, group: `Used with ${label}` },
+      option: { value: c.file ?? c.stem, label: nameOf("lora", c.stem), keywords: c.stem, detail: basesText(c.bases) || undefined, hint: c.images.toLocaleString(), dim: !c.file, group: `Used with ${label}` },
     }));
     const taken = new Set(recipe.candidates.map((c) => c.stem));
     const rest = installed.filter((n) => !taken.has(stemOf(n))).map((n) => {
       const made = loraBases(stemOf(n), profiles);
-      return { runs: runs(made), option: { value: n, label: shownName(n), detail: basesText(made) || undefined, group: "Installed" } };
+      return { runs: runs(made), option: { value: n, label: nameOf("lora", n), keywords: n, detail: basesText(made) || undefined, group: "Installed" } };
     });
     const all = [...used, ...rest];
     return [
@@ -56,7 +58,7 @@ function LoraRowEdit({ row, recipe, installed, invalid, label, onPick, onStrengt
       ...all.filter((o) => o.runs).map((o) => o.option),
       ...all.filter((o) => !o.runs).map((o) => ({ ...o.option, group: "Other base models", dim: true })),
     ];
-  }, [recipe.candidates, installed, label, bases, profiles]);
+  }, [recipe.candidates, installed, label, bases, profiles, nameOf]);
   const name = bases.join(", ") || ANY_BASE;
   const picked = lora?.stem != null ? lora : null;
   return (

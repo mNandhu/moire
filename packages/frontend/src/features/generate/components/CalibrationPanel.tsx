@@ -8,7 +8,7 @@ import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/cn";
 import { etaLabel } from "@/lib/format";
-import { shownName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { CFG_RANGE, STEPS_RANGE } from "../lib/generationLimits";
 import { limitFor, planSweep, RunActiveError, RUNS_KEY, sameValue, SETTING, useActiveRun, useStartRun, valueText, type Setting, type SettingValue } from "../lib/runs";
 import { AddMark, ActiveRun, Chip, LimitPicker, PanelRow } from "./RunParts";
@@ -27,6 +27,7 @@ const ON: Setting[] = ["cfg", "steps"];
 /** Starting a calibration: what to try, and how far it may go. */
 export default function CalibrationPanel({ checkpoint, body: build, checkpoints, blocked, thread, private: isPrivate, where, started, close }: Omit<HostProps, "children"> & { checkpoint: string | null; close: () => void }) {
   // As it was when opened: the panel is over the draft.
+  const nameOf = useModelName();
   const [body] = useState(() => build(checkpoint));
   const [wasSecret] = useState(isPrivate);
   const secret = isPrivate || wasSecret;
@@ -75,7 +76,7 @@ export default function CalibrationPanel({ checkpoint, body: build, checkpoints,
     }
   }
   return (
-    <Dialog open onClose={close} className="max-w-md" title={<span className="[overflow-wrap:anywhere]">Calibrate{checkpoint ? ` ${shownName(checkpoint)}` : ""}</span>} labelledBy="calibrate-title" initialFocusRef={content}>
+    <Dialog open onClose={close} className="max-w-md" title={<span className="[overflow-wrap:anywhere]">Calibrate{checkpoint ? ` ${nameOf("checkpoint", checkpoint)}` : ""}</span>} labelledBy="calibrate-title" initialFocusRef={content}>
       <div ref={content} tabIndex={-1} className="text-xs outline-none focus-visible:shadow-none">
         {!proposed.data && !failed && !secret && <div aria-busy="true" aria-label="Reading the workflow" className="h-[10.25rem]" />}
         {rows.map(s => {
@@ -83,13 +84,13 @@ export default function CalibrationPanel({ checkpoint, body: build, checkpoints,
           const on = all.filter(e => e.on).length;
           return (
             <PanelRow key={s.setting} name={SETTING[s.setting]}>
-              {s.setting !== "checkpoint" && <span className="px-1 tabular-nums text-neutral-200">{valueText(s.start)} <span className="text-faint">current</span></span>}
-              {all.map(e => <Chip key={JSON.stringify(e.value)} on={e.on} name={`${SETTING[s.setting]} ${valueText(e.value)}`} off={!e.on && on >= MAX_VALUES}
-                toggle={() => change(s.setting, list => list.map(x => sameValue(x.value, e.value) ? { ...x, on: !x.on } : x))}>{valueText(e.value)}</Chip>)}
+              {s.setting !== "checkpoint" && <span className="px-1 tabular-nums text-neutral-200">{valueText(s.start, nameOf)} <span className="text-faint">current</span></span>}
+              {all.map(e => <Chip key={JSON.stringify(e.value)} on={e.on} name={`${SETTING[s.setting]} ${valueText(e.value, nameOf)}`} off={!e.on && on >= MAX_VALUES}
+                toggle={() => change(s.setting, list => list.map(x => sameValue(x.value, e.value) ? { ...x, on: !x.on } : x))}>{valueText(e.value, nameOf)}</Chip>)}
               {(s.setting === "cfg" || s.setting === "steps") && on < MAX_VALUES && <AddNumber setting={s.setting} add={v => { if (v !== s.start) add(s.setting, v); }} />}
               {s.setting === "checkpoint" && on < MAX_VALUES && (
                 <Picker aria-label="Add a checkpoint" value="" searchable portal onChange={v => add("checkpoint", v)}
-                  options={checkpoints.filter(c => c !== s.start && !all.some(e => e.on && e.value === c)).map(c => ({ value: c, label: shownName(c) }))}
+                  options={checkpoints.filter(c => c !== s.start && !all.some(e => e.on && e.value === c)).map(c => ({ value: c, label: nameOf("checkpoint", c), keywords: c }))}
                   trigger={() => <AddMark />} />
               )}
             </PanelRow>
