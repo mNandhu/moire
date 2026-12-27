@@ -25,6 +25,7 @@ from ..tags import categories as tag_categories
 from ..tags.kinds import is_manual, is_prompt
 from ..metadata.prompt_parse import without_terms
 from ..tags.image_tags import find_image
+from .sampler_names import comfy_sampler
 from .limits import CFG_RANGE, MAX_CHARACTERS, STEPS_RANGE
 from .generator_discovery import base_settings
 from ..metadata.model_names import model_stem
@@ -104,10 +105,17 @@ def graph_settings(graph: dict[str, Any]) -> dict[str, Any]:
 def checked_sampling(
     sampling: dict[str, Any], have: dict[str, list[str]]
 ) -> dict[str, Any]:
-    """Sampling values the connected ComfyUI accepts: a sampler or scheduler
-    it doesn't list (A1111's "DPM++ 2M Karras") is left out; before the
-    first connection (no lists) nothing is judged. Pure."""
+    """Sampling values the connected ComfyUI accepts: A1111's names ("DPM++
+    2M Karras") by its own, a sampler or scheduler it doesn't list left out;
+    before the first connection (no lists) nothing is judged. Pure."""
     out: dict[str, Any] = {}
+    name = sampling.get("sampler")
+    if isinstance(name, str) and have.get("sampler") and name not in have["sampler"]:
+        sampler, scheduler = comfy_sampler(name)
+        named = (
+            {"scheduler": scheduler} if scheduler in have.get("scheduler", ()) else {}
+        )
+        sampling = {**sampling, "sampler": sampler, **named}
     for key in ("sampler", "scheduler"):
         v = sampling.get(key)
         if isinstance(v, str) and (not have.get(key) or v in have[key]):
@@ -232,7 +240,7 @@ async def _base_settings(
     return size, sampling
 
 
-async def _split_characters(prompt: str) -> tuple[list[str], str]:
+async def split_characters(prompt: str) -> tuple[list[str], str]:
     """Characters with a recipe move to Character blocks: their name (as the
     prompt spells it, and every other name they go by) and the identity
     tags the block adds back leave the prompt. Worn things stay (the Outfit
@@ -290,7 +298,7 @@ async def remix_doc(image_id: str) -> dict[str, Any] | None:
     prompt_from = "image" if prompt else "ai_tags"
     if not prompt:
         prompt = ai_prompt(tags)
-    cast, prompt = await _split_characters(prompt)
+    cast, prompt = await split_characters(prompt)
 
     return {
         **out,

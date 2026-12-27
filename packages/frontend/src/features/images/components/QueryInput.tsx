@@ -1,3 +1,4 @@
+import { bareName } from "@/features/metadata/lib/modelNames";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
@@ -89,9 +90,9 @@ function termLabel(
     case "outfit":
       return { kind: "Outfit", name: outfitName(t.value, outfits) };
     case "lora":
-      return { kind: "LoRA", name: t.value };
+      return { kind: "LoRA", name: bareName(t.value) };
     case "embedding":
-      return { kind: "Embedding", name: t.value };
+      return { kind: "Embedding", name: bareName(t.value) };
     case "file":
       return { kind: "File", name: t.value };
     case "in_prompt":

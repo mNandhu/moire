@@ -8,8 +8,9 @@ import {
   switchWorkflow,
   toggleIdentityOff,
   undoStrike,
+  startFromImage, withPromptOf
 } from "./composerEdits";
-import type { Generator } from "./generate";
+import type { Generator, ModelProfiles } from "./generate";
 import type { OutfitPick } from "@/features/characters/lib/outfit";
 
 const dress: OutfitPick = { id: "o1", name: "Dress", tags: ["red_dress", "hat"], dropped: [] };
@@ -107,5 +108,30 @@ describe("strikeCharacter", () => {
     const swapped = { ...struck, outfits: { a: other } };
     expect(undoStrike(swapped, r, ["hat"], dress).outfits.a).toBe(other);
     expect(undoStrike(struck, r, ["hat"], undefined).outfits.a).toBe(struck.outfits.a);
+  });
+});
+
+describe("a CivitAI image taken into Generate", () => {
+  const from = { page: "https://civitai.com/images/1", thumb: "https://civitai.com/t/1.png", by: "someone" };
+  const builtin = { _id: "builtin", kind: "builtin", ready: true, slots: { checkpoint: ["1", "a"], lora_model: ["1", "b"], width: ["1", "c"], height: ["1", "d"] }, fixed: {}, sampling: { sampler: "euler", steps: 20, cfg: 7 } } as unknown as Generator;
+  const plain = { _id: "g2", kind: "custom", ready: true, slots: {}, fixed: { checkpoint: "own.safetensors" }, sampling: {} } as unknown as Generator;
+  const profiles = {
+    bases: [{ name: "Anima", parent: null, defaults: {} }, { name: "SDXL", parent: null, defaults: {} }],
+    checkpoints: [{ name: "a.safetensors", base: "Anima", set: false, defaults: {} }, { name: "x.safetensors", base: "SDXL", set: false, defaults: {} }],
+    loras: [{ stem: "civitai_4_ink", bases: ["Anima"], set: false }],
+  } as unknown as ModelProfiles;
+  const recipe = { prompt: "harbour", negative: "lowres", characters: [], width: 832, height: 1216, sampling: { steps: 24, scheduler: "karras" }, checkpoint: null, loras: [{ name: "civitai_4_ink.safetensors", strength: 0.8 }], lost: [] };
+  const draft: GenerateForm = { ...DEFAULT_FORM, workflow: "g2", checkpoint: "x.safetensors", prompt: "mine", negative: "bad", prefix: { id: "p", text: "best" }, characters: ["a"] };
+
+  it("moves to a workflow and a checkpoint its LoRAs work with, and takes only the settings that one has", () => {
+    const { form, to } = startFromImage(recipe, from, draft, [builtin, plain], ["a.safetensors", "x.safetensors"], { profiles, presets: [] });
+    expect(to).toBe(builtin);
+    expect(form).toMatchObject({ workflow: "builtin", checkpoint: "a.safetensors", prompt: "harbour", negative: "lowres", prefix: null, characters: [], sampling: { steps: 24 }, from });
+    expect(form.loras).toEqual([{ name: "civitai_4_ink.safetensors", strength: 0.8, preset: null }]);
+  });
+
+  it("takes the prompt alone, and leaves the rest of the draft", () => {
+    const out = withPromptOf({ prompt: "<lora:ink:0.8>, harbour, <lora:b:1> dusk", negative: null }, from, draft);
+    expect(out).toMatchObject({ prompt: "harbour, dusk", negative: "bad", prefix: null, checkpoint: "x.safetensors", characters: ["a"], from });
   });
 });

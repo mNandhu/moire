@@ -115,14 +115,15 @@ async def versions(ids: list[int]) -> dict[str, dict[str, Any]]:
         if v is None:
             continue
         m = v.get("model") or {}
+        said = shape.version(v, 0, have)
         cover = next(iter(shape.pictures(v.get("images"), _mask())), None)
         out[str(vid)] = {
             "model_id": v.get("modelId"),
             "kind": shape.kind_of(m.get("type")),
             "name": m.get("name") or "",
             "version": v.get("name") or "",
-            "size": shape.version(v, 0, {})["size"],
             "thumb": cover and cover["thumb"],
-            "file": have.get(vid),
+            "original": (shape.main_file(v) or {}).get("name"),
+            **{k: said[k] for k in ("base", "size", "words", "file", "save_as")},
         }
     return out

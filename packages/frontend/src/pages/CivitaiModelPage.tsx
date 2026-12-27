@@ -116,7 +116,10 @@ function Version({ model, version }: { model: CivitaiModel; version: CivitaiVers
   // Lit by its first image, as an installed model's page is.
   const light = version.images[0]?.blurhash;
   useAmbientTint(useMemo(() => (light ? ambientPalette([light]) : []), [light]));
-  const main = file && model.kind ? <UseInstalled kind={model.kind} file={file} /> : null;
+  const main = !model.kind ? null
+    : file ? <UseInstalled kind={model.kind} file={file} />
+    : version.save_as ? <UseInGenerate kind={model.kind} file={version.save_as} pick={{ version: version.id, size: version.size }} />
+    : null;
   return (
     <>
       <div className="flex flex-col gap-8 lg:flex-row">
@@ -224,7 +227,7 @@ function Images({ version }: { version: number }) {
           </div>
         )}
       <PageEnd query={query} />
-      {index >= 0 && <ImageDialog image={items[index]} onClose={() => setAt(null)} onStep={step} />}
+      {index >= 0 && <ImageDialog image={items[index]} version={version} onClose={() => setAt(null)} onStep={step} />}
     </section>
   );
 }

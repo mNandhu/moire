@@ -54,7 +54,7 @@ export function useFollowDefaults(checkpoint: string | null, book: Book, setQuie
     last.current = { checkpoint, defaults: after };
     writeLocalPref(FOLLOWED, JSON.stringify(last.current));
     if (was?.checkpoint === checkpoint && JSON.stringify(was.defaults) !== now) {
-      setQuietly((f) => f.remix ? f : followDefaults(f, was.defaults, after, latest.current));
+      setQuietly((f) => f.remix || f.from ? f : followDefaults(f, was.defaults, after, latest.current));
     }
   }, [now, checkpoint, setQuietly]);
 }

@@ -5,6 +5,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@t
 import { useEffect, useRef } from "react";
 import { api, apiJson, ApiError, retryUnlessNotFound } from "@/lib/api";
 import { PROFILES_KEY } from "@/features/generate/lib/generate";
+import type { ImageRecipe } from "@/features/generate/lib/composerEdits";
 
 export type CivitaiKind = "checkpoint" | "lora" | "embedding";
 export type CivitaiStats = { downloads: number; likes: number; comments: number };
@@ -38,6 +39,8 @@ export type CivitaiVersion = {
   images: CivitaiPicture[];
   /** The installed file it is. */
   file: string | null;
+  /** The file it will be once downloaded. */
+  save_as: string | null;
 };
 
 export type CivitaiModel = {
@@ -61,12 +64,20 @@ export type CivitaiImage = CivitaiPicture & {
   prompt: string | null;
   negative: string | null;
   hidden_spans: { prompt: number[][]; negative: number[][] };
-  settings: { sampler: string | null; steps: number | null; cfg: number | null; seed: number | null };
+  settings: { sampler: string | null; steps: number | null; cfg: number | null; seed: number | null; size: [number, number] | null };
   resources: CivitaiResource[];
   page: string;
 };
 
-export type VersionInfo = { model_id: number; kind: CivitaiKind | null; name: string; version: string; size: number | null; thumb: string | null; file: string | null };
+export type VersionInfo = {
+  model_id: number;
+  kind: CivitaiKind | null;
+  name: string;
+  version: string;
+  size: number | null;
+  thumb: string | null;
+  file: string | null;
+};
 
 type ModelLink = { kind: CivitaiKind; key: string; version_id: number; model_id: number; model_name: string; version_name: string; by: "name" | "hash" | "user" };
 type Links = { links: ModelLink[]; matching: boolean };
@@ -177,6 +188,27 @@ export function useSaveLink() {
   return async (kind: CivitaiKind, name: string, to: { version_id?: number; url?: string }) => {
     qc.setQueryData(LINKS_KEY, await apiJson<Links>(`${BASE}/links`, "PUT", { kind, name, ...to }));
     await afterLinking(qc);
+  };
+}
+
+/** Tells Moiré of a version picked for Generate before it is installed: the
+ * profiles know it by the name it will have. */
+export function usePickVersion() {
+  const qc = useQueryClient();
+  return async (version_id: number) => {
+    qc.setQueryData(LINKS_KEY, await apiJson<Links>(`${BASE}/picks`, "POST", { version_id }));
+    await qc.refetchQueries({ queryKey: PROFILES_KEY });
+  };
+}
+
+/** What Generate starts from to make an image like this one. */
+export function useImageRecipe() {
+  const qc = useQueryClient();
+  return async (image: CivitaiImage, version: number): Promise<ImageRecipe> => {
+    const { prompt, negative, width, height, settings, resources } = image;
+    const recipe = await apiJson<ImageRecipe>(`${BASE}/recipe`, "POST", { prompt, negative, width, height, settings, resources, version });
+    await Promise.all([qc.refetchQueries({ queryKey: PROFILES_KEY }), qc.invalidateQueries({ queryKey: LINKS_KEY })]);
+    return recipe;
   };
 }
 

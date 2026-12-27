@@ -3,9 +3,10 @@ import { Picker, type PickerList, type PickerOption } from "@/components/ui";
 import { useNavigate } from "react-router-dom";
 import { baseOf, fits } from "../lib/baseModels";
 import { useModelProfiles } from "../lib/generate";
-import { ckptKey, shownName } from "@/features/metadata/lib/modelNames";
+import { ckptKey, savedVersion } from "@/features/metadata/lib/modelNames";
 import { drawsText, imagesText, meanText, type CheckpointRow } from "@/features/llm/lib/advice";
 import { useAdvice } from "@/features/llm/lib/adviceApi";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { CheckpointName, MeanScore, TagStrip } from "./CheckpointMarks";
 import { CheckpointFindings, useCalibration } from "./Calibration";
 import { CheckpointProfile } from "./CheckpointProfile";
@@ -41,7 +42,7 @@ const rowText = (name: string, folder: string | undefined, base: string | null, 
 /** The checkpoints to choose from, each with how it did on the current
  * prompt, and the profile of the one pointed at beside the list. Asked for
  * when the list opens; a plain list until that is here, or without it. */
-export function CheckpointList({ value, options, onChange, prompt = "", workflow, bases, trigger, className, side, disabled }: {
+export function CheckpointList({ value, options: installed, onChange, prompt = "", workflow, bases, trigger, className, side, disabled }: {
   value: string | null;
   options: readonly string[];
   onChange: (v: string) => void;
@@ -57,16 +58,19 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
   disabled?: boolean;
 }) {
   const [asked, setAsked] = useState<{ prompt: string; workflow: string } | null>(null);
+  // One picked on CivitAI is among them before it is installed.
+  const options = value && savedVersion(value) && !installed.includes(value) ? [value, ...installed] : installed;
   const { data, isPending } = useAdvice(asked);
   const calibrates = useCalibration()?.workflow === workflow;
   const rows = new Map(data?.checkpoints.map(c => [c.key, c]));
   const navigate = useNavigate();
+  const nameOf = useModelName();
   const { data: profiles } = useModelProfiles();
   const runs = (n: string) => fits(bases, baseOf(n, profiles), profiles);
   const some = options.some(n => !runs(n));
   const listed = some ? [...options.filter(runs), ...options.filter(n => !runs(n))] : options;
   const opts: PickerOption[] = listed.map(n => {
-    const name = shownName(n);
+    const name = nameOf("checkpoint", n);
     const base = baseOf(n, profiles);
     const apart = some ? (runs(n) ? { group: "For this workflow" } : { group: "Other base models", dim: true }) : {};
     if (!workflow) return { value: n, label: name, detail: n.includes("/") ? n : undefined, ...apart };
@@ -79,7 +83,7 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
   });
   return (
     <Picker aria-label="Checkpoint" value={value ?? ""} options={opts} onChange={onChange}
-      placeholder={value ? shownName(value) : "Choose a checkpoint"} searchable portal disabled={disabled} className={className} side={side}
+      placeholder={value ? nameOf("checkpoint", value) : "Choose a checkpoint"} searchable portal disabled={disabled} className={className} side={side}
       trigger={trigger && (({ open }) => trigger(open))} fill={!!trigger}
       {...(workflow ? {
         checks: false,
@@ -98,7 +102,7 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
           if (!row || (under && !row.tags.length && !row.scores.count && !row.trials.total)) {
             // Nothing known of it: it can be calibrated all the same.
             return own ? <div className="text-xs text-neutral-200">
-              {!under && <p className="mb-2 text-sm font-medium leading-snug text-neutral-100 [overflow-wrap:anywhere]">{shownName(o.value)}</p>}{own}
+              {!under && <p className="mb-2 text-sm font-medium leading-snug text-neutral-100 [overflow-wrap:anywhere]">{nameOf("checkpoint", o.value)}</p>}{own}
             </div> : null;
           }
           return <CheckpointProfile row={row} workflow={workflow} under={under}>{own}</CheckpointProfile>;

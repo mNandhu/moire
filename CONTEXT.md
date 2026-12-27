@@ -312,6 +312,9 @@ belongs in this file.
   the version id in a name CivitAI's node pack saved
   (`civitai_<versionId>_<name>`), then the file's hash. That prefix stays on
   disk, since the node pack goes by it, and is never shown.
+- **Pick**: a CivitAI version put into Generate before it is installed. The
+  draft holds the name its file will have once the node pack saves it, and its
+  link is kept from then on, so its name and base model are known at once.
 - **Catalogue**: CivitAI's models browsed in Moiré (`/models?from=civitai`).
   CivitAI is off until the user turns it on; while it is off nothing is asked
   of it. What it may show follows the sensitivity filter, never a level of

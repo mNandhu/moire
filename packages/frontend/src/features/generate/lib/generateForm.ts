@@ -73,7 +73,12 @@ export type GenerateForm = {
    * `seed` is the image's when the remix kept it; `fixes`, the LLM's prompt
    * fixes the user chose to try, as applied. */
   remix: { image: string; seed: number | null; fixes?: RemixFix[] } | null;
+  /** The CivitAI image this draft was taken from (shown as a remix's is). */
+  from?: FromCivitai | null;
 };
+
+/** An image on CivitAI: its page there, a small copy and who made it. */
+export type FromCivitai = { page: string; thumb: string; by: string | null };
 
 /** A prompt fix applied to a remix: kept with its batch, so each output can
  * say whether it took. */

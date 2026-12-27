@@ -151,6 +151,8 @@ function firstCast(f: GenerateForm, n: number): GenerateForm {
   };
 }
 
+const isWeb = (v: unknown): v is string => isStr(v) && /^https?:\/\//i.test(v);
+
 const DRAFT_KEY = "moire.generate.draft";
 
 /** The saved draft merged over defaults; defaults when storage is empty,
@@ -183,6 +185,10 @@ export function loadDraft(storage: Pick<Storage, "getItem"> | null = safeStorage
     if (rx && typeof rx === "object" && isStr(rx.image) && (rx.seed === null || Number.isInteger(rx.seed))) {
       const fixes = remixFixes(rx.fixes);
       out.remix = { image: rx.image, seed: rx.seed, ...(fixes.length ? { fixes } : {}) };
+    }
+    const from = d.from;
+    if (from && typeof from === "object" && isWeb(from.page) && isWeb(from.thumb)) {
+      out.from = { page: from.page, thumb: from.thumb, by: isStr(from.by) ? from.by : null };
     }
     const seed = d.seed;
     if (seed && (seed.mode === "random" || seed.mode === "fixed") && (seed.value === null || typeof seed.value === "number")) {

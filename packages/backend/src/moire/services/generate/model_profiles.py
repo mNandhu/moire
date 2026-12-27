@@ -293,6 +293,12 @@ async def bases() -> tuple[
             ckpts[key] = ckpts.get(key) or base
         else:
             loras[key] = loras.get(key) or ([base] if base else [])
+    # Picked on CivitAI, not downloaded yet.
+    for r in await civitai_links.expected():
+        if r["kind"] == "checkpoint":
+            ckpts.setdefault(r["key"], r["base"])
+        elif r["kind"] == "lora":
+            loras.setdefault(r["key"], [r["base"]] if r["base"] else [])
     ckpts.update({k: b[0] for (kind, k), b in said.items() if kind == "checkpoint"})
     loras.update({k: b for (kind, k), b in said.items() if kind == "lora"})
     unknown = {k for k, b in loras.items() if not b}
@@ -326,7 +332,7 @@ def workflow_bases(checkpoint: str | None, known: dict[str, str | None]) -> list
 
 
 async def view() -> dict[str, Any]:
-    """Every installed checkpoint and LoRA with its base model, what the user
+    """Every checkpoint and LoRA installed or picked to be, with its base model, what the user
     set, and the base models there are."""
     ckpts, loras, said = await bases()
     async with async_conn() as conn:
@@ -338,6 +344,13 @@ async def view() -> dict[str, Any]:
                 .order_by(sa.func.lower(_M.c.name))
             )
         ).fetchall()
+        have = {(k, key_of(k, n)) for k, n in names}
+        # Those picked on CivitAI too, by the name they will have.
+        names = [(k, n) for k, n in names] + [
+            (r["kind"], r["key"])
+            for r in await civitai_links.expected()
+            if r["kind"] in _FOLDER and (r["kind"], r["key"]) not in have
+        ]
         own = [
             b
             for (value,) in await conn.execute(sa.select(t.generators.c.bases))

@@ -12,6 +12,9 @@ import { stemOf } from "@/features/metadata/lib/modelNames";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
 import { useNarrowPage } from "@/hooks/useNarrowPage";
 import { WorkflowPicker } from "@/features/generate/components/WorkflowPicker";
+import { useCivitaiOn } from "@/features/civitai/lib/civitai";
+import { FromCivitai } from "@/features/civitai/components/FromCivitai";
+import { savedVersion } from "@/features/metadata/lib/modelNames";
 import { RemixStrip, type RemixState } from "@/features/generate/components/Remix";
 import { blockedReason, countModeOf, defaultBatchSize, forWorkflow, ownCheckpoint, runBarOf } from "@/features/generate/lib/generatorRunBar";
 import { useCharacters } from "@/features/characters/lib/queries";
@@ -231,8 +234,15 @@ export default function GeneratePage() {
   const noLoras = bar.loras && models ? onLoras(form).filter((l) => !models.loras.includes(l.name)) : [];
   const absent = noCheckpoint ? "Checkpoint" : noLoras.length ? "LoRA" : null;
   useFreshModels(!!absent);
+  const civitai = useCivitaiOn();
   const refused = useMemo(() => rejectedFields(rejected ?? []), [rejected]);
-  const flagged = { ...refused, checkpoint: refused.checkpoint || noCheckpoint, loras: new Set([...refused.loras, ...noLoras.map((l) => l.name)]) };
+  // One picked on CivitAI is on its way, not lost.
+  const gone = (file: string) => !civitai || savedVersion(file) == null;
+  const flagged = {
+    ...refused,
+    checkpoint: refused.checkpoint || (noCheckpoint && gone(form.checkpoint!)),
+    loras: new Set([...refused.loras, ...noLoras.flatMap((l) => (gone(l.name) ? [l.name] : []))]),
+  };
   const { data: everyone } = useCharacters();
   const { recipes, missing, failed } = useRecipes(form.characters);
   // A character picked under another of its names (a batch queued before
@@ -536,6 +546,7 @@ export default function GeneratePage() {
   const layers = (part?: InspectorPart) => (
     <>
       {(!part || part === "Prompt") && form.remix && <RemixStrip remix={form.remix} seed={form.seed} onClear={() => set("remix", null)} />}
+      {(!part || part === "Prompt") && form.from && <FromCivitai from={form.from} onClear={() => set("from", null)} />}
       {(part !== "Extras" || hasExtras) && <PositiveLayers
         part={part}
         form={form}

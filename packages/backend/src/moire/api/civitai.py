@@ -6,9 +6,9 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from ..services.civitai import catalogue, links, settings
+from ..services.civitai import catalogue, links, recipe, settings
 from ..services.civitai.client import CivitaiError
 from ..services.tags import index as tag_index
 
@@ -42,6 +42,36 @@ class LinkIn(BaseModel):
     name: str
     version_id: int | None = None
     url: str | None = None
+
+
+class ResourceIn(BaseModel):
+    kind: Kind | None = None
+    version_id: int | None = None
+    name: str | None = None
+    weight: float | None = None
+
+
+class ImageSettingsIn(BaseModel):
+    sampler: str | None = None
+    steps: float | None = None
+    cfg: float | None = None
+    size: tuple[int, int] | None = None
+
+
+class ImageIn(BaseModel):
+    """An image as ``/images`` lists it, and the version it was under."""
+
+    prompt: str | None = None
+    negative: str | None = None
+    width: int | None = None
+    height: int | None = None
+    settings: ImageSettingsIn
+    resources: list[ResourceIn] = Field(max_length=catalogue.MAX_VERSIONS)
+    version: int | None = None
+
+
+class PickIn(BaseModel):
+    version_id: int
 
 
 @router.get("")
@@ -100,6 +130,25 @@ async def get_versions(
         return await catalogue.versions(ids)
     except CivitaiError as e:
         raise _failed(e) from e
+
+
+@router.post("/recipe", dependencies=[On])
+async def post_recipe(body: ImageIn):
+    """What Generate starts from to make an image like this one."""
+    try:
+        return await recipe.recipe(body.model_dump())
+    except CivitaiError as e:
+        raise _failed(e) from e
+
+
+@router.post("/picks", dependencies=[On])
+async def post_pick(body: PickIn):
+    """A version picked for Generate, installed or not."""
+    try:
+        await links.expect([body.version_id])
+    except CivitaiError as e:
+        raise _failed(e) from e
+    return await links.view()
 
 
 @router.get("/links")

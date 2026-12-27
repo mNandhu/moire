@@ -568,7 +568,7 @@ export const keepTexts = (keep: readonly BriefItem[]) => keep.map(k => k.text.tr
 /** Whether the draft still is what an image was made with: what it draws,
  * not how many, its name or its seed (a run settles that itself). Pure. */
 export function sameRecipe(a: GenerateForm, b: GenerateForm): boolean {
-  const core = (f: GenerateForm) => JSON.stringify({ ...restore(f), name: null, count: 0, perRequest: null, seed: null, remix: null, fresh: [] });
+  const core = (f: GenerateForm) => JSON.stringify({ ...restore(f), name: null, count: 0, perRequest: null, seed: null, remix: null, from: null, fresh: [] });
   return core(a) === core(b);
 }
 

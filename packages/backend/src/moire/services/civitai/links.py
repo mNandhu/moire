@@ -212,18 +212,36 @@ async def match_soon() -> None:
         _task = asyncio.create_task(_match(todo))
 
 
+async def expect(version_ids: list[int]) -> None:
+    """Versions picked for Generate before they are installed: kept under the
+    name each will be saved as, so its base model and name are known from now
+    on, and once it is there."""
+    for vid in version_ids:
+        v = await client.get(f"/model-versions/{vid}")
+        kind = shape.kind_of((v.get("model") or {}).get("type"))
+        if kind and (name := shape.save_name(v)):
+            await _write(kind, key_of(kind, name), _values(v, "name"))
+
+
+async def expected() -> list[dict[str, Any]]:
+    """The versions known by the name they will be saved as, installed or
+    not: kind, key and name on CivitAI."""
+    return [
+        r for r in (await _rows()).values() if r["by"] == "name" and r["version_id"]
+    ]
+
+
 async def view() -> dict[str, Any]:
-    """The installed files CivitAI knows, and whether it is still being
-    asked."""
+    """The files CivitAI knows, those picked before they are installed
+    included, and whether it is still being asked."""
     if not await settings.enabled():
         return {"links": [], "matching": False}
     await match_soon()
     rows = await _rows()
     out: dict[tuple[str, str], dict[str, Any]] = {}
-    for m in await _installed():
-        k = (m["kind"], key_of(m["kind"], m["name"]))
-        row = rows.get(k)
-        if row and row["version_id"]:
+    here = {(m["kind"], key_of(m["kind"], m["name"])) for m in await _installed()}
+    for k, row in rows.items():
+        if row["version_id"] and (k in here or row["by"] == "name"):
             out[k] = {
                 c: row[c]
                 for c in (

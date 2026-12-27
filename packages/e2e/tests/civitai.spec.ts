@@ -121,3 +121,44 @@ test("an installed checkpoint is found on CivitAI, then used from there", async 
   await page.goto("/models?from=civitai&base=Illustrious");
   await expect(card(page, "Harbour Light")).toContainText("Installed:v8.0");
 });
+
+test("an image's prompt, models and settings go to Generate, a model not installed yet with what it takes to download", async ({ page, request }) => {
+  await turn(request, true);
+  await filter(request, "general");
+  await page.goto("/models/civitai/1");
+  const image = page.getByRole("button", { name: "Image by painter_1", exact: true });
+  await image.scrollIntoViewIfNeeded();
+  await image.click();
+  await page.getByRole("button", { name: "Use everything" }).click();
+  await expect(page).toHaveURL(/\/generate/);
+  const prompt = page.getByRole("combobox", { name: "Prompt", exact: true });
+  await expect(prompt).toHaveValue("scenery, lighthouse, take 1");
+  // The page opens at its top, whatever the last one was scrolled to.
+  await expect(page.getByText("From a CivitAI image")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("switch", { name: "Use Ink Wash v1" })).toBeChecked();
+  await expect(page.getByText("Not installed, 50.0 MB").first()).toBeAttached();
+  await expect(page.getByRole("spinbutton", { name: "Ink Wash v1 strength value" })).toHaveValue("0.8");
+  await expect(page.getByRole("button", { name: "Sampling" })).toContainText("19 steps · CFG 4");
+  // Still there after a reload, until cleared.
+  await page.reload();
+  await expect(page.getByText("by painter_1")).toBeVisible();
+  await page.getByRole("button", { name: "Clear", exact: true }).first().click();
+  await expect(page.getByText("From a CivitAI image")).toHaveCount(0);
+
+  // The prompt alone leaves the rest as it was.
+  await page.goto("/models/civitai/1");
+  await page.getByRole("button", { name: "Image by painter_2", exact: true }).click();
+  await page.getByRole("button", { name: "Use prompt only" }).click();
+  await expect(prompt).toHaveValue("scenery, lighthouse, take 2");
+  await expect(page.getByRole("switch", { name: "Use Ink Wash v1" })).toBeChecked();
+});
+
+test("a model that isn't installed is used from its page all the same", async ({ page, request }) => {
+  await turn(request, true);
+  await filter(request, "general");
+  await page.goto("/models/civitai/3");
+  await page.getByRole("button", { name: /^Use in Generate/ }).click();
+  await expect(page).toHaveURL(/\/generate/);
+  await expect(page.getByRole("button", { name: "Checkpoint", exact: true })).toContainText("Paper Boats v1");
+  await expect(page.getByText("Not installed, 50.0 MB").first()).toBeAttached();
+});

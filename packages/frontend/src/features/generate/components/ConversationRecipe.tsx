@@ -16,7 +16,7 @@ import { promptTerms } from "../lib/prompt/promptOutline";
 import { SAMPLING_KEYS } from "../lib/generatorSetup";
 import { useModelBook, usePickCheckpoint } from "../hooks/useModelBook";
 import { samplerLabel } from "../lib/sampling";
-import { shownName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { BatchName } from "./fields";
 import { ConversationQuick, type ImageSeed } from "./ConversationQuick";
@@ -78,7 +78,8 @@ export function ConversationRecipe({
   );
   const tags = promptTerms(form.prompt).filter(t => t.kind !== "noise").map(t => tagKey(t.name));
   const extraCount = form.blocks.filter(b => "id" in b).length;
-  const styles = form.loras.filter(l => !l.off).map(l => shownName(l.name));
+  const nameOf = useModelName();
+  const styles = form.loras.filter(l => !l.off).map(l => nameOf("lora", l.name));
   const noNegative = !form.negativePreset && !form.negative.trim();
   // Asked for only while a layer it fills is empty.
   const usual = useUsualLayers(checkpoint ?? null, noNegative || !form.prefix).data;

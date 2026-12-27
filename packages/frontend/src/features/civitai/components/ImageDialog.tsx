@@ -1,18 +1,18 @@
 import { useEffect, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Check, ChevronLeft, ChevronRight, Copy, ExternalLink, X } from "lucide-react";
+import { Boxes, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, X } from "lucide-react";
 import { Button, Tooltip } from "@/components/ui";
 import { Dialog } from "@/components/ui/Dialog";
 import { useCopy } from "@/hooks/useCopy";
 import { useSwipe } from "@/hooks/useSwipe";
-import { formatBytes } from "@/lib/format";
 import { PromptBlock } from "@/features/images/components/viewer/GenPanel";
 import { civitaiHref, useVersions, type CivitaiImage, type CivitaiResource, type VersionInfo } from "../lib/civitai";
-import { Reactions } from "./parts";
+import { DownloadSize, Reactions } from "./parts";
+import { TakeImage } from "./TakeImage";
 
 /** One of the images made with a model: large, with the prompt, models and
  * settings it says it was made with. */
-export function ImageDialog({ image, onClose, onStep }: { image: CivitaiImage; onClose: () => void; onStep: (by: 1 | -1) => void }) {
+export function ImageDialog({ image, version, onClose, onStep }: { image: CivitaiImage; version: number; onClose: () => void; onStep: (by: 1 | -1) => void }) {
   const copy = useCopy();
   const swipe = useSwipe(() => onStep(1), () => onStep(-1));
   const ids = image.resources.flatMap((r) => r.version_id ?? []);
@@ -47,6 +47,7 @@ export function ImageDialog({ image, onClose, onStep }: { image: CivitaiImage; o
               <Button size="iconSm" variant="ghost" aria-label="Close" onClick={onClose}><X size={17} /></Button>
             </span>
           </div>
+          <TakeImage image={image} version={version} />
           {image.resources.length > 0 && (
             <Part title="Made with">
               <ul className="space-y-2.5">
@@ -92,12 +93,12 @@ function Resource({ r, info, known }: { r: CivitaiResource; info?: VersionInfo; 
   const line = [kind && KINDS[kind], info?.version, r.weight != null && r.weight].filter(Boolean).join(" · ");
   const body = (
     <>
-      <span className="h-12 w-9 shrink-0 overflow-hidden rounded bg-raised">{info?.thumb && <img src={info.thumb} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />}</span>
+      <span className="grid h-12 w-9 shrink-0 place-items-center overflow-hidden rounded bg-raised">{info?.thumb ? <img src={info.thumb} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : <Boxes size={16} aria-hidden className="text-faint" />}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-neutral-100">{name}</span>
         <span className="block truncate text-xs text-muted">{line}</span>
       </span>
-      {info && <span className="shrink-0 text-xs tabular-nums text-muted">{info.file ? <span className="inline-flex items-center gap-1"><Check size={13} aria-hidden />Installed</span> : info.size && formatBytes(info.size)}</span>}
+      {info && <span className="shrink-0 text-xs tabular-nums text-muted">{info.file ? <span className="inline-flex items-center gap-1"><Check size={13} aria-hidden />Installed</span> : info.size && <DownloadSize bytes={info.size} />}</span>}
     </>
   );
   const row = "flex items-center gap-3";

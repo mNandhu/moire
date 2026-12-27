@@ -3,8 +3,10 @@
  * `setForm`. Kept apart from generateForm, which generateDraft imports, as
  * these need keepOff from there.
  */
-import type { Generator, Recipe } from "./generate";
-import type { GenerateForm } from "./generateForm";
+import type { Generator, Recipe, Sampling } from "./generate";
+import { freshForm, type FromCivitai, type GenerateForm } from "./generateForm";
+import { MAX_CHARACTERS } from "./generationLimits";
+import { endRemix } from "./remixForm";
 import { baseOf, defaultsOf, fitLoras, fits, fittingCheckpoint, loraBases, samplingDefaults, switchCheckpoint, withLora, type Book } from "./baseModels";
 import { ownCheckpoint, runBarOf } from "./generatorRunBar";
 import { keepOff } from "./generateDraft";
@@ -103,6 +105,62 @@ export function startWithLora(f: GenerateForm, file: string, strength: number, u
   };
   const on = onWorkflow(f, generators, runs, installed, book);
   return { form: withLora(on.form, file, strength, used, on.book), to: on.to };
+}
+
+/** What the server makes of a CivitAI image. */
+export type ImageRecipe = {
+  prompt: string;
+  negative: string;
+  characters: string[];
+  width: number | null;
+  height: number | null;
+  sampling: Sampling;
+  /** Installed files, or the names they will have once downloaded. */
+  checkpoint: string | null;
+  loras: { name: string; strength: number }[];
+  /** Models it names that aren't on CivitAI or here. */
+  lost: string[];
+};
+
+/** A draft that makes an image like the one `r` is of, on a workflow that
+ * takes its models. What it doesn't say is as in `f`: its checkpoint (one its
+ * LoRAs work with) and size. */
+export function startFromImage(r: ImageRecipe, from: FromCivitai, f: GenerateForm, generators: readonly Generator[], installed: readonly string[], book: Book) {
+  const { profiles } = book;
+  const works = (c: string | null) => r.loras.every((l) => fits(loraBases(l.name, profiles), baseOf(c, profiles), profiles));
+  const checkpoint = r.checkpoint ?? (works(f.checkpoint) ? f.checkpoint : (installed.find((c) => baseOf(c, profiles) && works(c)) ?? f.checkpoint));
+  const runs = (g: Generator) => {
+    const bar = runBarOf(g);
+    return (!r.loras.length || bar.loras) && (bar.checkpoint ? fits(g.bases, baseOf(checkpoint, profiles), profiles) : !r.checkpoint && works(g.fixed.checkpoint));
+  };
+  const on = onWorkflow({ ...freshForm(), workflow: f.workflow, checkpoint, width: r.width ?? f.width, height: r.height ?? f.height }, generators, runs, installed, book);
+  const own = on.book.own;
+  const form: GenerateForm = {
+    ...on.form,
+    checkpoint,
+    // Its own text is the whole of its prompt: no preset beside it.
+    prefix: null,
+    negativePreset: null,
+    prompt: r.prompt,
+    negative: r.negative,
+    characters: r.characters.slice(0, MAX_CHARACTERS),
+    sampling: Object.fromEntries(Object.entries(r.sampling).filter(([k]) => own && k in own)) as Sampling,
+    loras: r.loras.map((l) => ({ ...l, preset: null })),
+    from,
+  };
+  return { form, to: on.to };
+}
+
+/** The draft with an image's prompt in place of its own. */
+export function withPromptOf({ prompt, negative }: { prompt: string | null; negative: string | null }, from: FromCivitai, f: GenerateForm): GenerateForm {
+  // A1111's `<lora:...>` is an instruction, not words.
+  const plain = (s: string) => s.replace(/<(?:lora|lyco|hypernet):[^>]*>[ \t]*,?[ \t]*/gi, "").replace(/^[\s,]+|[\s,]+$/g, "");
+  return {
+    ...endRemix(f),
+    ...(prompt && { prompt: plain(prompt), prefix: null }),
+    ...(negative && { negative: plain(negative), negativePreset: null }),
+    from,
+  };
 }
 
 /** `character`'s identity `tag` struck for this batch, or brought back. */

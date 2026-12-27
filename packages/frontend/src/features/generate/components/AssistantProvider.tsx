@@ -118,7 +118,7 @@ export function AssistantProvider({ children, ...draft }: Draft & { children: Re
     change(at.current, () => ({ mode: "write" }));
     setFolded(false);
     // A reference is for writing a new prompt: a remix would hide it.
-    setForm((f) => (f.remix ? { ...f, remix: null } : f));
+    setForm((f) => (f.remix || f.from ? { ...f, remix: null, from: null } : f));
     navigate(".", { replace: true, state: null });
   }, [asked, setForm, navigate, at, change, setFolded]);
   const reference = choice === undefined ? (settings?.attach_latest ? latest : undefined) : choice ?? undefined;

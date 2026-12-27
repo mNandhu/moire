@@ -6,6 +6,7 @@
  * exception: too many to hold, the server finds them by file name
  * (`/images/search`) and their rows are ranked here with the rest.
  */
+import { bareName } from "@/features/metadata/lib/modelNames";
 import { fuzzyScore } from "@/lib/fuzzy";
 import { displayName, characterHref, tagHref, type CharacterEntry } from "@/features/characters/lib/character";
 import { formatTag, tagQueryText } from "@/features/tags/lib/tags";
@@ -206,7 +207,7 @@ export function resourceItems(
   return rows.map((r) => ({
     key: `${group}:${r.name}`,
     group,
-    label: r.name,
+    label: bareName(r.name),
     hint: count(r.count),
     href: galleryHref(
       group === "loras"

@@ -1,3 +1,4 @@
+import { bareName } from "@/features/metadata/lib/modelNames";
 import type { Ref } from "react";
 import { X } from "lucide-react";
 import { withoutFilters, type FilterChip, type Filters } from "@/features/images/lib/imageFilter";
@@ -214,7 +215,7 @@ export function GalleryFilterPanel({
               onChange={(model) => setFilters({ ...filters, model: model || undefined })}
               options={[
                 { value: "", label: "Any model" },
-                ...modelOptions.map((m) => ({ value: m.model, label: m.model, hint: m.count.toLocaleString() })),
+                ...modelOptions.map((m) => ({ value: m.model, label: bareName(m.model), hint: m.count.toLocaleString() })),
               ]}
             />
           </div>
@@ -230,7 +231,7 @@ export function GalleryFilterPanel({
               onChange={(name) => setFilters({ ...filters, q: withTerm(filters.q, term("lora", name)) })}
               options={loraOptions
                 .filter((l) => !inQuery.lora.has(l.name))
-                .map((l) => ({ value: l.name, label: l.name, hint: l.count.toLocaleString() }))}
+                .map((l) => ({ value: l.name, label: bareName(l.name), hint: l.count.toLocaleString() }))}
               searchable
             />
           </div>
@@ -245,7 +246,7 @@ export function GalleryFilterPanel({
               onChange={(name) => setFilters({ ...filters, q: withTerm(filters.q, term("embedding", name)) })}
               options={embeddingOptions
                 .filter((o) => !inQuery.embedding.has(o.name))
-                .map((o) => ({ value: o.name, label: o.name, hint: o.count.toLocaleString() }))}
+                .map((o) => ({ value: o.name, label: bareName(o.name), hint: o.count.toLocaleString() }))}
               searchable
             />
           </div>

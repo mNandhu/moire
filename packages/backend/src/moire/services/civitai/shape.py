@@ -118,6 +118,12 @@ def main_file(v: dict[str, Any]) -> dict[str, Any] | None:
     return next((f for f in files if f.get("primary")), files[0] if files else None)
 
 
+def save_name(v: dict[str, Any]) -> str | None:
+    """The file CivitAI's node pack will save a version as."""
+    name = (main_file(v) or {}).get("name")
+    return f"civitai_{v['id']}_{name}" if name else None
+
+
 def _size(v: dict[str, Any]) -> int | None:
     kb = (main_file(v) or {}).get("sizeKB")
     return round(kb * 1024) if kb else None
@@ -165,6 +171,8 @@ def version(v: dict[str, Any], mask: int, have: dict[int, str]) -> dict[str, Any
         "images": pictures(v.get("images"), mask),
         #: The installed file it is, as ComfyUI names it.
         "file": have.get(v["id"]),
+        #: What it will be called once downloaded.
+        "save_as": save_name(v),
     }
 
 
@@ -212,6 +220,7 @@ def image(
             "steps": _number(meta.get("steps")),
             "cfg": _number(meta.get("cfgScale")),
             "seed": _number(meta.get("seed")),
+            "size": _stated_size(meta.get("Size")),
         },
         "resources": resources(meta),
         "page": f"{SITE}/images/{i['id']}",
@@ -220,6 +229,15 @@ def image(
 
 def _text(v: Any) -> str | None:
     return (v.strip() or None) if isinstance(v, str) else None
+
+
+def _stated_size(v: Any) -> tuple[int, int] | None:
+    m = (
+        re.fullmatch(r"\s*(\d{2,5})\s*x\s*(\d{2,5})\s*", v)
+        if isinstance(v, str)
+        else None
+    )
+    return (int(m[1]), int(m[2])) if m else None
 
 
 def _number(v: Any) -> int | float | None:

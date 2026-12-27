@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { Download, Heart, MessageSquare, ThumbsUp, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { formatBytes } from "@/lib/format";
 import { short, type CivitaiCreator, type CivitaiStats, type RichNode } from "../lib/civitai";
 
 /** One figure under its icon's meaning, said in full to a screen reader. */
@@ -24,6 +25,14 @@ export function Metrics({ stats, large }: { stats: CivitaiStats; large?: boolean
     </span>
   );
 }
+
+/** What a model that isn't installed will take to download. */
+export const DownloadSize = ({ bytes, className }: { bytes: number; className?: string }) => (
+  <span className={cn("inline-flex shrink-0 items-center gap-1 tabular-nums", className)}>
+    <Download size={13} aria-hidden />
+    <span className="sr-only">Not installed, </span>{formatBytes(bytes)}
+  </span>
+);
 
 export const Reactions = ({ likes, hearts }: { likes: number; hearts: number }) => (
   <span className="inline-flex items-center gap-2.5 text-xs">

@@ -3,7 +3,7 @@ import { Box, Copy, Dices, Gauge, Images, Layers, Pin, RotateCcw, SquareStack } 
 import { Tooltip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { ShapeIcon } from "@/features/images/components/SizeFilter";
-import { shownName } from "@/features/metadata/lib/modelNames";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { CheckpointList, FixedCheckpoint } from "./CheckpointList";
 import { CheckpointName } from "./CheckpointMarks";
 import { useCalibration } from "./Calibration";
@@ -145,7 +145,8 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
   const closeSeed = () => { setSeedOpen(false); seedRef.current?.focus(); };
   const reset = (key: "steps" | "cfg", s: Sampled) =>
     s.workflow != null && s.value !== s.workflow ? { to: s.workflow, run: () => onSampling(key, undefined) } : undefined;
-  const ckpt = checkpoint.value ? shownName(checkpoint.value) : null;
+  const nameOf = useModelName();
+  const ckpt = checkpoint.value ? nameOf("checkpoint", checkpoint.value) : null;
   // The sheet's 12 columns: what runs above, the image below, each row's
   // cells sharing the column lines.
   const sized = !!((size.value && size.onChange) || size.fixed);

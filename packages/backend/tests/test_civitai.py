@@ -12,7 +12,8 @@ import sqlalchemy as sa
 
 from moire.database import schema as t
 from moire.database.db import sync_tx
-from moire.services.civitai import client as cc, links, shape
+from moire.services.civitai import client as cc, links, recipe, shape
+from moire.services.generate.sampler_names import comfy_sampler
 from moire.services.metadata.model_names import saved_version
 from moire.services.tags import sensitivity_filter
 
@@ -420,3 +421,104 @@ async def test_a_model_and_its_images(on, site):
     assert (await on.get("/civitai/models/9")).status_code == 404
     site["status"] = 503
     assert (await on.get("/civitai/models/2")).status_code == 502
+
+
+# -- An image as Generate starts from it ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    "said, expected",
+    [
+        ("Euler a", ("euler_ancestral", None)),
+        ("DPM++ 2M Karras", ("dpmpp_2m", "karras")),
+        ("DPM++ 2M SDE SGM Uniform", ("dpmpp_2m_sde", "sgm_uniform")),
+        ("euler_ancestral_normal", ("euler_ancestral", "normal")),
+        ("dpmpp_2m", ("dpmpp_2m", None)),
+    ],
+)
+def test_samplers_by_comfyuis_names(said, expected):
+    assert comfy_sampler(said) == expected
+
+
+def test_the_size_of_a_first_pass():
+    assert recipe.base_size((832, 1216), 1664, 2432) == (832, 1216)
+    assert recipe.base_size(None, 832, 1216) == (832, 1216)
+    w, h = recipe.base_size(None, 1664, 2432)
+    assert (w % 64, h % 64) == (0, 0) and w * h < 1_200_000
+    assert recipe.base_size(None, None, None) is None
+
+
+def test_an_embeddings_word_as_comfyui_loads_it():
+    write = recipe.with_embedding
+    file = "civitai_9_lazy_neg.safetensors"
+    name = "embedding:civitai_9_lazy_neg"
+    assert write("lowres, lazyneg, bad", ["lazyneg"], file) == f"lowres, {name}, bad"
+    assert write("(embedding:lazyneg:1.2)", ["lazyneg"], file) == f"({name}:1.2)"
+    assert write("lazynegative", ["lazyneg"], file) == "lazynegative"
+
+
+def an_image(**more):
+    return {
+        "prompt": "1girl, harbour <lora:x:0.8>",
+        "negative": "lowres",
+        "width": 832,
+        "height": 1216,
+        "settings": {"sampler": "DPM++ 2M Karras", "steps": 24, "cfg": 5},
+        "resources": [],
+        **more,
+    }
+
+
+async def test_an_images_recipe(on, site):
+    installed(
+        ("checkpoint", "harbour_v8.safetensors"),
+        ("sampler", "dpmpp_2m"),
+        ("scheduler", "karras"),
+    )
+    lora = {"id": 2, "name": "Ink Wash", "type": "LORA"}
+    site["answers"]["/model-versions/40"] = version(40, base="Anima", model=lora)
+    body = an_image(
+        resources=[
+            {"kind": "checkpoint", "name": "harbour_v8"},
+            {"kind": "lora", "version_id": 40, "weight": 0.8},
+            {"kind": "lora", "name": "never_heard_of"},
+        ]
+    )
+    doc = (await on.post("/civitai/recipe", json=body)).json()
+    assert doc["prompt"] == "1girl, harbour"
+    assert doc["checkpoint"] == "harbour_v8.safetensors"
+    file = "civitai_40_x.safetensors"
+    assert doc["loras"] == [{"name": file, "strength": 0.8}]
+    assert doc["lost"] == ["never_heard_of"]
+    assert (doc["width"], doc["height"]) == (832, 1216)
+    want = {"sampler": "dpmpp_2m", "scheduler": "karras", "steps": 24, "cfg": 5.0}
+    assert doc["sampling"] == want
+    # Known by name and base model before it is downloaded.
+    links_ = (await on.get("/civitai/links")).json()["links"]
+    assert [(x["key"], x["model_name"]) for x in links_] == [
+        ("civitai_40_x", "Ink Wash")
+    ]
+    profiles = (await on.get("/generate/comfyui/profiles")).json()
+    assert {"stem": "civitai_40_x", "bases": ["Anima"], "set": False} in profiles[
+        "loras"
+    ]
+
+
+async def test_an_image_that_doesnt_name_the_model_it_is_listed_under(on, site):
+    about = {"id": 1, "name": "Harbour Light", "type": "Checkpoint"}
+    site["answers"]["/model-versions/10"] = version(10, model=about)
+    body = an_image(version=10, resources=[{"kind": "checkpoint", "name": "merge_7"}])
+    doc = (await on.post("/civitai/recipe", json=body)).json()
+    assert doc["checkpoint"] == "civitai_10_x.safetensors"
+    assert doc["lost"] == []
+
+
+async def test_a_pick_already_installed_goes_by_its_file(on, site):
+    installed(("lora", "ink.safetensors"))
+    about = {"id": 2, "name": "Ink Wash", "type": "LORA"}
+    site["answers"]["/model-versions/40"] = version(40, model=about)
+    link = {"kind": "lora", "name": "ink.safetensors", "version_id": 40}
+    await on.put("/civitai/links", json=link)
+    body = an_image(resources=[{"kind": "lora", "version_id": 40}])
+    doc = (await on.post("/civitai/recipe", json=body)).json()
+    assert doc["loras"] == [{"name": "ink.safetensors", "strength": 1.0}]

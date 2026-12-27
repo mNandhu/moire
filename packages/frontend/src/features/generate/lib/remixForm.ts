@@ -129,7 +129,8 @@ export function formFromRemix(
 }
 
 /** The draft no longer a remix: the image's seed it kept goes with it. */
-function endRemix(f: GenerateForm): GenerateForm {
+export function endRemix(f: GenerateForm): GenerateForm {
+  if (f.from) f = { ...f, from: null };
   if (!f.remix) return f;
   const kept = f.seed.mode === "fixed" && f.remix.seed != null && f.seed.value === f.remix.seed;
   return { ...f, remix: null, seed: kept ? { mode: "random", value: null } : f.seed };

@@ -1,4 +1,4 @@
-import { Suspense, memo, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, memo, useCallback, useEffect, useRef, useState, useLayoutEffect } from "react";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { Outlet, useLocation } from "react-router-dom";
 import { useHotkeys } from "@/hooks/useHotkeys";
@@ -32,6 +32,17 @@ function App() {
   const openMobileNav = useCallback(() => setMobileNavOpen(true), []);
   const loc = useLocation();
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // A page gone to starts at its top: the scroller is every page's, and would
+  // keep the last one's place. Going back leaves it to the browser and the page.
+  const entry = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const at = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (entry.current != null && at > entry.current && !loc.hash) scrollRef.current?.scrollTo?.({ top: 0 });
+    entry.current = at;
+    // Its own path only: a filter in the address isn't another page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.pathname]);
 
   // Navigating closes the mobile drawer.
   useEffect(() => {

@@ -24,6 +24,10 @@ import { PresetPicker } from "./PresetPicker";
 import { ExpandButton } from "./Layers";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import { shownName, stemOf } from "@/features/metadata/lib/modelNames";
+import { DownloadSize } from "@/features/civitai/components/parts";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
+import { usePicked } from "@/features/civitai/hooks/usePicked";
+import type { VersionInfo } from "@/features/civitai/lib/civitai";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 const DEFAULT_STRENGTH = 0.7;
@@ -154,6 +158,7 @@ function LoraRow({
   presets,
   invalid,
   misfit,
+  picked,
 }: {
   lora: StyleLora;
   onChange: (l: StyleLora) => void;
@@ -162,7 +167,10 @@ function LoraRow({
   invalid: boolean;
   /** What it is for, when not this checkpoint's base model. */
   misfit: string | null;
+  /** On CivitAI and not installed: what it is. */
+  picked?: VersionInfo | null;
 }) {
+  const shown = useModelName()("lora", lora.name);
   // Edit holds the preset it opened on: the list refetching without it
   // must not turn the dialog into a New one.
   const [dialog, setDialog] = useState<{ edit: LoraPreset } | "new" | null>(null);
@@ -172,20 +180,21 @@ function LoraRow({
   const pick = (p: LoraPreset) =>
     onChange({ ...lora, preset: { id: p._id, text: p.text }, strength: p.strength ?? lora.strength });
   const on = !lora.off;
-  const stem = stemOf(lora.name);
   // Off, it stays as set but isn't sent: dimmed, still editable.
   const dim = cn("transition-opacity", !on && "opacity-40");
   const name = (
     <div className="flex w-40 min-w-20 flex-col max-sm:w-auto max-sm:flex-1">
       <Tooltip content={invalid ? "Not installed in ComfyUI" : undefined} bubble className={cn("min-w-0", dim)}>
-        <span className={cn("w-full truncate font-mono text-xs", invalid ? "text-red-300" : "text-neutral-100")}>{stem}</span>
+        <span className={cn("w-full truncate font-mono text-xs", invalid ? "text-red-300" : "text-neutral-100")}>{shown}</span>
       </Tooltip>
+      {picked?.size && <DownloadSize bytes={picked.size} className="text-xs text-muted" />}
       {misfit && <span className="truncate text-xs text-amber-300">{misfit}</span>}
     </div>
   );
   return (
     <div className="flex items-center gap-2.5 border-t border-line py-1.5 first:border-t-0 max-sm:flex-wrap max-sm:gap-y-1.5">
-      <Switch on={on} onChange={(v) => onChange({ ...lora, off: v ? undefined : true })} aria-label={`Use ${stem}`} />
+      <Switch on={on} onChange={(v) => onChange({ ...lora, off: v ? undefined : true })} aria-label={`Use ${shown}`} />
+      {picked?.thumb && <img src={picked.thumb} alt="" referrerPolicy="no-referrer" className={cn("h-11 w-8 shrink-0 rounded object-cover", dim)} />}
       {/* On a phone the preset and the strength go on a second line, under the name. */}
       <div className="flex min-w-0 flex-1 items-center gap-2.5 max-sm:contents">
       {name}
@@ -194,7 +203,7 @@ function LoraRow({
       <div className={cn("flex w-48 min-w-24 items-center gap-1 max-sm:order-1 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1", dim)}>
         <div className="min-w-0 flex-1">
           <PresetPicker
-            aria-label={`${shownName(lora.name)} preset`}
+            aria-label={`${shown} preset`}
             presets={mine}
             loaded={!!presets}
             value={lora.preset?.id}
@@ -223,12 +232,12 @@ function LoraRow({
         step={0.05}
         value={Math.min(Math.max(lora.strength, 0), 2)}
         onChange={(e) => onChange({ ...lora, strength: Number(e.target.value) })}
-        aria-label={`${shownName(lora.name)} strength`}
+        aria-label={`${shown} strength`}
         className={cn("w-24 min-w-10 accent-brand-500 max-sm:hidden", dim)}
       />
       <div className={cn("shrink-0 max-sm:order-1", dim)}>
         <NumberStepper
-          label={`${shownName(lora.name)} strength value`}
+          label={`${shown} strength value`}
           value={lora.strength}
           onChange={(n) => onChange({ ...lora, strength: n })}
           step={0.05}
@@ -242,7 +251,7 @@ function LoraRow({
       <button
         type="button"
         onClick={onRemove}
-        aria-label={`Remove ${shownName(lora.name)}`}
+        aria-label={`Remove ${shown}`}
         className="shrink-0 rounded p-1 text-muted hover:bg-line hover:text-neutral-100"
       >
         <X size={14} />
@@ -291,13 +300,15 @@ export function StyleLayer({
   const flat = useContext(FlatLayers);
   const { data: profiles } = useModelProfiles();
   const [open, setOpen] = useState(true);
+  const nameOf = useModelName();
+  const picked = usePicked(value.map((l) => l.name), installed);
   const opts: PickerOption[] = useMemo(() => {
     const taken = new Set(value.map((l) => l.name));
     return installed
       .filter((n) => !taken.has(n))
       .map((n) => ({
         value: n,
-        label: shownName(n),
+        label: nameOf("lora", n),
         detail: n.includes("/") ? n : undefined,
         hint: usage.get(stemOf(n)) ? usage.get(stemOf(n))!.toLocaleString() : undefined,
       }))
@@ -307,7 +318,7 @@ export function StyleLayer({
         return fits(forBases, base, profiles) ? { ...o, ...named } : { ...o, ...named, dim: true, group: "Other base models" };
       })
       .sort((a, b) => Number(!!a.dim) - Number(!!b.dim) || (usage.get(stemOf(b.value)) ?? 0) - (usage.get(stemOf(a.value)) ?? 0));
-  }, [installed, usage, value, base, profiles]);
+  }, [installed, usage, value, base, profiles, nameOf]);
   const misfit = (name: string) => {
     const forBases = loraBases(name, profiles);
     return fits(forBases, base, profiles) ? null : `For ${basesText(forBases)}`;
@@ -323,7 +334,7 @@ export function StyleLayer({
   const summary = value
     .map((l) => {
       const p = l.preset ? presetsOf(l.name, presets).find((x) => x._id === l.preset!.id) : null;
-      return l.off ? `${shownName(l.name)} off` : `${shownName(l.name)} ${l.strength}${p ? ` ${p.name}` : ""}`;
+      return l.off ? `${nameOf("lora", l.name)} off` : `${nameOf("lora", l.name)} ${l.strength}${p ? ` ${p.name}` : ""}`;
     })
     .join(" · ");
   return (
@@ -363,6 +374,7 @@ export function StyleLayer({
               presets={presets}
               invalid={invalid.has(l.name)}
               misfit={misfit(l.name)}
+              picked={picked.get(l.name)}
               onChange={(next) => onChange(value.map((x, j) => (j === i ? next : x)))}
               onRemove={() => onChange(value.filter((_, j) => j !== i))}
             />

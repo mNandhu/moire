@@ -2,7 +2,7 @@ import { FieldLabel } from "@/components/ui/FieldLabel";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import { useRef } from "react";
 import { Link } from "react-router-dom";
-import { Dices } from "lucide-react";
+import { Dices, Download } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { countHint, countLabel, randomSeed, type CountMode } from "@/features/generate/lib/requests";
 import { ShapeIcon, SIZE_GROUP } from "@/features/images/components/SizeFilter";
@@ -11,6 +11,8 @@ import { useSizePresets } from "@/features/images/hooks/useSizePresets";
 import { Picker, Tooltip, type PickerOption } from "@/components/ui";
 import { CheckpointList } from "./CheckpointList";
 import { PER_REQUEST_MAX } from "@/features/generate/lib/generationLimits";
+import { formatBytes } from "@/lib/format";
+import { usePicked } from "@/features/civitai/hooks/usePicked";
 import { COUNT_MAX } from "@/features/generate/lib/generateForm";
 
 export function CheckpointPicker({
@@ -37,9 +39,12 @@ export function CheckpointPicker({
   /** The base models the workflow runs: others are listed apart. */
   bases?: readonly string[];
 }) {
+  const picked = usePicked(value ? [value] : [], options.length ? options : undefined).get(value ?? "");
   return (
     <div>
-      <FieldLabel>Checkpoint</FieldLabel>
+      <div className="flex justify-between gap-2"><FieldLabel>Checkpoint</FieldLabel>{picked?.size && (
+        <Tooltip content={`${formatBytes(picked.size)} to download`} bubble><span className="text-muted"><Download size={13} aria-hidden /><span className="sr-only">Not installed, {formatBytes(picked.size)}</span></span></Tooltip>
+      )}</div>
       <Tooltip content={invalid} className="flex w-full">
         <div className={cn("w-full", invalid && "rounded-lg ring-1 ring-red-700")}>
           <CheckpointList

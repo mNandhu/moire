@@ -1,3 +1,4 @@
+import { bareName } from "@/features/metadata/lib/modelNames";
 import { useCopy } from "@/hooks/useCopy";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -434,7 +435,7 @@ export function GenPanel({
           </div>
           {gen.model && (
             <ResourceRow
-              name={gen.model}
+              name={bareName(gen.model)}
               badge="Checkpoint"
               to={galleryHref({ model: gen.model })}
             />
@@ -442,7 +443,7 @@ export function GenPanel({
           {gen.loras?.map((l) => (
             <ResourceRow
               key={l.name}
-              name={l.name}
+              name={bareName(l.name)}
               badge="LoRA"
               sub={l.strength != null ? `Strength ${l.strength}` : undefined}
               to={galleryHref({ q: termText(term("lora", l.name)) })}
@@ -451,7 +452,7 @@ export function GenPanel({
           {gen.embeddings?.map((e) => (
             <ResourceRow
               key={`${e.name}:${e.negative}`}
-              name={e.name}
+              name={bareName(e.name)}
               badge="Embedding"
               sub={e.negative ? "In the negative prompt" : undefined}
               to={galleryHref({ q: termText(term("embedding", e.name)) })}

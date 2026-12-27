@@ -1,3 +1,4 @@
+import { bareName } from "@/features/metadata/lib/modelNames";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { galleryHref, type Filters } from "@/features/images/lib/imageFilter";
@@ -73,7 +74,7 @@ export function MadeWithChips({
                 ]
                   .filter(Boolean)
                   .join(", ")}
-                label={l.name}
+                label={bareName(l.name)}
                 share={[share(l.count), strength !== null && `@${strength}`].filter(Boolean).join(" ")}
               />
             );
@@ -87,7 +88,7 @@ export function MadeWithChips({
               key={e.name}
               to={galleryHref({ ...base, q: withTerm(base?.q ?? "", term("embedding", e.name)) })}
               detail={`${e.count.toLocaleString()} images`}
-              label={e.name}
+              label={bareName(e.name)}
               share={share(e.count)}
             />
           ))}
