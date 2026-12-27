@@ -56,7 +56,6 @@ export function ConversationProposal({ pending, locks, selected, form, busy, adv
       <ModelSays calls={proposal.calls} reply={proposal.reply || describeSelection(selected)} />
       {advice}
       {stale && <p className="pl-6 text-xs text-amber-200">The recipe changed. This suggestion is out of date.</p>}
-      <EditDiagnostics lines={proposal.diagnostics} />
       {proposal.images.length > 0 && <ConversationLibrary ids={proposal.images} take={busy ? undefined : takeLibrary} />}
       <div className="flex flex-wrap items-center gap-2">
         {pending.options.length > 1 && pending.options.map((_, i) => (
@@ -70,6 +69,7 @@ export function ConversationProposal({ pending, locks, selected, form, busy, adv
         {proposal.dropped.length > 0 && <p className="text-xs text-muted">Skipped · {proposal.dropped.join(", ")}</p>}
         {!proposal.changes.length && <p className="text-muted">Nothing to change in this option.</p>}
         <div className="ml-auto flex gap-1">
+          <EditDiagnostics lines={proposal.diagnostics} />
           <Button size="sm" variant="ghost" aria-label="Retry" disabled={busy} onClick={retry}>
             <RotateCcw size={13} />
           </Button>

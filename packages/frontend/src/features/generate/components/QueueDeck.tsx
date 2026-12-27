@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { clockText } from "@/lib/format";
+import { useGoingRun } from "@/features/activity/hooks/useBackgroundTasks";
 import { useCancelBatch } from "@/features/generate/hooks/useBatchActions";
 import { useComfyStatus } from "@/features/generate/lib/generate";
 import { FrameRow, legWhen } from "./QueueFrames";
@@ -105,7 +106,10 @@ export function QueueDeck() {
   const { isSuccess } = useComfyStatus();
   const [open, setOpen] = useState(false);
   const fresh = useArrivals(q?.legs.map((l) => l.id) ?? [], isSuccess);
-  // Always there, so it doesn't pop in with the first batch and out with the last.
+  const run = useGoingRun();
+  // Always there, so it doesn't pop in with the first batch and out with the
+  // last. Not beside a run between two of its images.
+  if (!q && run) return null;
   if (!q) {
     return (
       <div className="flex h-[3.25rem] items-center justify-center rounded-xl border border-dashed border-line text-sm text-faint">

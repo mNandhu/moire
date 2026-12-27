@@ -1,5 +1,5 @@
 // The Settings menu: the sections in groups, the open one's parts under it
-// to jump to. Wider than a phone; there the tabs stand in.
+// to jump to. Where the page is too narrow, the tabs stand in.
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./registry";
@@ -13,7 +13,7 @@ export function SettingsNav({ active, onSelect }: { active: SettingsSection; onS
   const { hash } = useLocation();
   const byId = new Map(SETTINGS_SECTIONS.map((s) => [s.id, s]));
   return (
-    <nav aria-label="Settings sections" className="sticky top-[5.5rem] hidden space-y-3 self-start md:block">
+    <nav aria-label="Settings sections" className="sticky top-[5.5rem] hidden space-y-3 self-start [@container_(min-width:52rem)]:block">
       {GROUPS.map((ids) => (
         <div key={ids[0]} className="rounded-xl border border-line bg-canvas/90 p-1.5">
           {ids.map((id) => {

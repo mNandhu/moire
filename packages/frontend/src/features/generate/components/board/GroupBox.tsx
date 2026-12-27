@@ -3,7 +3,7 @@ import { useContext, useMemo, useRef, useState } from "react";
 import { Eraser } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { fuzzyRank } from "@/lib/fuzzy";
-import { ADDABLE, BOXES, type BoxKey, type Cover, type Placed } from "@/features/generate/lib/promptBoard";
+import { ADDABLE, type BoxKey, type Cover, type Placed } from "@/features/generate/lib/promptBoard";
 import { useDropSide } from "@/features/generate/hooks/useDropSide";
 import { TagSuggestList } from "@/features/tags/components/TagSuggestList";
 import type { TagSuggestion } from "@/features/tags/lib/tagSuggest";
@@ -43,7 +43,7 @@ export function GroupBox({
   tone,
   describe,
   glow,
-  hush,
+  missing,
 }: {
   label: string;
   box: BoxKey;
@@ -65,8 +65,8 @@ export function GroupBox({
   /** Lights the box up once (a new value replays it): the app just wrote
    * its tags. */
   glow?: number;
-  /** No tags anywhere yet: an empty part isn't called missing. */
-  hush?: boolean;
+  /** A part the prompt says nothing about. */
+  missing?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -92,10 +92,7 @@ export function GroupBox({
     setQ("");
     setActive(-1);
   };
-  // A character's own tag is filed under Subject but doesn't say how many.
   const flat = useContext(FlatLayers);
-  const gap = terms.length === 0 && !covers.some((c) => c.terms.some((t) => !t.dropped && !t.self));
-  const missing = !hush && gap && BOXES.find((b) => b.key === box)?.expected;
   return (
     <div
       ref={boxRef}
@@ -103,8 +100,8 @@ export function GroupBox({
         "group/box relative py-2 transition-colors",
         flat ? "border-b last:border-b-0" : "rounded-lg border px-3",
         addable && "cursor-text hover:border-line-strong",
-        flat ? (open ? "border-brand-400" : tone || missing ? "border-amber-500/40" : "border-line") :
-        open ? "border-brand-600/70 bg-canvas/80" : (tone ?? (missing ? "border-dashed border-amber-500/40 bg-amber-500/5" : "border-line bg-canvas/60")),
+        flat ? (open ? "border-brand-400" : tone ? "border-amber-500/40" : "border-line") :
+        open ? "border-brand-600/70 bg-canvas/80" : (tone ?? cn("border-line bg-canvas/60", missing && "border-dashed")),
       )}
       onMouseDown={(e) => {
         if (!addable || (e.target as HTMLElement).closest("button, input, [tabindex]")) return;
@@ -115,7 +112,7 @@ export function GroupBox({
       {glow != null && <span key={glow} aria-hidden className="pointer-events-none absolute inset-0 rounded-lg animate-written-glow" />}
       <div className="mb-1.5 flex min-h-5 items-center gap-1.5 text-xs font-medium text-muted">
         {label}
-        {missing && <span className="text-amber-300">Missing</span>}
+        {missing && <span className="font-normal text-faint">Missing</span>}
         {onClear && (
           <Tooltip content={`Clear ${label}`} bubble className="ml-auto">
             <button

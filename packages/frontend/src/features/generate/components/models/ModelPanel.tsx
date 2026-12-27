@@ -141,7 +141,7 @@ export function DefaultsFields({ value, inherited = {}, models, own, onPatch }: 
     const all = models?.[k === "sampler" ? "samplers" : "schedulers"] ?? [];
     const label = (n: string) => (k === "sampler" ? samplerLabel(n) : n.replace(/_/g, " "));
     const from = inherited[k];
-    const none: PickerOption = { value: INHERIT, label: from ? label(from) : "Workflow's own", detail: from && "from the base model" };
+    const none: PickerOption = { value: INHERIT, label: from ? label(from) : "Workflow", detail: from && "from the base model" };
     return [none, ...[...new Set([...(value[k] ? [value[k]!] : []), ...all])].map((n) => ({ value: n, label: label(n) }))];
   };
   const picker = (k: "sampler" | "scheduler", label: string) => (
@@ -153,7 +153,7 @@ export function DefaultsFields({ value, inherited = {}, models, own, onPatch }: 
   const number = (k: "steps" | "cfg", label: string, step: number, [min, max]: readonly [number, number]) => (
     <Field label={label} dim={value[k] == null}
       action={value[k] != null && <FieldAction label={`Reset ${label}`} tip={inherited[k] != null ? "Back to the base model's" : "Back to the workflow's"} onClick={() => onPatch({ [k]: null })}><RotateCcw size={12} /></FieldAction>}>
-      <NumberStepper label={label} hideLabel value={value[k] ?? inherited[k]} onChange={(n) => onPatch({ [k]: n })} step={step} min={min} max={max} />
+      <NumberStepper label={label} hideLabel value={value[k] ?? inherited[k]} onChange={(n) => onPatch({ [k]: n })} step={step} min={min} max={max} placeholder="Workflow" />
     </Field>
   );
   return (

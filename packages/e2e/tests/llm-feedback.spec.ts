@@ -35,6 +35,8 @@ test("AI Insights opens on a button that asks the model about the image, and kee
   await check.click();
 
   await expect(page.getByText("A plain test picture.")).toBeVisible();
+  // The button is gone: its answer has the focus.
+  await expect(page.getByRole("group", { name: "Insights", exact: true })).toBeFocused();
   await expect(page.getByText(/of \d+ prompted tags made it in/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /Missing/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Try in the prompt/ })).toBeVisible();
@@ -173,7 +175,7 @@ test("Remix with fixes takes the picked fixes to Generate and each output says w
   // The output, untagged in this sandbox, can't say yet.
   const output = page.getByRole("complementary", { name: "Output" });
   await expect(output.getByRole("list", { name: "Fixes tried" })).toContainText(/Not known yet · stronger /, { timeout: 60_000 });
-  const analyze = output.getByRole("button", { name: "Analyze image" }).first();
+  const analyze = output.getByRole("button", { name: "Check image" }).first();
   if (await analyze.isVisible()) await analyze.click();
   await output.getByRole("button", { name: /^Locate / }).first().click({ timeout: 10_000 });
   await expect(output.locator("[data-region=active]")).toBeVisible();

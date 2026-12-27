@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 import {
   BOXES,
+  hasPerson,
   ADDABLE,
   groupByBox,
   coversOf,
@@ -171,7 +172,7 @@ export function PromptBoard({
       tone={tone}
       describe={describe}
       glow={glow?.box === k ? glow.key : undefined}
-      hush={blank}
+      missing={missing.some((b) => b.key === k)}
     />
   );
   const unknown = byBox.get("unknown")?.length ?? 0;
@@ -180,8 +181,9 @@ export function PromptBoard({
   // A fresh prompt isn't a list of gaps: parts are called missing once
   // there's something to go on.
   const blank = !mine.length && !theirs.some((l) => l.terms.some((t) => !t.dropped));
+  const person = hasPerson(mine, theirs);
   const missing = blank ? [] : BOXES.filter(
-    (b) => b.expected && !byBox.has(b.key) && !theirs.some((l) => l.terms.some((t) => t.box === b.key && !t.dropped && !t.self)),
+    (b) => (b.expected === "any" || (b.expected === "person" && person)) && !byBox.has(b.key) && !theirs.some((l) => l.terms.some((t) => t.box === b.key && !t.dropped && !t.self)),
   );
   return (
     <div className="mt-3" aria-label="Prompt board" data-part-board>
@@ -200,7 +202,7 @@ export function PromptBoard({
             </span>
             {unknown > 0 && <span className="text-red-300">{unknown} not known</span>}
             {library > 0 && <span className="text-amber-300">{library} only in your library</span>}
-            {missing.length > 0 && <span className="truncate text-amber-300">Missing {missing.map((b) => b.label).join(", ")}</span>}
+            {missing.length > 0 && <span className="truncate">Missing {missing.map((b) => b.label).join(", ")}</span>}
           </span>
         )}
       </button>}

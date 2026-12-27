@@ -43,12 +43,14 @@ const IDLE_MS = 5000;
 // once more later for a slow rebuild.
 const TAG_REBUILD_MS = [6000, 20000];
 
-type Activity = { items: BackgroundTask[]; ended: EndedCounts; events?: ActivityEvents };
+/** The experiment or calibration that hasn't ended. */
+type GoingRun = { id: string; kind: "experiment" | "sweep"; state: "running" | "waiting" | "paused" | "stopping"; thread: string | null };
+type Activity = { items: BackgroundTask[]; ended: EndedCounts; events?: ActivityEvents; run?: GoingRun | null };
 
 // Defaults for a reply without them (an older backend).
 async function fetchActivity(signal?: AbortSignal): Promise<Activity> {
   const r = await api<Partial<Activity>>("/api/v1/background", { signal });
-  return { items: Array.isArray(r?.items) ? r.items : [], ended: r?.ended ?? {}, events: r?.events };
+  return { items: Array.isArray(r?.items) ? r.items : [], ended: r?.ended ?? {}, events: r?.events, run: r?.run };
 }
 
 const pollMs = (q: { state: { data?: Activity } }) => (q.state.data?.items.length ? BUSY_MS : IDLE_MS);
@@ -71,11 +73,17 @@ function useActivity<T>(select: (a: Activity) => T, { background = false }: { ba
 
 const selectItems = (a: Activity) => a.items;
 const selectAll = (a: Activity) => a;
+const selectRun = (a: Activity) => a.run ?? null;
 
 /** What the server is doing in the background; fast polls while busy. Any
  * number of readers share the one poll. */
 export function useBackgroundTasks() {
   return useActivity(selectItems);
+}
+
+/** The run going on, if any, also while it waits for the user. */
+export function useGoingRun() {
+  return useActivity(selectRun).data ?? null;
 }
 
 /** Work that changes the library list when it starts or ends. */

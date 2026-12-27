@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
-import { ChevronRight, CircleAlert, Loader2, PencilLine, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { ChevronRight, CircleAlert, ListChecks, Loader2, PencilLine, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Popover } from "./Popover";
+import { Tooltip } from "@/components/ui/Tooltip";
 import type { LiveCall } from "@/features/llm/lib/llmApi";
 import { weightChange } from "@/features/llm/lib/promptChanges";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
@@ -70,15 +72,24 @@ export function ModelSays({ calls, reply }: { calls?: LiveCall[]; reply?: string
   );
 }
 
+/** What the server's checks said of an edit: a debugging aid, behind a button. */
 export function EditDiagnostics({ lines }: { lines?: string[] }) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
   if (!lines?.length) return null;
   return (
-    <details className="ml-6 text-xs text-muted">
-      <summary className="w-fit cursor-pointer">Edit diagnostics</summary>
-      <ul className="mt-1 space-y-1 border-l border-line pl-3 font-mono [overflow-wrap:anywhere]">
-        {lines.map((line, i) => <li key={i}>{line}</li>)}
-      </ul>
-    </details>
+    <>
+      <Tooltip content="Edit diagnostics" bubble>
+        <Button ref={anchor} size="iconSm" variant="ghost" className="text-muted" aria-label="Edit diagnostics" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          <ListChecks size={14} />
+        </Button>
+      </Tooltip>
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} label="Edit diagnostics" className="max-h-72 w-80 overflow-y-auto p-3">
+        <ul className="space-y-1 font-mono text-xs text-muted [overflow-wrap:anywhere]">
+          {lines.map((line, i) => <li key={i}>{line}</li>)}
+        </ul>
+      </Popover>
+    </>
   );
 }
 
@@ -98,11 +109,12 @@ export function ConversationReply({ turn, action, library, advice, retry }: {
     ? words && <p className="text-sm text-muted">{words}</p>
     : (words || !!turn.calls?.length) && <ModelSays calls={turn.calls} reply={words} />;
   // Under the response, at its left edge.
-  const again = retry && (
-    <div className="pl-5">
-      <Button size="iconSm" variant="ghost" aria-label="Retry" className="text-muted" onClick={retry}>
+  const foot = (retry || !!turn.diagnostics?.length) && (
+    <div className="flex items-center pl-5">
+      {retry && <Button size="iconSm" variant="ghost" aria-label="Retry" className="text-muted" onClick={retry}>
         <RotateCcw size={13} />
-      </Button>
+      </Button>}
+      <EditDiagnostics lines={turn.diagnostics} />
     </div>
   );
   if (!changes?.length) return said || action || library || advice ? (
@@ -110,8 +122,7 @@ export function ConversationReply({ turn, action, library, advice, retry }: {
       {(said || action) && <div className="flex items-center gap-3">{said}{action}</div>}
       {advice}
       {library}
-      <EditDiagnostics lines={turn.diagnostics} />
-      {again}
+      {foot}
     </div>
   ) : null;
   const counts = [
@@ -152,8 +163,7 @@ export function ConversationReply({ turn, action, library, advice, retry }: {
         </details>
         {action}
       </div>
-      <EditDiagnostics lines={turn.diagnostics} />
-      {again}
+      {foot}
     </div>
   );
 }

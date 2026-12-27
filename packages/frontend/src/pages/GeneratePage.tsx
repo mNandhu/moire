@@ -10,7 +10,7 @@ import { MobileNavContext, PageBody, PageHeader } from "@/app/components/PageHea
 import { bareTagPool } from "@/features/tags/lib/tags";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useNarrowPage } from "@/hooks/useNarrowPage";
 import { WorkflowPicker } from "@/features/generate/components/WorkflowPicker";
 import { RemixStrip, type RemixState } from "@/features/generate/components/Remix";
 import { blockedReason, countModeOf, defaultBatchSize, forWorkflow, ownCheckpoint, runBarOf } from "@/features/generate/lib/generatorRunBar";
@@ -19,7 +19,8 @@ import { useNextEstimate } from "@/features/generate/components/NextBatch";
 import { CalibrationHost } from "@/features/generate/components/Calibration";
 import { CalibrationHere } from "@/features/generate/components/CalibrationHere";
 import type { Picked } from "@/features/generate/components/RunCard";
-import { runHref, withPicked } from "@/features/generate/lib/runs";
+import { withPicked } from "@/features/generate/lib/runs";
+import { runHref } from "@/features/generate/lib/runHref";
 import { QueueDeck } from "@/features/generate/components/QueueDeck";
 import { OutputFeed } from "@/features/generate/components/OutputFeed";
 import { PositiveLayers, type InspectorPart } from "@/features/generate/components/PositiveLayers";
@@ -434,7 +435,7 @@ export default function GeneratePage() {
   });
 
   const openNav = useContext(MobileNavContext);
-  const phone = useMediaQuery("(max-width: 767px)");
+  const phone = useNarrowPage();
   const conversation = params.get("mode") === "conversation";
   const setConversation = (enabled: boolean) => {
     const next = new URLSearchParams(window.location.search);

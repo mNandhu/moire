@@ -300,9 +300,9 @@ test("in a conversation: the card in its log, one run at a time, on reload and a
   await expect(page).not.toHaveURL(/run=/);
 
   // Deleting says that it stops, and stops it.
-  await page.setViewportSize({ width: 900, height: 900 });
+  await page.setViewportSize({ width: 1000, height: 900 });
   await page.getByRole("button", { name: "Delete conversation" }).click();
-  await expect(page.getByText("Its calibration stops. Generated images and batches will be kept.")).toBeVisible();
+  await expect(page.getByText("Its calibration stops. Its messages, comparisons and added pictures are deleted on every device. Generated images are kept.")).toBeVisible();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(async () => (await request.get(`${RUNS}/active`)).json()).toBeNull();
 });

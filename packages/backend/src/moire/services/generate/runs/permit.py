@@ -120,7 +120,9 @@ def check(
     baseline's. A ``draft`` is the prompt written anew from the references:
     many tags at once, held to the same locks."""
     base = run.baseline["inputs"]
-    if "Negative" in run.locks and base.get("negative_text") != inputs.get("negative_text"):
+    if "Negative" in run.locks and base.get("negative_text") != inputs.get(
+        "negative_text"
+    ):
         raise Refused("The negative prompt is locked")
     if parent is None:
         if key := _apart(base, inputs, ()):
@@ -295,9 +297,10 @@ def _other(
         raise Refused("A setting outside the experiment changed")
     for setting in (*NUMBERS, "sampler"):
         value = value_of(inputs, setting)
-        if value != value_of(base, setting) and {"setting": setting, "value": value} not in (
-            run.plan.get("settings") or []
-        ):
+        if value != value_of(base, setting) and {
+            "setting": setting,
+            "value": value,
+        } not in (run.plan.get("settings") or []):
             raise Refused(f"That {_plain(setting)} wasn't approved")
     changed = [
         *(k for k in ("checkpoint", "seed") if inputs.get(k) != parent.get(k)),

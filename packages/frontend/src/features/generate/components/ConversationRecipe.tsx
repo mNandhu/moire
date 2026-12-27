@@ -31,8 +31,8 @@ export type RecipeProps = {
 };
 
 export function ConversationRecipe({
-  image, imageSeed, portrait, number, index, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest, brief,
-}: RecipeProps & { brief?: ReactNode; imageSeed?: ImageSeed; portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; index: number; image: string; locks: string[]; toggle: (key: string) => void }) {
+  image, imageSeed, portrait, number, index, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest, brief, alone,
+}: RecipeProps & { /** Shown by itself, not beside the chat. */ alone: boolean; brief?: ReactNode; imageSeed?: ImageSeed; portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; index: number; image: string; locks: string[]; toggle: (key: string) => void }) {
   const panel = useRef<HTMLElement>(null);
   const [imageOpen, setImageOpen] = useState(true);
   const preview = useRef<HTMLDialogElement>(null);
@@ -138,7 +138,8 @@ export function ConversationRecipe({
   </>;
   return (
     <aside ref={panel} aria-label="Generation recipe"
-      className="relative min-h-0 min-w-0 shrink-0 overflow-y-auto border-line px-4 text-sm max-md:flex-1 md:w-[38%] md:min-w-80 md:scroll-pt-32 md:overscroll-contain md:border-l">
+      className={cn("relative min-h-0 min-w-0 shrink-0 overflow-y-auto border-line px-4 text-sm",
+        alone ? "flex-1" : "w-[38%] min-w-80 scroll-pt-32 overscroll-contain border-l")}>
       <div>
         {image && <>
         <div className="flex shrink-0 items-center justify-between py-2">
@@ -156,7 +157,7 @@ export function ConversationRecipe({
           </div>
         </div>
         {imageOpen && <button aria-label="Enlarge active image" onClick={() => preview.current?.showModal()}
-          className={cn("block w-full cursor-zoom-in overflow-hidden rounded-xl bg-surface md:min-h-24",
+          className={cn("block w-full cursor-zoom-in overflow-hidden rounded-xl bg-surface", !alone && "min-h-24",
             portrait ? "h-[48dvh]" : "h-[32dvh]")}>
           <img className="h-full w-full object-contain" src={image} alt="Active output" />
         </button>}
@@ -167,7 +168,7 @@ export function ConversationRecipe({
         </>}
       </div>
       {brief && <div className="mt-3">{brief}</div>}
-      <div className="my-3 divide-y divide-line/60 rounded-xl border border-line/70 bg-surface md:sticky md:top-0 md:z-10">
+      <div className={cn("my-3 divide-y divide-line/60 rounded-xl border border-line/70 bg-surface", !alone && "sticky top-0 z-10")}>
         <ConversationQuick
           checkpoint={{ value: checkpoint ?? null, options: bar.checkpoint ? models?.checkpoints ?? [] : undefined,
             onChange: pickCheckpoint, bases: gen?.bases, prompt: form.prompt, workflow: form.workflow }}

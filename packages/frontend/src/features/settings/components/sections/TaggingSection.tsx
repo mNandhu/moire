@@ -108,7 +108,7 @@ function TaggingForm() {
                 />
               </Field>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-3 pt-1">
               <Checkbox
                 id="general_mcut"
                 checked={settings.general_mcut}
@@ -132,7 +132,7 @@ function TaggingForm() {
           <Section title="Model">
             <div className="space-y-5">
             <ModelSection />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-4 border-t border-line">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-3 pt-4 border-t border-line">
               <Field
                 label="Model (Hugging Face repo)"
                 htmlFor="ai_model_repo"

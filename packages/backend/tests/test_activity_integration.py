@@ -126,3 +126,36 @@ def test_a_download_counts_the_files_already_sized():
     assert _download("k", "model_download", {"status": "done", "files": files}) is None
     unsized = _download("k", "model_download", {"status": "downloading", "files": []})
     assert "total" not in unsized
+
+
+@pytest.mark.asyncio
+async def test_names_the_run_that_waits_for_the_user(client, temp_db):
+    assert (await client.get("/background")).json()["run"] is None
+    with db.sync_tx() as conn:
+        conn.execute(
+            sa.insert(t.runs).values(
+                _id="run-1",
+                kind="experiment",
+                thread_key="thread-1",
+                state="waiting",
+                reason="approve",
+                goal="more fog",
+                plan={},
+                allowed=[],
+                locks=[],
+                baseline={},
+                max_images=4,
+                max_seconds=600,
+                progress={},
+                created_at=1,
+            )
+        )
+    body = (await client.get("/background")).json()
+    # Its goal is the user's words: not in what every page polls.
+    assert body["run"] == {
+        "id": "run-1",
+        "kind": "experiment",
+        "state": "waiting",
+        "thread": "thread-1",
+    }
+    assert body["items"] == []

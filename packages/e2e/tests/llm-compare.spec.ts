@@ -189,7 +189,7 @@ test("Compare: a trial beside its baseline, judged in the card and the larger vi
   await page.keyboard.press("Escape");
   await card.scrollIntoViewIfNeeded();
   // Wide enough for the header's own Delete, narrow enough not to fold it into the list.
-  await page.setViewportSize({ width: 900, height: 900 });
+  await page.setViewportSize({ width: 1000, height: 900 });
 
   // Deleting the thread deletes what the server kept of it.
   const key = await page.evaluate(() => localStorage.getItem("moire.generate.conversationShown"));

@@ -379,9 +379,18 @@ async def test_held_text_matches_the_graph_with_text_loras(kit, script, monkeypa
     monkeypatch.delitem(slots, "lora_clip")
     monkeypatch.setitem(slots, "lora_text", True)
     script.moves = [
-        model.Next(body={**BODY, "base": RAIN, "loras": [{"name": "fog.safetensors", "strength": 0.8}]}, parent=0)
+        model.Next(
+            body={
+                **BODY,
+                "base": RAIN,
+                "loras": [{"name": "fog.safetensors", "strength": 0.8}],
+            },
+            parent=0,
+        )
     ]
-    await begin(kit, body={**BODY, "loras": [{"name": "fog.safetensors", "strength": 0.8}]})
+    await begin(
+        kit, body={**BODY, "loras": [{"name": "fog.safetensors", "strength": 0.8}]}
+    )
     await get_run_engine().tick()
     run = await kit.run()
     assert run["held"] is not None
@@ -409,9 +418,7 @@ async def test_the_negative_lock_includes_preset_tags(kit, script):
     negative = {"kind": "text", "role": "negative", "text": "mist"}
     preset = {"kind": "text", "role": "preset", "text": "rain"}
     body = {**BODY, "positive": [prompt], "negative": [negative]}
-    script.moves = [
-        model.Next(body={**body, "negative": [negative, preset]}, parent=0)
-    ]
+    script.moves = [model.Next(body={**body, "negative": [negative, preset]}, parent=0)]
     await begin(kit, body=body, lock_negative=True)
     await get_run_engine().tick()
     assert (await kit.run())["detail"] == "The negative prompt is locked"

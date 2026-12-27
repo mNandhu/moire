@@ -4,7 +4,7 @@ Status of every finding of the 2026-12-26 review (branch at 5cbc91ed). Details p
 
 Legend: `[ ]` open, `[x]` done (commit hash), `[-]` dropped (reason). Tags: kind, severity, size S/M/L, leverage L1-5; *checked* = the coordinator confirmed it in the code or on the screen. Update the line in the same commit as the fix.
 
-Fixes started 2026-12-27: P0 and P1 are done. P2 to P6 are next.
+Fixes started 2026-12-27: P0 to P2 are done. P3 to P6 are next.
 
 ## Decisions needed first
 
@@ -66,25 +66,25 @@ High and medium first. A test that fails first for each.
 
 Before and after screenshots; Playwright specs and `docs/dev/e2e-scenarios.md` in the same change.
 
-- [ ] **U.2** Settings on a tablet: the LLM page's controls run off the screen (ux, med, M, L4, *checked*)
-- [ ] **U.6** Conversation at tablet width: the chat is squeezed until its actions are cut off (ux, med, M, L3, *checked*)
-- [ ] **U.5** Parts are called Missing in amber for prompts that don't need them (ux, med, S, L4)
-- [ ] **U.8** Keyboard focus is lost after Send, Apply, a verdict, Check image, and Edit or Cancel on a model page (a11y, med, M, L3)
-- [ ] **U.7** Replies, errors by toast and finished checks aren't announced to a screen reader (a11y, med, S, L3)
-- [ ] **U.9** The Models page doesn't say ComfyUI is unreachable, and Refresh answers with a raw message (ux, med, S, L3)
-- [ ] **U.11** One check has two names: Check image and Analyze image (naming, low, S, L3)
-- [ ] **U.12** The same setting is Batch size in Manual and Per request in Conversation and Settings (naming, low, S, L3)
-- [ ] **U.13** Settings, LLM: a caption under a field, a status pill and switches that move (ux, low, S, L3)
-- [ ] **Q2.17** Helper caption under the reply limit field, with a server default repeated in prose (invariant, low, S, L2)
-- [ ] **U.14** A comparison never says what it is asking (ux, low, S, L3)
-- [ ] **U.15** An experiment waiting for the user shows no sign outside its conversation (ux, low, S, L3)
-- [ ] **U.16** Every edited reply carries an Edit diagnostics fold (ux, low, S, L3)
-- [ ] **U.17** When the app can't read the LLM setup it says Configure LLM (ux, low, S, L2)
-- [ ] **U.18** Deleting a conversation doesn't say what goes with it (ux, low, S, L2)
-- [ ] **U.19** Models header on a tablet cuts the last tab and wraps to three rows (ux, low, S, L2)
-- [ ] **U.20** Model settings in edit mode leave the workflow's own values out (ux, low, S, L2)
-- [ ] **U.21** The placeholder while an image is checked is barely visible (ux, low, S, L2)
-- [ ] **U.22** Small tap targets on a phone in Models (a11y, low, S, L2)
+- [x] **U.2** Settings on a tablet: the LLM page's controls run off the screen (ux, med, M, L4, *checked*) Fixed 2026-12-27.
+- [x] **U.6** Conversation at tablet width: the chat is squeezed until its actions are cut off (ux, med, M, L3, *checked*) Fixed 2026-12-27. `useNarrowPage`: the page's own column decides, not the window.
+- [x] **U.5** Parts are called Missing in amber for prompts that don't need them (ux, med, S, L4) Fixed 2026-12-27.
+- [x] **U.8** Keyboard focus is lost after Send, Apply, a verdict, Check image, and Edit or Cancel on a model page (a11y, med, M, L3) Fixed 2026-12-27. After Apply the focus goes to the change's line, not the message box: there Ctrl+Z would undo typing, not the change.
+- [x] **U.7** Replies, errors by toast and finished checks aren't announced to a screen reader (a11y, med, S, L3) Fixed 2026-12-27. Conversation's history itself is the live region, only while an answer comes: a hidden copy of the reply would be read twice.
+- [x] **U.9** The Models page doesn't say ComfyUI is unreachable, and Refresh answers with a raw message (ux, med, S, L3) Fixed 2026-12-27. Shown over the list, not in the header, which has no room for it on a tablet.
+- [x] **U.11** One check has two names: Check image and Analyze image (naming, low, S, L3) Fixed 2026-12-27.
+- [x] **U.12** The same setting is Batch size in Manual and Per request in Conversation and Settings (naming, low, S, L3) Fixed 2026-12-27.
+- [x] **U.13** Settings, LLM: a caption under a field, a status pill and switches that move (ux, low, S, L3) Fixed 2026-12-27.
+- [x] **Q2.17** Helper caption under the reply limit field, with a server default repeated in prose (invariant, low, S, L2) Fixed 2026-12-27.
+- [x] **U.14** A comparison never says what it is asking (ux, low, S, L3) Fixed 2026-12-27.
+- [x] **U.15** An experiment waiting for the user shows no sign outside its conversation (ux, low, S, L3) Fixed 2026-12-27. `/background` names the run going on.
+- [x] **U.16** Every edited reply carries an Edit diagnostics fold (ux, low, S, L3) Fixed 2026-12-27. Behind a button beside Retry.
+- [x] **U.17** When the app can't read the LLM setup it says Configure LLM (ux, low, S, L2) Fixed 2026-12-27.
+- [x] **U.18** Deleting a conversation doesn't say what goes with it (ux, low, S, L2) Fixed 2026-12-27.
+- [x] **U.19** Models header on a tablet cuts the last tab and wraps to three rows (ux, low, S, L2) Fixed 2026-12-27.
+- [x] **U.20** Model settings in edit mode leave the workflow's own values out (ux, low, S, L2) Fixed 2026-12-27.
+- [x] **U.21** The placeholder while an image is checked is barely visible (ux, low, S, L2) Fixed 2026-12-27.
+- [x] **U.22** Small tap targets on a phone in Models (a11y, low, S, L2) Fixed 2026-12-27.
 
 ## P3. Conversation split and speed
 

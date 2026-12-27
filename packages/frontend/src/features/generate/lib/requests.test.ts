@@ -26,7 +26,7 @@ describe("countLabel", () => {
     expect(countHint(40, { kind: "images", perRequest: 4 })).toBe(
       "40 images in total. ComfyUI makes up to 4 at a time (the batch size), so this is 10 runs.",
     );
-    expect(countLabel(8, { kind: "runs" })).toBe("Batch size set by the workflow");
+    expect(countLabel(8, { kind: "runs" })).toBe("Size set by the workflow");
   });
 
   it("names the unit the count is in", () => {

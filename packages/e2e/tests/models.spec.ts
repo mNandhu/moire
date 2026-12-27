@@ -25,6 +25,9 @@ test("a checkpoint's base model and defaults, set on its page, are what Generate
     await expect(panel.getByRole("button", { name: "Base model", exact: true })).toHaveCount(0);
     await panel.getByRole("button", { name: "Edit" }).click();
     await expect(panel.getByRole("button", { name: "Save" })).toBeDisabled();
+    // The button pressed is gone: the first field has the focus.
+    await expect(panel.getByRole("button", { name: "Base model", exact: true })).toBeFocused();
+    await expect(panel.getByRole("spinbutton", { name: "CFG" })).toHaveAttribute("placeholder", "Workflow");
     await panel.getByRole("button", { name: "Base model", exact: true }).click();
     await page.getByRole("option", { name: /^NoobAI/ }).click();
     await panel.getByRole("button", { name: "Sampler" }).click();
@@ -47,6 +50,7 @@ test("a checkpoint's base model and defaults, set on its page, are what Generate
     await expect(panel.getByRole("button", { name: "Base model", exact: true })).toBeDisabled();
     saved();
     await expect(panel.getByRole("button", { name: "Edit" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Edit" })).toBeFocused();
     await expect(panel).toContainText("NoobAI");
     await expect(panel).toContainText("33");
     // Cancel puts back what was saved.
@@ -309,4 +313,31 @@ test("a character has a LoRA for each base model, or none, and Generate shows th
   await expect(page.getByRole("list", { name: "LoRAs" })).toHaveCount(0);
   await fold.click();
   await expect(page.getByRole("list", { name: "LoRAs" }).getByRole("listitem")).toHaveCount(2);
+});
+
+test("Models says when ComfyUI can't be reached", async ({ page }) => {
+  await page.route(`**${API}/generate/status`, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ json: { ...(await r.json()), configured: true, connected: false, error: "All connection attempts failed" } });
+  });
+  await page.route("**/comfyui/refresh", (route) => route.fulfill({ status: 503, json: { detail: "All connection attempts failed" } }));
+  await page.goto("/models");
+  await expect(page.getByText("Unreachable")).toBeVisible();
+  // The list as last known stays.
+  await expect(tile(page, "illustriousXL_v01")).toBeVisible();
+  await page.getByRole("button", { name: "Refresh models" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn't reach ComfyUI" })).toBeVisible();
+});
+
+test("Models' tabs fit a tablet, and its filters a finger", async ({ page }) => {
+  for (const width of [768, 820, 1024]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto("/models");
+    await expect(page.getByRole("tab", { name: "Workflows" })).toBeInViewport({ ratio: 1 });
+    // Two rows at most.
+    expect((await page.locator("header[data-top-band]").boundingBox())!.height).toBeLessThan(120);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const filter = page.getByRole("button", { name: /^All/ });
+  await expect.poll(async () => (await filter.boundingBox())!.height).toBeGreaterThanOrEqual(40);
 });

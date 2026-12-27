@@ -7,7 +7,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { MoreSeedsButton } from "./MoreSeeds";
 import { ComparePick, type CompareOption } from "./ComparePick";
 import { fixText } from "../lib/fixText";
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Check, ChevronDown, GitBranch, Pencil, RotateCcw, Sparkles, WandSparkles, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useQuery } from "@tanstack/react-query";
@@ -58,6 +58,15 @@ export function VerdictControl({ number, verdict, tall }: {
   const height = touch ? "h-11" : "h-7";
   const { current, set, clear } = verdict;
   const [note, setNote] = useState<string>();
+  // Given or cleared, the button pressed goes: on to what stands there now.
+  const root = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  const given = !!current;
+  useEffect(() => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    if (document.activeElement === document.body) root.current?.querySelector<HTMLElement>('[aria-haspopup="menu"], button')?.focus({ preventScroll: true });
+  }, [given]);
   const editing = note != null;
   // Enter or leaving the field keeps the reason, Escape drops the edit.
   const commit = () => {
@@ -73,17 +82,17 @@ export function VerdictControl({ number, verdict, tall }: {
         onClick: () => set(v, current?.facet, current?.note),
       };
     }),
-    ...(current ? [{ label: "Clear verdict", icon: <X size={14} className="shrink-0 text-muted" />, divider: true, onClick: clear }] : []),
+    ...(current ? [{ label: "Clear verdict", icon: <X size={14} className="shrink-0 text-muted" />, divider: true, onClick: () => { pressed.current = true; clear(); } }] : []),
   ];
   // Portalled, so the history's scroll edge never cuts the menu off.
   // None yet: the three, one click each.
   if (!current) return (
-    <div role="group" aria-label={`Your verdict on #${number}`} className="flex w-fit items-center rounded-lg border border-line/70 bg-canvas/60">
+    <div ref={root} role="group" aria-label={`Your verdict on #${number}`} className="flex w-fit items-center rounded-lg border border-line/70 bg-canvas/60">
       {SHOWN.map((v, i) => {
         const Icon = VERDICT_ICON[v];
         return (
           <Tooltip key={v} bubble content={VERDICT_LABELS[v]}>
-            <button type="button" aria-label={VERDICT_LABELS[v]} onClick={() => set(v)}
+            <button type="button" aria-label={VERDICT_LABELS[v]} onClick={() => { pressed.current = true; set(v); }}
               className={cn("grid place-items-center text-muted transition-colors hover:bg-line/60", VERDICT_HOVER[v], height, touch ? "w-11" : "w-8",
                 i === 0 && "rounded-l-lg", i === SHOWN.length - 1 && "rounded-r-lg", i > 0 && "border-l border-line/60")}>
               <Icon size={14} />
@@ -96,7 +105,7 @@ export function VerdictControl({ number, verdict, tall }: {
   const CurrentIcon = VERDICT_ICON[current.verdict];
   // Given, the verdict heads a small card with what it is about and why.
   return (
-    <div data-verdict-card className="w-fit min-w-0 max-w-full overflow-hidden rounded-lg border border-line/70 bg-canvas/60 text-xs transition-colors focus-within:border-brand-500/70">
+    <div ref={root} data-verdict-card className="w-fit min-w-0 max-w-full overflow-hidden rounded-lg border border-line/70 bg-canvas/60 text-xs transition-colors focus-within:border-brand-500/70">
       <DropdownMenu below portal aria-label={`Your verdict on #${number}`} items={items} trigger={
         <span className={cn("flex items-center gap-1.5 whitespace-nowrap px-2.5 font-medium", height, VERDICT_TONE[current.verdict])}>
           <CurrentIcon size={13} className="shrink-0" />

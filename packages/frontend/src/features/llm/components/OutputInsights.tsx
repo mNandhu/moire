@@ -43,12 +43,12 @@ function Insights({ id, auto }: { id: string; auto: boolean }) {
   const error = run.error || result.error;
   if (waiting || run.busy || result.isLoading) {
     return <div role="status" className="flex items-center gap-2 px-2"><Loader2 size={13} className="animate-spin" />
-      {waiting ? "Waiting for image analysis…" : "Checking image…"}</div>;
+      Checking…</div>;
   }
   if (!fb) return (
     <div>
       {error && <div className="text-red-300">{errorText(error)}</div>}
-      <Button size="sm" variant="ghost" onClick={run.start}><Sparkles size={13} /> {error ? "Retry analysis" : "Analyze image"}</Button>
+      <Button size="sm" variant="ghost" onClick={run.start}><Sparkles size={13} /> {error ? "Check again" : "Check image"}</Button>
     </div>
   );
   const counts = feedbackCounts(fb);

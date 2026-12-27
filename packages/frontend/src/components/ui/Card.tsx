@@ -53,7 +53,8 @@ export function Section({
         "grid gap-x-10 gap-y-4 border border-line bg-canvas/90 px-6 py-5 rounded-xl",
         // A row with nothing to say on the left (its part's heading says it)
         // gives its controls the whole width.
-        side && "md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
+        // By the width of the settings column (SettingsPage), not the window's.
+        side && "[@container_(min-width:36rem)]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
         // Rows side by side join into one panel, a hairline between.
         "[[data-sec]+&]:!mt-0 [[data-sec]+&]:rounded-t-none [[data-sec]+&]:border-t-line/60",
         "[&:has(+[data-sec])]:rounded-b-none [&:has(+[data-sec])]:border-b-0",

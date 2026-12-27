@@ -1329,7 +1329,10 @@ it("sends the user's full list on a follow-up and keeps edit diagnostics out of 
     changes: body.text === "add the tags" ? [{ before: "", after: "hat" }] : [],
   }] }, false, { ...DEFAULT_FORM, prompt: "portrait" });
   sendAs("Let's add hat and scarf");
-  fireEvent.click(await screen.findByText("Edit diagnostics"));
+  // A debugging aid: behind a button.
+  await screen.findByText("A hat would work.");
+  expect(screen.queryByText("Diagnostic marker")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Edit diagnostics" }));
   expect(screen.getByText("Diagnostic marker")).toBeVisible();
   sendAs("add the tags");
   await screen.findByText("Apply changes");
@@ -1338,9 +1341,9 @@ it("sends the user's full list on a follow-up and keeps edit diagnostics out of 
   expect(conversation).toContain("User: Let's add hat and scarf");
   expect(conversation).toContain("Assistant: A hat would work.");
   expect(conversation).not.toContain("Diagnostic marker");
-  expect(screen.getAllByText("Edit diagnostics")).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: "Edit diagnostics" })).toHaveLength(2);
   fireEvent.click(screen.getByText("Apply changes"));
-  expect(screen.getAllByText("Edit diagnostics")).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: "Edit diagnostics" })).toHaveLength(2);
 });
 
 /** A screen `width` wide, as the phone's media query sees it. */

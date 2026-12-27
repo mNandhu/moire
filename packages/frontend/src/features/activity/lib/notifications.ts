@@ -1,3 +1,5 @@
+import { runHref } from "@/features/generate/lib/runHref";
+
 // Notifications: finished work someone waits on (a scan they started, an AI
 // tagging run, a generate batch), as the server announces it in the activity
 // poll (`events`, services/activity.announce), worded for a toast or a system
@@ -120,7 +122,7 @@ export function noticeOf(e: ActivityEvent, libraryName: (id: string) => string |
         title: `${what} ${e.reason === "stopped" ? "stopped" : e.state === "ended" ? "finished" : e.state === "paused" ? "paused" : "needs you"}`,
         body,
         systemBody: body,
-        href: `/generate?${e.thread ? `mode=conversation&thread=${encodeURIComponent(e.thread)}&` : ""}run=${encodeURIComponent(e.run_id)}`,
+        href: runHref(e.run_id, e.thread),
         type,
       };
     }

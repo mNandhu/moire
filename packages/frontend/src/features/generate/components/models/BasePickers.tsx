@@ -58,6 +58,6 @@ export function SetBase({ kind, file, name, className = "text-xs" }: { kind: "ch
   return (
     <Picker portal aria-label={`${SET_BASE} of ${name}`} value="" options={options} searchable pinned={added(options)}
       listClassName={{ pop: "w-60" }} onChange={(v) => edit({ bases: [v] })}
-      trigger={() => <span className={cn("-my-2 block py-2 text-amber-300 underline-offset-2 hover:text-amber-200 hover:underline", className)}>{SET_BASE}</span>} />
+      trigger={() => <span className={cn("-my-2 block py-2 max-md:-my-3 max-md:py-3 [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3 text-amber-300 underline-offset-2 hover:text-amber-200 hover:underline", className)}>{SET_BASE}</span>} />
   );
 }

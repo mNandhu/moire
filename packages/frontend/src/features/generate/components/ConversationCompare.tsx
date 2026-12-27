@@ -89,7 +89,8 @@ function ChangeRow({ trial, state, seeds, judge }: Pick<CompareProps, "seeds" | 
     .map((c, i) => <ChipView key={"r" + i} chip={c} />);
   const only = trial.diff.length === 1 && chips[0].text.length <= LEAD_MAX ? chips[0] : undefined;
   const rated = only?.text ?? (trial.diff.length === 1 ? "Change" : `${trial.diff.length} changes`);
-  const lead = <span className={cn("flex items-center whitespace-nowrap px-2.5", only?.tone === "user" ? "text-brand-100" : "text-neutral-200")}>{rated}</span>;
+  const lead = <span className="flex items-center gap-2 whitespace-nowrap px-2.5"><span className="text-muted">Effect</span>
+    <span className={only?.tone === "user" ? "text-brand-100" : "text-neutral-200"}>{rated}</span></span>;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1.5" aria-label="What changed" role="group">
       {!only && [...chips, ...(all ? more : [])].map((c, i) => <ChipView key={"c" + i} chip={c} />)}
@@ -116,6 +117,7 @@ function PreferRow({ judgment, judge, a, b, byAspect, expanded, above, fill }: {
 }) {
   return (
     <Segments label="Which you prefer" value={judgment.preference} fill={fill}
+      lead={<span className="flex items-center whitespace-nowrap px-2.5 text-muted">Better</span>}
       pick={p => p === "split" ? byAspect() : judge(withPreference(judgment, p))}
       options={[
         { value: "first" as const, text: a, name: `Prefer ${a}` },

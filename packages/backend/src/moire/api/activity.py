@@ -5,7 +5,8 @@ re-reading prompts, deleting libraries and generating.
 Each item is ``{key, kind, library_id?, done?, total?, unit?, phase?}``; the
 frontend words them (``features/activity/lib/backgroundTasks.ts``). ``ended`` counts, per kind,
 the work that has ended since the server started, so the UI can refresh after
-work that came and went between two polls.
+work that came and went between two polls. ``run`` is the experiment or
+calibration that hasn't ended, also while it waits for the user.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from ..services.ai.settings import get_ai_settings
 from ..services.ai.tagger import model_status_view, resolved_model_target
 from ..services.ai.tagger_download import activity_item
 from ..services.generate.jobs import get_generation_manager
+from ..services.generate.runs import store as run_store
 
 router = APIRouter()
 logger = logging.getLogger("moire.activity")
@@ -95,4 +97,17 @@ async def background_activity():
             }
         )
 
-    return {"items": items, "ended": activity.ended(), "events": activity.events()}
+    run = await run_store.active()
+    return {
+        "items": items,
+        "ended": activity.ended(),
+        "events": activity.events(),
+        "run": {
+            "id": run.id,
+            "kind": run.kind,
+            "state": run.state,
+            "thread": run.thread,
+        }
+        if run
+        else None,
+    }

@@ -43,19 +43,20 @@ export default function SettingsPage() {
 
   useDocumentTitle(`${active.label} · Settings`);
 
-  // A handful of sections, so a menu at the page's left edge (tabs on a
-  // phone), each section's settings as rows in panels beside it.
+  // A handful of sections, so a menu at the page's left edge (tabs where
+  // the page is narrow), each section's settings as rows in panels beside it.
   return (
     <>
       <div ref={topRef} />
       <PageHeader title="Settings" width="full" />
       <PageBody width="full">
-        <div className="mb-5 md:hidden">
+        <div className="[container-type:inline-size]">
+        <div className="mb-5 [@container_(min-width:52rem)]:hidden">
           <SettingsTabs sections={SETTINGS_SECTIONS} active={active} onSelect={selectSection} />
         </div>
-        <div className="gap-8 md:grid md:grid-cols-[15rem_minmax(0,1fr)]">
+        <div className="gap-8 [@container_(min-width:52rem)]:grid [@container_(min-width:52rem)]:grid-cols-[15rem_minmax(0,1fr)]">
           <SettingsNav active={active} onSelect={selectSection} />
-          <div className="min-w-0 max-w-5xl space-y-6">
+          <div className="min-w-0 max-w-5xl space-y-6 [container-type:inline-size]">
             <div className="flex items-center gap-4 pt-1">
               <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-brand-500/15 text-brand-300 ring-1 ring-brand-400/25">
                 <active.icon size={22} />
@@ -74,6 +75,7 @@ export default function SettingsPage() {
               </SectionLookContext.Provider>
             </AiSettingsFormProvider>
           </div>
+        </div>
         </div>
       </PageBody>
     </>

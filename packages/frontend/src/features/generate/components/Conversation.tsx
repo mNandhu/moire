@@ -65,7 +65,7 @@ import { ComparePick, type CompareOption } from "./ComparePick";
 import { activeBranch, branchesOf, buildFrom, clearVerdict, editBrief, setVerdict, switchBranch, undoBrief, verdictOn, type Brief } from "../lib/brief";
 import { imageLabel } from "../hooks/useConversationAsk";
 import { useLocalPref } from "@/hooks/useLocalPref";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useNarrowPage } from "@/hooks/useNarrowPage";
 
 type Props = RecipeProps & {
   visible: boolean;
@@ -100,7 +100,8 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   const { form, setForm } = recipe;
   const [showRecipe, setShowRecipe] = useState(true);
   const [folded, setFolded] = useLocalPref("moire.generate.threadsFolded", false);
-  const phone = useMediaQuery("(max-width: 767px)");
+  // One pane at a time: a phone, or a tablet beside the sidebar.
+  const phone = useNarrowPage();
   const [phoneView, setPhoneView] = useState<"chat" | "recipe">("chat");
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const phoneRecipe = phone && phoneView === "recipe";
@@ -245,7 +246,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
       ? await qc.fetchQuery({ queryKey: ACTIVE_RUN_KEY, queryFn: () => api<Run | null>("/api/v1/generate/runs/active"), staleTime: 0, retry: false }).catch(() => null) : null;
     const stops = !!going && going.thread === target.key;
     const ok = await confirm({ title: `Delete "${threadLabel(target)}"?`,
-      message: `${stops ? `Its ${going.kind === "sweep" ? "calibration" : "experiment"} stops. ` : ""}Generated images and batches will be kept.`,
+      message: `${stops ? `Its ${going.kind === "sweep" ? "calibration" : "experiment"} stops. ` : ""}Its messages, comparisons and added pictures are deleted on every device. Generated images are kept.`,
       confirmLabel: "Delete", tone: "danger" });
     if (!ok) return;
     if (target.id === thread.id) void switchTo(nextThread(), true);
@@ -665,6 +666,12 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
     input.current?.focus();
   }
 
+  const [settled, setSettled] = useState<number>();
+  useEffect(() => {
+    if (settled == null) return;
+    setSettled(undefined);
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-turn="${settled}"] summary`)?.focus({ preventScroll: true });
+  }, [settled]);
   const proposal = pending?.options[pending.option];
   // Only a change the draft no longer fits is held back; the rest apply.
   const fits = proposal && pending ? fitting(proposal, pending.skipped, pending.base, form, locks) : undefined;
@@ -672,15 +679,17 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   function finish(apply: boolean) {
     // Held while a turn is on its way: its answer settles the proposal.
     if (busy || !pending || !proposal || (apply && !selected.length)) return;
+    // The card goes, its buttons with it: on to the line that stands for it.
+    setSettled(openTurn?.id);
     if (apply) setForm(f => applyProposal(f, selected, locks));
-    const settled = apply && fits ? fits : { proposal, skipped: pending.skipped };
+    const done = apply && fits ? fits : { proposal, skipped: pending.skipped };
     // The model knows what it changed; the user's own edits stay to log.
     const known = thread.seen ? restore(thread.seen) : pending.base;
     update(t => {
       const of = pendingTurn(t);
       return {
         pending: undefined, seen: apply ? applyProposal(known, selected, locks) : t.seen,
-        turns: t.turns.map(x => x !== of ? x : finishTurn(x, settled.proposal, apply, settled.skipped, locks)),
+        turns: t.turns.map(x => x !== of ? x : finishTurn(x, done.proposal, apply, done.skipped, locks)),
       };
     });
   }
@@ -732,6 +741,17 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
       if (latest.current.id === thread.id) setError(errorText(e));
     } finally { setSeeding(false); }
   }
+
+  // The history speaks to a screen reader while an answer comes and as it
+  // lands, and not for older turns shown or another conversation opened.
+  const waiting = asking?.thread === thread.id;
+  const [speaks, setSpeaks] = useState<number>();
+  if (waiting && speaks !== thread.id) setSpeaks(thread.id);
+  useEffect(() => {
+    if (waiting || speaks == null) return;
+    const t = window.setTimeout(() => setSpeaks(undefined), 3000);
+    return () => window.clearTimeout(t);
+  }, [waiting, speaks]);
 
   if (!visible) return null;
   const shown = asking?.thread === thread.id ? asking : null;
@@ -798,7 +818,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
     // Plain replies since, to questions, left it there.
     const last = turns.slice(i + 1).every(t => t.message && !t.changes && !t.recipe && !t.batch) && !pending && (turn.recipe || (!!turn.changes?.length && !turn.dismissed));
     return (
-      <div key={key} className="space-y-2">
+      <div key={key} data-turn={turn.id} className="space-y-2">
         {turn.message && !turn.auto && <div className={cn("flex justify-end gap-1", turn.attachments ? "items-end" : "items-center")}>
           {retakable != null && turn.id === retakable && <Button size="iconSm" variant="ghost" aria-label="Edit message" className="shrink-0 text-muted"
             onClick={() => void editLast(retakable)}><Pencil size={13} /></Button>}
@@ -836,7 +856,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
 
   const recipeShown = phone ? phoneRecipe : showRecipe;
   const beside = recipeShown ? "recipe" : "alone";
-  const recipePanel = recipeShown && <ConversationRecipe
+  const recipePanel = recipeShown && <ConversationRecipe alone={phone}
     number={active ? number(active) : 0} index={active ? shots.indexOf(active) : -1} {...recipe}
           count={shots.length} select={i => { const shot = shots[i]; if (shot) select(shot); }}
           size={active ? (active.image.width ?? active.run.recipe.width) + " × " + (active.image.height ?? active.run.recipe.height) : ""}
@@ -875,7 +895,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
         }
       }}>
       <div className={cn("flex min-h-0 flex-1 flex-col", ROW)}>
-      <div className="flex min-h-0 flex-1 flex-col gap-1 md:pt-3 md:flex-row">
+      <div className={cn("flex min-h-0 flex-1 gap-1", phone ? "flex-col" : "pt-3")}>
         {!phone && <ConversationThreads beside={beside} folded={folded} threads={threads} busy={busy} open={switchTo} start={newConversation}
           rename={(t, name) => updateThread(t.id, { name })} remove={t => void remove(t)} />}
         <section {...adding.drop} className={cn("relative mx-auto flex min-h-0 w-full min-w-0 flex-col px-3 pb-4 motion-safe:transition-[max-width] motion-safe:duration-200 motion-safe:ease-out", folded ? "max-w-3xl lg:max-w-[62rem]" : "max-w-3xl",
@@ -905,7 +925,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
             <ImagePlus size={18} />Drop images
           </div>}
           <div className="relative min-h-0 flex-1">
-            <div ref={timeline.ref} role="region" aria-label="Conversation history" className="h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div ref={timeline.ref} role="region" aria-label="Conversation history" aria-live={speaks === thread.id ? "polite" : "off"} className="h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div className="space-y-4 break-words px-1 pb-4">
                 {!turns.length && !shown && !auto.length && <p className="py-12 text-center text-muted">
                   {form.prompt ? "Describe a change to your current prompt." : "Describe the image you want to make."}
@@ -934,7 +954,8 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
                 )}
                 {askedOver == null && proposalCard}
                 {shown && (
-                  <div className="space-y-2" aria-busy="true" aria-label="Waiting for the reply">
+                  <div className="space-y-2" role="group" aria-label="Waiting for the reply">
+                    <span className="sr-only">Waiting for the reply</span>
                     {shown.message && <div className="flex justify-end"><SentMessage message={shown.message} attachments={shown.attachments} thread={thread.key!} mine={shown.private} /></div>}
                     <div className="flex gap-2">
                       <Sparkles size={15} className="mt-0.5 shrink-0 animate-pulse text-brand-300" />

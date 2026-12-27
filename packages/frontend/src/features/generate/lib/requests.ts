@@ -29,7 +29,7 @@ export function countText(count: number, mode: CountMode): string {
 /** The short label by the count: "2 runs of 2", "3 runs of up to 3", or
  * for runs, who sets their size. */
 export function countLabel(count: number, mode: CountMode): string {
-  if (mode.kind === "runs") return "Batch size set by the workflow";
+  if (mode.kind === "runs") return "Size set by the workflow";
   const sizes = splitRequests(count, mode.perRequest) as number[];
   if (mode.perRequest <= 1) return runs(count);
   // One smaller run when fewer images are asked than a run makes.

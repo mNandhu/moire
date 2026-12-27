@@ -37,7 +37,7 @@ export function PhoneConversationHeader({ nav, away, recipe, select, modes, tool
     <header data-top-band className={cn("-mx-3 mb-2 shrink-0 border-b border-line bg-canvas/40 px-3 motion-safe:transition-[height] motion-safe:duration-150", compact ? "h-[49px]" : "h-[85px]")}>
       <div className={cn("items-center gap-2", compact ? "grid min-h-12 grid-cols-[1fr_auto_1fr]" : "flex min-h-11")}>
         <div className="flex min-w-0 flex-1 items-center gap-1">
-          {nav && <Tooltip bubble content="Navigation" className="-ml-2 shrink-0">
+          {nav && <Tooltip bubble content="Navigation" className="-ml-2 shrink-0 md:hidden">
             <button type="button" aria-label="Open navigation" onClick={nav} className={ICON}><MoireMark size={22} /></button>
           </Tooltip>}
           {/* Beside the tabs there is no room for a name anyone could read. */}

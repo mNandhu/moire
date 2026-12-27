@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { Boxes, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { PageBody, PageHeader } from "@/app/components/PageHeader";
 import { Button, ButtonLink, EmptyState, Input, Tooltip } from "@/components/ui";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toasts";
+import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { fuzzyRank } from "@/lib/fuzzy";
 import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
@@ -13,11 +15,14 @@ import { groupWorkflows } from "@/features/metadata/lib/workflows";
 import { SET_BASE, SetBase } from "@/features/generate/components/models/BasePickers";
 import { DefaultsFields, ModelPanel } from "@/features/generate/components/models/ModelPanel";
 import { ModelTile, TILES } from "@/features/generate/components/models/ModelTile";
+import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
 import { useFreshModels } from "@/features/generate/hooks/useFreshModels";
 import { useProfileEdit } from "@/features/generate/hooks/useProfileEdit";
 import { baseDefaults } from "@/features/generate/lib/baseModels";
 import {
+  STATUS_KEY,
   useComfyModels,
+  useComfyStatus,
   useGenerators,
   useModelCovers,
   useModelProfiles,
@@ -79,6 +84,7 @@ export default function ModelsPage() {
   const { data: generators } = useGenerators();
   const { data: sigs } = useSignatures({ enabled: tab === "workflows" });
   const drafts = useDrafts();
+  const { data: status } = useComfyStatus();
   const families = useMemo(() => groupWorkflows(sigs ?? []), [sigs]);
 
   const items: Item[] = useMemo(() => {
@@ -151,27 +157,28 @@ export default function ModelsPage() {
 
   return (
     <>
-      <PageHeader title="Models" width="wide" actions={<RefreshModels />}>
+      <PageHeader title="Models" width="wide" long actions={<RefreshModels />}>
         <div className="flex min-w-0 items-center gap-5">
-          <div role="tablist" aria-label="Models" className="-my-3 flex min-w-0 gap-5 md:ml-3 overflow-x-auto [scrollbar-width:none]">
+          <div role="tablist" aria-label="Models" className="-my-3 flex min-w-0 gap-5 lg:ml-3 overflow-x-auto [scrollbar-width:none]">
             {TABS.map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
                 onClick={() => { setQuery(""); setParams(t.id === "checkpoints" ? {} : { tab: t.id }, { replace: true }); }}
-                className={cn("h-11 shrink-0 border-b-2 text-sm transition-colors md:h-16",
+                className={cn("h-11 shrink-0 border-b-2 text-sm transition-colors lg:h-16",
                   tab === t.id ? "border-brand-500 text-neutral-50" : "border-transparent text-muted hover:text-neutral-100")}>
                 {t.label}
               </button>
             ))}
           </div>
-          <SearchBox className="ml-auto w-56 max-sm:hidden" value={query} onChange={setQuery} />
+          <SearchBox className="ml-auto w-44 max-lg:hidden xl:w-56" value={query} onChange={setQuery} />
         </div>
       </PageHeader>
       <PageBody width="wide" className="pt-3">
-        <SearchBox className="mb-3 sm:hidden" value={query} onChange={setQuery} />
+        <SearchBox className="mb-3 lg:hidden" value={query} onChange={setQuery} />
+        {status?.configured && !status.connected && <div className="mb-3"><ComfyStatusLine /></div>}
         <div className="mb-3 flex min-h-8 empty:hidden flex-wrap items-center gap-x-5 gap-y-1 text-sm">
           {filters.length > 0 && [{ id: ALL, label: "All", n: items.filter((i) => !i.apart).length }, ...filters].map((f) => (
             <button key={f.id} type="button" aria-pressed={at === f.id} onClick={() => put({ show: f.id || null })}
-              className={cn("transition-colors", at === f.id ? "text-neutral-50" : f.id === UNSET ? "text-amber-300/80 hover:text-amber-200" : "text-muted hover:text-neutral-100")}>
+              className={cn("transition-colors max-md:min-h-10 [@media(pointer:coarse)]:min-h-10", at === f.id ? "text-neutral-50" : f.id === UNSET ? "text-amber-300/80 hover:text-amber-200" : "text-muted hover:text-neutral-100")}>
               {f.label} <span className="ml-0.5 text-xs tabular-nums text-faint">{f.n}</span>
             </button>
           ))}
@@ -218,11 +225,15 @@ function SearchBox({ className, value, onChange }: { className: string; value: s
 }
 
 function RefreshModels() {
+  const qc = useQueryClient();
   const { push } = useToast();
   const { isFetching, refetch } = useFreshModels();
   const onClick = async () => {
     const { error } = await refetch();
-    if (error) push(error.message, "error");
+    if (error) {
+      push(error instanceof ApiError && error.status === 503 ? "Couldn't reach ComfyUI" : error.message, "error");
+      void qc.invalidateQueries({ queryKey: STATUS_KEY });
+    }
   };
   return (
     <Tooltip content="Refresh models" bubble>

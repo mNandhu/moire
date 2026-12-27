@@ -568,10 +568,6 @@ export function runLocks(locks: readonly string[]): string[] {
 /** The brief's keep list as a run takes it. */
 export const keepTexts = (keep: readonly BriefItem[]) => keep.map(k => k.text.trim()).filter(Boolean);
 
-/** Where a run is shown: its conversation, or Generate's other mode. */
-export const runHref = (id: string, thread: string | null | undefined) =>
-  thread ? `/generate?mode=conversation&thread=${encodeURIComponent(thread)}&run=${encodeURIComponent(id)}` : `/generate?run=${encodeURIComponent(id)}`;
-
 /** Whether the draft still is what an image was made with: what it draws,
  * not how many, its name or its seed (a run settles that itself). Pure. */
 export function sameRecipe(a: GenerateForm, b: GenerateForm): boolean {

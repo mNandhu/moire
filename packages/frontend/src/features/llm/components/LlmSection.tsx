@@ -63,17 +63,16 @@ function StatusLine() {
   const query = useLlmStatus();
   const status = query.data;
   if (!status || modelState(query).kind === "checking") return <span className="text-xs text-faint">Checking…</span>;
-  if (!status.configured) return <Badge tone="neutral">Not set up</Badge>;
-  if (!status.ok)
-    return (
-      <Tooltip content={status.error}>
-        <Badge tone="danger">Can't connect</Badge>
-      </Tooltip>
-    );
+  const [tone, label, more] = !status.configured
+    ? ["bg-neutral-500", "Not set up", null]
+    : !status.ok
+      ? ["bg-red-500", "Can't connect", status.error]
+      : ["bg-emerald-400", "Connected", `${status.model} · ${status.vision ? "Sees images" : "Text only"}`];
   return (
-    <span className="flex min-w-0 items-center gap-2 text-xs">
-      <span className="truncate text-neutral-200">{status.model}</span>
-      <Badge tone={status.vision ? "success" : "neutral"}>{status.vision ? "Sees images" : "Text only"}</Badge>
+    <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-sm">
+      <span className={cn("h-2 w-2 rounded-full", tone)} />
+      <span className={status.configured && !status.ok ? "text-red-200" : "text-neutral-100"}>{label}</span>
+      {more && <span className="col-start-2 text-xs text-muted [overflow-wrap:anywhere]">{more}</span>}
     </span>
   );
 }
@@ -281,7 +280,7 @@ function Connection() {
       >
         <div className="space-y-4">
           {data && <Profiles data={data} busy={connect.isPending} />}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))]">
             <div>
               <div className="mb-1.5 text-xs font-medium text-muted">Provider</div>
               <Picker
@@ -347,7 +346,7 @@ function Connection() {
             )}
           </div>
           {p && (p.address || p.key !== "none") && (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))]">
               {p.address && (
                 <div>
                   <label htmlFor="llm-address" className="mb-1.5 block text-xs font-medium text-muted">
@@ -390,11 +389,14 @@ function Connection() {
             <Certificate key={data?.id} value={form.ca_bundle} onChange={(ca_bundle) => set({ ca_bundle })} />
           )}
           {p && <div className="space-y-1">
-            <label className="block text-xs font-medium text-muted" htmlFor="output-tokens">Max output tokens</label>
+            <label className="block text-xs font-medium text-muted" htmlFor="output-tokens">
+              <Tooltip content="The most one model call may write. The server may allow less.">
+                <span>Max output tokens</span>
+              </Tooltip>
+            </label>
             <Input id="output-tokens" type="number" min={1} max={1048576} step={1} className="w-40"
               placeholder="Automatic" value={form.max_output_tokens ?? ""}
               onChange={e => set({ max_output_tokens: e.target.value === "" ? null : Number(e.target.value) })} />
-            <p className="text-xs text-muted">Per model call on this connection. Leave blank for task defaults (1,500 for edits). The server may limit replies further.</p>
           </div>}
           <div className="flex items-end gap-2">
             {p && (
@@ -472,7 +474,7 @@ function SettingRow({ label, children, why, about }: { label: string; children: 
       {children}
     </div>
   );
-  return why ? <Tooltip content={why}>{row}</Tooltip> : row;
+  return why ? <Tooltip content={why} className="block">{row}</Tooltip> : row;
 }
 
 /** Which new images get checked (each check also shows its insights and
@@ -510,7 +512,7 @@ function Taste({ settings, busy, save, off }: {
   off: string | null;
 }) {
   return (
-    <Tooltip content={off ?? "Tags your 4 and 5 star images favour. Set apart for hosted providers and your own server."}>
+    <Tooltip className="block" content={off ?? "Tags your 4 and 5 star images favour. Set apart for hosted providers and your own server."}>
       <div className="border-t border-line/60">
         <SettingRow label={TASTE_LABEL}>
           <Switch size="md" aria-label={TASTE_LABEL} on={settings.use_taste} disabled={!!off || busy}
@@ -535,7 +537,7 @@ export function LlmSection() {
       <Connection />
       <Section
         title={
-          <Tooltip content="Analysis and attachments send a thumbnail and the prompt to the model above.">
+          <Tooltip content="Checks and attachments send a thumbnail and the prompt to the model above.">
             <span>Generate</span>
           </Tooltip>
         }

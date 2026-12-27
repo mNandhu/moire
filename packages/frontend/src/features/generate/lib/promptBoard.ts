@@ -11,18 +11,19 @@ import type { BoardSection, TagPlace } from "./queries";
 /** A board box: a server section, or one the prompt's own syntax decides. */
 export type BoxKey = BoardSection | "prose" | "resources";
 
-// `expected` boxes read as Missing when empty; `always` ones just show.
-export const BOXES: { key: BoxKey; label: string; expected?: boolean; always?: boolean }[] = [
-  { key: "subject", label: "Subject", expected: true },
-  { key: "hair", label: "Hair", expected: true },
-  { key: "eyes", label: "Eyes & gaze", expected: true },
-  { key: "expression", label: "Expression", expected: true },
+// `expected` boxes read as Missing when empty, "person" ones only where the
+// image has someone in it; `always` ones just show.
+export const BOXES: { key: BoxKey; label: string; expected?: "any" | "person"; always?: boolean }[] = [
+  { key: "subject", label: "Subject", expected: "person" },
+  { key: "hair", label: "Hair", expected: "person" },
+  { key: "eyes", label: "Eyes & gaze", expected: "person" },
+  { key: "expression", label: "Expression", expected: "person" },
   { key: "body", label: "Body", always: true },
-  { key: "attire", label: "Attire", expected: true },
-  { key: "pose", label: "Pose & action", expected: true },
-  { key: "framing", label: "Framing", expected: true },
-  { key: "background", label: "Background", expected: true },
-  { key: "lighting", label: "Lighting", expected: true },
+  { key: "attire", label: "Attire", expected: "person" },
+  { key: "pose", label: "Pose & action", expected: "person" },
+  { key: "framing", label: "Framing", expected: "person" },
+  { key: "background", label: "Background", expected: "any" },
+  { key: "lighting", label: "Lighting", expected: "any" },
   { key: "style", label: "Style" },
   { key: "other", label: "Other" },
   { key: "quality", label: "Quality" },
@@ -122,6 +123,16 @@ export function liveStrikes(layers: readonly Cover[], box: BoxKey): { layer: Boa
 /** Whether a Clear on this box would take anything out. */
 export function isClearable(box: BoxKey, byBox: ReadonlyMap<BoxKey, readonly Placed[]>, layers: readonly Cover[]): boolean {
   return CLEARABLE.has(box) && ((byBox.get(box)?.length ?? 0) > 0 || liveStrikes(layers, box).some((l) => l.tags.length > 0));
+}
+
+/** Boxes whose tags say someone is there. */
+const OF_SOMEONE = new Set<BoxKey>(["subject", "hair", "eyes", "expression", "body", "attire"]);
+
+/** Whether the image has someone in it: a character, or a tag about one. */
+export function hasPerson(mine: readonly Placed[], layers: readonly Cover[]): boolean {
+  if (layers.some((l) => l.layer.character)) return true;
+  const live = [...mine, ...layers.flatMap((l) => l.terms)].filter((t) => !t.dropped);
+  return !live.some((t) => tagOf(t) === "no_humans") && live.some((t) => OF_SOMEONE.has(t.box));
 }
 
 /** Each box's suggestions: the tags not yet in the Prompt, the library's

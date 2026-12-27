@@ -54,7 +54,6 @@ export function DescribeSuggestion({ kind, open, form, busy, change, dismiss, ap
         </div>
       )}
       <ModelSays calls={proposal.calls} reply={proposal.title || proposal.reply} />
-      <EditDiagnostics lines={proposal.diagnostics} />
       {stale && <p className="text-xs text-amber-200">The prompt changed. This suggestion is out of date.</p>}
       {!proposal.changes.length && <p className="text-xs text-muted">Nothing to change in this option.</p>}
       <div className="flex flex-wrap items-center gap-1.5">
@@ -62,6 +61,7 @@ export function DescribeSuggestion({ kind, open, form, busy, change, dismiss, ap
           toggle={(i) => change({ skipped: open.skipped.includes(i) ? open.skipped.filter((n) => n !== i) : [...open.skipped, i] })} />
         {proposal.dropped.length > 0 && <span className="text-xs text-faint">Skipped · {proposal.dropped.map(formatTag).join(", ")}</span>}
         <div className="ml-auto flex flex-wrap justify-end gap-1">
+          <EditDiagnostics lines={proposal.diagnostics} />
           <Button size="sm" variant="ghost" className="max-[359px]:px-2 max-md:h-9" disabled={busy} onClick={dismiss}>Dismiss</Button>
           {whole && form.prompt.trim() && <Button size="sm" className="max-[359px]:px-2 max-md:h-9" disabled={busy || none} onClick={() => apply(true)}>Add</Button>}
           <Button size="sm" variant="primary" className="max-[359px]:px-2 max-md:h-9" disabled={busy || none} onClick={() => apply()}>{!whole ? "Apply" : form.prompt.trim() ? "Replace prompt" : "Use prompt"}</Button>

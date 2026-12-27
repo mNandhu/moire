@@ -16,6 +16,23 @@ test("Settings tabs past the row's width open from More", async ({ page }) => {
   await expect(page.getByRole("button", { name: "More settings" })).toHaveText(/About/);
 });
 
+// The page's own width counts, not the window's: beside an open sidebar a
+// tablet has little of it.
+test("Settings on a tablet keep every control on the page", async ({ page }) => {
+  for (const section of ["llm", "tagging", "comfyui", "prompts"]) {
+    await page.goto(`/settings?section=${section}`);
+    await expect(page.locator("[data-sec]").first()).toBeVisible();
+    for (const width of [768, 820, 1024, 1180]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect.poll(() => page.locator("[data-sec]").evaluateAll((all) => all.flatMap((sec) => {
+        const edge = sec.getBoundingClientRect().right;
+        const out = [...sec.querySelectorAll("button, input, textarea")].filter((e) => e.getBoundingClientRect().width > 2 && e.getBoundingClientRect().right > edge);
+        return [...(edge > window.innerWidth ? ["section"] : []), ...out.map((e) => e.getAttribute("aria-label") || e.textContent || e.tagName)];
+      })), { message: `${section} at ${width}` }).toEqual([]);
+    }
+  }
+});
+
 // Prompts holds three stores behind one Save; an old tab's link opens the
 // section it moved into.
 test("Settings Prompts saves its parts with one Save", async ({ page }) => {

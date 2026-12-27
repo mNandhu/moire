@@ -129,7 +129,8 @@ test("Conversation: a message over an open proposal refines it, a question leave
   await message.fill("Make it outdoors");
   await send.click();
   await expect(page.getByRole("button", { name: "+ snow" })).toBeVisible({ timeout: 30_000 });
-  await page.getByText("Edit diagnostics", { exact: true }).last().click();
+  // Its checks are a debugging aid: behind a button.
+  await page.getByRole("button", { name: "Edit diagnostics" }).last().click();
   await expect(page.getByText(/Validated · .*snow/).last()).toBeVisible();
   // Not gated on Apply or Dismiss: the message refines the open one.
   await message.fill("Frost instead");
@@ -241,7 +242,7 @@ test("Generate's settings fit beside an open or folded sidebar on a small laptop
       await page.goto(`/generate?mode=${mode}`);
       const group = page.getByRole("group", { name, exact: true });
       // The last cell to come, once the workflow is read.
-      await expect(group.getByText(/^(Per request|Batch size)$/)).toBeVisible();
+      await expect(group.getByText("Per request", { exact: true })).toBeVisible();
       for (const width of [1024, 1100, 1280, 1440]) {
         await page.setViewportSize({ width, height: 800 });
         await expect.poll(() => misfits(group), { message: `${mode} at ${width}, sidebar ${folded ? "folded" : "open"}` }).toEqual([]);
@@ -599,4 +600,49 @@ test("Phone composer stays in view and compacts when reading earlier messages", 
     }
     return true;
   })).toBe(true);
+});
+
+test("On a tablet Conversation shows one pane beside an open sidebar, two beside a folded one", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1100 });
+  await page.goto("/generate?mode=conversation");
+  const { message, send, recipe } = conversation(page);
+  const view = page.getByRole("group", { name: "View" });
+  await expect(view).toBeVisible();
+  await expect(recipe).toBeHidden();
+  await writeFirstOnPhone(page);
+  // The sidebar is there already: no menu button for it.
+  await expect(page.getByRole("button", { name: "Open navigation" })).toBeHidden();
+  await expect(send).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Queue" })).toBeInViewport({ ratio: 1 });
+  await view.getByRole("button", { name: "Recipe" }).click();
+  await expect(recipe).toBeVisible();
+  await view.getByRole("button", { name: "Chat" }).click();
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(view).toHaveCount(0);
+  await expect(recipe).toBeVisible();
+  await expect(message).toBeVisible();
+  await expect(send).toBeInViewport({ ratio: 1 });
+});
+
+test("Conversation keeps the keyboard's place: the box after an answer, the change after Apply", async ({ page }) => {
+  await page.goto("/generate?mode=conversation");
+  const { message, apply } = conversation(page);
+  await message.fill("A smiling person in a garden");
+  await message.press("Enter");
+  await expect(apply).toBeEnabled({ timeout: 30_000 });
+  await expect(message).toBeFocused();
+  await apply.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("summary", { hasText: "Recipe updated" })).toBeFocused();
+});
+
+test("Parts about a person are missing only from a prompt with someone in it", async ({ page }) => {
+  await page.goto("/generate");
+  const board = page.getByLabel("Prompt board");
+  const missing = (part: string) => board.locator("div").filter({ hasText: new RegExp(`^${part}Missing$`) });
+  await page.getByLabel("Prompt", { exact: true }).fill("street");
+  await expect(missing("Lighting").first()).toBeVisible();
+  await expect(missing("Hair")).toHaveCount(0);
+  await page.getByLabel("Prompt", { exact: true }).fill("street, 1girl");
+  await expect(missing("Hair").first()).toBeVisible();
 });

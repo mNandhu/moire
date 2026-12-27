@@ -298,7 +298,9 @@ def library_body(route: str, image: str, attachment=False, **kw) -> dict:
     """``attachment``: added by hand; else the output being viewed."""
     got = body(route, b"", **kw)
     del got["attachments"]
-    own = {"attachments": [{"library": image}]} if attachment else {"reference_id": image}
+    own = (
+        {"attachments": [{"library": image}]} if attachment else {"reference_id": image}
+    )
     return got | own
 
 

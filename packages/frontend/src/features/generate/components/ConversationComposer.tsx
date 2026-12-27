@@ -76,7 +76,19 @@ export function ConversationComposer({
   const state = modelState(statusQuery);
   const checking = state.kind === "checking";
   const blocked = model && !checking ? null : sendBlock(state);
-  const submit = () => { if (!checking) send(); };
+  // The box is off while an answer comes: back to it after, if it was there
+  // that it was sent from. Not under a finger, where the keyboard would open.
+  const back = useRef(false);
+  const submit = () => {
+    if (checking) return;
+    back.current = !touch && !!box.current?.contains(document.activeElement);
+    send();
+  };
+  useEffect(() => {
+    if (busy || !back.current) return;
+    back.current = false;
+    if (document.activeElement === document.body) input.current?.focus({ preventScroll: true });
+  }, [busy, input]);
   const { data: connections } = useLlmConnection();
   // Another connection may run a model of the same name, elsewhere.
   const previewKey = `${connections?.active ?? ""} ${memoryPreviewKey ?? ""}`;
@@ -132,7 +144,7 @@ export function ConversationComposer({
         <div className={small ? "hidden" : "contents"}>
         {connections?.profiles.some(p => p.provider) ? <ModelSwitch className="flex-[1_1_8rem]" disabled={busy} checking={checking} />
           : model ? <span className="min-w-0 flex-1 truncate text-xs text-muted">{model.model}</span>
-          : <Link className="text-xs text-brand-300" to="/settings?section=llm">Configure LLM</Link>}
+          : state.kind === "unset" && <Link className="text-xs text-brand-300" to="/settings?section=llm">Configure LLM</Link>}
         <span className="inline-flex items-center gap-1">
           {attach && !image.staged && <Checkbox className="text-xs" checked={attach.checked} onChange={attach.set}
             label={"Attach image" + (attach.number ? ` #${attach.number}` : "")} />}

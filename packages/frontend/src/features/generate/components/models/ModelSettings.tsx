@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Pencil, RotateCcw } from "lucide-react";
@@ -30,11 +30,22 @@ function useDraft(kind: "checkpoint" | "lora" | "workflow", name: string) {
 function Settings({ draft, saving, onEdit, onCancel, onSave, children }: {
   draft: ProfileDraft | undefined; saving: boolean; /** None: nothing to edit. */ onEdit?: () => void; onCancel: () => void; onSave: () => void; children: ReactNode;
 }) {
+  // Edit, Cancel and Save go once pressed: on to the first field, or back to Edit.
+  const root = useRef<HTMLDivElement>(null);
+  const editing = !!draft;
+  const was = useRef(editing);
+  useEffect(() => {
+    if (was.current === editing) return;
+    was.current = editing;
+    if (document.activeElement !== document.body) return;
+    root.current?.querySelector<HTMLElement>(editing ? "fieldset :is(button, input, textarea)" : "[data-edit]")?.focus({ preventScroll: true });
+  }, [editing]);
   return (
+    <div ref={root}>
     <PanelSection title="Settings" held={!!draft}
       heading={isChanged(draft) ? <span role="status" className="font-medium text-amber-300">Unsaved changes</span> : undefined}
       action={!draft ? onEdit && (
-        <Button size="sm" variant="ghost" onClick={onEdit}><Pencil size={13} /> Edit</Button>
+        <Button data-edit size="sm" variant="ghost" onClick={onEdit}><Pencil size={13} /> Edit</Button>
       ) : (
         <>
           <Button size="sm" variant="ghost" disabled={saving} onClick={onCancel}>Cancel</Button>
@@ -44,6 +55,7 @@ function Settings({ draft, saving, onEdit, onCancel, onSave, children }: {
       {/* What was typed after Save would go with the draft it clears. */}
       <fieldset disabled={saving} className="contents">{children}</fieldset>
     </PanelSection>
+    </div>
   );
 }
 

@@ -97,8 +97,12 @@ _PRESERVES_BATCH = {
     ("UltimateSDUpscaleNoUpscale", 0): "upscaled_image",
     ("FaceDetailer", 0): "image",
 }
-_LATENT_SOURCES = {"EmptyLatentImage", "EmptySD3LatentImage", "EmptyLatentRatioSelectSDXL",
-                   "Empty Latent Ratio Select SDXL"}
+_LATENT_SOURCES = {
+    "EmptyLatentImage",
+    "EmptySD3LatentImage",
+    "EmptyLatentRatioSelectSDXL",
+    "Empty Latent Ratio Select SDXL",
+}
 
 
 def _proves_one(gen: dict[str, Any]) -> bool:
@@ -114,7 +118,9 @@ def _proves_one(gen: dict[str, Any]) -> bool:
         inputs = node_inputs(graph, node)
         if output == 0 and kind in _LATENT_SOURCES:
             size = inputs.get("batch_size")
-            if gen["slots"].get("batch_size") == [node, "batch_size"] and not is_link(size):
+            if gen["slots"].get("batch_size") == [node, "batch_size"] and not is_link(
+                size
+            ):
                 size = 1
             return size == 1
         link = inputs.get(_PRESERVES_BATCH.get((kind, output)))

@@ -119,6 +119,7 @@ export function NumberStepper({
   small,
   bare,
   hideLabel,
+  placeholder,
 }: {
   /** The field's name; also shown above it unless `hideLabel` (a card titles it). */
   label: string;
@@ -132,6 +133,8 @@ export function NumberStepper({
   /** Borderless and short, for inside a chip; implies `hideLabel`. */
   bare?: boolean;
   hideLabel?: boolean;
+  /** While there is no value. */
+  placeholder?: string;
 }) {
   const [typed, setTyped] = useState<string | null>(null);
   const fit = (n: number) => {
@@ -169,6 +172,7 @@ export function NumberStepper({
           type="number"
           aria-label={label}
           value={typed ?? value ?? ""}
+          placeholder={placeholder}
           step={step}
           min={min}
           max={max}
@@ -185,7 +189,7 @@ export function NumberStepper({
           onBlur={() => setTyped(null)}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           className={cn(
-            "no-spin bg-transparent text-center tabular-nums outline-none",
+            "no-spin bg-transparent text-center tabular-nums outline-none placeholder:text-faint",
             bare ? "w-7 text-sm" : small ? "w-10 text-xs" : "text-sm",
             !small && !bare && (compact ? "w-8" : "w-full min-w-0"),
           )}
@@ -350,7 +354,7 @@ export function CountStepper({
         {batchSize && (
           <div className="w-[6.5rem] shrink-0">
             <NumberStepper
-              label="Batch size"
+              label="Per request"
               value={batchSize.value ?? batchSize.default}
               onChange={(n) => batchSize.onChange(n === batchSize.default ? null : n)}
               step={1}

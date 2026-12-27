@@ -33,6 +33,7 @@ export function PageHeader({
   description,
   actions,
   width = "narrow",
+  long = false,
   sticky = true,
   className,
   children,
@@ -50,6 +51,8 @@ export function PageHeader({
   /** Pin to the top of the scroller. Off when a parent owns the sticky band. */
   sticky?: boolean;
   className?: string;
+  /** The toolbar on a row of its own until `lg`, not `md`: it is a long one. */
+  long?: boolean;
   /** Inline toolbar between title and actions (e.g. the gallery search). */
   children?: React.ReactNode;
 }) {
@@ -104,7 +107,8 @@ export function PageHeader({
           )}
         </div>
         {children && (
-          <div className="order-last basis-full md:order-none md:basis-auto md:flex-1 min-w-0">
+          // Not through cn: it would drop the basis for flex-1, and a full toolbar would be squeezed instead of wrapping.
+          <div className={`order-last basis-full min-w-0 ${long ? "lg:order-none lg:basis-auto lg:flex-1" : "md:order-none md:basis-auto md:flex-1"}`}>
             {children}
           </div>
         )}

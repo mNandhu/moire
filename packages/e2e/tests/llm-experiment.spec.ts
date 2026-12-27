@@ -138,6 +138,12 @@ test("approve and skip in Supervised, switch to Auto, answer a verdict, resume a
   const path = `/${first.id}`;
   expect(first).toMatchObject({ mode: "supervised", images: { used: 1, cap: 4 }, held: { n: 1 } });
   expect(await batches(request)).toBe(before + 1);
+  // Elsewhere in the app the sidebar says that it waits, and leads back.
+  await page.goto("/generate");
+  await expect(page.getByText("Nothing in queue")).toHaveCount(0);
+  await page.goto("/overview");
+  await page.getByRole("link", { name: "Experiment needs you" }).click();
+  await expect(approve).toBeVisible();
   await card.getByText("Full prompt").click();
   await expect(card.getByRole("group", { name: "Prompt", exact: true })).toHaveText(first.held.positive);
   await expect(card.locator("ins")).toHaveCount(1);
@@ -227,7 +233,7 @@ for (const [width, height, wide, compact] of [[832, 1216, 4, 2], [1024, 1024, 3,
     await expect(card.getByText("Ended, the image limit is up")).toBeVisible(timeout);
     const list = card.getByRole("list", { name: "Images" });
     await expect(list.getByRole("listitem")).toHaveCount(2);
-    for (const [viewport, columns] of [[1400, wide], [900, compact], [390, compact]]) {
+    for (const [viewport, columns] of [[1400, wide], [1000, compact], [390, compact]]) {
       await page.setViewportSize({ width: viewport, height: 1000 });
       await expect.poll(() => list.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(columns);
       const tile = (await list.getByRole("button").first().boundingBox())!;

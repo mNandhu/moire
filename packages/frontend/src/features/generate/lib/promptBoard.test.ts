@@ -3,6 +3,7 @@ import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import {
   coversOf,
   groupByBox,
+  hasPerson,
   isClearable,
   layerTerm,
   liveStrikes,
@@ -97,5 +98,21 @@ describe("rankOptions", () => {
 
   it("is empty before the offers load", () => {
     expect(rankOptions(undefined, new Set(), new Map()).size).toBe(0);
+  });
+});
+
+describe("hasPerson", () => {
+  const placed = (text: string, places: Record<string, TagPlace>) => placeTerms(promptTerms(text), places, none);
+  it("is said by a tag about someone, not by a place", () => {
+    expect(hasPerson(placed("street, fog", { street: place("background"), fog: place("background") }), [])).toBe(false);
+    expect(hasPerson(placed("1girl, street", { "1girl": place("subject"), street: place("background") }), [])).toBe(true);
+    expect(hasPerson(placed("blue_eyes", { blue_eyes: place("eyes") }), [])).toBe(true);
+    expect(hasPerson(placed("no_humans, hat", { no_humans: place("subject"), hat: place("attire") }), [])).toBe(false);
+  });
+  it("is said by a character added, whatever is struck out", () => {
+    const layer = { key: "character:a", label: "A", character: {} } as BoardLayer;
+    expect(hasPerson([], [{ layer, terms: [] }])).toBe(true);
+    const text = { key: "prefix", label: "Prefix" } as BoardLayer;
+    expect(hasPerson([], [{ layer: text, terms: placeTerms([layerTerm({ tag: "1girl", dropped: true })], { "1girl": place("subject") }, none) }])).toBe(false);
   });
 });

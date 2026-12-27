@@ -160,6 +160,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           t.title ? null : (
             <div
               key={t.id}
+              role={t.type === "error" ? "alert" : "status"}
               className={cn(
                 "min-w-[240px] max-w-[380px] px-3 py-2 rounded-xl shadow-lg border backdrop-blur",
                 "flex items-center gap-3 motion-safe:animate-fade-in",

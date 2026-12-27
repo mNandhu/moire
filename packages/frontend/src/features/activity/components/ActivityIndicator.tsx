@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronUp, Loader2, X } from "lucide-react";
+import { ChevronUp, Hand, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { describeTask, type BackgroundTask, type TaskView } from "@/features/activity/lib/backgroundTasks";
 import { libraryPageHref, useLibraries } from "@/features/library/lib/libraries";
-import { useBackgroundTasks, useCancelAiJob } from "@/features/activity/hooks/useBackgroundTasks";
-import { Button, ProgressBar } from "@/components/ui";
+import { useBackgroundTasks, useCancelAiJob, useGoingRun } from "@/features/activity/hooks/useBackgroundTasks";
+import { Button, ProgressBar, Tooltip } from "@/components/ui";
+import { runHref } from "@/features/generate/lib/runHref";
 
 /** Where a task's own page is, if it has one. */
 function hrefOf(t: BackgroundTask): string | null {
@@ -63,11 +64,33 @@ function LinkedRow({ task, view }: { task: BackgroundTask; view: TaskView }) {
   );
 }
 
+/** A run that stands still until the user goes to it. */
+function RunWaiting({ collapsed }: { collapsed: boolean }) {
+  const run = useGoingRun();
+  if (run?.state !== "waiting" && run?.state !== "paused") return null;
+  const says = `${run.kind === "sweep" ? "Calibration" : "Experiment"} ${run.state === "paused" ? "paused" : "needs you"}`;
+  const to = runHref(run.id, run.thread);
+  return collapsed ? (
+    <Tooltip content={says} bubble className="flex justify-center">
+      <Link to={to} aria-label={says} className="rounded-lg p-2 text-amber-300 hover:bg-raised/60"><Hand size={18} /></Link>
+    </Tooltip>
+  ) : (
+    <Link to={to} className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-amber-300 hover:bg-raised/60">
+      <Hand size={14} className="shrink-0" />{says}
+    </Link>
+  );
+}
+
 /**
  * The sidebar's line for background work: scans, model downloads, AI
  * tagging, deletes. Hidden when nothing runs; expands into the full list.
+ * Over it, a run that waits for the user.
  */
 export function ActivityIndicator({ collapsed }: { collapsed: boolean }) {
+  return <><RunWaiting collapsed={collapsed} /><Tasks collapsed={collapsed} /></>;
+}
+
+function Tasks({ collapsed }: { collapsed: boolean }) {
   const { data: tasks = [] } = useBackgroundTasks();
   const { data: libraries } = useLibraries({ poll: false });
   const [open, setOpen] = useState(false);

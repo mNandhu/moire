@@ -1,6 +1,6 @@
 import { Locations, type SpotOf } from "./Locations";
-import React, { useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, Eye, History, RotateCcw, ScanSearch, Shuffle, Unplug } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertCircle, CheckCircle2, ChevronDown, Eye, History, Loader2, RotateCcw, ScanSearch, Shuffle, Unplug } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -117,7 +117,7 @@ function Heading({ title, dot, count }: { title: React.ReactNode; dot?: string; 
     <>
       {dot && <span className={cn("h-1.5 w-1.5 rounded-full", dot)} />}
       {title}
-      {count != null && <span className="tabular-nums text-line-strong">{count}</span>}
+      {count != null && <span className="tabular-nums text-faint">{count}</span>}
     </>
   );
 }
@@ -348,12 +348,12 @@ function Outdated({ onCheck }: { onCheck?: () => void }) {
   );
 }
 
-/** Stands in for the results while the model looks: same shape, no words. */
+/** Stands in for the results while the model looks: same shape. */
 function Pending() {
   return (
-    <div className="animate-pulse space-y-5" aria-busy="true" aria-label="Checking the image">
-      <div className="space-y-2">
-        <div className="h-7 w-48 rounded bg-raised" />
+    <div className="space-y-5 [&_div]:animate-pulse" aria-busy="true" aria-label="Checking the image">
+      <div className="space-y-2 !animate-none">
+        <p aria-hidden className="flex h-7 items-center gap-2 text-sm text-neutral-200"><Loader2 size={15} className="animate-spin text-brand-300" />Checking the image</p>
         <div className="h-2 rounded-full bg-raised" />
       </div>
       <div className="h-10 rounded bg-raised/70" />
@@ -421,12 +421,22 @@ export function FeedbackPanel({ imageId, preview }: { imageId: string; preview?:
         if (skipped.length) toast.push(`Not in this prompt to change: ${skipped.map((f) => formatTag(f.tag)).join(", ")}`);
       });
     });
-  if (busy) return <Pending />;
+  const results = useRef<HTMLDivElement>(null);
+  const [asked, setAsked] = useState(false);
+  if (busy && !asked) setAsked(true);
+  const done = asked && !busy && !!fb && !error && !failed;
+  // The button that asked is gone: on to what came of it.
+  useEffect(() => {
+    if (done && document.activeElement === document.body) results.current?.focus({ preventScroll: true });
+  }, [done]);
+  const said = <p role="status" className="sr-only">{busy ? "Checking the image" : done ? "Checked" : ""}</p>;
+  if (busy) return <>{said}<Pending /></>;
   // Not known yet whether there is one: no button to flash by.
-  if (fb === undefined && !isError) return null;
-  if (!fb) return <NoCheck error={error ? errorText(error) : failed} start={start} />;
+  if (fb === undefined && !isError) return said;
+  if (!fb) return <>{said}<NoCheck error={error ? errorText(error) : failed} start={start} /></>;
   return (
     <>
+      {said}
       {ready && (
         <TabActions>
           <Tooltip content="Check again" bubble>
@@ -438,7 +448,9 @@ export function FeedbackPanel({ imageId, preview }: { imageId: string; preview?:
       )}
       {error && <div className="mb-3 text-xs text-red-300">{errorText(error)}</div>}
       {fb.outdated && <Outdated onCheck={ready ? start : undefined} />}
+      <div ref={results} tabIndex={-1} role="group" aria-label="Insights" className="outline-none focus-visible:shadow-none focus-visible:ring-0">
       <Locations key={fb.at} fb={fb} viewer preview={preview ?? false}>{(_, spot) => <Results fb={fb} onRemix={remix ?? undefined} spot={spot} />}</Locations>
+      </div>
     </>
   );
 }
