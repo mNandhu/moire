@@ -92,6 +92,10 @@ Expected: no Undo available, no error; Clear stays applied.
 
 Covered by `generate-shortcuts.spec.ts`.
 
+### A running image's Cancel under the top bar
+
+On a phone, scroll until a running image's Cancel sits behind the top bar. Expected: the bar covers it.
+
 ### Ctrl+Z after a board removal
 
 Remove a tag on the Prompt board, click off the text field, press Ctrl/Cmd+Z. Expected: the tag is back in the Prompt and on the board; Ctrl/Cmd+Shift+Z takes it out again. In a text field, Ctrl+Z is the field's own.

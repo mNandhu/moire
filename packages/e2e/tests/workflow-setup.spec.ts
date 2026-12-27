@@ -46,14 +46,14 @@ test("a workflow's test run starts on its own checkpoint and takes a picked one"
     const run = page.getByRole("button", { name: "Run test image" });
     await expect(picker).toContainText("own_model");
     await run.click();
-    await expect.poll(() => sent).toEqual([{ checkpoint: "own_model.safetensors" }]);
+    await expect.poll(() => sent).toEqual([{ checkpoint: "own_model.safetensors", downloads: [] }]);
 
     await picker.click();
     await page.getByRole("option", { name: "a_first" }).click();
     await expect(picker).toContainText("a_first");
     await run.click();
     await expect.poll(() => sent.length).toBe(2);
-    expect(sent[1]).toEqual({ checkpoint: "a_first.safetensors" });
+    expect(sent[1]).toEqual({ checkpoint: "a_first.safetensors", downloads: [] });
   } finally {
     await request.delete(`${API}/generate/generators/${_id}`);
   }

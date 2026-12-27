@@ -80,6 +80,40 @@ test("a batch still in the queue when Clear is pressed stays once done", async (
   }
 });
 
+// A phone: the page itself scrolls there, where a wide Output has its own scroll.
+test("a running image's Cancel goes under the top bar when scrolled past it", async ({ page, request }) => {
+  await settled(request);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto("/generate");
+  await page.getByLabel("Prompt", { exact: true }).fill("1girl, smile, garden");
+  await page.getByRole("spinbutton", { name: "Images", exact: true }).fill("1");
+  await expect(page.getByRole("button", { name: /^Queue/ })).toBeEnabled({ timeout: 30_000 });
+  await request.post(`${COMFY}/fake/run?seconds=8`);
+  try {
+    await page.getByRole("button", { name: /^Queue/ }).click();
+    const output = page.getByRole("complementary", { name: "Output" });
+    const cancel = output.getByRole("button", { name: "Cancel", exact: true }).first();
+    await expect(cancel).toBeVisible({ timeout: 30_000 });
+    // Scrolled until the button sits behind the bar: the bar is what is there.
+    const under = await cancel.evaluate((el) => {
+      const bar = document.querySelector("[data-top-band]")!;
+      const middle = (r: DOMRect) => r.top + r.height / 2;
+      const by = middle(el.getBoundingClientRect()) - middle(bar.getBoundingClientRect());
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (p.scrollHeight > p.clientHeight && (p === document.scrollingElement || /auto|scroll/.test(getComputedStyle(p).overflowY)) && p.contains(bar)) p.scrollTop += by;
+      }
+      const at = el.getBoundingClientRect();
+      const band = bar.getBoundingClientRect();
+      const top = document.elementFromPoint(at.left + at.width / 2, middle(at));
+      return { behind: middle(at) > band.top && middle(at) < band.bottom, bar: bar.contains(top) };
+    });
+    expect(under).toEqual({ behind: true, bar: true });
+  } finally {
+    await request.post(`${COMFY}/fake/run?seconds=${FAKE_COMFY_RUN}`);
+    await settled(request);
+  }
+});
+
 test("Clean up takes out repeated tags and stray commas, and Ctrl+Z brings them back", async ({ page }) => {
   await page.goto("/generate");
   const prompt = page.getByLabel("Prompt", { exact: true });
