@@ -1,6 +1,8 @@
+import { plural } from "@/lib/format";
 import { useState } from "react";
 import { useThumbUrl } from "@/features/images/lib/queries";
 import { Check } from "lucide-react";
+import { Segmented } from "@/components/ui/Segmented";
 import { cn } from "@/lib/cn";
 import { useCoverChoices, type CoverChoice } from "@/features/generate/lib/generate";
 import { displayWord } from "@/features/generate/lib/compose";
@@ -43,22 +45,9 @@ export function CoverGrid({
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-center gap-3">
-        <div role="radiogroup" aria-label="Show" className="inline-flex rounded-lg border border-line p-0.5">
-          {([false, true] as const).map((v) => (
-            <button
-              key={String(v)}
-              type="button"
-              role="radio"
-              aria-checked={all === v}
-              onClick={() => setAll(v)}
-              className={cn("rounded-md px-2.5 py-1 text-xs", all === v ? "bg-raised text-neutral-100" : "text-muted hover:text-neutral-100")}
-            >
-              {v ? "Wears all" : "Best matches"}
-            </button>
-          ))}
-        </div>
+        <Segmented label="Show" value={all} onChange={setAll} options={[{ value: false, label: "Best matches" }, { value: true, label: "Wears all" }]} />
         <span className="ml-auto text-xs text-muted">
-          {listed.length} {listed.length === 1 ? "image wears" : "images wear"} some of it
+          {plural(listed.length, "image wears", "images wear")} some of it
         </span>
       </div>
       {!choices.length ? (

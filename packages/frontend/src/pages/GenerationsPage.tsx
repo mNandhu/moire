@@ -7,11 +7,13 @@ import { PageBody, PageHeader } from "@/app/components/PageHeader";
 import { batchLine, coverAspect, dayLabel, noCover, phaseOf, type Phase, scrubIndex, stateTone, STATE_LABEL, whenLabel } from "@/features/generate/lib/batches";
 import { queueRoles } from "@/features/generate/lib/queueClock";
 import { useBatches, useComfyStatus, type BatchSummary } from "@/features/generate/lib/generate";
+import { Segmented } from "@/components/ui/Segmented";
 import { cn } from "@/lib/cn";
 import { fuzzyRank } from "@/lib/fuzzy";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 
 type Show = "all" | "running" | "failed";
+const SHOWS = [{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "failed", label: "Failed" }] as const;
 
 // Masonry: columns at least this wide, this far apart. The grid's rows are
 // 1px, and each card spans as many as it is tall (measured), so cards of
@@ -231,23 +233,7 @@ export default function GenerationsPage() {
             <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
             <Input aria-label="Search batches" placeholder="Search batches" value={q} onChange={(e) => setQ(e.target.value)} className="pl-8" />
           </div>
-          <div role="radiogroup" aria-label="Show" className="inline-flex rounded-lg border border-line p-0.5">
-            {(["all", "running", "failed"] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                role="radio"
-                aria-checked={show === s}
-                onClick={() => setShow(s)}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-xs capitalize",
-                  show === s ? "bg-raised text-neutral-100" : "text-muted hover:text-neutral-100",
-                )}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
+          <Segmented label="Show" value={show} onChange={setShow} options={SHOWS} />
         </div>
         {!isLoading && !shown.length ? (
           <EmptyState icon={History} title={data?.length ? "No batches match" : "No generations yet"} />

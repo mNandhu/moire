@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
 import { useLocalPref } from "@/hooks/useLocalPref";
+import { FoldButton } from "@/components/ui/Disclosure";
 import { cn } from "@/lib/cn";
 
 /** One part of a model page's panel: a heading that folds it (remembered for
@@ -20,12 +20,11 @@ export function PanelSection({ title, heading, action, held, children }: {
     <section aria-label={title}>
       <div className="flex h-12 items-center gap-2 pr-3">
         <h2 className="min-w-0 flex-1 self-stretch">
-          <button type="button" aria-expanded={open} aria-controls={id} disabled={held}
-            onClick={() => setFolded(open ? [...folded, title] : folded.filter((t) => t !== title))}
-            className="flex h-full w-full items-center gap-2 pl-4 text-left text-sm font-semibold text-neutral-200">
+          <FoldButton open={open} controls={id} disabled={held} size={15}
+            onToggle={() => setFolded(open ? [...folded, title] : folded.filter((t) => t !== title))}
+            className="h-full w-full gap-2 pl-4 text-sm font-semibold text-neutral-200">
             <span className="truncate">{heading ?? title}</span>
-            {!held && <ChevronDown size={15} className={cn("shrink-0 text-faint transition-transform", !open && "-rotate-90")} />}
-          </button>
+          </FoldButton>
         </h2>
         {open && action}
       </div>

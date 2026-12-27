@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Images, Plus, Save, Search, Shirt, Wand2 } from "lucide-react";
@@ -9,6 +10,7 @@ import { useCharacterLookup } from "@/features/characters/lib/queries";
 import { OutfitThumb } from "@/features/characters/components/outfits/Outfit";
 import { SaveOutfitDialog } from "@/features/characters/components/outfits/SaveOutfitDialog";
 import { useOutfitActions } from "@/features/characters/hooks/useOutfitData";
+import { Segmented } from "@/components/ui/Segmented";
 import { cn } from "@/lib/cn";
 import { displayName } from "@/features/characters/lib/character";
 import { displayWord } from "@/features/generate/lib/compose";
@@ -20,12 +22,12 @@ import { outfitGalleryHref, pickOf } from "@/features/characters/lib/outfit";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 
 type Show = "all" | "shared" | "own";
-const SHOW_LABEL: Record<Show, string> = { all: "All", shared: "Shared", own: "One character" };
+const SHOWS = [{ value: "all", label: "All" }, { value: "shared", label: "Shared" }, { value: "own", label: "One character" }] as const;
 const EVERYONE = "";
 
 function usedLine(o: Outfit): string {
   if (!o.batches) return "Not generated yet";
-  const batches = `Used in ${o.batches} ${o.batches === 1 ? "batch" : "batches"}`;
+  const batches = `Used in ${plural(o.batches, "batch", "batches")}`;
   return o.used_by && o.used_by > 1 ? `${batches}, ${o.used_by} characters` : batches;
 }
 
@@ -228,23 +230,7 @@ export default function OutfitsPage() {
               }
             />
           </div>
-          <div role="radiogroup" aria-label="Show" className="inline-flex rounded-lg border border-line p-0.5">
-            {(["all", "shared", "own"] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                role="radio"
-                aria-checked={show === s}
-                onClick={() => setShow(s)}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-xs",
-                  show === s ? "bg-raised text-neutral-100" : "text-muted hover:text-neutral-100",
-                )}
-              >
-                {SHOW_LABEL[s]}
-              </button>
-            ))}
-          </div>
+          <Segmented label="Show" value={show} onChange={setShow} options={SHOWS} />
         </div>
         {!isLoading && !shown.length && !starterGroups.length ? (
           <EmptyState icon={Shirt} title={all.length || (show === "all" && starterData?.length) ? "No outfits match" : "No outfits yet"} />

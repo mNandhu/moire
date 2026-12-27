@@ -1,26 +1,27 @@
+import { VERDICT_FACETS } from "@/features/llm/lib/limits";
 import { formatTag } from "@/features/tags/lib/tags";
 import { Locations } from "@/features/llm/components/Locations";
 import { SaveExample } from "./ConversationMemory";
 import { Tilde } from "./Tilde";
-import { TOUCH } from "./Segments";
+import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { MoreSeedsButton } from "./MoreSeeds";
 import { ComparePick, type CompareOption } from "./ComparePick";
 import { fixText } from "../lib/fixText";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Check, ChevronDown, GitBranch, Pencil, RotateCcw, Sparkles, WandSparkles, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { Disclosure } from "@/components/ui/Disclosure";
+import { useOriginalUrl } from "@/features/images/lib/queries";
 import { cn } from "@/lib/cn";
-import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { errorText } from "@/lib/api";
-import { imageFileUrl, resolveMediaUrl } from "@/lib/media";
 import type { StepItem } from "@/lib/stepList";
 import { useCheck, useFeedback, type Feedback } from "@/features/llm/lib/llmApi";
 import { feedbackCounts, seenTags, verdicts } from "@/features/llm/lib/feedback";
 import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { FACETS, VERDICT_LABELS, type Verdict, type VerdictKind } from "../lib/brief";
+import { VERDICT_LABELS, type Verdict, type VerdictKind } from "../lib/brief";
 
 /** The user's own verdict on an output, kept in the branch's brief. */
 export type OutputVerdict = {
@@ -117,7 +118,7 @@ export function VerdictControl({ number, verdict, tall }: {
       <div className="flex min-h-7 min-w-0 items-center border-t border-line/60">
         <Picker aria-label="About" portal value={current.facet ?? ""}
           onChange={f => set(current.verdict, f || undefined, current.note)}
-          options={[{ value: "", label: "Any aspect" }, ...FACETS.map(f => ({ value: f, label: f[0].toUpperCase() + f.slice(1) }))]}
+          options={[{ value: "", label: "Any aspect" }, ...VERDICT_FACETS.map(f => ({ value: f, label: f[0].toUpperCase() + f.slice(1) }))]}
           trigger={({ open, label }) => (
             <span className={cn("flex items-center gap-1 whitespace-nowrap rounded-bl-lg pl-2.5 pr-1.5 hover:text-neutral-100", height, current.facet ? "text-neutral-200" : "text-muted")}>
               {label ?? "Any aspect"}
@@ -145,15 +146,6 @@ export function VerdictControl({ number, verdict, tall }: {
   );
 }
 
-export function useOutputUrl(id?: string) {
-  return useQuery({
-    queryKey: ["conversation-image", id],
-    queryFn: () => resolveMediaUrl(imageFileUrl(id!)),
-    enabled: !!id,
-    staleTime: 60000,
-  }).data;
-}
-
 export function ConversationOutput({ image, number, active, select, vision, fix, take, strip, build, compare, seeds, verdict }: {
   image: StepItem; number: number; active: boolean; select: () => void;
   vision: boolean; fix: (message: string) => void;
@@ -172,7 +164,7 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
   const [saveExample, setSaveExample] = useState(false);
   const { data: feedback } = useFeedback(image._id, vision, active);
   const run = useCheck(image._id, vision);
-  const original = useOutputUrl(image.thumb_url ? undefined : image._id);
+  const original = useOriginalUrl(image.thumb_url ? undefined : image._id);
   const checked = feedback && !feedback.outdated;
   return (
     <div data-insight-scope className="flex items-start gap-3 py-1">
@@ -290,16 +282,15 @@ function OutputCheck({ fb, busy, check, refine }: {
           </Button>
         </div>
       )}
-      {seen.length > 0 && <details className="group border-t border-line/60">
-        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 text-brand-300 [@media(pointer:coarse)]:min-h-10">
+      {seen.length > 0 && <Disclosure className="border-t border-line/60" size={12} chevron="ml-auto text-inherit"
+        headingClassName="min-h-8 w-full gap-1.5 text-brand-300 [@media(pointer:coarse)]:min-h-10" heading={<>
           <span className="size-1.5 rounded-full bg-current" />Tagger found
           <span className="tabular-nums text-faint">{seen.length}</span>
-          <ChevronDown size={12} className="ml-auto group-open:rotate-180" />
-        </summary>
+        </>}>
         <div className="flex flex-wrap gap-1 pb-2">{seen.map(tag => (
           <span key={tag} className="rounded-md bg-brand-400/10 px-1.5 py-0.5">{formatTag(tag)}</span>
         ))}</div>
-      </details>}
+      </Disclosure>}
     </section>
   );
 }

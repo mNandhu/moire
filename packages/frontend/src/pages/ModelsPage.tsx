@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -30,7 +31,7 @@ import {
   type ModelProfiles,
 } from "@/features/generate/lib/generate";
 import { modelHref } from "@/features/generate/lib/modelPage";
-import { isChanged, useDrafts } from "@/features/generate/lib/profileDrafts";
+import { isChanged, useDrafts, draftKey } from "@/features/generate/lib/profileDrafts";
 import { testState } from "@/features/generate/lib/generatorRunBar";
 
 const TABS = [
@@ -62,7 +63,6 @@ type Item = {
   go: string;
 };
 
-const imagesText = (n: number) => `${n.toLocaleString()} ${n === 1 ? "image" : "images"}`;
 
 /** Checkpoints, LoRAs, embeddings and workflows: what each works with, and
  * what Generate starts it on. */
@@ -192,14 +192,14 @@ export default function ModelsPage() {
         ) : shown.length ? (
           <div className={TILES}>
             {shown.map((i) => {
-              const changed = isChanged(drafts.get(tab === "checkpoints" ? `checkpoint:${ckptKey(i.id)}` : tab === "loras" ? `lora:${i.id}` : `workflow:${i.id}`));
+              const changed = isChanged(drafts.get(draftKey(tab === "checkpoints" ? "checkpoint" : tab === "loras" ? "lora" : "workflow", i.id)));
               const unset = profiles && !changed ? i.unset : undefined;
               return <ModelTile key={i.id} name={i.name} src={i.cover?.thumb_url} to={i.go}
                 action={unset && <SetBase kind={unset} file={i.id} name={i.name} />}
                 line={changed ? <span className="text-amber-300">Unsaved changes</span> : <>
                   {i.todo && <span className={cn("text-amber-300", unset && "invisible")}>{i.todo}</span>}
                   {i.todo ? " · " : i.line && `${i.line} · `}
-                  {i.cover?.images ? imagesText(i.cover.images) : "No images yet"}
+                  {i.cover?.images ? plural(i.cover.images, "image") : "No images yet"}
                 </>} />;
             })}
           </div>

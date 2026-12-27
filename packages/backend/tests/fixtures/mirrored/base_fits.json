@@ -1,0 +1,153 @@
+{
+  "bases": [
+    {
+      "name": "SDXL",
+      "parent": null
+    },
+    {
+      "name": "Illustrious",
+      "parent": "SDXL"
+    },
+    {
+      "name": "NoobAI",
+      "parent": "Illustrious"
+    },
+    {
+      "name": "Pony",
+      "parent": "SDXL"
+    },
+    {
+      "name": "Anima",
+      "parent": null
+    },
+    {
+      "name": "SD 1.5",
+      "parent": null
+    },
+    {
+      "name": "SD 2",
+      "parent": null
+    },
+    {
+      "name": "SD 3.5",
+      "parent": null
+    },
+    {
+      "name": "Flux.1",
+      "parent": null
+    },
+    {
+      "name": "Flux.2",
+      "parent": null
+    },
+    {
+      "name": "Chroma",
+      "parent": null
+    },
+    {
+      "name": "Lumina",
+      "parent": null
+    },
+    {
+      "name": "Qwen-Image",
+      "parent": null
+    },
+    {
+      "name": "Z-Image",
+      "parent": null
+    },
+    {
+      "name": "HiDream",
+      "parent": null
+    }
+  ],
+  "cases": [
+    {
+      "case": "nothing known of the LoRA",
+      "supported": [],
+      "base": "Pony",
+      "fits": true
+    },
+    {
+      "case": "nothing known of the checkpoint",
+      "supported": [
+        "SDXL"
+      ],
+      "base": null,
+      "fits": true
+    },
+    {
+      "case": "the same",
+      "supported": [
+        "Pony"
+      ],
+      "base": "Pony",
+      "fits": true
+    },
+    {
+      "case": "built on it",
+      "supported": [
+        "SDXL"
+      ],
+      "base": "Pony",
+      "fits": true
+    },
+    {
+      "case": "built on it, two up",
+      "supported": [
+        "SDXL"
+      ],
+      "base": "NoobAI",
+      "fits": true
+    },
+    {
+      "case": "not the other way round",
+      "supported": [
+        "NoobAI"
+      ],
+      "base": "Illustrious",
+      "fits": false
+    },
+    {
+      "case": "siblings",
+      "supported": [
+        "Pony"
+      ],
+      "base": "Illustrious",
+      "fits": false
+    },
+    {
+      "case": "one of several",
+      "supported": [
+        "Pony",
+        "Illustrious"
+      ],
+      "base": "NoobAI",
+      "fits": true
+    },
+    {
+      "case": "another architecture",
+      "supported": [
+        "Flux.1"
+      ],
+      "base": "SDXL",
+      "fits": false
+    },
+    {
+      "case": "one's own name",
+      "supported": [
+        "Mine"
+      ],
+      "base": "Mine",
+      "fits": true
+    },
+    {
+      "case": "one's own name, unknown parents",
+      "supported": [
+        "SDXL"
+      ],
+      "base": "Mine",
+      "fits": false
+    }
+  ]
+}

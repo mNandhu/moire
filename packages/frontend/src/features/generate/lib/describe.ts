@@ -3,13 +3,13 @@
  * of asking: what a refinement sends, how an answer lands, and a written
  * prompt taken into the draft. Pure, but for the session store.
  */
-import { setCharacters } from "@/features/generate/lib/composerEdits";
-import type { GenerateForm } from "@/features/generate/lib/generateForm";
-import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
-import { fitting, writtenProposal, type Proposal, type Suggestion } from "@/features/generate/lib/conversationLocks";
-import { conversationContext } from "@/features/generate/lib/conversationContext";
-import { reviseTurn, type Pending, type Turn } from "@/features/generate/lib/conversationState";
-import { termsText, type LiveCall, type Term, type Written } from "./llmApi";
+import { setCharacters } from "./composerEdits";
+import type { GenerateForm } from "./generateForm";
+import { promptTerms } from "./prompt/promptOutline";
+import { fitting, writtenProposal, type Proposal, type Suggestion } from "./conversationLocks";
+import { conversationContext } from "./conversationContext";
+import { reviseTurn, type Pending, type Turn } from "./conversationState";
+import { termsText, type LiveCall, type Term, type Written } from "@/features/llm/lib/llmApi";
 
 export type AskKind = "write" | "edit";
 

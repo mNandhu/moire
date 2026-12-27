@@ -5,15 +5,16 @@ import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { etaLabel } from "@/lib/format";
 import { stemOf } from "@/features/metadata/lib/modelNames";
+import { Segmented } from "@/components/ui/Segmented";
 import { cn } from "@/lib/cn";
+import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { QueueBody } from "../lib/generate";
 import { planExperiment, RUN_IMAGES_MAX, RunActiveError, RUNS_KEY, useActiveRun, useStartRun, type Run, type RunMode, type StartBody } from "../lib/runs";
 import { sameAttachment, type Attachment } from "../lib/pictures";
 import { AttachedImage } from "./ConversationAttachment";
-import { NumberStepper } from "./fields";
+import { NumberStepper } from "@/components/ui/NumberStepper";
 import { ActiveRun, AddMark, Chip, LimitPicker, PanelRow } from "./RunParts";
-import { TOUCH } from "./Segments";
 
 export type ExperimentProps = {
   /** The draft as it would be queued. */
@@ -50,6 +51,8 @@ export type Match = {
 const REFERENCES = 4, CHECKPOINTS = 6;
 
 /** An experiment's rows and its Start. Nothing is queued before that. */
+const MODES = [{ value: "supervised", label: "Supervised" }, { value: "auto", label: "Auto" }] as const;
+
 export function ExperimentStart({ body: build, from, goal: typed, match, checkpoint, blocked, weights, given, where, started, close }: ExperimentProps & { close: () => void }) {
   const [prompt, setPrompt] = useState(true);
   const [weigh, setWeigh] = useState(true);
@@ -138,22 +141,7 @@ export function ExperimentStart({ body: build, from, goal: typed, match, checkpo
           trigger={() => <AddMark />} />}
       </PanelRow>}
       <PanelRow name="Mode">
-        <div role="radiogroup" aria-label="Mode" className={cn("flex overflow-hidden rounded-lg border border-line/70 bg-canvas/60", touch ? "h-10" : "h-7")}>
-          {(["supervised", "auto"] as const).map((m, i) => (
-            <button key={m} type="button" role="radio" aria-checked={mode === m} tabIndex={mode === m ? 0 : -1} onClick={() => setMode(m)}
-              onKeyDown={e => {
-                if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-                e.preventDefault();
-                setMode(m === "auto" ? "supervised" : "auto");
-                const el = e.currentTarget;
-                ((el.nextElementSibling ?? el.previousElementSibling) as HTMLElement | null)?.focus();
-              }}
-              className={cn("px-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-400", i > 0 && "border-l border-line/60",
-                mode === m ? "bg-brand-500/20 text-brand-100" : "text-muted hover:bg-line/60 hover:text-neutral-100")}>
-              {m === "auto" ? "Auto" : "Supervised"}
-            </button>
-          ))}
-        </div>
+        <Segmented label="Mode" value={mode} onChange={setMode} options={MODES} />
       </PanelRow>
       <PanelRow name="Images" end={seconds != null && etaLabel(seconds * images)}>
         <NumberStepper label="Images" hideLabel compact small value={images} onChange={setImages} step={1} min={1} max={RUN_IMAGES_MAX} />

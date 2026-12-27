@@ -3,7 +3,6 @@ import fixture from "../../../../../../backend/tests/fixtures/mirrored/prompt_te
 import vocab from "../../../../../../backend/tests/fixtures/mirrored/prompt_vocab.json";
 import {
   ABBREV,
-  EMOTICONS,
   JOINERS,
   PROSE_WORDS,
   appendTag,
@@ -11,7 +10,7 @@ import {
   removeTerms,
   replaceName,
 } from "./promptOutline";
-import { KAOMOJIS } from "@/features/tags/lib/tags";
+import { KAOMOJIS, EMOTICONS } from "@/features/tags/lib/tags";
 
 const names = (text: string) => promptTerms(text).map((t) => [t.name, t.weight ?? null, t.kind]);
 

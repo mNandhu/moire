@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useContext, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { FlatLayers, LayerFrame } from "./LayerFrame";
@@ -21,7 +22,7 @@ import { toPromptText } from "@/features/tags/lib/tags";
 import { PresetDialogShell } from "./PresetDialogShell";
 import { PresetPicker } from "./PresetPicker";
 import { ExpandButton } from "./Layers";
-import { NumberStepper } from "./fields";
+import { NumberStepper } from "@/components/ui/NumberStepper";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import { Tooltip } from "@/components/ui/Tooltip";
 
@@ -332,7 +333,7 @@ export function StyleLayer({
         <span className="min-w-0 flex-1 truncate text-sm text-neutral-200">
           {open || !value.length ? (
             <span className="text-xs text-muted">
-              {value.length ? `${value.length} ${value.length === 1 ? "LoRA" : "LoRAs"}` : "No style LoRAs"}
+              {value.length ? plural(value.length, "LoRA") : "No style LoRAs"}
             </span>
           ) : (
             summary

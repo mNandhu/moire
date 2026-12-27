@@ -1,6 +1,7 @@
+import { llmKeys } from "./llmKeys";
 import { useQuery } from "@tanstack/react-query";
 import { api, apiJson } from "@/lib/api";
-import { MEMORY_BASE, MEMORY_KEY, useMemoryWrite, type Memory, type MemoryFields, type MemoryScope } from "./memoryApi";
+import { MEMORY_BASE, useMemoryWrite, type Memory, type MemoryFields, type MemoryScope } from "./memoryApi";
 
 /** Notes offered from what the user said in several conversations
  * (`/api/v1/llm/memory/patterns`, services/llm/patterns.py). Never saved by
@@ -23,7 +24,7 @@ const BASE = `${MEMORY_BASE}/patterns`;
 /** What is on offer now, newest first. A memory's change reads it again. */
 export function usePatterns(enabled = true) {
   return useQuery({
-    queryKey: [...MEMORY_KEY, "patterns"], enabled,
+    queryKey: [...llmKeys.memory, "patterns"], enabled,
     queryFn: () => api<{ items: PatternOffer[] }>(BASE).then((r) => r.items),
   });
 }

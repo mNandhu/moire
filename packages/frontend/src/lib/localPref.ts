@@ -40,6 +40,9 @@
  *   moire.models.folded          PanelSection: JSON array of folded parts of a model page's panel
  *   moire.notify.toasts          useActivityNotifications: a toast when work finishes ("1"/"0")
  *   moire.notify.system          useActivityNotifications: system notifications while hidden ("1"/"0")
+ *   moire.generate.trialDeletes.v1  threadsApi: JSON array of deleted conversations the server hasn't heard of
+ *   moire.generate.conversationNames.v1  threadsApi: JSON map of names given to conversations only listed so far
+ *   moire.generate.outcomeDeletes.v2  trialsApi: JSON array of judgments cleared here and not yet on the server
  *   moire.llm.hostedOk           LlmSection: JSON array of hosted LLM providers whose warning was accepted
  */
 
@@ -72,6 +75,18 @@ export function writeLocalPref(key: string, value: string | null) {
     else memory.set(key, value);
   }
   notify(key);
+}
+
+/** A list or map of things kept as JSON under `key`: empty when nothing is
+ * stored or it can't be read, and the key gone once it is empty again.
+ * `keep` takes what was parsed and gives back what of it is well formed. */
+export function storedJson<T extends object>(key: string, keep: (got: unknown) => T) {
+  return {
+    read: (): T => {
+      try { return keep(JSON.parse(readLocalPref(key) ?? "null")); } catch { return keep(null); }
+    },
+    write: (value: T) => writeLocalPref(key, Object.keys(value).length ? JSON.stringify(value) : null),
+  };
 }
 
 /** Calls `listener` when `key` changes here or in another tab. */

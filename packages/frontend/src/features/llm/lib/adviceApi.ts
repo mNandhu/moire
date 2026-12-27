@@ -1,17 +1,17 @@
+import { llmKeys } from "./llmKeys";
+import { ADVICE_PROMPT_MAX } from "./limits";
 import { useQuery } from "@tanstack/react-query";
 import { api, apiJson } from "@/lib/api";
 import type { Listing, Observation } from "./advice";
 
 const BASE = "/api/v1/llm/advice";
-/** The longest prompt the server compares. */
-const MAX_PROMPT = 16000;
 
 /** Every checkpoint ComfyUI lists against `ask.prompt`; nothing is asked
  * while `ask` is null (the list is closed). */
 export function useAdvice(ask: { prompt: string; workflow: string } | null) {
-  const prompt = ask?.prompt.slice(0, MAX_PROMPT) ?? "";
+  const prompt = ask?.prompt.slice(0, ADVICE_PROMPT_MAX) ?? "";
   return useQuery({
-    queryKey: ["llm", "advice", "list", prompt, ask?.workflow],
+    queryKey: llmKeys.advice("list", prompt, ask?.workflow),
     queryFn: async () => {
       const got = await apiJson<Listing>(BASE, "POST", { prompt, workflow: ask?.workflow });
       if (!Array.isArray(got?.checkpoints)) throw new Error("No checkpoints came back");
@@ -28,7 +28,7 @@ export function useAdvice(ask: { prompt: string; workflow: string } | null) {
  * it draws them when asked. */
 export function useDropped(checkpoint: string, enabled: boolean) {
   return useQuery({
-    queryKey: ["llm", "advice", "dropped", checkpoint],
+    queryKey: llmKeys.advice("dropped", checkpoint),
     queryFn: () => api<{ dropped?: { tag: string; rate: number; drawn: number | null; n: number }[] }>(`${BASE}/profile?${new URLSearchParams({ checkpoint })}`),
     select: (p) => p.dropped ?? [],
     enabled,
@@ -40,7 +40,7 @@ export function useDropped(checkpoint: string, enabled: boolean) {
 /** What was tried on one checkpoint in `workflow`, the latest first. */
 export function useTried(checkpoint: string, workflow: string, enabled: boolean) {
   return useQuery({
-    queryKey: ["llm", "advice", "profile", checkpoint, workflow],
+    queryKey: llmKeys.advice("profile", checkpoint, workflow),
     queryFn: () => api<{ observations: Observation[] }>(`${BASE}/profile?${new URLSearchParams({ checkpoint, workflow })}`),
     select: (p) => (p.observations ?? []).filter((o) => o.workflow === workflow && o.total > 0),
     enabled,
@@ -53,7 +53,7 @@ export function useTried(checkpoint: string, workflow: string, enabled: boolean)
 /** What a turn's observations (`ids`) say now; one gone isn't there. */
 export function useObservations(ids: string[], thread: string, enabled: boolean) {
   return useQuery({
-    queryKey: ["llm", "advice", "observations", thread, ids],
+    queryKey: llmKeys.advice("observations", thread, ids),
     queryFn: () => api<Observation[]>(`${BASE}/observations?${new URLSearchParams([...ids.map((id) => ["ids", id]), ["thread", thread]])}`),
     enabled: enabled && ids.length > 0,
     retry: false,

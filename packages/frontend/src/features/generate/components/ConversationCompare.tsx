@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { ChevronDown, Equal, Plus, RotateCcw, TrendingDown, TrendingUp, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { PHONE, TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { FACET_OPTIONS } from "@/features/llm/lib/memory";
 import {
@@ -11,10 +12,11 @@ import {
 import type { Effect, Side, Trial } from "../lib/trials";
 import type { CardState } from "../hooks/useComparisons";
 import { BranchBack } from "./BranchBack";
-import { Popover } from "./Popover";
-import { Gone, Tag, useThumb } from "./CompareImage";
+import { Popover } from "@/components/ui/Popover";
+import { LibraryImage } from "@/features/images/components/LibraryImage";
+import { Tag } from "./CompareImage";
 import { ImageFrame } from "./ImageFrame";
-import { IconButton, PHONE, Segments, TOUCH, type Icon } from "./Segments";
+import { IconButton, Segments, type Icon } from "./Segments";
 import { Tilde } from "./Tilde";
 
 /** What a compare card and its larger view show and do: both edit the
@@ -242,13 +244,11 @@ function Evidence({ observations, trialLabel, trialId }: Pick<CompareProps, "obs
 function Thumb({ id, text, baseline, known, ratio, picked, open }: {
   id: string; text: string; baseline: boolean; known?: string; ratio: number; picked: boolean; open: () => void;
 }) {
-  const { src, gone } = useThumb(id, known);
-  const [broken, setBroken] = useState(false);
   return (
     <button type="button" aria-label={`Open ${text} larger`} onClick={open} style={{ aspectRatio: ratio }}
       className={cn("relative block w-full overflow-hidden rounded-lg bg-canvas ring-offset-2 ring-offset-surface transition-shadow",
         picked && "ring-2 ring-brand-400")}>
-      {gone || broken ? <Gone /> : src && <img src={src} alt="" loading="lazy" className="h-full w-full object-contain" onError={() => setBroken(true)} />}
+      <LibraryImage id={id} known={known} loading="lazy" className="object-contain" />
       <Tag text={text} baseline={baseline} className="absolute bottom-1.5 left-1.5" />
     </button>
   );

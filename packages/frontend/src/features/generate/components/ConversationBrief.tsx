@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { FoldChevron } from "@/components/ui/Disclosure";
 import { cn } from "@/lib/cn";
 import { BranchBack } from "./BranchBack";
 import {
@@ -75,7 +76,7 @@ export function ConversationBrief({ branch, branches, label, busy, edit, undo, o
       <div className="flex items-center gap-1 px-3 py-1.5">
         <button type="button" className="flex items-center gap-1.5 rounded py-1 text-sm font-semibold hover:text-brand-300"
           aria-expanded={open} onClick={() => setOpen(o => !o)}>
-          <ChevronDown size={15} className={cn("text-muted", !open && "-rotate-90")} />
+          <FoldChevron open={open} size={15} className="text-muted" />
           Brief{size > 0 && <span className="font-normal tabular-nums text-muted">{size}</span>}
         </button>
         <Tooltip className="mr-auto" content="What this conversation should keep, change and avoid. Filled in from what you say, and yours to edit.">

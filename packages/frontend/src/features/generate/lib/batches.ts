@@ -2,7 +2,7 @@
  * run panel's recent batches. Pure. */
 import { retryable } from "./batchActions";
 import { batchLeft, leftLabel } from "./eta";
-import { etaLabel } from "@/lib/format";
+import { etaLabel, plural } from "@/lib/format";
 import type {
   ActiveBatch,
   Batch,
@@ -35,7 +35,7 @@ export function stateTone(s: BatchState): "brand" | "neutral" | "success" | "dan
  * quarantine, or gone from the library. An image the sensitivity filter hides
  * is still one of the kept. */
 export function batchLine(b: Pick<BatchSummary, "images" | "kept" | "failed" | "arriving">): string {
-  const parts = [`${b.images} ${b.images === 1 ? "image" : "images"}`];
+  const parts = [plural(b.images, "image")];
   const rejected = b.images - b.kept - b.arriving;
   if (b.failed) parts.push(`${b.failed} failed`);
   if (rejected > 0) parts.push(`${rejected} rejected`);

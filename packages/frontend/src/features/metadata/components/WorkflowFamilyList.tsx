@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, FileJson, FolderOpen, Images, Pencil, Search, Upload, Workflow } from "lucide-react";
@@ -294,7 +295,7 @@ export function WorkflowFamilyList({
                   />
                 )}
                 <span className="ml-auto text-2xs text-faint tabular-nums shrink-0">
-                  {fam.versions.length} {fam.versions.length === 1 ? "version" : "versions"}
+                  {plural(fam.versions.length, "version")}
                 </span>
               </>
             )}
@@ -330,7 +331,7 @@ export function WorkflowFamilyList({
                   <span className="block text-sm text-neutral-100 truncate">{title}</span>
                   <span className="flex items-center gap-1.5 mt-0.5 text-xs text-faint tabular-nums min-w-0">
                     <span className="truncate">
-                      {[note, file, `${s.count} ${s.count === 1 ? "image" : "images"}`]
+                      {[note, file, plural(s.count, "image")]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>

@@ -2,7 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { ImagePlus } from "lucide-react";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useFeedbackReady } from "../lib/llmApi";
-import type { ReferenceState } from "./AssistantProvider";
+import type { ReferenceState } from "@/features/generate/components/AssistantProvider";
 
 /** Opens Generate with this image attached for the prompt assistant: Write
  * new sees it (and its prompt) while writing from scratch. Only with a model

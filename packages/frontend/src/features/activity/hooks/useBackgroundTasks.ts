@@ -1,3 +1,5 @@
+import { llmKeys } from "@/features/llm/lib/llmKeys";
+import { PHONE } from "@/lib/screen";
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, FolderOpen, Sparkles, Wand2, type LucideIcon } from "lucide-react";
@@ -14,7 +16,6 @@ import { AI_COVERAGE_KEY } from "@/features/images/lib/queries";
 import { LIBRARIES_KEY, LIBRARY_SHOWN_KEY } from "@/features/library/lib/libraries";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
 import { AI_STATUS_KEY, LIKENESS_MODEL_KEY, OUTLINE_MODEL_KEY, cancelJobMessage, postAiJobCancel } from "@/features/ai/lib/ai";
-import { INSIGHT_OUTLINES_KEY } from "@/features/llm/lib/outlines";
 import { SENSITIVITY_KEY, useSensitivity } from "@/features/tags/lib/sensitivityQueries";
 import { useLibraries } from "@/features/library/lib/libraries";
 import { useLocalPref } from "@/hooks/useLocalPref";
@@ -151,7 +152,7 @@ export function useRefreshOnFinish() {
     if (ended.has("outline_download")) {
       // An insight open now swaps its soft window for the real outline.
       void qc.invalidateQueries({ queryKey: OUTLINE_MODEL_KEY });
-      void qc.invalidateQueries({ queryKey: INSIGHT_OUTLINES_KEY });
+      void qc.invalidateQueries({ queryKey: llmKeys.outlines });
     }
     // Library work's and a reprojection's tag refresh is in invalidateFeeds above.
     if (["ai_job", "faces", "face_download"].some((k) => ended.has(k))) {
@@ -229,7 +230,7 @@ export function useActivityNotifications() {
       // On the screen already: the card says it, and the toast would cover it.
       if (e.kind === "run" && runInView(e.run_id)) continue;
       if (toasts) {
-        const phone = window.matchMedia("(max-width: 767px)").matches;
+        const phone = window.matchMedia(PHONE).matches;
         const brief = compactNoticeOf(e, window.location.pathname, phone);
         push(brief?.body ?? (filtered ? notice.systemBody : notice.body), {
           key: e.kind === "run" ? runNoticeKey(e.run_id) : undefined,

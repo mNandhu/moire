@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { ExternalLink } from "lucide-react";
 import { smallThumb } from "@/lib/media";
 import { tagHref } from "@/features/characters/lib/character";
@@ -26,7 +27,7 @@ export function TagPreview({ term, count, swap }: { term: Placed; count: number 
         {term.weight != null && <span className="text-xs text-amber-300">{formatWeight(term.weight)}</span>}
         {tagged && (
           <span className="ml-auto text-xs text-faint">
-            {count ? `${count.toLocaleString()} ${count === 1 ? "image" : "images"}` : "Not in library"}
+            {count ? plural(count, "image") : "Not in library"}
           </span>
         )}
         {tagged && count ? (

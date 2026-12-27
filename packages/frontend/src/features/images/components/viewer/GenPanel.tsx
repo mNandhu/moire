@@ -1,16 +1,15 @@
-import { copyText } from "@/lib/clipboard";
+import { useCopy } from "@/hooks/useCopy";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Copy, Workflow } from "lucide-react";
-import { errorText } from "@/lib/api";
+import { Check, Copy, Workflow } from "lucide-react";
+import { FoldButton } from "@/components/ui/Disclosure";
 import { cn } from "@/lib/cn";
 import { imageDocKey } from "@/features/images/lib/feedCache";
 import { galleryHref } from "@/features/images/lib/imageFilter";
 import { fitLines } from "@/features/images/lib/fitLines";
 import { useRemix, type RemixInfo } from "@/features/generate/lib/generate";
-import { useToast } from "@/components/ui/Toasts";
 import { ResolvePromptDialog } from "@/features/metadata/components/ResolvePromptDialog";
 import { ImageMoreSeeds } from "@/features/generate/components/MoreSeeds";
 import { RemixButton, WorkflowLine } from "@/features/generate/components/Remix";
@@ -30,7 +29,7 @@ const COPIED_MS = 1500;
 /** A small key/value pill for the "Other metadata" row; a click copies its
  * value, and a bubble says so. */
 export function MetaChip({ label, value }: { label: string; value: string | number | null | undefined }) {
-  const { push } = useToast();
+  const copy = useCopy();
   // Counts copies, so another click starts the "Copied" moment over.
   const [copied, setCopied] = useState(0);
   useEffect(() => {
@@ -51,14 +50,7 @@ export function MetaChip({ label, value }: { label: string; value: string | numb
     >
       <button
         type="button"
-        onClick={async () => {
-          try {
-            await copyText(String(value));
-            setCopied((n) => n + 1);
-          } catch (e) {
-            push(`Copy failed: ${errorText(e)}`, "error");
-          }
-        }}
+        onClick={async () => { if (await copy(String(value))) setCopied((n) => n + 1); }}
         className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-raised px-2 py-1 text-left text-xs tabular-nums transition-colors hover:border-line-strong"
       >
         <span className="shrink-0 text-faint">{label}</span>{" "}
@@ -105,19 +97,12 @@ function ResourceRow({
 }
 
 function CopyButton({ text, label }: { text?: string | null; label: string }) {
-  const { push } = useToast();
+  const copy = useCopy();
   if (!text) return null;
   return (
     <button
       type="button"
-      onClick={async () => {
-        try {
-          await copyText(text);
-          push(`${label} copied`, "success");
-        } catch (e) {
-          push(`Copy failed: ${errorText(e)}`, "error");
-        }
-      }}
+      onClick={() => void copy(text, `${label} copied`)}
       className="p-1.5 rounded-md text-muted hover:text-white hover:bg-raised transition-colors"
       aria-label={`Copy ${label.toLowerCase()}`}
     >
@@ -305,18 +290,7 @@ function PromptPending() {
  * folded prompt can still be copied. */
 function SectionToggle({ label, open, onToggle }: { label: string; open: boolean; onToggle: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      className="flex items-center gap-1 text-sm font-semibold hover:text-white"
-    >
-      {label}
-      <ChevronDown
-        size={14}
-        className={cn("text-muted transition-transform", !open && "-rotate-90")}
-      />
-    </button>
+    <FoldButton open={open} onToggle={onToggle} chevron="text-muted" className="gap-1 text-sm font-semibold hover:text-white">{label}</FoldButton>
   );
 }
 

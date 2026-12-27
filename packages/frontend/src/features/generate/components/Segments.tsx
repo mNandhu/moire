@@ -2,12 +2,10 @@ import { Fragment, type ComponentType, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { TOUCH } from "@/lib/screen";
 
 export type Icon = ComponentType<{ size?: number | string; className?: string }>;
 
-/** Under a finger (or on a phone's width): targets at least 40px. */
-export const TOUCH = "(pointer: coarse), (max-width: 767px)";
-export const PHONE = "(max-width: 767px)";
 const PICKED = "bg-brand-500/20 text-brand-100";
 
 type SegmentOption<T extends string> = {

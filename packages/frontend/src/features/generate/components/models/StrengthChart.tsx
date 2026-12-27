@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 import type { ModelPageData } from "../../lib/generate";
@@ -17,7 +18,7 @@ export function StrengthChart({ strength }: { strength: NonNullable<ModelPageDat
       <div className="flex h-14 items-end gap-0.5" role="img" aria-label={`Images at each strength, most at ${strength.usual}`}>
         {bins.map((b) => (
           <Tooltip key={b.value} bubble side="up" className="h-full flex-1 items-end"
-            content={`${b.value}: ${b.count.toLocaleString()} ${b.count === 1 ? "image" : "images"}${b.average != null ? `, ★ ${b.average.toFixed(1)}` : ""}`}>
+            content={`${b.value}: ${plural(b.count, "image")}${b.average != null ? `, ★ ${b.average.toFixed(1)}` : ""}`}>
             <div className={cn("w-full rounded-sm", !b.count ? "bg-line" : b === usual ? "bg-brand-300" : "bg-brand-600/70")}
               style={{ height: b.count ? `${Math.max(8, (b.count / peak) * 100)}%` : "2px" }} />
           </Tooltip>

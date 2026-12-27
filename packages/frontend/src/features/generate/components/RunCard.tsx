@@ -2,12 +2,13 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Pause, Play, Square, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
-import { clockText, durationWords } from "@/lib/format";
+import { clockText, durationWords, plural } from "@/lib/format";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useLocalPref } from "@/hooks/useLocalPref";
+import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { focusables } from "@/hooks/useModalKeys";
 import { stemOf } from "@/features/metadata/lib/modelNames";
@@ -21,7 +22,7 @@ import { AttachedImage } from "./ConversationAttachment";
 import { ImageFrame } from "./ImageFrame";
 import { Caption, HeldTile, StepImage, TileGrid, Traits, VerdictAsk } from "./RunTiles";
 import { Reading, RunViewer } from "./RunViewer";
-import { IconButton, TOUCH } from "./Segments";
+import { IconButton } from "./Segments";
 
 export type Picked = { setting: Setting; value: SettingValue }[];
 
@@ -71,7 +72,6 @@ function useKeepFocus() {
   return { card, onFocus: (e: React.FocusEvent) => { last.current = e.target as HTMLElement; } };
 }
 
-const imagesText = (n: number) => `${n} image${n === 1 ? "" : "s"}`;
 
 /** A run: what it is for, how far it is, its images in the order made, and
  * what it asks. The same for an experiment and a calibration. */
@@ -132,11 +132,11 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
         <div className="[@container_(min-width:28rem)]:flex items-center gap-3">
         <h3 className="min-w-0 flex-1 truncate font-medium leading-5 text-neutral-100">{title}</h3>
         <div className={cn("-mr-2 flex flex-wrap items-center gap-x-1 text-xs [@container_(max-width:21.9rem)]:[&_button[data-act]_svg]:hidden", touch ? "min-h-11 [&_button[aria-haspopup=menu]]:h-11" : "min-h-8")}>
-          {live ? <Tooltip bubble content={`Up to ${imagesText(run.images.cap)}, ${limitText(run.seconds.cap)}`}>
+          {live ? <Tooltip bubble content={`Up to ${plural(run.images.cap, "image")}, ${limitText(run.seconds.cap)}`}>
             <span className="whitespace-nowrap tabular-nums text-muted">{made} of {run.images.cap} · {clockText(run.seconds.used)}</span>
           </Tooltip> : <p className="tabular-nums text-muted">
             {experiment && (candidate ? `Best ${name(candidate)} · ` : start ? "Start is best · " : "")}
-            {imagesText(made)}{failed > 0 && ` · ${failed} failed`} · {durationWords(run.seconds.used)}
+            {plural(made, "image")}{failed > 0 && ` · ${failed} failed`} · {durationWords(run.seconds.used)}
           </p>}
           <span className="flex-1" />
           {experiment && live && run.state !== "stopping" && run.mode && (

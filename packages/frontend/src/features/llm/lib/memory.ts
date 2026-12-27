@@ -1,8 +1,6 @@
+import { FACETS, MEMORY_TEXT_MAX } from "./limits";
 import type { PickerOption } from "@/components/ui/Picker";
 import type { Memory, MemoryFields, MemoryScope } from "./memoryApi";
-
-/** The longest note the server keeps (services/llm/memory.py MAX_TEXT). */
-export const MAX_TEXT = 500;
 
 export const SCOPE_OPTIONS: PickerOption[] = [
   { value: "global", label: "Every chat" },
@@ -13,7 +11,7 @@ export const SCOPE_OPTIONS: PickerOption[] = [
 
 export const FACET_OPTIONS: PickerOption[] = [
   { value: "", label: "Any aspect" },
-  ...["light", "framing", "texture", "colour", "proportions", "mood", "subject", "other"].map((f) => ({
+  ...FACETS.map((f) => ({
     value: f,
     label: f[0].toUpperCase() + f.slice(1),
   })),
@@ -48,7 +46,7 @@ export function scopeText(m: Pick<Memory, "scope" | "scope_key">): string {
 export function fieldsError(f: MemoryFields, kind: Memory["kind"] = "note"): string | null {
   const text = f.text.trim();
   if (kind === "note" && !text) return "Write the note first";
-  if (text.length > MAX_TEXT) return `Keep it under ${MAX_TEXT} characters`;
+  if (text.length > MEMORY_TEXT_MAX) return `Keep it under ${MEMORY_TEXT_MAX} characters`;
   if (f.scope !== "global" && !f.scope_key.trim()) return `Name the ${KEY_NOUN[f.scope].toLowerCase()} first`;
   return null;
 }

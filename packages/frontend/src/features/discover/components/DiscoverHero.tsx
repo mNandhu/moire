@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { UserRound } from "lucide-react";
 import { ButtonLink } from "@/components/ui/Button";
 import { formatTag } from "@/features/tags/lib/tags";
@@ -38,7 +39,7 @@ export function DiscoverHero({
               {name}
             </h2>
             <p className="mt-1.5 text-sm tabular-nums text-neutral-300">
-              {character.count.toLocaleString()} {character.count === 1 ? "image" : "images"}
+              {plural(character.count, "image")}
             </p>
           </div>
         )

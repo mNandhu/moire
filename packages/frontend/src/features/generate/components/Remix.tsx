@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { MessagesSquare, Shuffle, SlidersHorizontal, Wand2, X, type LucideIcon } from "lucide-react";
 import { Badge, Button, Picker, type PickerOption } from "@/components/ui";
+import { Segmented } from "@/components/ui/Segmented";
 import { cn } from "@/lib/cn";
 import { fetchRemix, remixKey, useGenerators, useRemix, type Generator, type RemixInfo } from "@/features/generate/lib/generate";
 import type { GenerateForm, RemixFix } from "@/features/generate/lib/generateForm";
@@ -133,24 +134,7 @@ function Switch<T extends string>({ label, value, onChange, options }: {
   return (
     <div className="flex items-center gap-2.5 px-2 py-1">
       <span className="w-12 shrink-0 text-xs font-medium text-muted">{label}</span>
-      <div role="radiogroup" aria-label={label} className="inline-flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5">
-        {options.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={value === o.value}
-            onClick={() => onChange(o.value)}
-            className={cn(
-              "inline-flex h-6 items-center gap-1.5 rounded-md px-2.5 text-xs",
-              value === o.value ? "bg-raised text-neutral-50" : "text-muted hover:text-neutral-100",
-            )}
-          >
-            {o.Icon && <o.Icon size={13} />}
-            {o.label}
-          </button>
-        ))}
-      </div>
+      <Segmented label={label} value={value} onChange={onChange} options={options} />
     </div>
   );
 }

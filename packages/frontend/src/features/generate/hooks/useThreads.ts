@@ -1,3 +1,4 @@
+import { llmKeys } from "@/features/llm/lib/llmKeys";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { GenerateForm } from "../lib/generateForm";
@@ -75,7 +76,7 @@ export function useThreads(form: GenerateForm, visible: boolean, secret: boolean
     };
   }, [session]);
   const list = useQuery({
-    queryKey: ["llm", "conversations"], queryFn: fetchThreads, enabled: visible,
+    queryKey: llmKeys.conversations, queryFn: fetchThreads, enabled: visible,
     refetchInterval: LIST_EVERY, refetchOnWindowFocus: "always", staleTime: 0, retry: false,
   });
   // Each answer, the same list again too: what failed to send is tried then.

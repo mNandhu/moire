@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -18,7 +19,6 @@ import { useCharacters } from "@/features/characters/lib/queries";
 import { characterHref, characterName, displayName, type CharacterPage } from "@/features/characters/lib/character";
 import { characterOptions } from "./CharacterPicker";
 
-const images = (n: number) => `${n.toLocaleString()} ${n === 1 ? "image" : "images"}`;
 
 /** What a merge or an unmerge changes: which page lists which images, the
  * tag views, and outfits that moved. */
@@ -65,7 +65,7 @@ export function MergeCharacterButton({
       const plan = await mergeCharacter(c.tag, into, true);
       const ok = await confirm({
         title: `Merge ${fromName} into ${intoName}?`,
-        message: `${images(plan.images)} and ${fromName}'s outfits move to ${intoName}. Unmerge on ${intoName}'s page brings them back.`,
+        message: `${plural(plan.images, "image")} and ${fromName}'s outfits move to ${intoName}. Unmerge on ${intoName}'s page brings them back.`,
         confirmLabel: "Merge",
       });
       if (!ok) return;

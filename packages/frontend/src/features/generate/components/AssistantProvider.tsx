@@ -1,12 +1,12 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { GenerateForm } from "@/features/generate/lib/generateForm";
-import type { BoardLayer } from "@/features/generate/lib/promptBoard";
-import { TURN_DEADLINE } from "@/features/generate/hooks/useConversationAsk";
+import type { GenerateForm } from "../lib/generateForm";
+import type { BoardLayer } from "../lib/promptBoard";
+import { TURN_DEADLINE } from "../hooks/useConversationAsk";
 import { useLocalPref } from "@/hooks/useLocalPref";
-import { useFeedbackReady, useLlmSettings, withCall, type LiveCall, type LlmSettings } from "../lib/llmApi";
+import { useFeedbackReady, useLlmSettings, withCall, type LiveCall, type LlmSettings } from "@/features/llm/lib/llmApi";
 import { EMPTY_DESK, readDesks, saveDesks, type AskKind, type Desk } from "../lib/describe";
-import { llmErrorText } from "../lib/llmErrors";
+import { llmErrorText } from "@/features/llm/lib/llmErrors";
 
 type Draft = {
   form: GenerateForm;

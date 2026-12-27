@@ -79,10 +79,10 @@ it("flips on a tap at any zoom, never on a pan", () => {
   fireEvent.change(zoom, { target: { value: "2" } });
   expect(zoom).toHaveAttribute("aria-valuetext", "2×");
   const img = view().querySelector("img")!;
-  fireEvent.pointerDown(img, { clientX: 100, clientY: 100 });
+  fireEvent.pointerDown(img, { isPrimary: true, clientX: 100, clientY: 100 });
   fireEvent.click(img, { clientX: 140, clientY: 100 });
   expect(pressed("Show #1")).toBe(true);
-  fireEvent.pointerDown(img, { clientX: 100, clientY: 100 });
+  fireEvent.pointerDown(img, { isPrimary: true, clientX: 100, clientY: 100 });
   fireEvent.click(img, { clientX: 102, clientY: 101 });
   expect(pressed("Show #2")).toBe(true);
 });

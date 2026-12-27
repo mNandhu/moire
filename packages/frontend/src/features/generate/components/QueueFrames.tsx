@@ -1,10 +1,9 @@
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import type { QueueFrame } from "@/features/generate/lib/generate";
-import { clockText } from "@/lib/format";
+import { clockText, plural } from "@/lib/format";
 import { useLiveQueue, type LiveLeg } from "@/features/generate/hooks/useLiveQueue";
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Frames drawn per batch at most; the rest are a count. */
 const MAX_FRAMES = 12;

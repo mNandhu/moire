@@ -1,3 +1,4 @@
+import { llmKeys } from "@/features/llm/lib/llmKeys";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemory } from "@/features/llm/lib/memoryApi";
@@ -38,7 +39,7 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
   const history = !!useMemory().data?.settings?.trial_history;
   const key = validKey(thread.key);
   const kept = useQuery({
-    queryKey: ["llm", "trials", key],
+    queryKey: llmKeys.trials(key),
     queryFn: () => fetchThreadTrials(key!),
     enabled: history && !!key,
     staleTime: 30_000,
@@ -51,7 +52,7 @@ export function useComparisons(thread: Thread, updateThread: (id: number, patch:
   function chain(pair: string, run: () => Promise<void>) {
     chains.current.set(pair, (chains.current.get(pair) ?? Promise.resolve()).then(run));
   }
-  const refresh = (of: string) => void qc.invalidateQueries({ queryKey: ["llm", "trials", of] });
+  const refresh = (of: string) => void qc.invalidateQueries({ queryKey: llmKeys.trials(of) });
   /** Tries the clears that failed before again, each in its pair's turn
    * and only while still to do: a judgment kept since then stands. */
   const retryClears = () => pendingClears().forEach(c => chain(pairKey(c.thread, c), async () => {

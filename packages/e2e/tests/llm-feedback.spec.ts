@@ -264,6 +264,17 @@ test("Conversation reviews a draft, queues it manually and reopens the output fo
     await expect(page.getByText("A plain test picture.")).toBeVisible();
     await page.reload();
     await expect(page.getByText("Active image #2")).toBeVisible();
+    // Enlarged, the arrows go through the batch and the active image follows.
+    await page.getByRole("button", { name: "Enlarge active image" }).click();
+    const larger = page.getByRole("dialog", { name: "Active image, larger" });
+    await expect(larger.getByText("#2", { exact: true }).first()).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    await expect(larger.getByText("#3", { exact: true }).first()).toBeVisible();
+    await page.keyboard.press("ArrowLeft");
+    await expect(larger.getByText("#2", { exact: true }).first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(larger).toHaveCount(0);
+    await expect(page.getByText("Active image #2")).toBeVisible();
     // The user's own edits wait as one note, logged at the next turn.
     await prompt.fill((await prompt.inputValue()) + ", hat");
     await expect(page.getByLabel("Your changes so far")).toContainText("Prompt +hat");

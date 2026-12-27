@@ -14,7 +14,7 @@ import {
   type ComfySettings,
 } from "@/features/generate/lib/generate";
 import { useToast } from "@/components/ui/Toasts";
-import { NumberStepper } from "@/features/generate/components/fields";
+import { NumberStepper } from "@/components/ui/NumberStepper";
 import { COUNT_MAX, DEFAULT_COUNT_KEY, DEFAULT_FORM } from "@/features/generate/lib/generateForm";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { PER_REQUEST_MAX } from "@/features/generate/lib/generationLimits";

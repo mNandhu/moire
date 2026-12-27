@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Tag as TagIcon, Slash } from "lucide-react";
@@ -242,7 +243,7 @@ function NumeralCard({
         </span>
         <div className="relative text-[15px] font-bold truncate">{formatTag(t.tag)}</div>
         <div className="relative mt-0.5 text-2xs uppercase tracking-[0.08em] text-faint">
-          {t.count.toLocaleString()} {t.count === 1 ? "image" : "images"}
+          {plural(t.count, "image")}
         </div>
       </div>
     </button>

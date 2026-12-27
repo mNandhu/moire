@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -47,7 +48,7 @@ export function useBulkActions({
     async (ids: string[], next: boolean) => {
       const verb = next ? "Quarantine" : "Restore";
       const ok = await confirm({
-        title: `${verb} ${ids.length} selected image${ids.length === 1 ? "" : "s"}?`,
+        title: `${verb} ${plural(ids.length, "selected image")}?`,
         message: next
           ? "Quarantined images are hidden from the gallery until restored."
           : undefined,
@@ -80,7 +81,7 @@ export function useBulkActions({
       }
       setSelectionMode(false);
       push(
-        `${next ? "Quarantined" : "Restored"} ${ids.length} image${ids.length === 1 ? "" : "s"}`,
+        `${next ? "Quarantined" : "Restored"} ${plural(ids.length, "image")}`,
         "success",
       );
     },
@@ -90,7 +91,7 @@ export function useBulkActions({
   const runBulkTag = useCallback(
     async (ids: string[]) => {
       const ok = await confirm({
-        title: `Run AI tagging for ${ids.length} selected image${ids.length === 1 ? "" : "s"}?`,
+        title: `Run AI tagging for ${plural(ids.length, "selected image")}?`,
         confirmLabel: "Run tagging",
       });
       if (!ok) return;
@@ -121,7 +122,7 @@ export function useBulkActions({
         const res = await bulkManualTags(ids, edit);
         refresh();
         push(
-          `Updated tags on ${res.modified} of ${ids.length} image${ids.length === 1 ? "" : "s"}`,
+          `Updated tags on ${res.modified} of ${plural(ids.length, "image")}`,
           "success",
         );
         return true;

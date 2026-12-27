@@ -1,13 +1,14 @@
+import { plural } from "@/lib/format";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { formatTag } from "@/features/tags/lib/tags";
-import type { GenerateForm } from "@/features/generate/lib/generateForm";
-import { misfits, type Suggestion } from "@/features/generate/lib/conversationLocks";
-import { EditDiagnostics, ModelSays, ToolCalls } from "@/features/generate/components/ConversationReply";
-import { ProposalChips } from "@/features/generate/components/ProposalChips";
+import type { GenerateForm } from "../lib/generateForm";
+import { misfits, type Suggestion } from "../lib/conversationLocks";
+import { EditDiagnostics, ModelSays, ToolCalls } from "./ConversationReply";
+import { ProposalChips } from "./ProposalChips";
 import type { AskKind, Open } from "../lib/describe";
-import type { LiveCall } from "../lib/llmApi";
-import { STATUS_CLS, STATUS_TIP } from "../lib/termStatus";
+import type { LiveCall } from "@/features/llm/lib/llmApi";
+import { STATUS_CLS, STATUS_TIP } from "@/features/llm/lib/termStatus";
 
 /** An answer on its way: what the model has looked up so far. */
 export function Working({ calls, refining }: { calls: LiveCall[]; refining: boolean }) {
@@ -80,7 +81,7 @@ export function foldedText({ open, form, kind, asking, error, note }: Folded) {
   if (!open) return note ? "Answered" : "";
   if (kind === "write") return "Prompt ready";
   const n = misfits(open.options[open.option].changes, open.skipped, open.base, form).filter((w) => !w).length;
-  return `${n} change${n === 1 ? "" : "s"}`;
+  return plural(n, "change");
 }
 
 /** How the folded assistant says what waits in it. */

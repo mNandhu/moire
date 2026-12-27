@@ -1,3 +1,4 @@
+import { storedJson } from "@/lib/localPref";
 import { api, apiJson, ApiError } from "@/lib/api";
 import type { Parts } from "./threadParts";
 import type { Change } from "./threadSync";
@@ -31,39 +32,21 @@ export const writeParts = async (key: string, body: { rev: number; last: number;
 /** Deleted on another device: nothing more is kept under its key. */
 export const isDeleted = (e: unknown) => e instanceof ApiError && e.status === 410;
 
-const PENDING = "moire.generate.trialDeletes.v1";
-
 /** Conversations deleted here the server hasn't heard of yet (keys): out
  * of the list meanwhile. */
-export function pendingDeletes(): string[] {
-  try {
-    const got = JSON.parse(window.localStorage.getItem(PENDING) ?? "[]");
-    return Array.isArray(got) ? got.filter((k): k is string => !!validKey(k)) : [];
-  } catch { return []; }
-}
-function setPending(keys: string[]) {
-  try {
-    if (keys.length) window.localStorage.setItem(PENDING, JSON.stringify(keys));
-    else window.localStorage.removeItem(PENDING);
-  } catch { /* Storage unavailable: tried once, now. */ }
-}
+const deletes = storedJson("moire.generate.trialDeletes.v1",
+  got => Array.isArray(got) ? got.filter((k): k is string => !!validKey(k)) : []);
+export const pendingDeletes = deletes.read;
 
-const RENAMES = "moire.generate.conversationNames.v1";
 /** Names given here to conversations only listed so far (by key), until
  * the rest of the conversation is here to take them. */
-export function pendingNames(): Record<string, string> {
-  try {
-    const got = JSON.parse(window.localStorage.getItem(RENAMES) ?? "{}") as Record<string, unknown> | null;
-    return Object.fromEntries(Object.entries(got ?? {}).filter((x): x is [string, string] => !!validKey(x[0]) && typeof x[1] === "string"));
-  } catch { return {}; }
-}
+const names = storedJson("moire.generate.conversationNames.v1", got => Object.fromEntries(
+  Object.entries(got ?? {}).filter((x): x is [string, string] => !!validKey(x[0]) && typeof x[1] === "string")));
+export const pendingNames = names.read;
 export function setPendingName(key: string, name?: string) {
   const next = pendingNames();
   if (name) next[key] = name; else delete next[key];
-  try {
-    if (Object.keys(next).length) window.localStorage.setItem(RENAMES, JSON.stringify(next));
-    else window.localStorage.removeItem(RENAMES);
-  } catch { /* Storage unavailable: kept on the page (`ThreadSession`). */ }
+  names.write(next);
 }
 
 /** Deletes conversations everywhere, their trials and outcomes too. One
@@ -72,11 +55,11 @@ export function setPendingName(key: string, name?: string) {
 export async function deleteThreads(keys: (string | undefined)[] = []) {
   const all = [...new Set([...pendingDeletes(), ...keys.filter((k): k is string => !!validKey(k))])];
   if (!all.length) return;
-  setPending(all);
+  deletes.write(all);
   const left: string[] = [];
   for (const key of all) {
     try { await apiJson(at(key), "DELETE"); } catch { left.push(key); }
   }
   // Keys added meanwhile stay.
-  setPending([...left, ...pendingDeletes().filter(k => !all.includes(k))]);
+  deletes.write([...left, ...pendingDeletes().filter(k => !all.includes(k))]);
 }

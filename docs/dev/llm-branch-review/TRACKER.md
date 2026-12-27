@@ -4,7 +4,7 @@ Status of every finding of the 2026-12-26 review (branch at 5cbc91ed). Details p
 
 Legend: `[ ]` open, `[x]` done (commit hash), `[-]` dropped (reason). Tags: kind, severity, size S/M/L, leverage L1-5; *checked* = the coordinator confirmed it in the code or on the screen. Update the line in the same commit as the fix.
 
-Fixes started 2026-12-27: P0 to P4 are done. P5 and P6 are next.
+Fixes started 2026-12-27: P0 to P5 are done. P6 is next.
 
 ## Decisions needed first
 
@@ -124,28 +124,28 @@ Pure moves in their own commits. Q1.2, Q1.3 and Q1.5 touch the same code: one la
 
 Small and mechanical. Q2.8, Q2.10, Q2.14 and Q2.21 add to `components/ui`, so do those first.
 
-- [ ] **Q2.8** Segmented radio controls are written many times (dedupe, low, M, L3)
-- [ ] **Q2.10** Two side drawers are hand-built from the same parts as Dialog (dedupe, low, M, L3)
-- [ ] **Q2.14** Generate has its own anchored popover beside useAnchoredPlace (dedupe, low, M, L2)
-- [ ] **Q2.21** Disclosure headings with a turning chevron have no shared component (dedupe, low, M, L2)
-- [ ] **Q2.9** The zoomable image box is built twice, with the same full-screen dialog classes (dedupe, low, M, L3)
-- [ ] **Q2.26** Recipe's enlarged image is its own dialog lightbox without the shared zoom (dedupe, low, S, L1)
-- [ ] **Q2.11** A library image with a gone or broken fallback is written four ways (dedupe, low, S, L3)
-- [ ] **Q2.5** Second thumbnail URL hook with its own cache key beside useThumbUrl (dedupe, low, S, L3)
-- [ ] **Q2.12** The name:weight term and the (word:weight) prompt spelling are each written three times (dedupe, low, S, L3)
-- [ ] **Q2.6** Base model 'fits' rule is written in Python and TypeScript with no shared fixture (drift, low, S, L3)
-- [ ] **Q2.7** Memory facet vocabulary is spelled three times and mirrored by nothing (drift, low, S, L3)
-- [ ] **Q2.19** LLM query keys are spelled as raw literals across files (dedupe, low, S, L2)
-- [ ] **Q2.20** Active run fetcher is re-spelled inline in Conversation (dedupe, low, S, L2)
-- [ ] **Q2.23** The model profile draft key is re-spelled in four files (dedupe, low, S, L2)
-- [ ] **Q2.15** 'N images' text helper is re-declared in many files (dedupe, low, S, L2)
-- [ ] **Q2.16** Phone and touch media queries are string literals in several files (dedupe, low, S, L2)
-- [ ] **Q2.18** Three hand rolled persisted pending lists bypass lib/localPref (dedupe, low, S, L2)
-- [ ] **Q2.22** Horizontal swipe is hand-written three times with three thresholds (dedupe, low, S, L2)
-- [ ] **Q2.24** Copy to clipboard with a 'Copy failed' toast is repeated five times (dedupe, low, S, L2)
-- [ ] **Q2.25** Picker carries about 90 lines of side-panel behaviour for one caller (split, low, M, L2)
-- [ ] **Q2.28** Defensive readers of stored JSON are redefined per module (dedupe, low, S, L1)
-- [ ] **Q2.4** llm and generate features depend on each other in both directions (boundary, low, M, L3)
+- [x] **Q2.8** Segmented radio controls are written many times (dedupe, low, M, L3) Fixed 2026-12-27. `Segments` stays for buttons that toggle or act (`aria-pressed`); the captions, thumbnails, Sort and Gender keep their looks over the shared arrow keys.
+- [x] **Q2.10** Two side drawers are hand-built from the same parts as Dialog (dedupe, low, M, L3) Fixed 2026-12-27.
+- [x] **Q2.14** Generate has its own anchored popover beside useAnchoredPlace (dedupe, low, M, L2) Fixed 2026-12-27.
+- [x] **Q2.21** Disclosure headings with a turning chevron have no shared component (dedupe, low, M, L2) Fixed 2026-12-27. Headings with the chevron in front use its `FoldChevron`; the plain "Show details" ones stay `<details>`.
+- [x] **Q2.9** The zoomable image box is built twice, with the same full-screen dialog classes (dedupe, low, M, L3) Fixed 2026-12-27.
+- [x] **Q2.26** Recipe's enlarged image is its own dialog lightbox without the shared zoom (dedupe, low, S, L1) Fixed 2026-12-27.
+- [x] **Q2.11** A library image with a gone or broken fallback is written four ways (dedupe, low, S, L3) Fixed 2026-12-27.
+- [x] **Q2.5** Second thumbnail URL hook with its own cache key beside useThumbUrl (dedupe, low, S, L3) Fixed 2026-12-27.
+- [x] **Q2.12** The name:weight term and the (word:weight) prompt spelling are each written three times (dedupe, low, S, L3) Fixed 2026-12-27.
+- [x] **Q2.6** Base model 'fits' rule is written in Python and TypeScript with no shared fixture (drift, low, S, L3) Fixed 2026-12-27.
+- [x] **Q2.7** Memory facet vocabulary is spelled three times and mirrored by nothing (drift, low, S, L3) Fixed 2026-12-27. One TS list, read by `test_mirrored_vocab.py` like the other vocabularies, so no fixture.
+- [x] **Q2.19** LLM query keys are spelled as raw literals across files (dedupe, low, S, L2) Fixed 2026-12-27.
+- [x] **Q2.20** Active run fetcher is re-spelled inline in Conversation (dedupe, low, S, L2) Fixed 2026-12-27.
+- [x] **Q2.23** The model profile draft key is re-spelled in four files (dedupe, low, S, L2) Fixed 2026-12-27.
+- [x] **Q2.15** 'N images' text helper is re-declared in many files (dedupe, low, S, L2) Fixed 2026-12-27.
+- [x] **Q2.16** Phone and touch media queries are string literals in several files (dedupe, low, S, L2) Fixed 2026-12-27. `ImageView` and the tag board keep their own 639px (their classes go by `sm`), named `SMALL`.
+- [x] **Q2.18** Three hand rolled persisted pending lists bypass lib/localPref (dedupe, low, S, L2) Fixed 2026-12-27.
+- [x] **Q2.22** Horizontal swipe is hand-written three times with three thresholds (dedupe, low, S, L2) Fixed 2026-12-27.
+- [x] **Q2.24** Copy to clipboard with a 'Copy failed' toast is repeated five times (dedupe, low, S, L2) Fixed 2026-12-27.
+- [x] **Q2.25** Picker carries about 90 lines of side-panel behaviour for one caller (split, low, M, L2) Fixed 2026-12-27.
+- [x] **Q2.28** Defensive readers of stored JSON are redefined per module (dedupe, low, S, L1) Fixed 2026-12-27.
+- [x] **Q2.4** llm and generate features depend on each other in both directions (boundary, low, M, L3) Fixed 2026-12-27. `AssistantProvider` moved too, so `TURN_DEADLINE` stayed.
 
 ## P6. Dead code and docs
 

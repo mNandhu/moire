@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Ellipsis, MessageSquarePlus, MessagesSquare, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Drawer } from "@/components/ui/Drawer";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { onModalKeyDown, useModalKeys } from "@/hooks/useModalKeys";
 import { cn } from "@/lib/cn";
 import { byRecency, threadLabel, type Thread } from "../lib/conversationState";
 
@@ -130,33 +129,22 @@ export function ConversationListButton({ folded, setFolded, beside, ...list }: L
 }
 
 /** The same over the page: a sheet on a phone, a drawer from the left on a
- * wider screen, closed by opening one, the
- * backdrop or Escape. Under the menus and dialogs its rows open (z-50 up). */
+ * wider screen, closed by opening one too. */
 export function ConversationSheet({ close, open, start, ...list }: ListProps & { close: () => void }) {
-  const panel = useRef<HTMLDivElement>(null);
-  useModalKeys(true, panel, close);
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    panel.current?.focus();
-    panel.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest" });
-    return () => opener?.focus?.();
-  }, []);
-  return createPortal(
-    <div className="fixed inset-0 z-[49] flex animate-fade-in flex-col justify-end bg-black/60 md:items-start" onKeyDown={onModalKeyDown(close)} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-      <div ref={panel} role="dialog" aria-modal="true" aria-label="Conversations" tabIndex={-1}
-        className="flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-line-strong bg-surface shadow-panel outline-none md:h-full md:max-h-none md:w-80 md:rounded-none md:border-r md:border-t-0 motion-safe:md:animate-drawer-in">
-        <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
-          <NewConversation busy={list.busy} start={() => { close(); start(); }} className="h-12 flex-1 text-base" />
-          <Tooltip bubble content="Close" className="shrink-0">
-            <button type="button" aria-label="Close conversations" onClick={close}
-              className="flex h-12 w-11 items-center justify-center rounded-lg text-muted hover:bg-raised"><X size={20} /></button>
-          </Tooltip>
-        </div>
-        <div className="flex min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <ThreadRows {...list} touch open={t => { close(); open(t); }} />
-        </div>
+  const rows = useRef<HTMLDivElement>(null);
+  useEffect(() => { rows.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest" }); }, []);
+  return (
+    <Drawer label="Conversations" side="left" onClose={close}>
+      <div className="flex shrink-0 items-center gap-2 px-3 pb-2 pt-3">
+        <NewConversation busy={list.busy} start={() => { close(); start(); }} className="h-12 flex-1 text-base" />
+        <Tooltip bubble content="Close" className="shrink-0">
+          <button type="button" aria-label="Close conversations" onClick={close}
+            className="flex h-12 w-11 items-center justify-center rounded-lg text-muted hover:bg-raised"><X size={20} /></button>
+        </Tooltip>
       </div>
-    </div>,
-    document.body,
+      <div ref={rows} className="flex min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <ThreadRows {...list} touch open={t => { close(); open(t); }} />
+      </div>
+    </Drawer>
   );
 }

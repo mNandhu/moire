@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { Card } from "@/components/ui";
 import { batchCast, partRows } from "@/features/generate/lib/batches";
 import { displayWord } from "@/features/generate/lib/compose";
@@ -60,7 +61,7 @@ export function BatchInputs({ b }: { b: Batch }) {
         ))}
         {i.extra.length > 0 && row("Extra", i.extra.map(displayWord).join(", "))}
         {i.width && i.height && row("Size", `${i.width} × ${i.height}`)}
-        {i.per_request != null && row("Per run", `${i.per_request} ${i.per_request === 1 ? "image" : "images"}`)}
+        {i.per_request != null && row("Per run", plural(i.per_request, "image"))}
         {row(
           b.requests.length > 1 ? "Seeds" : "Seed",
           <span className="font-mono">

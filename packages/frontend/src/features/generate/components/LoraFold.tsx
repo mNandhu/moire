@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
 import { useLocalPref } from "@/hooks/useLocalPref";
+import { FoldButton } from "@/components/ui/Disclosure";
 import { cn } from "@/lib/cn";
 import type { Recipe } from "../lib/generate";
 
@@ -24,18 +24,16 @@ export function LoraFold({ recipe, at, title, refused, className, children }: {
   const gone = own.filter((l) => !l.file).length;
   return (
     <div>
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}
-        className="group flex min-h-7 w-full items-center gap-2 rounded text-left text-xs">
-        <span className={cn("shrink-0 group-hover:text-neutral-100", className)}>{title}</span>
-        <ChevronDown size={14} className={cn("shrink-0 text-faint transition-transform", !open && "-rotate-90")} />
-        {!open && (
+      <FoldButton open={open} onToggle={() => setOpen(!open)} controls={id} className="group min-h-7 w-full gap-2 rounded text-xs"
+        after={!open && (
           <span className="ml-auto flex min-w-0 items-center gap-2">
             {refused && <span className="shrink-0 text-red-300">Refused by ComfyUI</span>}
             {gone > 0 && <span className="shrink-0 text-amber-200">{own.length > 1 ? `${gone} not installed` : "Not installed"}</span>}
             <span className={cn("min-w-0 truncate text-muted", own.length === 1 && "font-mono")}>{own.length === 1 ? own[0].stem : own.length || "None"}</span>
           </span>
-        )}
-      </button>
+        )}>
+        <span className={cn("shrink-0 group-hover:text-neutral-100", className)}>{title}</span>
+      </FoldButton>
       <div id={id} hidden={!open} className="pt-1.5">{children}</div>
     </div>
   );

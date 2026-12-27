@@ -15,6 +15,7 @@
  * by raw node class names; a matched file name is shown beside it.
  */
 
+import { plural } from "@/lib/format";
 import type { SignatureRow } from "./rules";
 import { apiJson } from "@/lib/api";
 
@@ -87,7 +88,7 @@ export function versionLabel(row: Pick<SignatureRow, "node_types">): string {
     .filter((label, i, all) => all.indexOf(label) === i && counts.has(label))
     .map((label) => {
       const n = counts.get(label) ?? 0;
-      return label === "LoRA" ? `${n} ${n === 1 ? "LoRA" : "LoRAs"}` : label;
+      return label === "LoRA" ? plural(n, "LoRA") : label;
     });
   // Text-to-image is the default starting point, so it only names a version
   // that adds nothing; "From an image" always says something.
@@ -286,9 +287,9 @@ export function filterFamilies(families: WorkflowFamily[], q: string): WorkflowF
  * the library they belong to, and how many files weren't workflows. */
 export function importSummary({ imported, known, skipped }: { imported: number; known: number; skipped: number }): string {
   return (
-    `Imported ${imported} ${imported === 1 ? "file" : "files"}` +
+    `Imported ${plural(imported, "file")}` +
     (known
-      ? ` · ${known} ${known === 1 ? "workflow" : "workflows"} in your library`
+      ? ` · ${plural(known, "workflow")} in your library`
       : ". None belong to workflows in your library") +
     (skipped ? ` · ${skipped} skipped (not a workflow)` : "")
   );

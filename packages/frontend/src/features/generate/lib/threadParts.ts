@@ -4,6 +4,7 @@
  * Everything here is the thread as this device has it, private turns
  * included; `threadShare` says what of it may leave. Pure. */
 
+import { isRaw } from "./read";
 import { NEW_THREAD_NAME, readTurnTrial, withTurnIds, type Desk, type Pending, type Thread, type Turn } from "./conversationState";
 import { restore } from "./generateDraft";
 import { pendingTurn } from "./conversationTurns";
@@ -101,7 +102,6 @@ function arranged<T>(items: T[], key: (x: T) => string, before: string[], rank: 
 }
 
 type Raw = Record<string, unknown>;
-const isRaw = (x: unknown): x is Raw => !!x && typeof x === "object" && !Array.isArray(x);
 const text = (x: unknown) => typeof x === "string" ? x : "";
 
 function readTurn(id: number, raw: Raw): Turn {

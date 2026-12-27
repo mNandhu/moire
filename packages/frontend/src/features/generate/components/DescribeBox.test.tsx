@@ -4,9 +4,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ui/Toasts";
-import { DEFAULT_FORM, type GenerateForm } from "@/features/generate/lib/generateForm";
+import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
 import { AssistantProvider, SetDraftContext } from "./AssistantProvider";
-import type { BoardLayer } from "@/features/generate/lib/promptBoard";
+import type { BoardLayer } from "../lib/promptBoard";
 import { DescribeBox } from "./DescribeBox";
 
 beforeEach(() => {

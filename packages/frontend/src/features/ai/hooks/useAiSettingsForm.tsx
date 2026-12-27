@@ -1,8 +1,8 @@
+import { llmKeys } from "@/features/llm/lib/llmKeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useToast } from "@/components/ui/Toasts";
 import { fetchAiSettings, OUTLINE_MODEL_KEY, saveAiSettings, type AISettings } from "@/features/ai/lib/ai";
-import { INSIGHT_OUTLINES_KEY } from "@/features/llm/lib/outlines";
 import { errorText } from "@/lib/api";
 
 type Field = keyof AISettings;
@@ -57,7 +57,7 @@ function useAiSettingsFormState(): AiSettingsForm {
     onSuccess: () => {
       // The switch, or the folder the model is in, may have changed.
       void qc.invalidateQueries({ queryKey: OUTLINE_MODEL_KEY });
-      void qc.invalidateQueries({ queryKey: INSIGHT_OUTLINES_KEY });
+      void qc.invalidateQueries({ queryKey: llmKeys.outlines });
     },
     onError: (e) => push(`Failed to save: ${errorText(e)}`, "error"),
   });

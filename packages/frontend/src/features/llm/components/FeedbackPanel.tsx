@@ -1,7 +1,8 @@
 import { Locations, type SpotOf } from "./Locations";
 import React, { useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, Eye, History, Loader2, RotateCcw, ScanSearch, Shuffle, Unplug } from "lucide-react";
+import { AlertCircle, CheckCircle2, Eye, History, Loader2, RotateCcw, ScanSearch, Shuffle, Unplug } from "lucide-react";
 import { errorText } from "@/lib/api";
+import { Disclosure } from "@/components/ui/Disclosure";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { Button } from "@/components/ui/Button";
@@ -137,13 +138,10 @@ function Section({ title, dot, count, children }: { title: React.ReactNode; dot?
 function Fold({ title, dot, count, open, children }: { open?: boolean; title: string; dot: string; count: number; children: React.ReactNode }) {
   if (!count) return null;
   return (
-    <details open={open} className="group space-y-1.5">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-2xs font-medium uppercase tracking-wide text-faint hover:text-neutral-200">
-        <Heading title={title} dot={dot} count={count} />
-        <ChevronDown size={11} className="transition-transform group-open:rotate-180" />
-      </summary>
+    <Disclosure defaultOpen={open} size={11} heading={<Heading title={title} dot={dot} count={count} />}
+      headingClassName="mb-1.5 gap-1.5 text-2xs font-medium uppercase tracking-wide text-faint hover:text-neutral-200">
       {children}
-    </details>
+    </Disclosure>
   );
 }
 

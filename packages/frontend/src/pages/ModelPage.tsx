@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useMemo, useRef, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Boxes, ExternalLink, Settings2, Wand2 } from "lucide-react";
@@ -27,7 +28,7 @@ import { baseOf, loraBases, type Book } from "@/features/generate/lib/baseModels
 import { startOnCheckpoint, startWithLora } from "@/features/generate/lib/composerEdits";
 import { useComfyModels, useGenerators, useModelPage, useModelProfiles, usePresets, type Generator, type ModelPageData } from "@/features/generate/lib/generate";
 import { loadDraft, saveDraft } from "@/features/generate/lib/generateDraft";
-import { useDrafts } from "@/features/generate/lib/profileDrafts";
+import { useDrafts, draftKey } from "@/features/generate/lib/profileDrafts";
 import { withEmbedding, type GenerateForm } from "@/features/generate/lib/generateForm";
 import { testState } from "@/features/generate/lib/generatorRunBar";
 import { shownVersions, withoutCopies, type ModelPageKind } from "@/features/generate/lib/modelPage";
@@ -109,7 +110,7 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   // With no images of its own, what it can be used with is listed.
   const companions = useCompanions(page && !page.images ? kind : null, name, bases);
 
-  const editing = useDrafts().has(kind === "lora" ? `lora:${name}` : `checkpoint:${ckptKey(file ?? name)}`);
+  const editing = useDrafts().has(kind === "lora" ? draftKey("lora", name) : draftKey("checkpoint", file ?? name));
   let lead: ReactNode = null;
   if (kind === "checkpoint" || kind === "lora") {
     lead = (
@@ -123,7 +124,7 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   else if (gen) lead = <span className="text-neutral-200">{gen.bases.join(", ") || "Any base model"}</span>;
   else if (family && page) {
     const n = shownVersions(family, page).length;
-    lead = n ? `${n} ${n === 1 ? "version" : "versions"}` : null;
+    lead = n ? plural(n, "version") : null;
   }
 
   const main = kind === "workflow" ? <UseWorkflow gen={gen ?? generatorFor(generators, { family: family?.id })} family={family} /> : page && file ? <UseInGenerate kind={kind} file={file} page={page} />

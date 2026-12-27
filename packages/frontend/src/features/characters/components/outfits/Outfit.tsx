@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useCallback, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, Shirt } from "lucide-react";
@@ -36,7 +37,7 @@ function option(o: Outfit, group: string): PickerOption {
     value: o._id,
     label: o.name,
     group,
-    hint: `${o.tags.length} ${o.tags.length === 1 ? "tag" : "tags"}`,
+    hint: plural(o.tags.length, "tag"),
     keywords: o.tags.map((t) => t.tag).join(" "),
     icon: <OutfitThumb url={o.thumb_url} className={cn("h-7 w-5", o._id === DEFAULT_OUTFIT && "outline-dashed outline-1 outline-line-strong")} />,
   };

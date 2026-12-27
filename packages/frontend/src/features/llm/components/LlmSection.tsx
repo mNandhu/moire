@@ -8,7 +8,8 @@ import { useToast } from "@/components/ui/Toasts";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { Switch } from "@/components/ui/Switch";
-import { NumberStepper } from "@/features/generate/components/fields";
+import { NumberStepper } from "@/components/ui/NumberStepper";
+import { Segmented } from "@/components/ui/Segmented";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/api";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -437,32 +438,6 @@ const withChecks = (s: LlmSettings, c: Checks): LlmSettings => ({
   check_all: c === "every",
 });
 
-function Segmented<T extends string>({ value, options, onChange, disabled, label }: {
-  value: T;
-  options: readonly (readonly [T, string])[];
-  onChange: (v: T) => void;
-  disabled?: boolean;
-  label: string;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex gap-0.5 rounded-lg border border-line bg-canvas p-0.5", disabled && "opacity-50")}>
-      {options.map(([v, text]) => (
-        <button
-          key={v}
-          type="button"
-          role="radio"
-          aria-checked={value === v}
-          disabled={disabled}
-          onClick={() => onChange(v)}
-          className={cn("h-7 rounded-md px-3 text-xs", value === v ? "bg-raised text-neutral-50" : "text-muted hover:text-neutral-100")}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** One setting: its name on the left, its control on the right. */
 function SettingRow({ label, children, why, about }: { label: string; children: React.ReactNode; why?: string | null; about?: string }) {
   const row = (
@@ -489,7 +464,7 @@ function GenerateToggles({ settings, off, busy, save }: {
     <div className="divide-y divide-line/60">
       <SettingRow label="Check new images" why={off} about="Each check sends a small copy of the image and its prompt to the model above, hosted or not. Images from private turns never go to a hosted model.">
         <Segmented label="Check new images" value={checksOf(settings)} disabled={!!off || busy}
-          options={[["off", "Off"], ["last", "Last image"], ["every", "Every image"]]}
+          options={[{ value: "off", label: "Off" }, { value: "last", label: "Last image" }, { value: "every", label: "Every image" }]}
           onChange={(v) => save(withChecks(settings, v))} />
       </SettingRow>
       <SettingRow label="Attach the latest output to assistant requests" why={off}>

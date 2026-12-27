@@ -1,3 +1,4 @@
+import { llmKeys } from "./llmKeys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiJson } from "@/lib/api";
 import type { Observation } from "./advice";
@@ -44,16 +45,15 @@ export interface MemorySettings {
 /** What a new memory or an edit sets. */
 export type MemoryFields = Pick<Memory, "text" | "scope" | "scope_key" | "facet">;
 
-export const MEMORY_KEY = ["llm", "memory"] as const;
 export const MEMORY_BASE = "/api/v1/llm/memory";
 
 export function useMemory() {
-  return useQuery({ queryKey: MEMORY_KEY, queryFn: () => api<{ items: Memory[]; settings: MemorySettings; dismissed?: number }>(MEMORY_BASE) });
+  return useQuery({ queryKey: llmKeys.memory, queryFn: () => api<{ items: Memory[]; settings: MemorySettings; dismissed?: number }>(MEMORY_BASE) });
 }
 
 export function useMemoryWrite<A, R>(fn: (arg: A) => Promise<R>) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSettled: () => qc.invalidateQueries({ queryKey: MEMORY_KEY }) });
+  return useMutation({ mutationFn: fn, onSettled: () => qc.invalidateQueries({ queryKey: llmKeys.memory }) });
 }
 
 export const useAddMemory = () =>

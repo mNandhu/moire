@@ -6,7 +6,7 @@ import { PageBody, PageHeader } from "@/app/components/PageHeader";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { batchStats, originalStep, shownImages, stateTone, STATE_LABEL, whenLabel } from "@/features/generate/lib/batches";
 import { StepListContext, useStepList } from "@/lib/stepList";
-import { durationWords } from "@/lib/format";
+import { durationWords, plural } from "@/lib/format";
 import { leftLabel } from "@/features/generate/lib/eta";
 import { renameBatch, requeueBatch, useBatch, type Batch } from "@/features/generate/lib/generate";
 import { useBatchChanged, useCancelBatch, useRetryFailed } from "@/features/generate/hooks/useBatchActions";
@@ -132,10 +132,10 @@ export default function BatchPage() {
       <PageBody width="wide">
         <div className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
           <span>
-            {images} {images === 1 ? "image" : "images"}
+            {plural(images, "image")}
           </span>
           <span>
-            {runs} {runs === 1 ? "run" : "runs"}
+            {plural(runs, "run")}
             {perRun != null && perRun > 1 ? ` of ${perRun}` : ""}
           </span>
           {took && (

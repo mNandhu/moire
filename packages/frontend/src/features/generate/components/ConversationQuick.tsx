@@ -1,48 +1,31 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Box, Copy, Dices, Gauge, Images, Layers, Pin, RotateCcw, SquareStack } from "lucide-react";
 import { Tooltip } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { useDismiss } from "@/hooks/useDismiss";
 import { ShapeIcon } from "@/features/images/components/SizeFilter";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import { CheckpointList, FixedCheckpoint } from "./CheckpointList";
 import { CheckpointName } from "./CheckpointMarks";
 import { useCalibration } from "./Calibration";
-import { Popover } from "./Popover";
+import { Popover } from "@/components/ui/Popover";
 import { CFG_RANGE, PER_REQUEST_MAX, STEPS_RANGE } from "../lib/generationLimits";
-import { NumberStepper, SeedControl, SizePicker, type SeedValue, type Size } from "./fields";
+import { NumberStepper } from "@/components/ui/NumberStepper";
+import { SeedControl, SizePicker, type SeedValue, type Size } from "./fields";
 
 /** An output's seed, offered in the seed's control. */
 export type ImageSeed = { number: number; seed: number };
 
-/** The seed's control, dropped down from its cell: under the cell, moved
- * left only as far as keeps it inside the quick settings. */
-function SeedDrop({ seed, onSeed, image, close, bounds }: {
+/** The seed's control, dropped down from its cell. */
+function SeedDrop({ seed, onSeed, image, close }: {
   seed: SeedValue;
   onSeed: (s: SeedValue) => void;
   /** The active output's seed: one click fixes it. */
   image?: ImageSeed;
   close: () => void;
-  bounds: RefObject<HTMLElement | null>;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [shift, setShift] = useState(0);
-  // Every layout, as the row's width can change while it's open. Settles at
-  // once: the shift is set only when it differs.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const anchor = el?.parentElement?.getBoundingClientRect();
-    const box = bounds.current?.getBoundingClientRect();
-    if (!el || !anchor || !box) return;
-    const left = Math.max(box.left, Math.min(anchor.left, box.right - el.offsetWidth));
-    const next = Math.round(left - anchor.left);
-    if (next !== shift) setShift(next);
-  });
   const taken = image && seed.mode === "fixed" && seed.value === image.seed;
   return (
-    <div ref={ref} role="dialog" aria-label="Seed" style={{ transform: `translateX(${shift}px)` }}
-      className="absolute left-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] space-y-1 rounded-lg border border-line-strong bg-raised p-1.5 shadow-panel">
+    <>
       <SeedControl value={seed} onChange={onSeed} last={image?.seed} hideLabel />
       {image && (
         <button type="button" disabled={taken} onClick={() => { onSeed({ mode: "fixed", value: image.seed }); close(); }}
@@ -52,7 +35,7 @@ function SeedDrop({ seed, onSeed, image, close, bounds }: {
           <span className="truncate tabular-nums text-faint">{image.seed}</span>
         </button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -158,9 +141,8 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
   const calibrates = !!host && host.workflow === checkpoint.workflow;
   const fixed = seed.mode === "fixed" && seed.value != null;
   const [seedOpen, setSeedOpen] = useState(false);
-  const seedRef = useRef<HTMLDivElement>(null);
-  const group = useRef<HTMLDivElement>(null);
-  const seedDismiss = useDismiss(seedRef, () => setSeedOpen(false), seedOpen);
+  const seedRef = useRef<HTMLButtonElement>(null);
+  const closeSeed = () => { setSeedOpen(false); seedRef.current?.focus(); };
   const reset = (key: "steps" | "cfg", s: Sampled) =>
     s.workflow != null && s.value !== s.workflow ? { to: s.workflow, run: () => onSampling(key, undefined) } : undefined;
   const ckpt = checkpoint.value ? stemOf(checkpoint.value) : null;
@@ -177,7 +159,7 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
     at > 1 && WRAPPED);
   const row = "grid grid-cols-12 divide-x divide-line/60";
   return (
-    <div ref={group} aria-label="Quick settings" role="group" className="divide-y divide-line/60 [container-type:inline-size]">
+    <div aria-label="Quick settings" role="group" className="divide-y divide-line/60 [container-type:inline-size]">
       <div className={row}>
         {checkpoint.options ? (
           <CheckpointList value={checkpoint.value} options={checkpoint.options} onChange={checkpoint.onChange}
@@ -214,13 +196,15 @@ export function ConversationQuick({ checkpoint, count, perRequest, size, steps, 
           <StepperCell label="CFG" icon={<Gauge size={12} />} value={cfg.value} onChange={(n) => onSampling("cfg", n)}
             step={0.5} range={CFG_RANGE} reset={reset("cfg", cfg)} className={low(lower - 2)} />
         )}
-        <div ref={seedRef} onKeyDown={seedDismiss.onKeyDown} className={cn("relative", low(lower - 1))}>
-          <button type="button" aria-label="Seed" aria-haspopup="dialog" aria-expanded={seedOpen} onClick={() => setSeedOpen((o) => !o)}
-            className={cn(CELL, "block w-full text-left", seedOpen && "bg-raised/70")}>
+        <div className={low(lower - 1)}>
+          <button ref={seedRef} type="button" aria-label="Seed" aria-haspopup="dialog" aria-expanded={seedOpen} onClick={() => setSeedOpen((o) => !o)}
+            className={cn(CELL, "block h-full w-full text-left", seedOpen && "bg-raised/70")}>
             <Label icon={fixed ? <Pin size={12} /> : <Dices size={12} />}>Seed</Label>
             <span className={VALUE}>{fixed ? seed.value : "Random"}</span>
           </button>
-          {seedOpen && <SeedDrop seed={seed} onSeed={onSeed} image={imageSeed} close={() => setSeedOpen(false)} bounds={group} />}
+          <Popover anchor={seedRef} open={seedOpen} onClose={closeSeed} label="Seed" takeFocus className="w-72 space-y-1">
+            <SeedDrop seed={seed} onSeed={onSeed} image={imageSeed} close={closeSeed} />
+          </Popover>
         </div>
       </div>
     </div>

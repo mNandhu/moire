@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Tooltip } from "@/components/ui";
@@ -7,7 +8,7 @@ import { useCharacters } from "@/features/characters/lib/queries";
 import { galleryHref, type Filters } from "@/features/images/lib/imageFilter";
 import { allOf, term, type Term } from "@/features/images/lib/query";
 import { useDropped } from "@/features/llm/lib/adviceApi";
-import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
+import { stemOf } from "@/features/metadata/lib/modelNames";
 import { formatUsedRange, type WorkflowFamily } from "@/features/metadata/lib/workflows";
 import { MonthChart } from "@/features/tags/components/stats/MonthChart";
 import { useTagWorkflows } from "@/features/tags/hooks/useTagWorkflows";
@@ -18,7 +19,7 @@ import { useSaveProfile } from "../../hooks/useProfileEdit";
 import { defaultsOf } from "../../lib/baseModels";
 import { useComfyModels, useGenerators, useModelCovers, useModelProfiles, useRecipe, type ModelPageData } from "../../lib/generate";
 import { modelHref, shareText, shownVersions } from "../../lib/modelPage";
-import { changeDraft, setDraft, useDrafts } from "../../lib/profileDrafts";
+import { changeDraft, setDraft, useDrafts, draftKey } from "../../lib/profileDrafts";
 import { SETTING, valueText } from "../../lib/runs";
 import { samplingLabel } from "../../lib/sampling";
 import { Breakable, Cover } from "./ModelTile";
@@ -26,8 +27,6 @@ import { PanelSection, Row, Rows } from "./PanelSection";
 import { StrengthChart } from "./StrengthChart";
 
 const TAGS = 14;
-const images = (n: number) => `${n.toLocaleString()} ${n === 1 ? "image" : "images"}`;
-const prompts = (n: number) => `${n.toLocaleString()} ${n === 1 ? "prompt" : "prompts"}`;
 
 export const Heading = ({ children }: { children: ReactNode }) => <h2 className="mb-2 text-2xs uppercase tracking-wider text-faint">{children}</h2>;
 
@@ -39,7 +38,7 @@ export function Intro({ title, page, lead }: { title: string; page: ModelPageDat
       <h2 className="text-3xl font-semibold leading-tight tracking-tight text-neutral-50 [overflow-wrap:anywhere]"><Breakable name={title} /></h2>
       <p className="mt-1 text-sm tabular-nums text-muted">
         {lead}{!!lead && page.images > 0 && " · "}
-        {page.images > 0 && images(page.images)}
+        {page.images > 0 && plural(page.images, "image")}
         {average != null && ` · ★ ${average.toFixed(1)}`}
       </p>
     </div>
@@ -56,9 +55,9 @@ export function Details({ page }: { page: ModelPageData }) {
       <Rows>
         {scored.average != null
           ? <Row label="Score">★ {scored.average.toFixed(1)} <Dim>{scored.count.toLocaleString()} scored</Dim></Row>
-          : scored.count > 0 && <Row label="Scored">{images(scored.count)}</Row>}
-        {sides && sides.positive > 0 && <Row label="Positive prompt">{images(sides.positive)}</Row>}
-        {sides && sides.negative > 0 && <Row label="Negative prompt">{images(sides.negative)}</Row>}
+          : scored.count > 0 && <Row label="Scored">{plural(scored.count, "image")}</Row>}
+        {sides && sides.positive > 0 && <Row label="Positive prompt">{plural(sides.positive, "image")}</Row>}
+        {sides && sides.negative > 0 && <Row label="Negative prompt">{plural(sides.negative, "image")}</Row>}
         {strength && <Row label="Strength">{strength.usual}{strength.values.length > 1 && <Dim> from {strength.values[0].value} to {strength.values[strength.values.length - 1].value}</Dim>}</Row>}
         <Row label="Prompts">{page.prompts.toLocaleString()}</Row>
         {range && <Row label="Used">{range}</Row>}
@@ -97,7 +96,7 @@ function MakeDefault({ file, settings }: { file: string; settings: NonNullable<M
   const { data: profiles } = useModelProfiles();
   const { data: models } = useComfyModels();
   const save = useSaveProfile("checkpoint", file);
-  const key = `checkpoint:${ckptKey(file)}` as const;
+  const key = draftKey("checkpoint", file);
   const draft = useDrafts().get(key);
   const now = defaultsOf(file, profiles);
   // A sampler another program names its own way isn't one to start on.
@@ -127,7 +126,7 @@ export function UsedFor({ page, filters }: { page: ModelPageData; filters: Filte
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(18rem,100%),1fr))] gap-x-8">
         {tags.map((t) => (
           <li key={t.tag}>
-            <Tooltip content={`On ${t.prompts.toLocaleString()} of ${prompts(page.prompts)}, ${shareText(t.rest)} in the rest of your library`} bubble className="w-full">
+            <Tooltip content={`On ${t.prompts.toLocaleString()} of ${plural(page.prompts, "prompt")}, ${shareText(t.rest)} in the rest of your library`} bubble className="w-full">
               <Link to={within(filters, term("tag", t.tag))} className="group grid w-full grid-cols-[minmax(0,1fr)_6rem_2.5rem] items-center gap-3 py-1 text-sm">
                 <span className="truncate text-neutral-200 group-hover:text-white">{formatTag(t.tag)}</span>
                 <span className="relative h-1 bg-line" aria-hidden>
@@ -154,7 +153,7 @@ export function LeftOut({ name, filters }: { name: string; filters: Filters }) {
       <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
         {data.slice(0, 12).map((t) => (
           <li key={t.tag}>
-            <Tooltip content={`Drawn on ${shareText(t.drawn ?? t.rate)} of the ${images(t.n)} that asked for it`} bubble>
+            <Tooltip content={`Drawn on ${shareText(t.drawn ?? t.rate)} of the ${plural(t.n, "image")} that asked for it`} bubble>
               <Link to={within(filters, term("tag", t.tag))} className="text-neutral-200 hover:text-white">
                 {formatTag(t.tag)} <span className="text-xs tabular-nums text-faint">{shareText(t.drawn ?? t.rate)}</span>
               </Link>
@@ -174,7 +173,7 @@ export function ModelRow({ to, src, name, detail, count }: { to: string; src?: s
         <span className="h-12 w-10 shrink-0 overflow-hidden rounded bg-surface">{src && <Cover src={src} />}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-neutral-100 group-hover:text-white">{name}</span>
-          <span className="flex items-center gap-2 text-xs tabular-nums text-faint">{images(count)}{detail}</span>
+          <span className="flex items-center gap-2 text-xs tabular-nums text-faint">{plural(count, "image")}{detail}</span>
         </span>
       </Link>
     </li>
@@ -234,7 +233,7 @@ export function Characters({ page, lora }: { page: ModelPageData; lora: boolean 
                 <CharacterAvatar src={who?.thumb_url} face={who?.face ?? null} focus={who?.focus ?? null} aspect={who?.aspect ?? null}
                   className="h-14 w-14 ring-1 ring-line group-hover:ring-brand-300" />
                 <span className="line-clamp-2 w-full break-words text-2xs leading-tight text-neutral-200">{displayName({ tag: c.tag, name: who?.name }).name}</span>
-                <span className="text-2xs tabular-nums text-faint">{c.tag === own ? "Their LoRA" : prompts(c.prompts)}</span>
+                <span className="text-2xs tabular-nums text-faint">{c.tag === own ? "Their LoRA" : plural(c.prompts, "prompt")}</span>
               </Link>
             </li>
           );
@@ -312,7 +311,7 @@ export function Versions({ family, page }: { family: WorkflowFamily; page: Model
       const said = [v.note, v.file].filter(Boolean).join(" · ");
       const unmapped = v.row.needs_mapping;
       return {
-        name: v.title, detail: images(count), to: `/models/rules?sig=${encodeURIComponent(v.row.workflow_sig)}`,
+        name: v.title, detail: plural(count, "image"), to: `/models/rules?sig=${encodeURIComponent(v.row.workflow_sig)}`,
         under: (said || unmapped > 0) && <>{said}{unmapped > 0 && <span className="text-amber-300">{said && " · "}{unmapped.toLocaleString()} unmapped</span>}</>,
       };
     })} />

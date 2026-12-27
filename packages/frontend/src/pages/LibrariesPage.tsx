@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocalPref, KEY_SET } from "@/hooks/useLocalPref";
 import { Link, useSearchParams } from "react-router-dom";
@@ -120,7 +121,7 @@ export default function LibrariesPage() {
     if (!selected.length) return;
     const n = selected.length;
     const ok = await confirm({
-      title: `Delete ${n} ${n === 1 ? "library" : "libraries"}?`,
+      title: `Delete ${plural(n, "library", "libraries")}?`,
       message:
         "Their indexed images, tags and thumbnails are removed from Moiré. Files on disk are not touched.",
       confirmLabel: `Delete ${n === 1 ? "library" : "libraries"}`,
@@ -137,7 +138,7 @@ export default function LibrariesPage() {
     const failed = failedIds.length;
     if (failed) markDeleting(failedIds, false);
     if (failed) push(`Deleted ${n - failed} of ${n}. ${failed} failed.`, "error");
-    else push(`Deleted ${n} ${n === 1 ? "library" : "libraries"}`, "success");
+    else push(`Deleted ${plural(n, "library", "libraries")}`, "success");
   };
 
   const rescan = async (l: Library) => {
@@ -216,7 +217,7 @@ export default function LibrariesPage() {
         // One quiet line of facts instead of a row of same-weight badges.
         const facts = [
           !scanning && typeof l.indexed_count === "number"
-            ? `${l.indexed_count.toLocaleString()} ${l.indexed_count === 1 ? "image" : "images"}`
+            ? plural(l.indexed_count, "image")
             : null,
           l.last_scanned
             ? `Scanned ${new Date(l.last_scanned).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`
@@ -419,7 +420,7 @@ export default function LibrariesPage() {
             <Folder size={15} className="shrink-0 text-muted" />
             <span className="truncate text-sm font-medium text-neutral-200">{node.label}</span>
             <span className="shrink-0 text-xs text-faint tabular-nums">
-              {n} {n === 1 ? "library" : "libraries"}
+              {plural(n, "library", "libraries")}
             </span>
           </button>
         </div>

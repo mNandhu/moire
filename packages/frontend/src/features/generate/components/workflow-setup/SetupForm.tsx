@@ -17,7 +17,7 @@ import {
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import { BasesPicker } from "@/features/generate/components/models/BasePickers";
 import { PromptSlot } from "./PromptSlot";
-import { NumberStepper } from "@/features/generate/components/fields";
+import { NumberStepper } from "@/components/ui/NumberStepper";
 import { PER_REQUEST_MAX } from "@/features/generate/lib/generationLimits";
 import { NodeName, SetupRow } from "./SetupRow";
 

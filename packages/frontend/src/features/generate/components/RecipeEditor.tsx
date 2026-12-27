@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Ban, Plus, RotateCcw, X } from "lucide-react";
 import { Picker, type PickerOption } from "@/components/ui/Picker";
+import { onRadioKeys } from "@/components/ui/Segmented";
 import { cn } from "@/lib/cn";
 import { fewImagesNote } from "@/features/characters/lib/character";
 import { useChipBorderStyle } from "@/features/tags/hooks/useTagMarks";
@@ -10,7 +11,8 @@ import { useModelProfiles, type CharacterLora, type Gender, type LoraRow, type R
 import { basesText, fits, loraBases } from "@/features/generate/lib/baseModels";
 import { flushStrength, rowPatch, saveRecipe, stepStrength } from "@/features/generate/lib/recipeSaves";
 import { toggleDropped } from "@/features/generate/lib/recipe";
-import { FieldLabel, NumberStepper } from "./fields";
+import { FieldLabel } from "@/components/ui/FieldLabel";
+import { NumberStepper } from "@/components/ui/NumberStepper";
 import { LoraFold } from "./LoraFold";
 import { useBaseOptions } from "./models/BasePickers";
 import { stemOf } from "@/features/metadata/lib/modelNames";
@@ -163,12 +165,13 @@ export function GenderPick({ recipe, onPick, small }: { recipe: Recipe; onPick: 
       <div
         role="radiogroup"
         aria-label="Gender"
+        onKeyDown={onRadioKeys}
         className={cn(
           "inline-flex shrink-0 gap-0.5 rounded-lg border p-0.5",
           unknown ? "border-dashed border-amber-500/60 bg-amber-500/5" : "border-line bg-canvas",
         )}
       >
-        {GENDERS.map((g) => {
+        {GENDERS.map((g, i) => {
           const on = recipe.gender === g.value;
           return (
             <button
@@ -176,6 +179,7 @@ export function GenderPick({ recipe, onPick, small }: { recipe: Recipe; onPick: 
               type="button"
               role="radio"
               aria-checked={on}
+              tabIndex={on || (unknown && !i) ? 0 : -1}
               onClick={() => onPick(on && recipe.gender_set ? null : g.value)}
               className={cn(
                 "rounded-md font-medium transition-colors",

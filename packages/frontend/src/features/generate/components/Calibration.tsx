@@ -4,13 +4,14 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { type PickerList } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/cn";
 import { preloadablePage } from "@/lib/lazyPage";
 import type { QueueBody } from "../lib/generate";
 import { deleteFinding, dismissOffer, findingsKey, SETTING, useFindings, valueText, type Finding, type Run } from "../lib/runs";
 import type { Picked } from "./RunCard";
-import { IconButton, TOUCH } from "./Segments";
+import { IconButton } from "./Segments";
 
 /** Where a calibration can be started and its findings used: around the
  * places in Generate that show a checkpoint's profile. */

@@ -2,11 +2,12 @@ import { GitBranch, Star } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
+import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { SETTING, stepText as triedText, valueText, viewable, type Run, type RunActions, type RunStep } from "../lib/runs";
 import { useAttachmentUrl } from "./ConversationAttachment";
 import { ImageFrame, type FrameImage } from "./ImageFrame";
-import { Segments, TOUCH } from "./Segments";
+import { Segments } from "./Segments";
 import { Traits, VERDICTS } from "./RunTiles";
 
 /** What a step changed, as the larger view says it: a setting named. */

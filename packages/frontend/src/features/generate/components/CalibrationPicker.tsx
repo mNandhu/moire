@@ -1,16 +1,18 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { EyeOff, LayoutGrid, Square, X } from "lucide-react";
+import { onRadioKeys } from "@/components/ui/Segmented";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { useQuietNotices } from "@/components/ui/Toasts";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useLocalPref } from "@/hooks/useLocalPref";
+import { PHONE, TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { fitTiles, hiddenTiles, runLine, secondsText, SETTING, settingWord, valueText, viewable, type Run, type RunActions, type RunStep, type Section, type Setting, type Tile } from "../lib/runs";
 import { PickCaption, StepImage } from "./RunTiles";
-import { IconButton, PHONE, Segments, TOUCH } from "./Segments";
-import { Full, TAP_SLOP, useSharedZoom, Zoom } from "./ZoomImage";
+import { IconButton, Segments } from "./Segments";
+import { Full, useSharedZoom, Zoom, ZoomBox } from "./ZoomImage";
 
 /** What shuffles the hidden values; empty, they show. New each time they are
  * hidden, so a letter seen with its value says nothing later. */
@@ -23,7 +25,6 @@ const PLURAL: Record<Setting, string> = { cfg: "CFG values", steps: "steps", sam
 const GAP = 10;
 /** The caption under an image. */
 const UNDER = 34;
-const SWIPE = 45;
 
 type Made = Tile & { step: RunStep & { image_id: string } };
 
@@ -41,8 +42,7 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
   const [salt, setSalt] = useLocalPref(HIDE_KEY, "");
   const [view, setView] = useState<"all" | "one">(one || phone ? "one" : "all");
   const root = useRef<HTMLDivElement>(null);
-  const { zoom, setZoom, place, sync } = useSharedZoom(view, root);
-  const press = useRef<{ x: number; y: number; left: number; top: number; moved: boolean; touch: boolean } | null>(null);
+  const shared = useSharedZoom(view, root);
   useQuietNotices();
 
   const hidden = !!salt;
@@ -91,36 +91,6 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
     ? { columns: ratio > 1.1 ? 1 : 2, size: undefined }
     : fitTiles(tiles.length, ratio, room.width, room.height, { gap: GAP, under: UNDER, least: 200 });
 
-  /** A box of the shared zoom: dragged with the mouse, scrolled under a
-   * finger, tapped, and swiped when nothing in it scrolls. */
-  const box = (i: number, className: string, tap: (() => void) | undefined, children: ReactNode, style?: React.CSSProperties) => (
-    <div ref={place(i)} onScroll={() => sync(i)} style={style}
-      className={cn("relative touch-pan-y overflow-auto rounded-lg bg-black/30 [scrollbar-width:none]", zoom > 1 && "touch-pan-x cursor-grab active:cursor-grabbing", className)}
-      onPointerDown={e => {
-        const el = e.currentTarget;
-        // A second finger: a pinch, no swipe.
-        if (!e.isPrimary) { press.current = null; return; }
-        press.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false, touch: e.pointerType !== "mouse" };
-        if (e.pointerType === "mouse" && e.button === 0 && zoom > 1) el.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={e => {
-        const p = press.current;
-        if (!p) return;
-        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > TAP_SLOP) p.moved = true;
-        if (p.touch || !(e.buttons & 1) || zoom === 1) return;
-        e.currentTarget.scrollLeft = p.left - (e.clientX - p.x);
-        e.currentTarget.scrollTop = p.top - (e.clientY - p.y);
-      }}
-      onPointerUp={e => {
-        const p = press.current;
-        if (!p?.touch || zoom > 1 || view !== "one") return;
-        const dx = e.clientX - p.x;
-        if (Math.abs(dx) > SWIPE && Math.abs(dx) > 1.5 * Math.abs(e.clientY - p.y)) go(dx < 0 ? 1 : -1);
-      }}
-      onClick={() => { if (!press.current?.moved) tap?.(); }}>
-      <div className="relative" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>{children}</div>
-    </div>
-  );
   /** `step` without what its error names. */
   const plain = (step: RunStep | undefined) => hidden && step?.error ? { ...step, error: "It failed" } : step;
   const image = (t: Made, shown = true) => (
@@ -143,9 +113,7 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
   const useText = !on ? ask?.next ? `Next: ${PLURAL[ask.next]}` : run.state === "ended" ? "Save" : "Finish"
     : run.state === "ended" ? `Save ${on.caption}` : `Use ${on.caption}${ask?.next ? `, then try ${PLURAL[ask.next]}` : " and finish"}`;
   return (
-    <Dialog open onClose={onClose} ariaLabel={pickText(section.setting)} initialFocusRef={root}
-      className={cn("flex flex-col overflow-hidden p-0 [&>div:first-child]:flex [&>div:first-child]:min-h-0 [&>div:first-child]:flex-1 [&>div:first-child]:flex-col",
-        phone ? "-m-4 h-[100dvh] max-h-none w-screen max-w-none rounded-none border-0" : "h-[96dvh] max-w-[98vw]")}>
+    <Dialog open onClose={onClose} ariaLabel={pickText(section.setting)} initialFocusRef={root} placement="full">
       <div ref={root} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none" onKeyDown={keys}>
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line/60 px-2">
           {!phone && <h2 className="px-1 text-sm font-medium text-neutral-100">{pickText(section.setting)}</h2>}
@@ -154,20 +122,21 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
           <Segments label="Values" value={hidden ? "hide" : undefined} pick={() => setSalt(hidden ? "" : Math.random().toString(36).slice(2))}
             options={[{ value: "hide", name: "Hide values", icon: EyeOff, text: phone ? undefined : "Hide values" }]} />
           <div className="ml-auto flex items-center gap-2">
-            <Zoom zoom={zoom} set={setZoom} />
+            <Zoom zoom={shared.zoom} set={shared.setZoom} />
             <IconButton name="Close" icon={X} onClick={onClose} />
           </div>
         </div>
         {view === "all" ? (
           <div ref={setSpace} className="grid min-h-0 flex-1 overflow-y-auto p-2">
-            <div role="radiogroup" aria-label={pickText(section.setting)} className="m-auto grid w-full justify-center"
+            <div role="radiogroup" aria-label={pickText(section.setting)} onKeyDown={onRadioKeys} className="m-auto grid w-full justify-center"
               style={{ gap: GAP, gridTemplateColumns: `repeat(${fit.columns}, ${fit.size ? `${fit.size}px` : "minmax(0, 1fr)"})` }}>
               {tiles.map((t, i) => {
                 const mine = made.find(m => m.key === t.key);
                 return (
                   <div key={t.key} className="min-w-0">
                     {mine ? <>
-                      {box(i, cn("w-full", mine === on && "ring-2 ring-brand-400 ring-offset-2 ring-offset-neutral-900"), () => choose(mine.step.n), image(mine), { aspectRatio: ratio })}
+                      <ZoomBox at={i} shared={shared} tap={() => choose(mine.step.n)} style={{ aspectRatio: ratio }}
+                        className={cn("w-full", mine === on && "ring-2 ring-brand-400 ring-offset-2 ring-offset-neutral-900")}>{image(mine)}</ZoomBox>
                       <PickCaption on={mine === on} tabbable={tabbable(mine)} end={took(mine)} pick={() => choose(mine.step.n)}>{words(t)}</PickCaption>
                     </> : <>
                       <StepImage step={plain(t.step)} tile={t} ratio={ratio} name={nameOf(t)} />
@@ -180,9 +149,9 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-            {box(0, "min-h-0 flex-1", undefined, made.map(t => image(t, t === on)))}
-            <div role="radiogroup" aria-label={pickText(section.setting)} className="flex shrink-0 gap-2 overflow-x-auto p-1 [justify-content:safe_center] [scrollbar-width:none]">
-              {made.map(t => <Small key={t.key} tile={t} ratio={ratio} on={t === on} tabbable={tabbable(t)} pick={() => choose(t.step.n)} go={go} end={took(t)}>{words(t)}</Small>)}
+            <ZoomBox at={0} shared={shared} swipe={go} className="min-h-0 flex-1">{made.map(t => image(t, t === on))}</ZoomBox>
+            <div role="radiogroup" aria-label={pickText(section.setting)} onKeyDown={onRadioKeys} className="flex shrink-0 gap-2 overflow-x-auto p-1 [justify-content:safe_center] [scrollbar-width:none]">
+              {made.map(t => <Small key={t.key} tile={t} ratio={ratio} on={t === on} tabbable={tabbable(t)} pick={() => choose(t.step.n)} end={took(t)}>{words(t)}</Small>)}
             </div>
           </div>
         )}
@@ -200,21 +169,14 @@ export function CalibrationPicker({ run, section, ratio, actions, chosen, choose
 }
 
 /** One at a time: an image of the row under it, picked to be shown. */
-function Small({ tile, ratio, on, tabbable, pick, go, end, children }: { tile: Made; ratio: number; on: boolean; tabbable: boolean; pick: () => void; go: (d: number) => void; end?: ReactNode; children: ReactNode }) {
+function Small({ tile, ratio, on, tabbable, pick, end, children }: { tile: Made; ratio: number; on: boolean; tabbable: boolean; pick: () => void; end?: ReactNode; children: ReactNode }) {
   const el = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!on) return;
     el.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-    // The arrows moved on from another of the row: the focus goes along.
-    if (document.activeElement?.matches("[data-small]")) el.current?.focus();
   }, [on]);
   return (
-    <button ref={el} data-small type="button" role="radio" aria-checked={on} tabIndex={tabbable ? 0 : -1} onClick={pick}
-      onKeyDown={e => {
-        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-        e.preventDefault();
-        go(e.key === "ArrowUp" ? -1 : 1);
-      }}
+    <button ref={el} type="button" role="radio" aria-checked={on} tabIndex={tabbable ? 0 : -1} onClick={pick}
       className={cn("flex min-w-11 max-w-28 shrink-0 flex-col items-center gap-1 rounded-md p-1 text-2xs leading-3 tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-brand-300", on ? "bg-brand-500/20 text-brand-100" : "text-muted hover:text-neutral-100")}>
       <span className="block h-14 overflow-hidden rounded" style={{ aspectRatio: ratio }}>
         {tile.step.thumb_url && <img src={tile.step.thumb_url} alt="" className="h-full w-full object-cover" draggable={false} />}

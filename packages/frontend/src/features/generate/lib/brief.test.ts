@@ -1,7 +1,7 @@
+import { BRIEF_ITEMS_MAX, BRIEF_VERDICTS_MAX } from "@/features/llm/lib/limits";
 import { describe, expect, it } from "vitest";
 import {
-  activeBranch, addItem, briefPayload, buildFrom, clearVerdict, editBrief, emptyBrief, foldUpdate, MAX_ITEMS, prunedBriefs,
-  MAX_VERDICTS, readBranches, removeItem, setFeel, setVerdict, switchBranch, undoBrief, verdictMessage, verdictOn, type Brief,
+  activeBranch, addItem, briefPayload, buildFrom, clearVerdict, editBrief, emptyBrief, foldUpdate, prunedBriefs, readBranches, removeItem, setFeel, setVerdict, switchBranch, undoBrief, verdictMessage, verdictOn, type Brief,
 } from "./brief";
 import { DEFAULT_FORM } from "./generateForm";
 
@@ -67,8 +67,8 @@ describe("folding the model's additions", () => {
 
   it("holds a list to its limit, the model's oldest going first", () => {
     let b = addItem(emptyBrief(), "keep", "mine");
-    b = foldUpdate(b, { keep: Array.from({ length: MAX_ITEMS + 2 }, (_, i) => ({ text: "item " + i })) }, 1, none);
-    expect(b.keep).toHaveLength(MAX_ITEMS);
+    b = foldUpdate(b, { keep: Array.from({ length: BRIEF_ITEMS_MAX + 2 }, (_, i) => ({ text: "item " + i })) }, 1, none);
+    expect(b.keep).toHaveLength(BRIEF_ITEMS_MAX);
     expect(texts(b, "keep")[0]).toBe("mine");
   });
 });
@@ -81,19 +81,19 @@ describe("verdicts on a batch larger than a request carries", () => {
   it("keeps every one on the batch, through a reload, and sends the latest", () => {
     const b = judge(judge(emptyBrief(), 1, 12), 2, 12);
     const on = (x: Brief, run: number) => x.verdicts.filter(v => v.run === run).length;
-    expect([on(b, 1), on(b, 2)]).toEqual([MAX_VERDICTS, 12]);
+    expect([on(b, 1), on(b, 2)]).toEqual([BRIEF_VERDICTS_MAX, 12]);
     expect(verdictOn(b, "r2-0")?.verdict).toBe("works");
     const [read] = readBranches(JSON.parse(JSON.stringify([{ id: 0, created: 0, brief: b }])), f => f)!;
     expect(read.brief.verdicts).toEqual(b.verdicts);
     const sent = briefPayload(b, undefined, label)!.verdicts;
-    expect(sent.map(v => v.image)).toEqual(Array.from({ length: MAX_VERDICTS }, (_, i) => `#r2-${i + 4}`));
+    expect(sent.map(v => v.image)).toEqual(Array.from({ length: BRIEF_VERDICTS_MAX }, (_, i) => `#r2-${i + 4}`));
   });
 
   it("counts one the model read from a message in its batch", () => {
     const b = foldUpdate(judge(emptyBrief(), 2, 11), { verdict: { verdict: "off", image: "#12", said: "#12 is off" } }, 4, () => "r2-11", () => 2);
     const more = Array.from({ length: 9 }, (_, i) => `old${i}`).reduce((x, id) => setVerdict(x, id, "off"), b);
     expect(more.verdicts.filter(v => v.run === 2)).toHaveLength(12);
-    expect(more.verdicts).toHaveLength(12 + MAX_VERDICTS);
+    expect(more.verdicts).toHaveLength(12 + BRIEF_VERDICTS_MAX);
   });
 
   it("says them all in one message within what a request takes", () => {

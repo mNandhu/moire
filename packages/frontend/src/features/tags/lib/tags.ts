@@ -68,6 +68,27 @@ export function formatTag(raw: string): string {
   return KAOMOJIS.has(name) ? name : name.replace(/_/g, " ");
 }
 
+/** Tags whose own spelling has prompt syntax in it: never a weight or a group. */
+export const EMOTICONS = new Set([
+  ...KAOMOJIS,
+  ":d", ":o", ":3", ";d", ":<", ":p", ":q", ":t", ";)", ":>", ">:)", ":/",
+  ";o", "d:", ":|", "3:", ";p", ">:(", ":>=", ";q", ":i", ";3", ":x", ";(",
+  ">o<", "^^^", "+++", "\\m/", "\\o/", "\\n/", "\\||/", "...", "...?",
+  "?", "!", "!?", "!!", "??",
+]);
+
+/** A stored term's tag and its weight: `fog:1.1` is fog at 1.1, `:3` a tag. */
+export function splitWeight(term: string): { name: string; weight: number } {
+  const m = EMOTICONS.has(term) ? null : /^(.+):(-?\d+(?:\.\d+)?)$/s.exec(term);
+  return m ? { name: m[1], weight: Number(m[2]) } : { name: term, weight: 1 };
+}
+
+/** A prompt's word at a weight, `(fog:1.1)`; as it is at 1. The word is
+ * already in prompt spelling (`escapeParens`). */
+export function weighted(word: string, weight = 1): string {
+  return weight === 1 ? word : `(${word}:${formatWeight(weight)})`;
+}
+
 /** A prompt weight as written and shown: two places at most (`1.1`, `1.05`). */
 export function formatWeight(w: number): string {
   return String(Number(w.toFixed(2)));
@@ -164,9 +185,8 @@ export function toPromptText(tags: readonly string[], weights?: PromptWeights | 
   const prompted = new Set(tags.filter(isPrompt).map((t) => tagName(t).toLowerCase()));
   return names
     .map((n) => {
-      const word = escapeParens(n);
       const w = prompted.has(n.toLowerCase()) ? weightOf(n, weights) : undefined;
-      return w === undefined ? word : `(${word}:${formatWeight(w)})`;
+      return weighted(escapeParens(n), w);
     })
     .join(", ");
 }

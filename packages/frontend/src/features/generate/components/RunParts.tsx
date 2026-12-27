@@ -3,10 +3,10 @@ import { ChevronDown, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { Picker } from "@/components/ui/Picker";
+import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { limitText, TIME_LIMITS, type Run } from "../lib/runs";
 import { runHref } from "../lib/runHref";
-import { TOUCH } from "./Segments";
 
 /** One plain row of a start panel: its name, its control, and a word at the
  * end. */

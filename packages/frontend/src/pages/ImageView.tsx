@@ -1,4 +1,4 @@
-import { copyText } from "@/lib/clipboard";
+import { useCopy } from "@/hooks/useCopy";
 import React, {
   useCallback,
   useEffect,
@@ -31,7 +31,9 @@ import { useBoilerplate } from "@/features/tags/lib/settingsQueries";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { SHEET_PEEK, useDetailsSheet } from "@/features/images/hooks/useDetailsSheet";
 import { IMAGE, isPrevImage } from "@/lib/shortcuts";
+import { useSwipe } from "@/hooks/useSwipe";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { SMALL } from "@/lib/screen";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useScoreOnImage } from "@/features/images/hooks/useScoreOnImage";
 import { ScoreMark, ScorePicker } from "@/components/ui/ScoreMark";
@@ -71,9 +73,10 @@ export default function ImageView() {
   const { id: routeId } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const { push } = useToast();
+  const copy = useCopy();
   const queryClient = useQueryClient();
   // On a phone the panel is a sheet over the image's lower part (see useDetailsSheet).
-  const phone = useMediaQuery("(max-width: 639px)");
+  const phone = useMediaQuery(SMALL);
   const PanelIcon = phone ? PanelBottom : PanelRight;
   const { infoOpen, setInfoOpen, open, sheet, setSheet, dragging, sheetDrag, stageSwipe, justDragged, sheetStyle, asideRef } = useDetailsSheet(phone);
   // The details panel's scroller and its content, for PromptBlock to fit the
@@ -89,7 +92,6 @@ export default function ImageView() {
   // load disable the glow for the rest of the session) and so a fresh mount,
   // where there is no previous frame to hold, still reads as loading.
   const [loadedId, setLoadedId] = useState<string | null>(null);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   // Image filter carried in the URL, drives the shared Image feed so the
   // pages the gallery already fetched are reused here (no separate paging code).
@@ -249,19 +251,16 @@ export default function ImageView() {
 
   const copyWorkflow = useCallback(async () => {
     if (!id) return;
+    let text: string | null | undefined;
     try {
-      const wf = await fetchWorkflow(id);
-      const text = workflowClipboardText(wf);
-      if (!text) {
-        push("No workflow data to copy", "info");
-        return;
-      }
-      await copyText(text);
-      push("Workflow copied to clipboard", "success");
+      text = workflowClipboardText(await fetchWorkflow(id));
     } catch (e) {
       push(`Copy failed: ${errorText(e)}`, "error");
+      return;
     }
-  }, [id, push]);
+    if (!text) push("No workflow data to copy", "info");
+    else await copy(text, "Workflow copied to clipboard");
+  }, [id, push, copy]);
 
   // Blur-up placeholder shown under the original while it loads. Reuses the
   // exact thumb URL the gallery tile rendered (when the feed item is known)
@@ -368,48 +367,8 @@ export default function ImageView() {
   );
   useHotkeys([{ ...IMAGE.undo, ...undoTriage }], { overlay: "ignore", fields: true, paused: closing });
 
-  // Touch/swipe navigation
-  const handleTouchStart = useCallback((e: React.TouchEvent) => {
-    if (e.touches.length === 1) {
-      const touch = e.touches[0];
-      touchStartRef.current = { x: touch.clientX, y: touch.clientY };
-    }
-  }, []);
-
-  const handleTouchEnd = useCallback(
-    (e: React.TouchEvent) => {
-      if (!touchStartRef.current || e.changedTouches.length !== 1) return;
-      // The finger pulled the details sheet, however far it drifted sideways.
-      if (justDragged.current) return;
-
-      const touch = e.changedTouches[0];
-      const deltaX = touch.clientX - touchStartRef.current.x;
-      const deltaY = touch.clientY - touchStartRef.current.y;
-
-      // Minimum swipe distance (pixels)
-      const minSwipeDistance = 50;
-      // Maximum vertical movement to still count as horizontal swipe
-      const maxVerticalDistance = 100;
-
-      // Check if this is a horizontal swipe
-      if (
-        Math.abs(deltaX) >= minSwipeDistance &&
-        Math.abs(deltaY) <= maxVerticalDistance
-      ) {
-        e.preventDefault();
-        if (deltaX > 0) {
-          // Swipe right -> go to previous image
-          goPrev();
-        } else {
-          // Swipe left -> go to next image
-          goNext();
-        }
-      }
-
-      touchStartRef.current = null;
-    },
-    [goPrev, goNext, justDragged],
-  );
+  // Not when the finger pulled the details sheet, however far it drifted sideways.
+  const stepSwipe = useSwipe(() => { if (!justDragged.current) goNext(); }, () => { if (!justDragged.current) goPrev(); });
 
   const copyAllTags = useCallback(async () => {
     const all = data?.tags ?? [];
@@ -421,23 +380,12 @@ export default function ImageView() {
     // ComfyUI reads `hu_tao_(genshin_impact)` as a tag, not as emphasis;
     // prompted weights kept.
     const text = toPromptText(all, data?.gen?.prompt_weights);
-    try {
-      await copyText(text);
-      push("Tags copied to clipboard", "success");
-    } catch (e) {
-      push(`Copy failed: ${errorText(e)}`, "error");
-    }
-  }, [data?.tags, data?.gen?.prompt_weights, push]);
+    await copy(text, "Tags copied to clipboard");
+  }, [data?.tags, data?.gen?.prompt_weights, push, copy]);
 
   const copyPath = useCallback(async () => {
-    if (!data?.path) return;
-    try {
-      await copyText(data.path);
-      push("Path copied to clipboard", "success");
-    } catch (e) {
-      push(`Copy failed: ${errorText(e)}`, "error");
-    }
-  }, [data?.path, push]);
+    if (data?.path) await copy(data.path, "Path copied to clipboard");
+  }, [data?.path, copy]);
 
   useDocumentTitle(data?.path ? data.path.split(/[\\/]/).pop() : null);
   const { data: libraries } = useLibraries({ poll: false });
@@ -495,8 +443,7 @@ export default function ImageView() {
         className="flex-1 h-full flex items-center justify-center relative overflow-hidden [container-type:size] transition-[padding] duration-300 ease-out"
         // The image sits above the resting sheet, not under it.
         style={{ ...swipe.style, ...(stageInset !== "0px" ? { paddingBottom: stageInset } : {}) }}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
+        {...stepSwipe}
       >
         {/* Back icon (overlay) */}
         <button

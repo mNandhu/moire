@@ -10,22 +10,22 @@ import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { formatTag } from "@/features/tags/lib/tags";
 import { useThumbUrl } from "@/features/images/lib/queries";
-import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
-import type { GenerateForm } from "@/features/generate/lib/generateForm";
-import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
-import { closedBy, editProposals, editRequest, openSuggestion } from "@/features/generate/lib/openSuggestion";
-import type { BoardLayer } from "@/features/generate/lib/promptBoard";
-import { applyProposal, fitting } from "@/features/generate/lib/conversationLocks";
-import { selectedChanges } from "@/features/generate/lib/conversationState";
-import { layersText, type Change } from "../lib/promptChanges";
+import { AppliedEditContext } from "../lib/appliedEdit";
+import type { GenerateForm } from "../lib/generateForm";
+import { MAX_CHARACTERS } from "../lib/generationLimits";
+import { closedBy, editProposals, editRequest, openSuggestion } from "../lib/openSuggestion";
+import type { BoardLayer } from "../lib/promptBoard";
+import { applyProposal, fitting } from "../lib/conversationLocks";
+import { selectedChanges } from "../lib/conversationState";
+import { layersText, type Change } from "@/features/llm/lib/promptChanges";
 import { editable, landed, modeOf, refinement, takeWritten, writtenOptions, type AskKind, type Open } from "../lib/describe";
-import { modelState, sendBlock } from "../lib/llmState";
-import { showsPictures } from "@/features/generate/lib/pictures";
-import { useMemory } from "../lib/memoryApi";
-import { useEditPrompt, useLlmStatus, useWritePrompt } from "../lib/llmApi";
+import { modelState, sendBlock } from "@/features/llm/lib/llmState";
+import { showsPictures } from "../lib/pictures";
+import { useMemory } from "@/features/llm/lib/memoryApi";
+import { useEditPrompt, useLlmStatus, useWritePrompt } from "@/features/llm/lib/llmApi";
 import { AssistantContext, FOLDED_KEY, ProposalsContext } from "./AssistantProvider";
 import { DescribeSuggestion, foldedText, FoldedState, Working } from "./DescribeSuggestion";
-import { ModelSwitch } from "./ModelSwitch";
+import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 
 /** The image the assistant works from: the remixed one, or the one attached
  * (taken off with a click). */

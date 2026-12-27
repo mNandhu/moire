@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { GitMerge, Pencil } from "lucide-react";
@@ -75,7 +76,7 @@ export function RenameTagDialog({
 
   const merge = plan.ok && !!plan.existing;
   const count = tag?.count ?? 0;
-  const images = `${count.toLocaleString()} image${count === 1 ? "" : "s"}`;
+  const images = plural(count, "image");
   return (
     <Dialog
       open={!!tag}

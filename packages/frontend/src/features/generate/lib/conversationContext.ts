@@ -1,5 +1,6 @@
 /** The conversation as text for the model: its history, and what holds now. */
 
+import { CONTEXT_MAX } from "@/features/llm/lib/limits";
 import type { Feedback } from "@/features/llm/lib/llmApi";
 import { weightChange } from "@/features/llm/lib/promptChanges";
 import type { Suggestion } from "./conversationLocks";
@@ -21,8 +22,6 @@ function insightsText(fb: Feedback) {
   ].filter(Boolean).join("\n").slice(0, 3000);
 }
 
-/** The most the request's conversation takes (the backend's limit). */
-const CONTEXT_MAX = 16000;
 /** The most one turn takes in full: a longer one is cut. */
 const TURN_MAX = 2500;
 /** The latest turns, kept in full whatever their length (cut to share the

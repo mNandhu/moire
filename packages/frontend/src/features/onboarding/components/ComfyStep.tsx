@@ -1,9 +1,9 @@
+import { plural } from "@/lib/format";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { errorText } from "@/lib/api";
 import { filesFromDrop } from "@/lib/dropFiles";
 import { useConnectComfy } from "@/features/generate/lib/generate";
-import { plural } from "@/features/onboarding/lib/onboarding";
 import { readWorkflowFiles } from "@/features/metadata/lib/workflows";
 import { cn } from "@/lib/cn";
 import { Group, Help, InlineField, Optional, StatusLine, StepHeading } from "./parts";

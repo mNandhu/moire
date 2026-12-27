@@ -1,3 +1,4 @@
+import { PHONE } from "@/lib/screen";
 import { useLayoutEffect, useRef, useState, type DependencyList } from "react";
 
 /** On a phone, `away` folds the header and composer, which hands the log some
@@ -26,7 +27,7 @@ export function useStickToBottom<T extends HTMLElement>(deps: DependencyList) {
       if (off <= 8) pinned.current = true;
       else if (el.scrollTop < last) pinned.current = false;
       last = el.scrollTop;
-      const far = window.matchMedia?.("(max-width: 767px)").matches ? PHONE_AWAY_PX : 8;
+      const far = window.matchMedia?.(PHONE).matches ? PHONE_AWAY_PX : 8;
       if (off <= 8) setAway(false);
       else if (off > far) setAway(true);
     };

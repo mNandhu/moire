@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useMemo } from "react";
 import { cn } from "@/lib/cn";
 import { chartMonths, monthLabel, recentMonths, type TagDetail } from "@/features/tags/lib/tagBrowse";
@@ -20,7 +21,7 @@ export function MonthChart({
   return (
     <section>
       <h3 className="text-2xs uppercase tracking-wider text-faint mb-2">
-        {months.length} months · {charted.toLocaleString()} {charted === 1 ? "image" : "images"}
+        {months.length} months · {plural(charted, "image")}
       </h3>
       <div className="flex items-end gap-1 h-14" role="img" aria-label={`Images per month over the last ${months.length} months`}>
         {months.map((m, i) => {

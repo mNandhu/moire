@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { DEFAULT_FORM } from "@/features/generate/lib/generateForm";
-import { AssistantContext } from "./AssistantProvider";
+import { AssistantContext } from "@/features/generate/components/AssistantProvider";
 import { OutputInsights } from "./OutputInsights";
 
 it("attaches a selected output without remixing and applies only the reviewed field", () => {

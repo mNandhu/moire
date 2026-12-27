@@ -1,5 +1,5 @@
 import { useLastSeed } from "@/features/generate/hooks/useLastSeed";
-import { AssistantProvider } from "@/features/llm/components/AssistantProvider";
+import { AssistantProvider } from "@/features/generate/components/AssistantProvider";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

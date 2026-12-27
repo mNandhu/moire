@@ -12,9 +12,10 @@
  * it is recorded; the brief payload carries it with the images as "#N"
  * labels. Pure. */
 
-import { escapeParens } from "@/features/tags/lib/tags";
+import { BASELINE_PROMPT_MAX } from "@/features/llm/lib/limits";
+import { EMOTICONS, escapeParens, splitWeight, weighted } from "@/features/tags/lib/tags";
 import type { GenerateForm } from "./generateForm";
-import { EMOTICONS } from "./prompt/promptOutline";
+import { num, str } from "./read";
 
 const PREFERENCES = ["first", "second", "both", "neither", "split"] as const;
 export type Preference = typeof PREFERENCES[number];
@@ -312,8 +313,6 @@ export function outcomeBody(c: Comparison, thread: string, trial?: Trial, output
 
 // Reading back what was saved: whatever is malformed is dropped, never the thread.
 
-const str = (x: unknown, max: number) => typeof x === "string" && x.trim() ? x.slice(0, max) : undefined;
-const num = (x: unknown) => typeof x === "number" && Number.isFinite(x) ? x : null;
 const strOrNull = (x: unknown) => typeof x === "string" ? x.slice(0, 200) : x == null ? null : String(x).slice(0, 200);
 
 function readChange(x: unknown): TrialChange | null {
@@ -457,13 +456,12 @@ type TurnLike = { batch?: { id: number; created: number; recipe: GenerateForm; o
 
 /** The most a baseline's prompt is sent at: a prompt's own limit. Longer,
  * it isn't sent, never cut (going back to it needs every tag). */
-const MAX_BASELINE_PROMPT = 4000;
 
 /** A snapshot's term as prompt text: "fog:1.1" is fog at 1.1, ":3" a tag. */
 function termText(term: string): string {
-  const [, name, weight] = /^(.+):(-?\d+(?:\.\d+)?)$/.exec(term) ?? [];
   const word = (t: string) => EMOTICONS.has(t) ? t : escapeParens(t);
-  return name && !EMOTICONS.has(term) ? `(${word(name)}:${weight})` : word(term);
+  const { name, weight } = splitWeight(term);
+  return weighted(word(name), weight);
 }
 
 /** A snapshot's prompt as text; undefined when any of it was cut. */
@@ -480,7 +478,7 @@ export function baselinePrompt(turns: TurnLike[], baseline: string | undefined, 
   const own = turns[madeAt(turns, baseline, live)]?.batch?.recipe.prompt?.trim();
   const snap = [...turns].reverse().find(t => t.batch?.trial?.baseline_image === baseline)?.batch?.trial?.baseline;
   const prompt = own || snapshotPrompt(snap);
-  return prompt && prompt.length <= MAX_BASELINE_PROMPT ? prompt : undefined;
+  return prompt && prompt.length <= BASELINE_PROMPT_MAX ? prompt : undefined;
 }
 
 /** The rest of what a baseline ran with that a request can bring back: its

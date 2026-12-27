@@ -6,6 +6,8 @@
 //
 // See CONTEXT.md › Frontend › Image filter.
 
+import { plural } from "@/lib/format";
+
 // The three image payloads. The backend pins their key sets in
 // tests/fixtures/mirrored/image_payloads.json, and imageFilter.test.ts holds
 // the key lists below (which tsc holds to the types) to that file. Which
@@ -541,7 +543,7 @@ export function activeFilterChips(
   if (f.minScore != null) add("minScore", `Score ${f.minScore}+`, { minScore: undefined });
   if (f.unscored) add("unscored", "Unscored", { unscored: false });
   if (f.unviewedDays != null)
-    add("unviewedDays", `Not opened in ${f.unviewedDays} ${f.unviewedDays === 1 ? "day" : "days"}`, {
+    add("unviewedDays", `Not opened in ${plural(f.unviewedDays, "day")}`, {
       unviewedDays: undefined,
     });
   if (f.madeFrom != null || f.madeTo != null) {

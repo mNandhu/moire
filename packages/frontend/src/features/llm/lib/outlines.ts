@@ -1,3 +1,4 @@
+import { llmKeys } from "./llmKeys";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Region } from "./llmApi";
@@ -11,7 +12,6 @@ type Outlines = { ready: boolean; outlines: Outline[] };
 /** One opening in the veil: a real outline, or null for a soft window. */
 export type Shape = { bounds: Region; mask: string } | null;
 
-export const INSIGHT_OUTLINES_KEY = ["llm", "outlines"] as const;
 
 /** The masks decoded before they are drawn, so none blinks in late. */
 async function decoded(got: Outlines): Promise<Outlines> {
@@ -29,7 +29,7 @@ async function decoded(got: Outlines): Promise<Outlines> {
  * second, and a long chat holds many checks nobody points at. */
 export function useOutlines(id: string, at: number, wanted: boolean) {
   return useQuery({
-    queryKey: [...INSIGHT_OUTLINES_KEY, id, at],
+    queryKey: [...llmKeys.outlines, id, at],
     queryFn: async ({ signal }) => decoded(await api<Outlines>(
       `/api/v1/llm/outlines/${id.split("/").map(encodeURIComponent).join("/")}`, { signal })),
     enabled: wanted,

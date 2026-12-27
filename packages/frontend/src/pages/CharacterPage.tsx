@@ -1,5 +1,6 @@
+import { useCopy } from "@/hooks/useCopy";
+import { plural } from "@/lib/format";
 import { LoraFold } from "@/features/generate/components/LoraFold";
-import { copyText } from "@/lib/clipboard";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Copy, ExternalLink, Pencil, Tag as TagIcon, UserRound, Wand2 } from "lucide-react";
@@ -9,7 +10,6 @@ import { Button, ButtonAnchor, ButtonLink } from "@/components/ui/Button";
 import { ScoreMark } from "@/components/ui/ScoreMark";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { useToast } from "@/components/ui/Toasts";
 import { MadeWithChips } from "@/features/tags/components/stats/MadeWithChips";
 import { MonthChart } from "@/features/tags/components/stats/MonthChart";
 import { AvatarDialog } from "@/features/characters/components/AvatarDialog";
@@ -211,7 +211,7 @@ function Profile({
 }) {
   const chipBorderStyle = useChipBorderStyle();
   const isBoilerplate = useBoilerplate();
-  const { push } = useToast();
+  const copy = useCopy();
   const look = useMemo(
     () => (person ? c.signature.filter((s) => !isBoilerplate(s.tag)).slice(0, SIGNATURE) : []),
     [c.signature, isBoilerplate, person],
@@ -222,14 +222,7 @@ function Profile({
     c.signature_images < c.count
       ? `On ${n.toLocaleString()} of the ${c.signature_images.toLocaleString()} images they're alone in`
       : `On ${n.toLocaleString()} of ${c.count.toLocaleString()} images`;
-  const copyLook = async () => {
-    try {
-      await copyText(toPromptText([c.tag, ...look.map((s) => s.tag)]));
-      push("Copied the character and their look as prompt text", "success");
-    } catch {
-      push("Couldn't copy to the clipboard", "error");
-    }
-  };
+  const copyLook = () => copy(toPromptText([c.tag, ...look.map((s) => s.tag)]), "Copied the character and their look as prompt text");
 
   return (
     <section className="flex flex-col sm:flex-row gap-5 sm:items-center">
@@ -241,7 +234,7 @@ function Profile({
           {description && <p className="mt-2 max-w-prose text-sm leading-snug text-neutral-200">{description}</p>}
         </div>
         <p className="text-sm text-muted tabular-nums">
-          {c.count.toLocaleString()} {c.count === 1 ? "image" : "images"}
+          {plural(c.count, "image")}
           {range && ` · ${range}`}
           {c.aliases.length > 0 && (
             <span className="text-faint"> · also tagged {c.aliases.map(formatTag).join(", ")}</span>

@@ -1,32 +1,18 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ZoomIn } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { useOutputUrl } from "./ConversationOutput";
-import { Gone, useThumb } from "./CompareImage";
-import { TOUCH } from "./Segments";
+import { useSwipe } from "@/hooks/useSwipe";
+import { Gone, LibraryImage } from "@/features/images/components/LibraryImage";
 
-/** The image as the larger view shows it: the original, else its thumbnail. */
-export function Full({ src, ...image }: { id: string; known?: string; src?: string; hidden?: boolean }) {
-  // Not in the library: this is all there is of it.
-  if (src != null) return (
-    <span className={cn("absolute inset-0", image.hidden && "invisible")}>
-      {src ? <img src={src} alt="" className="h-full w-full object-contain" draggable={false} /> : <Gone />}
-    </span>
-  );
-  return <FromLibrary {...image} />;
-}
-
-function FromLibrary({ id, known, hidden }: { id: string; known?: string; hidden?: boolean }) {
-  const original = useOutputUrl(id);
-  const { src, gone } = useThumb(id, known);
-  // The original failing (deleted, moved), its thumbnail; that failing too, the tile.
-  const [failed, setFailed] = useState<string[]>([]);
-  const url = [original, src].find(u => u && !failed.includes(u));
+/** The image as the larger view shows it: the original, else its thumbnail.
+ * `src`: not in the library, and this is all there is of it. */
+export function Full({ id, known, src, hidden }: { id: string; known?: string; src?: string; hidden?: boolean }) {
   return (
     <span className={cn("absolute inset-0", hidden && "invisible")}>
-      {!url && (gone || failed.length) ? <Gone /> : url && <img data-insight-image={hidden ? undefined : id} src={url} alt="" className="h-full w-full object-contain" draggable={false}
-        onError={() => setFailed(f => [...f, url])} />}
+      {src == null ? <LibraryImage id={id} known={known} size="original" data-insight-image={hidden ? undefined : id} className="object-contain" draggable={false} />
+        : src ? <img src={src} alt="" className="h-full w-full object-contain" draggable={false} /> : <Gone />}
     </span>
   );
 }
@@ -51,7 +37,7 @@ export function Zoom({ zoom, set }: { zoom: number; set: (z: number) => void }) 
 }
 
 /** A press that moved further than this panned rather than tapped. */
-export const TAP_SLOP = 8;
+const TAP_SLOP = 8;
 
 /** One zoom for several boxes, each scrolled the same, so a zoomed detail
  * stays under the eye in all of them. `view`: when it changes the boxes are
@@ -147,4 +133,44 @@ export function useSharedZoom(view: unknown, root: RefObject<HTMLElement | null>
     if (el && !placed.current.has(el)) { placed.current.add(el); put(el); }
   };
   return { zoom, setZoom, place, sync };
+}
+
+/** A box of the shared zoom, `at` its place among them: dragged with the
+ * mouse, scrolled under a finger, tapped, and swiped while nothing in it
+ * scrolls. */
+export function ZoomBox({ at, shared: { zoom, place, sync }, tap, swipe, className, style, children }: {
+  at: number;
+  shared: Pick<ReturnType<typeof useSharedZoom>, "zoom" | "place" | "sync">;
+  tap?: () => void;
+  /** By 1 to the next, -1 to the one before. */
+  swipe?: (by: 1 | -1) => void;
+  className?: string; style?: CSSProperties; children: ReactNode;
+}) {
+  const press = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const swiped = useSwipe(() => swipe?.(1), () => swipe?.(-1), () => zoom === 1);
+  return (
+    <div ref={place(at)} onScroll={() => sync(at)} style={style} {...swiped}
+      className={cn("relative touch-pan-y overflow-auto rounded-lg bg-black/30 [scrollbar-width:none]", zoom > 1 && "touch-pan-x cursor-grab active:cursor-grabbing", className)}
+      onPointerDown={(e) => {
+        const el = e.currentTarget;
+        if (!e.isPrimary) return;
+        press.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false };
+        if (e.pointerType === "mouse" && e.button === 0 && zoom > 1) el.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        const p = press.current;
+        if (!p) return;
+        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > TAP_SLOP) p.moved = true;
+        if (e.pointerType !== "mouse" || !(e.buttons & 1) || zoom === 1) return;
+        e.currentTarget.scrollLeft = p.left - (e.clientX - p.x);
+        e.currentTarget.scrollTop = p.top - (e.clientY - p.y);
+      }}
+      onClick={(e) => {
+        const p = press.current;
+        press.current = null;
+        if (!p?.moved && !(p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > TAP_SLOP)) tap?.();
+      }}>
+      <div className="relative" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>{children}</div>
+    </div>
+  );
 }

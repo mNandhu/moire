@@ -1,7 +1,8 @@
 /**
  * Base models: what fits what, and the defaults a checkpoint starts Generate
  * on. The names and which is built on which come from the server
- * (services/metadata/base_models.py), whose `fits` this mirrors.
+ * (services/metadata/base_models.py), whose `fits` this mirrors: both read
+ * `tests/fixtures/mirrored/base_fits.json`.
  */
 import type { Generator, ModelDefaults, ModelKind, ModelProfiles, Preset, ProfilePatch, Recipe, Sampling, StyleLora } from "./generate";
 import type { GenerateForm, PresetRef } from "./generateForm";

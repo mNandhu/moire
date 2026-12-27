@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Input } from "@/components/ui";
@@ -254,7 +255,7 @@ export function SaveOutfitDialog({
               </Button>
             ) : (
               <span className={cn("text-xs", tooMany ? "text-red-300" : "text-muted")}>
-                {tooMany ? `${kept.length} of ${MAX_OUTFIT_TAGS} tags` : `${kept.length} ${kept.length === 1 ? "tag" : "tags"}`}
+                {tooMany ? `${kept.length} of ${MAX_OUTFIT_TAGS} tags` : plural(kept.length, "tag")}
               </span>
             )
           }

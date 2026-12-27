@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockText, durationWords, formatBytes, roughDuration } from "./format";
+import { clockText, durationWords, formatBytes, roughDuration, plural } from "./format";
 
 describe("formatBytes", () => {
   it("scales to the largest unit under 1024", () => {
@@ -43,4 +43,10 @@ describe("roughDuration and durationWords", () => {
     expect(durationWords(65)).toBe("1m 05s");
     expect(durationWords(3720)).toBe("1h 02m");
   });
+});
+
+it("counts things in words", () => {
+  expect(plural(1, "image")).toBe("1 image");
+  expect(plural(0, "image")).toBe("0 images");
+  expect(plural(1234, "batch", "batches")).toBe(`${(1234).toLocaleString()} batches`);
 });

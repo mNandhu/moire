@@ -133,9 +133,6 @@ export function gpuInstallCommand(checkout: boolean): string {
     : 'uv tool install --reinstall --python 3.12 "moire-gallery[gpu]"';
 }
 
-export const plural = (n: number, one: string, many = `${one}s`) =>
-  `${n.toLocaleString()} ${n === 1 ? one : many}`;
-
 /**
  * What Continue must do to make the libraries match the folder list: remove
  * the ones created on an earlier Continue that have since left the list, and

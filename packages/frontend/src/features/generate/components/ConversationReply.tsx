@@ -1,13 +1,14 @@
 import { useRef, useState, type ReactNode } from "react";
-import { ChevronRight, CircleAlert, ListChecks, Loader2, PencilLine, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
+import { CircleAlert, ListChecks, Loader2, PencilLine, RotateCcw, Sparkles, UserRound, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Popover } from "./Popover";
+import { Popover } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
 import type { LiveCall } from "@/features/llm/lib/llmApi";
 import { weightChange } from "@/features/llm/lib/promptChanges";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
 import { displayName } from "@/features/characters/lib/character";
 import { useCharacterLookup } from "@/features/characters/lib/queries";
+import { Disclosure } from "@/components/ui/Disclosure";
 import { cn } from "@/lib/cn";
 import type { Turn } from "../lib/conversationState";
 
@@ -36,14 +37,12 @@ export function ToolCalls({ calls }: { calls?: LiveCall[] }) {
       {calls.map((c, i) => (
         <li key={c.id ?? i}>
           {c.got && !c.failed ? (
-            <details className="group">
-              <summary className="flex w-fit cursor-pointer list-none items-center gap-2 hover:text-muted">
-                <Wrench size={12} className="shrink-0" />
-                {drafts && `Option ${(c.draft ?? 0) + 1} · `}{c.did}
-                <ChevronRight size={12} className="shrink-0 group-open:rotate-90" />
-              </summary>
+            <Disclosure size={12} headingClassName="gap-2 hover:text-muted" heading={<>
+              <Wrench size={12} className="shrink-0" />
+              <span>{drafts && `Option ${(c.draft ?? 0) + 1} · `}{c.did}</span>
+            </>}>
               <p className="pl-5 pt-0.5 text-muted">{c.got}</p>
-            </details>
+            </Disclosure>
           ) : (
             <span className="flex w-fit items-center gap-2">
               {c.failed ? <CircleAlert size={12} className="shrink-0 text-amber-300" />
@@ -135,13 +134,11 @@ export function ConversationReply({ turn, action, library, advice, retry }: {
       {said}
       {advice && <div className="py-1">{advice}</div>}
       {library}
-      <div className="flex items-start gap-3 pl-6">
-        <details className="group min-w-0 flex-1 text-sm">
-          <summary className={cn("flex w-fit cursor-pointer list-none items-center gap-2 py-1", turn.dismissed && "text-muted")}>
-            <span>{turn.dismissed ? "Suggested" : "Recipe updated"}</span>
-            <span className="text-xs text-muted">{counts}{turn.dismissed && (turn.revised ? " · refined" : " · not applied")}</span>
-            <ChevronRight size={14} className="shrink-0 text-muted group-open:rotate-90" />
-          </summary>
+      <div data-changes className="flex items-start gap-3 pl-6">
+        <Disclosure className="min-w-0 flex-1 text-sm" chevron="text-muted" headingClassName={cn("gap-2 py-1", turn.dismissed && "text-muted")} heading={<>
+          <span>{turn.dismissed ? "Suggested" : "Recipe updated"}</span>
+          <span className="text-xs text-muted">{counts}{turn.dismissed && (turn.revised ? " · refined" : " · not applied")}</span>
+        </>}>
           <div className="ml-1 mt-1 space-y-2 border-l border-line pl-4">
             {(["Characters", "Prompt", "Negative"] as const).map(field => {
               const items = changes.filter(c => c.field === field);
@@ -160,7 +157,7 @@ export function ConversationReply({ turn, action, library, advice, retry }: {
               );
             })}
           </div>
-        </details>
+        </Disclosure>
         {action}
       </div>
       {foot}

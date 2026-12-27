@@ -10,7 +10,7 @@
  * authority: both are checked against
  * `packages/backend/tests/fixtures/mirrored/prompt_terms.json`.
  */
-import { KAOMOJIS, canonicalName, escapeParens, formatTag } from "@/features/tags/lib/tags";
+import { canonicalName, escapeParens, formatTag, EMOTICONS } from "@/features/tags/lib/tags";
 
 export type PromptTerm = {
   /** Canonical tag name: underscores, lowercase, no weight, escapes or edge
@@ -59,13 +59,6 @@ export const ABBREV = new Set(["st", "jr", "sr", "dr", "mr", "mrs", "ms", "vs", 
 const SENTENCE_END = /\b([a-z]{2,})\.(?=\s|$)/g;
 // All punctuation, so matched whole before any bracket, colon or separator
 // rule can take them apart.
-export const EMOTICONS = new Set([
-  ...KAOMOJIS,
-  ":d", ":o", ":3", ";d", ":<", ":p", ":q", ":t", ";)", ":>", ">:)", ":/",
-  ";o", "d:", ":|", "3:", ";p", ">:(", ":>=", ";q", ":i", ";3", ":x", ";(",
-  ">o<", "^^^", "+++", "\\m/", "\\o/", "\\n/", "\\||/", "...", "...?",
-  "?", "!", "!?", "!!", "??",
-]);
 const EMOTICON_MAX = Math.max(...[...EMOTICONS].map((e) => e.length));
 const NETWORK_TOKEN = /<(?:lora|lyco|lycoris|hypernet|embedding|wlr):[^<>,\n]*>/iy;
 const NETWORK_PREFIX = /^(?:<(?:lora|lyco|lycoris|hypernet|embedding|wlr):|embedding:)/i;

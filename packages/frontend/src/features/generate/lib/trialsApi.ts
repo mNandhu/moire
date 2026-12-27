@@ -1,3 +1,4 @@
+import { storedJson } from "@/lib/localPref";
 import { api, apiJson } from "@/lib/api";
 import type { Thread } from "./conversationState";
 import type { Observation } from "./compare";
@@ -101,26 +102,16 @@ export const fetchThreadTrials = (key: string) =>
 /** A pair's judgment on one branch of a thread (its key). */
 export type PairClear = { thread: string; first: string; second: string; branch: number; ids: string[] };
 
-const PENDING_CLEARS = "moire.generate.outcomeDeletes.v2";
 export const sameClear = (a: PairClear, b: PairClear) => a.thread === b.thread && a.branch === b.branch
   && [a.first, a.second].sort().join("\n") === [b.first, b.second].sort().join("\n")
   && a.ids.length === b.ids.length && a.ids.every(id => b.ids.includes(id));
 
 /** The clears that failed, still to do. */
-export function pendingClears(): PairClear[] {
-  try {
-    const got = JSON.parse(window.localStorage.getItem(PENDING_CLEARS) ?? "[]");
-    return Array.isArray(got) ? got.filter((c): c is PairClear => !!validKey(c?.thread)
-      && typeof c.first === "string" && typeof c.second === "string" && typeof c.branch === "number"
-      && Array.isArray(c.ids) && c.ids.length > 0 && c.ids.every(validKey)) : [];
-  } catch { return []; }
-}
-function setPendingClears(list: PairClear[]) {
-  try {
-    if (list.length) window.localStorage.setItem(PENDING_CLEARS, JSON.stringify(list.slice(-200)));
-    else window.localStorage.removeItem(PENDING_CLEARS);
-  } catch { /* Storage unavailable: tried once, now. */ }
-}
+const clears = storedJson("moire.generate.outcomeDeletes.v2", got => Array.isArray(got) ? got.filter((c): c is PairClear => !!validKey(c?.thread)
+  && typeof c.first === "string" && typeof c.second === "string" && typeof c.branch === "number"
+  && Array.isArray(c.ids) && c.ids.length > 0 && c.ids.every(validKey)) : []);
+export const pendingClears = clears.read;
+const setPendingClears = (list: PairClear[]) => clears.write(list.slice(-200));
 
 function dropClear(c: PairClear) {
   const list = pendingClears();

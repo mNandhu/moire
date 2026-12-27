@@ -941,10 +941,15 @@ it("keeps the seed a click away and fills an empty negative with the usual one o
   const seed = within(quick).getByRole("button", { name: "Seed" });
   expect(seed).toHaveTextContent("Random");
   fireEvent.click(seed);
-  fireEvent.click(within(quick).getByRole("button", { name: "Fixed" }));
+  const drop = within(screen.getByRole("dialog", { name: "Seed" }));
+  fireEvent.click(drop.getByRole("button", { name: "Fixed" }));
   expect(seed).toHaveTextContent(/\d{3}/);
-  fireEvent.click(within(quick).getByRole("button", { name: "Random" }));
+  fireEvent.click(drop.getByRole("button", { name: "Random" }));
   expect(seed).toHaveTextContent("Random");
+  // Escape shuts it, and the cell has the focus again.
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: "Seed" })).toBeNull();
+  expect(seed).toHaveFocus();
   // Said, not filled: the tile reads Not set until the user asks.
   const negative = screen.getByRole("button", { name: /^Negative/ });
   expect(negative).toHaveTextContent("Not set");

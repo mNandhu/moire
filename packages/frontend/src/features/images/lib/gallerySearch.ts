@@ -3,6 +3,7 @@
 // outfits, checkpoints, workflows, every tag holding the text), each row saying where
 // it comes from. Pure.
 
+import { plural } from "@/lib/format";
 import { fuzzyRank } from "@/lib/fuzzy";
 import { sourceOf, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import { ANY_PREFIX, formatTag, tagName } from "@/features/tags/lib/tags";
@@ -186,7 +187,7 @@ function partialMatch(
     count: 0,
     source: "Partial",
     label: q.includes("*") ? q : formatTag(q),
-    detail: `${counts.size.toLocaleString()} ${counts.size === 1 ? "tag" : "tags"}: ${top.join(", ")}${more > 0 ? ", …" : ""}`,
+    detail: `${plural(counts.size, "tag")}: ${top.join(", ")}${more > 0 ? ", …" : ""}`,
   };
   return { row, names };
 }

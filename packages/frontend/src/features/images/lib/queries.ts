@@ -3,8 +3,8 @@
 // coverage.
 
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
-import { imageUrl } from "@/lib/media";
+import { api, retryUnlessNotFound } from "@/lib/api";
+import { imageFileUrl, imageUrl, resolveMediaUrl } from "@/lib/media";
 import { viewerTimeZone } from "@/features/overview/lib/activity";
 import { fetchAiCoverage } from "@/features/ai/lib/ai";
 import { IMAGE_PICKS_PREFIX } from "./imageApi";
@@ -13,18 +13,34 @@ import { PREVIEW_BATCH, pickPreviewGroup, previewTiles, type BatchPreview } from
 
 const THUMB_URL_KEY = ["thumb-url"] as const;
 
-/** The versioned thumbnail URL of an image known only by id (a cover picked
- * in a dialog, the image a remix came from); lists carry theirs. */
-export function useThumbUrl(imageId: string | null | undefined): string | null {
-  const { data } = useQuery({
+/** An image's versioned thumbnail URL: `known` when at hand (lists carry
+ * theirs), else looked up by its id. `gone` once it's known to be deleted or
+ * hidden. */
+export function useThumb(imageId: string | null | undefined, known?: string | null) {
+  const q = useQuery({
     // Not under ["images"]: that prefix is the feeds', which feedCache patches.
     queryKey: [...THUMB_URL_KEY, imageId],
     queryFn: ({ signal }) =>
       api<{ thumb_url: string }>(imageUrl(imageId!, "thumb-url"), { signal }),
+    enabled: !!imageId && !known,
+    staleTime: 60_000,
+    retry: retryUnlessNotFound,
+  });
+  return { src: known || (imageId ? (q.data?.thumb_url ?? null) : null), gone: !known && q.isError };
+}
+
+/** The same for an image known only by id (a cover picked in a dialog, the
+ * image a remix came from). */
+export const useThumbUrl = (imageId: string | null | undefined): string | null => useThumb(imageId).src;
+
+/** Where to load an image's original file from. */
+export function useOriginalUrl(imageId?: string): string | undefined {
+  return useQuery({
+    queryKey: ["original-url", imageId],
+    queryFn: () => resolveMediaUrl(imageFileUrl(imageId!)),
     enabled: !!imageId,
     staleTime: 60_000,
-  });
-  return imageId ? (data?.thumb_url ?? null) : null;
+  }).data;
 }
 
 /** A batch of the library's and the feed around it, for the batch setting's

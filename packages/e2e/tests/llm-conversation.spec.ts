@@ -320,7 +320,8 @@ test("Conversation's quick row, an empty negative said on its tile, no part call
   await expect(page.getByRole("button", { name: "Queue" })).toHaveText(`Queue ×${images + 1}`);
   // The seed's control drops down from its cell.
   await quick.getByRole("button", { name: "Seed", exact: true }).click();
-  await quick.getByRole("button", { name: "Fixed" }).click();
+  await page.getByRole("dialog", { name: "Seed" }).getByRole("button", { name: "Fixed" }).click();
+  await page.keyboard.press("Escape");
   await expect(quick.getByRole("button", { name: "Seed", exact: true })).toHaveText(/\d{3}/);
   await expect(recipe.getByRole("button", { name: /^Negative/ })).toContainText("Not set");
   await expect(recipe.getByText("Missing", { exact: true })).toHaveCount(0);
@@ -633,7 +634,7 @@ test("Conversation keeps the keyboard's place: the box after an answer, the chan
   await expect(message).toBeFocused();
   await apply.focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator("summary", { hasText: "Recipe updated" })).toBeFocused();
+  await expect(page.getByRole("button", { name: /^Recipe updated/ })).toBeFocused();
 });
 
 test("Parts about a person are missing only from a prompt with someone in it", async ({ page }) => {

@@ -3,21 +3,21 @@ import { Columns2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
+import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { Gone, Tag, useThumb } from "./CompareImage";
-import { Popover } from "./Popover";
-import { TOUCH } from "./Segments";
+import { LibraryImage } from "@/features/images/components/LibraryImage";
+import { Tag } from "./CompareImage";
+import { Popover } from "@/components/ui/Popover";
 
 /** An output another one can be compared with. */
 export type CompareOption = { id: string; n: number; thumb?: string; baseline?: boolean };
 
 function Option({ o, pick }: { o: CompareOption; pick: () => void }) {
-  const { src, gone } = useThumb(o.id, o.thumb);
   return (
     <button type="button" aria-label={`Compare with #${o.n}`} onClick={pick}
       className={cn("relative aspect-square overflow-hidden rounded-lg bg-canvas outline-none ring-brand-400 transition-shadow hover:ring-2 focus-visible:ring-2",
         o.baseline && "ring-1 ring-brand-500/60")}>
-      {gone ? <Gone /> : src && <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" />}
+      <LibraryImage id={o.id} known={o.thumb} size="small" loading="lazy" className="object-cover" />
       <Tag text={`#${o.n}`} baseline={o.baseline} className="absolute bottom-1 left-1" />
     </button>
   );

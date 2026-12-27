@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useToast } from "@/components/ui/Toasts";
@@ -29,7 +30,7 @@ export function PromptRepeats({
     const before = prompt;
     const { text, removed } = withoutTerms(prompt, repeats);
     onPrompt(text);
-    toast.push(`Removed ${removed} ${removed === 1 ? "tag" : "tags"} from the prompt`, {
+    toast.push(`Removed ${plural(removed, "tag")} from the prompt`, {
       type: "success",
       action: {
         label: "Undo",

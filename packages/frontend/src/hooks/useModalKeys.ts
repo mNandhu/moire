@@ -55,6 +55,19 @@ export function useModalKeys(open: boolean, panelRef: RefObject<HTMLElement | nu
   }, [open, panelRef]);
 }
 
+/** Opening a modal moves the focus to `target`; closing it gives the focus
+ * back to what had it. */
+export function useModalFocus(open: boolean, target: () => HTMLElement | null | undefined) {
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    targetRef.current()?.focus();
+    return () => opener?.focus?.();
+  }, [open]);
+}
+
 /** For the modal's outermost element: no key reaches the page underneath,
  * and an Escape nothing inside claimed closes it. */
 export const onModalKeyDown = (onClose: () => void) => (e: React.KeyboardEvent) => {

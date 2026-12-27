@@ -1,9 +1,11 @@
 import { FlatLayers, TagLocks } from "./LayerFrame";
 import { useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Lock, LockOpen } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lock, LockOpen } from "lucide-react";
 import { lockable, sections, tagKey, type Section } from "../lib/conversationLocks";
 import type { InspectorPart } from "./PositiveLayers";
 import { Button, Picker } from "@/components/ui";
+import { FoldChevron } from "@/components/ui/Disclosure";
+import { ImageFrame } from "./ImageFrame";
 import { cn } from "@/lib/cn";
 import { AddLayer } from "./Layers";
 import { insertBlock, type GenerateForm } from "../lib/generateForm";
@@ -15,7 +17,8 @@ import { SAMPLING_KEYS } from "../lib/generatorSetup";
 import { useModelBook, usePickCheckpoint } from "../hooks/useModelBook";
 import { samplerLabel } from "../lib/sampling";
 import { stemOf } from "@/features/metadata/lib/modelNames";
-import { BatchName, FieldLabel } from "./fields";
+import { FieldLabel } from "@/components/ui/FieldLabel";
+import { BatchName } from "./fields";
 import { ConversationQuick, type ImageSeed } from "./ConversationQuick";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useUsualLayers } from "../lib/generate";
@@ -31,11 +34,11 @@ export type RecipeProps = {
 };
 
 export function ConversationRecipe({
-  image, imageSeed, portrait, number, index, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest, brief, alone,
-}: RecipeProps & { /** Shown by itself, not beside the chat. */ alone: boolean; brief?: ReactNode; imageSeed?: ImageSeed; portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; index: number; image: string; locks: string[]; toggle: (key: string) => void }) {
+  image, imageId, thumb, imageSeed, portrait, number, index, count, select, size: imageSize, locks, toggle, layers, form, setForm, gen, models, autoName, defaultPerRequest, brief, alone,
+}: RecipeProps & { /** Shown by itself, not beside the chat. */ alone: boolean; brief?: ReactNode; imageSeed?: ImageSeed; portrait?: boolean; count: number; select: (index: number) => void; size: string; number: number; index: number; image: string; imageId?: string; thumb?: string; locks: string[]; toggle: (key: string) => void }) {
   const panel = useRef<HTMLElement>(null);
   const [imageOpen, setImageOpen] = useState(true);
-  const preview = useRef<HTMLDialogElement>(null);
+  const [larger, setLarger] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const locked = new Set(locks.filter(k => k.startsWith("tag:")));
   const [tab, setTab] = useState<Section>("Prompt");
@@ -146,7 +149,7 @@ export function ConversationRecipe({
           <h2 className="font-semibold">
             <button type="button" className="flex items-center gap-1.5 rounded py-1 hover:text-brand-300"
               aria-expanded={imageOpen} onClick={() => setImageOpen(open => !open)}>
-              <ChevronDown size={15} className={cn("text-muted", !imageOpen && "-rotate-90")} />
+              <FoldChevron open={imageOpen} size={15} className="text-muted" />
               Active image #{number}
             </button>
           </h2>
@@ -156,15 +159,13 @@ export function ConversationRecipe({
             <Button size="iconSm" variant="ghost" aria-label="Next image" disabled={index >= count - 1} onClick={() => select(index + 1)}><ChevronRight size={16} /></Button>
           </div>
         </div>
-        {imageOpen && <button aria-label="Enlarge active image" onClick={() => preview.current?.showModal()}
+        {imageOpen && <button aria-label="Enlarge active image" onClick={() => setLarger(true)}
           className={cn("block w-full cursor-zoom-in overflow-hidden rounded-xl bg-surface", !alone && "min-h-24",
             portrait ? "h-[48dvh]" : "h-[32dvh]")}>
           <img className="h-full w-full object-contain" src={image} alt="Active output" />
         </button>}
-        <dialog ref={preview} className="m-auto cursor-zoom-out bg-transparent backdrop:bg-black/85"
-          onClick={() => preview.current?.close()} aria-label="Full image">
-          <img className="max-h-[92dvh] w-[90vw] object-contain" src={image} alt="Active output enlarged" />
-        </dialog>
+        {larger && imageId && <ImageFrame label="Active image, larger" images={[{ id: imageId, text: `#${number}`, known: thumb }]} onClose={() => setLarger(false)}
+          step={{ previous: index > 0 ? () => select(index - 1) : undefined, next: index < count - 1 ? () => select(index + 1) : undefined }} />}
         </>}
       </div>
       {brief && <div className="mt-3">{brief}</div>}

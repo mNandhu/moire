@@ -1,5 +1,6 @@
+import { MEMORY_TEXT_MAX } from "./limits";
 import { describe, expect, it } from "vitest";
-import { fieldsError, fieldsOf, forgetText, keyLabel, scopeText, sourceText, MAX_TEXT } from "./memory";
+import { fieldsError, fieldsOf, forgetText, keyLabel, scopeText, sourceText } from "./memory";
 
 describe("memory fields", () => {
   it("names where a memory applies", () => {
@@ -13,7 +14,7 @@ describe("memory fields", () => {
     const base = fieldsOf();
     expect(fieldsError(base)).toBe("Write the note first");
     expect(fieldsError(base, "example")).toBeNull();
-    expect(fieldsError({ ...base, text: "x".repeat(MAX_TEXT + 1) })).toMatch(/under 500/);
+    expect(fieldsError({ ...base, text: "x".repeat(MEMORY_TEXT_MAX + 1) })).toMatch(/under 500/);
     expect(fieldsError({ ...base, text: "grain", scope: "character" })).toBe("Name the character first");
     expect(fieldsError({ ...base, text: "grain", scope: "character", scope_key: "ann" })).toBeNull();
   });

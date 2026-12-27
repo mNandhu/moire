@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -266,7 +267,7 @@ export default function TagsPage({ group }: { group?: string } = {}) {
                 title="Untagged"
                 subtitle={
                   cov?.no_tags != null
-                    ? `${cov.no_tags.toLocaleString()} ${cov.no_tags === 1 ? "image" : "images"} with no AI or manual tags`
+                    ? `${plural(cov.no_tags, "image")} with no AI or manual tags`
                     : "No AI or manual tags"
                 }
                 to={galleryHref({ noTags: true })}
@@ -275,7 +276,7 @@ export default function TagsPage({ group }: { group?: string } = {}) {
                 title="Missing AI tags"
                 subtitle={
                   cov
-                    ? `${cov.untagged.toLocaleString()} ${cov.untagged === 1 ? "image" : "images"} not AI-tagged`
+                    ? `${plural(cov.untagged, "image")} not AI-tagged`
                     : "Not yet AI-tagged"
                 }
                 to={galleryHref({ noAiTags: true })}
@@ -284,7 +285,7 @@ export default function TagsPage({ group }: { group?: string } = {}) {
                 title="AI tagged"
                 subtitle={
                   cov
-                    ? `${cov.ai_tagged.toLocaleString()} ${cov.ai_tagged === 1 ? "image" : "images"} AI-tagged`
+                    ? `${plural(cov.ai_tagged, "image")} AI-tagged`
                     : "Tagged by the AI"
                 }
                 to={galleryHref({ aiTagged: true })}

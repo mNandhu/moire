@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -122,7 +123,7 @@ export function TagPanel({
           <p className="text-xs text-muted mt-1 tabular-nums">
             {detail ? (
               <>
-                {detail.count.toLocaleString()} {detail.count === 1 ? "image" : "images"}
+                {plural(detail.count, "image")}
                 {formatUsedRange(detail.first_used, detail.last_used) &&
                   ` · ${formatUsedRange(detail.first_used, detail.last_used)}`}
               </>

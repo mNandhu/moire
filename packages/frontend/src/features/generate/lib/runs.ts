@@ -2,17 +2,18 @@
  * (docs/dev/llm-memory.md, "M5 runs"). The browser starts one, shows it and
  * answers it; everything here is as the server says. */
 
+import { splitWeight } from "@/features/tags/lib/tags";
 import { api, apiJson, httpError, isNotFound, jsonInit } from "@/lib/api";
 import type { QueueBody } from "./generate";
 import { ACTIVE_RUN_KEY, RUNS_KEY, RUN_VIEWS_KEY } from "./generateKeys";
-export { ACTIVE_RUN_KEY, RUNS_KEY } from "./generateKeys";
+export { RUNS_KEY } from "./generateKeys";
 import type { BriefItem } from "./brief";
 import type { GenerateForm } from "./generateForm";
 import { restore } from "./generateDraft";
 import { promptTerms } from "./prompt/promptOutline";
 import type { Attachment } from "./pictures";
 import { randomKey, validKey } from "./trials";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient, queryOptions } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 
 const BASE = "/api/v1/generate/runs";
@@ -189,13 +190,14 @@ export function useRuns(ids: string[]) {
 }
 
 /** The run that hasn't ended, wherever it was started; null for none. */
-export function useActiveRun(enabled: boolean, poll = true) {
-  return useQuery({
-    queryKey: ACTIVE_RUN_KEY,
-    queryFn: ({ signal }) => api<Run | null>(`${BASE}/active`, { signal }),
-    enabled, refetchInterval: poll ? 4000 : false, staleTime: 0,
-  });
-}
+export const activeRunQuery = queryOptions({
+  queryKey: ACTIVE_RUN_KEY,
+  queryFn: ({ signal }) => api<Run | null>(`${BASE}/active`, { signal }),
+  staleTime: 0,
+});
+
+export const useActiveRun = (enabled: boolean, poll = true) =>
+  useQuery({ ...activeRunQuery, enabled, refetchInterval: poll ? 4000 : false });
 
 export function useThreadRuns(thread: string | undefined, visible: boolean) {
   return useQuery({
@@ -348,13 +350,8 @@ export function runLine(run: Pick<Run, "kind" | "state" | "reason" | "detail">):
   return null;
 }
 
-/** A diff's term without its weight, and that weight: `fog:1.2`. */
-function term(x: string): { name: string; weight: number } {
-  const m = /^(.*):(-?\d+(?:\.\d+)?)$/.exec(x);
-  return m ? { name: m[1], weight: Number(m[2]) } : { name: x, weight: 1 };
-}
 const said = (x: string) => {
-  const { name, weight } = term(x);
+  const { name, weight } = splitWeight(x);
   return name.replace(/_/g, " ") + (weight === 1 ? "" : ` ${weight}`);
 };
 
@@ -366,7 +363,7 @@ export function stepChange(c: RunChange): string {
   const before = String(c.before ?? ""), after = String(c.after ?? "");
   if (!before) return `${head}+${said(after)}`;
   if (!after) return `${head}\u2212${said(before)}`;
-  const a = term(before), b = term(after);
+  const a = splitWeight(before), b = splitWeight(after);
   return a.name === b.name ? `${head}${a.name.replace(/_/g, " ")} ${a.weight} → ${b.weight}` : `${head}${said(before)} → ${said(after)}`;
 }
 
@@ -519,7 +516,7 @@ export type Marked = { text: string; mark?: "added" | "removed" };
  * when `before` (the prompt it builds on) is known. Pure. */
 export function markedPrompt(text: string, change: RunChange[], field: string, before?: string | null): Marked[] {
   const own = change.filter(c => c.field === field);
-  const key = (x: string | number) => term(String(x)).name.toLowerCase().replace(/[\s_]+/g, " ").trim();
+  const key = (x: string | number) => splitWeight(String(x)).name.toLowerCase().replace(/[\s_]+/g, " ").trim();
   const added = new Set(own.flatMap(c => c.after ? [key(c.after)] : []));
   const gone = own.flatMap(c => c.before && !(c.after && key(c.after) === key(c.before)) ? [key(c.before)] : []);
   const out: Marked[] = [];

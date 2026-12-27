@@ -4,6 +4,7 @@
  * what a rename or merge rule write says when it lands.
  * The page itself only wires these to queries and markup.
  */
+import { plural } from "@/lib/format";
 import type { TagRenameResult } from "./queries";
 import { ANY_PREFIX, MANUAL_PREFIX, PROMPT_PREFIX, formatTag, formatWeight, tagQueryText } from "./tags";
 import { workflowFilterName, type WorkflowFamily } from "@/features/metadata/lib/workflows";
@@ -261,7 +262,7 @@ export function acceptMessage(res: {
   background: boolean;
 }): string {
   return (
-    `Merged ${res.rules.toLocaleString()} ${res.rules === 1 ? "tag" : "tags"} on ${res.images.toLocaleString()} images` +
+    `Merged ${plural(res.rules, "tag")} on ${res.images.toLocaleString()} images` +
     (res.background ? ", updating them in the background" : "") +
     (res.skipped.length
       ? `; skipped ${res.skipped

@@ -1,9 +1,10 @@
+import { plural } from "@/lib/format";
 import { useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { errorText } from "@/lib/api";
 import { discoverLibraries, type DiscoverSource } from "@/features/library/lib/libraryPlan";
-import { cleanPath, pathProblem, plural, sourceProblem, sourceTotals } from "@/features/onboarding/lib/onboarding";
+import { cleanPath, pathProblem, sourceProblem, sourceTotals } from "@/features/onboarding/lib/onboarding";
 import { Group, Help, InlineField, StepHeading, SwitchRow } from "./parts";
 
 /** One folder in the list: what `discover` reported for it, so the counts

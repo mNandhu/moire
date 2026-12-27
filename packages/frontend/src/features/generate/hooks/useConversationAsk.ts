@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { readAdvice, type Advice } from "@/features/llm/lib/advice";
-import { NOTHING_LEFT } from "@/features/llm/lib/describe";
+import { NOTHING_LEFT } from "@/features/generate/lib/describe";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { feedbackOf, useEditPrompt, useWritePrompt, withCall, type Feedback, type LiveCall } from "@/features/llm/lib/llmApi";
 import type { GenerateForm } from "../lib/generateForm";

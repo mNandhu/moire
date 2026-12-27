@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Section } from "@/components/ui/Card";
@@ -125,7 +126,7 @@ export function BoilerplatePart({
         title="What this catches"
         description={
           matches
-            ? `${matches.length.toLocaleString()} ${matches.length === 1 ? "tag" : "tags"} in your library, most used first.`
+            ? `${plural(matches.length, "tag")} in your library, most used first.`
             : undefined
         }
       >

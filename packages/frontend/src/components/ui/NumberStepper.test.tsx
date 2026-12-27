@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { NumberStepper } from "./fields";
+import { NumberStepper } from "./NumberStepper";
 
 describe("NumberStepper", () => {
   it("keeps a typed value clamped into range, and shows the kept one on leaving", () => {

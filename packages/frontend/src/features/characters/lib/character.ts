@@ -2,6 +2,7 @@
  * Character pages' pure logic: where a character links, what they're called,
  * which images are theirs, and the colours their page is lit with.
  */
+import { plural } from "@/lib/format";
 import { ambientPalette } from "@/lib/blurhash";
 import { DEFAULT_FILTERS, type Filters } from "@/features/images/lib/imageFilter";
 import { formatTag, tagName } from "@/features/tags/lib/tags";
@@ -320,5 +321,5 @@ const FEW_IMAGES = 5;
  */
 export function fewImagesNote(images: number): string | null {
   if (images <= 0 || images >= FEW_IMAGES) return null;
-  return `Based on just ${images} ${images === 1 ? "image" : "images"}, so this may be off.`;
+  return `Based on just ${plural(images, "image")}, so this may be off.`;
 }

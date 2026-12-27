@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
 import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -18,7 +19,8 @@ import { isNotFound } from "@/lib/api";
 import { characterTags } from "@/features/generate/lib/recipe";
 import { tagRepeats } from "@/features/generate/lib/prompt/promptRepeats";
 import { PromptRepeats } from "./PromptRepeats";
-import { FieldLabel, NumberStepper } from "./fields";
+import { FieldLabel } from "@/components/ui/FieldLabel";
+import { NumberStepper } from "@/components/ui/NumberStepper";
 import { ExpandButton } from "./Layers";
 import { GenderPick, RecipeEditor, useLoraStrength, useRecipePatch } from "./RecipeEditor";
 import { replaceCharacter } from "@/features/generate/lib/generateForm";
@@ -211,7 +213,7 @@ function CharacterRow({
           <RecipeEditor recipe={recipe} label={name} installedLoras={installedLoras} rejectedLoras={rejectedLoras} off={off} />
           {outfit && onOutfit && <OutfitFold character={value} outfit={outfit} onOutfit={onOutfit} />}
           <Link to={characterHref(value)} className="inline-block text-xs text-muted hover:text-neutral-100">
-            {recipe.count.toLocaleString()} {recipe.count === 1 ? "image" : "images"} · character page
+            {plural(recipe.count, "image")} · character page
           </Link>
         </div>
       )}

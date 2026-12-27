@@ -7,7 +7,8 @@ import type { Sampling } from "@/features/generate/lib/generate";
 import { CFG_RANGE, STEPS_RANGE } from "@/features/generate/lib/generationLimits";
 import { SAMPLING_KEYS } from "@/features/generate/lib/generatorSetup";
 import { samplerLabel, samplingLabel } from "@/features/generate/lib/sampling";
-import { FieldLabel, NumberStepper } from "./fields";
+import { FieldLabel } from "@/components/ui/FieldLabel";
+import { NumberStepper } from "@/components/ui/NumberStepper";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 /**

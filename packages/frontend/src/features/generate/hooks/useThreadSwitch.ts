@@ -1,11 +1,10 @@
 import { useEffect, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
-import { api } from "@/lib/api";
 import { byRecency, newThread, nextThreadId, threadLabel, type Thread } from "../lib/conversationState";
 import { restore } from "../lib/generateDraft";
 import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
-import { ACTIVE_RUN_KEY, type Run } from "../lib/runs";
+import { activeRunQuery } from "../lib/runs";
 import type { useThreads } from "./useThreads";
 
 /** Going from one conversation to another: opened, started, deleted here or
@@ -69,7 +68,7 @@ export function useThreadSwitch({ threads, thread, session, switchThread, remove
   async function remove(target: Thread = thread) {
     // Only a conversation with runs can have one going.
     const going = target.stub || target.runs?.length
-      ? await qc.fetchQuery({ queryKey: ACTIVE_RUN_KEY, queryFn: () => api<Run | null>("/api/v1/generate/runs/active"), staleTime: 0, retry: false }).catch(() => null) : null;
+      ? await qc.fetchQuery({ ...activeRunQuery, retry: false }).catch(() => null) : null;
     const stops = !!going && going.thread === target.key;
     const ok = await confirm({ title: `Delete "${threadLabel(target)}"?`,
       message: `${stops ? `Its ${going.kind === "sweep" ? "calibration" : "experiment"} stops. ` : ""}Its messages, comparisons and added pictures are deleted on every device. Generated images are kept.`,

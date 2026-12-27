@@ -1,10 +1,15 @@
+import { ckptKey } from "@/features/metadata/lib/modelNames";
 import { useSyncExternalStore } from "react";
 import type { ModelProfiles, ProfilePatch } from "./generate";
 
 /** What was changed on a model's page and not saved yet. `file`: which of
  * several files a LoRA is. */
 export type ProfileDraft = ProfilePatch & { file?: string };
-type Key = `${"checkpoint" | "lora" | "workflow"}:${string}`;
+type Kind = "checkpoint" | "lora" | "workflow";
+type Key = `${Kind}:${string}`;
+
+/** What a model's draft is kept under. */
+export const draftKey = (kind: Kind, name: string): Key => `${kind}:${kind === "checkpoint" ? ckptKey(name) : name}`;
 
 // Kept for as long as the app is open: leaving a page doesn't lose its edits.
 let drafts: ReadonlyMap<Key, ProfileDraft> = new Map();

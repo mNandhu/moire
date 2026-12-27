@@ -1,6 +1,6 @@
 import { copyText } from "@/lib/clipboard";
 import { useState } from "react";
-import { roughDuration } from "@/lib/format";
+import { roughDuration, plural } from "@/lib/format";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import {
@@ -60,7 +60,7 @@ export function TaggingStep({
   const faster = Math.max(2, Math.round(perImage / GPU_SECONDS_PER_IMAGE));
   const command = gpuInstallCommand(checkout);
   const [copied, setCopied] = useState(false);
-  const count = `${capped ? "at least " : ""}${images.toLocaleString()} ${images === 1 ? "image" : "images"}`;
+  const count = `${capped ? "at least " : ""}${plural(images, "image")}`;
 
   const copy = async () => {
     try {

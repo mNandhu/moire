@@ -1,3 +1,4 @@
+import { llmKeys } from "@/features/llm/lib/llmKeys";
 import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ImageOff, ImagePlus, X } from "lucide-react";
@@ -19,7 +20,7 @@ export function useAttachmentUrl(thread: string, a: Attachment, mine: boolean) {
   const picture = pictureOf(a);
   const thumb = useThumbUrl("library" in a ? a.library : null);
   const { data, isError } = useQuery({
-    queryKey: ["llm", "picture", thread, picture, mine], enabled: !!picture,
+    queryKey: llmKeys.picture(thread, picture, mine), enabled: !!picture,
     queryFn: () => readPicture(thread, picture!, mine),
     staleTime: Infinity, retry: false,
     refetchInterval: q => {

@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useState, type ReactNode } from "react";
 import { ChevronDown, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { Picker, Tooltip, type PickerOption } from "@/components/ui";
-import { onModalKeyDown, useModalKeys } from "@/hooks/useModalKeys";
+import { Drawer } from "@/components/ui/Drawer";
 import { cn } from "@/lib/cn";
 import { PresetDialog } from "../Layers";
 import { PresetPicker } from "../PresetPicker";
-import { NumberStepper } from "../fields";
+import { NumberStepper } from "@/components/ui/NumberStepper";
 import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import { onWeightKey } from "../weightKeys";
 import { usePresets, type ComfyModels, type ModelDefaults, type Preset, type ProfilePatch } from "../../lib/generate";
@@ -15,27 +14,15 @@ import { samplerLabel } from "../../lib/sampling";
 
 /** Settings at the page's side. */
 export function ModelPanel({ name, onClose, children }: { name: string; onClose: () => void; children?: ReactNode }) {
-  const panel = useRef<HTMLDivElement>(null);
-  useModalKeys(true, panel, onClose);
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    panel.current?.focus();
-    return () => opener?.focus?.();
-  }, []);
-  return createPortal(
-    <div className="fixed inset-0 z-[900] flex justify-end bg-black/40" onKeyDown={onModalKeyDown(onClose)}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={panel} role="dialog" aria-modal="true" aria-label={name} tabIndex={-1}
-        className="relative flex h-full w-full flex-col overflow-y-auto border-l border-line bg-surface outline-none focus-visible:outline-none focus-visible:ring-0 sm:w-96">
-        <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-5">
-          <h2 className="text-lg font-semibold leading-snug text-neutral-50 [overflow-wrap:anywhere]">{name}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 text-muted hover:text-neutral-100"><X size={16} /></button>
-        </div>
-        {/* Room under the last field for its list to open into. */}
-        <div className="space-y-4 px-5 pb-40 pt-3">{children}</div>
+  return (
+    <Drawer label={name} side="right" onClose={onClose} className="overflow-y-auto">
+      <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-5">
+        <h2 className="text-lg font-semibold leading-snug text-neutral-50 [overflow-wrap:anywhere]">{name}</h2>
+        <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 text-muted hover:text-neutral-100"><X size={16} /></button>
       </div>
-    </div>,
-    document.body,
+      {/* Room under the last field for its list to open into. */}
+      <div className="space-y-4 px-5 pb-40 pt-3">{children}</div>
+    </Drawer>
   );
 }
 

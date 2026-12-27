@@ -1,4 +1,4 @@
-import { copyText } from "@/lib/clipboard";
+import { useCopy } from "@/hooks/useCopy";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUpCircle, Check, ChevronUp, Copy, ExternalLink } from "lucide-react";
@@ -6,22 +6,15 @@ import { cn } from "@/lib/cn";
 import { useDismiss } from "@/hooks/useDismiss";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { Button } from "@/components/ui/Button";
-import { useToast } from "@/components/ui/Toasts";
 import { useVersionStatus, type VersionStatus } from "@/features/update/lib/version";
 
 function CommandLine({ command, compact = false }: { command: string; compact?: boolean }) {
   const [copied, setCopied] = useState(false);
-  const { push } = useToast();
+  const copyText = useCopy();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const copy = async () => {
-    try {
-      // Undefined over plain http to another device (not a secure context).
-      await copyText(command);
-    } catch {
-      push("Couldn't copy to the clipboard", "error");
-      return;
-    }
+    if (!(await copyText(command))) return;
     setCopied(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), 1500);

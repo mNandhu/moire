@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { SEED_MAX } from "./generationLimits";
 
 /**
@@ -18,12 +19,12 @@ export function splitRequests(count: number, perRequest: number | null): (number
   return [...Array(full).fill(perRequest), ...(rest ? [rest] : [])];
 }
 
-const runs = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
+const runs = (n: number) => plural(n, "run");
 
 /** The count with its unit: "3 images", or "3 runs" when the workflow sets
  * its own batch size. */
 export function countText(count: number, mode: CountMode): string {
-  return mode.kind === "images" ? `${count} ${count === 1 ? "image" : "images"}` : runs(count);
+  return mode.kind === "images" ? plural(count, "image") : runs(count);
 }
 
 /** The short label by the count: "2 runs of 2", "3 runs of up to 3", or

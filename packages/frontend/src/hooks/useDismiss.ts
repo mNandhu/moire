@@ -14,6 +14,10 @@ type Ref = RefObject<HTMLElement | null>;
  * popover's wrapper element. It claims the Escape (`preventDefault`), so the
  * Dialog leaves it to the popover.
  *
+ * `escape: "first"` takes Escape wherever the focus is, before a dialog
+ * around the popover: for one that may be open with the focus outside it. A
+ * list open in it still closes first.
+ *
  * `escape: false` leaves Escape to the caller (a Picker or DropdownMenu that
  * owns its keys) and handles only the outside press.
  */
@@ -21,7 +25,7 @@ export function useDismiss(
   refs: Ref | Ref[],
   onClose: () => void,
   open: boolean,
-  { escape = true }: { escape?: boolean } = {},
+  { escape = true }: { escape?: boolean | "first" } = {},
 ) {
   const refsRef = useRef(refs);
   refsRef.current = refs;
@@ -51,17 +55,26 @@ export function useDismiss(
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) onCloseRef.current();
     };
+    const onFirst = (e: KeyboardEvent) => {
+      const list = Array.isArray(refsRef.current) ? refsRef.current : [refsRef.current];
+      if (e.key !== "Escape" || list.some((r) => r.current?.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]'))) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onCloseRef.current();
+    };
     document.addEventListener("mousedown", onCapture, true);
     document.addEventListener("touchstart", onCapture, { capture: true, passive: true });
     document.addEventListener("mousedown", onDown);
     document.addEventListener("touchstart", onDown, { passive: true });
-    if (escape) document.addEventListener("keydown", onKey);
+    if (escape === "first") window.addEventListener("keydown", onFirst, true);
+    else if (escape) document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", onCapture, true);
       document.removeEventListener("touchstart", onCapture, true);
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("touchstart", onDown);
-      if (escape) document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onFirst, true);
+      document.removeEventListener("keydown", onKey);
     };
   }, [open, escape]);
 

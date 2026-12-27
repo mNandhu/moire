@@ -10,7 +10,7 @@ import { errorText } from "@/lib/api";
 import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import { useFeedback, useFeedbackRun, usePendingCheck, type Feedback } from "../lib/llmApi";
 import { correction, fixOutcome, termText } from "../lib/corrections";
-import { AssistantContext } from "./AssistantProvider";
+import { AssistantContext } from "@/features/generate/components/AssistantProvider";
 import { feedbackCounts, verdicts } from "../lib/feedback";
 import { FIX_OP } from "../lib/fixOps";
 import { preloadablePage } from "@/lib/lazyPage";

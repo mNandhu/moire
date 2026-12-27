@@ -4,6 +4,7 @@
  * the name changes (weight, emphasis and grouping stay), and an alias whose
  * tag is already in goes instead, as the board's Remove duplicate does. Pure.
  */
+import { plural } from "@/lib/format";
 import { promptTerms, removeTerms, replaceName } from "./promptOutline";
 
 export type AliasSwap = { text: string; swapped: number };
@@ -37,5 +38,5 @@ export function swapAliases(text: string, places: Places | undefined): AliasSwap
 
 /** The button's tooltip, null when there is nothing to swap. */
 export function aliasSwapWords(s: AliasSwap): string | null {
-  return s.swapped ? `Swap ${s.swapped} ${s.swapped === 1 ? "alias" : "aliases"} for ${s.swapped === 1 ? "its tag" : "their tags"}` : null;
+  return s.swapped ? `Swap ${plural(s.swapped, "alias", "aliases")} for ${s.swapped === 1 ? "its tag" : "their tags"}` : null;
 }

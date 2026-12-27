@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, ChevronDown, Sparkles } from "lucide-react";
@@ -74,7 +75,7 @@ function RunControl({ remaining, est }: { remaining: number; est: AiEstimate | u
           onBlur={() => typed != null && setTyped(count >= remaining ? null : count.toLocaleString())}
           aria-label="Images to tag"
         />
-        of {remaining.toLocaleString()} {remaining === 1 ? "image" : "images"}
+        of {plural(remaining, "image")}
       </label>
       {count > 0 && (
         <span className="text-sm text-faint tabular-nums">

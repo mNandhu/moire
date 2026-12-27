@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { switchWorkflow } from "../lib/composerEdits";
 import { SavedMemory } from "./ConversationMemory";
 import { useChatMemorySave, useMemory, previewTurnMemory } from "@/features/llm/lib/memoryApi";
@@ -9,7 +10,7 @@ import { cn } from "@/lib/cn";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
-import { AssistantContext } from "@/features/llm/components/AssistantProvider";
+import { AssistantContext } from "@/features/generate/components/AssistantProvider";
 import { useFeedback, useLlmSettings, useLlmStatus } from "@/features/llm/lib/llmApi";
 import { modelState } from "@/features/llm/lib/llmState";
 import { type Batch, invalidateQueue, moreSeeds, type QueueBody, useGenerators } from "../lib/generate";
@@ -32,7 +33,9 @@ import { CheckpointCompare } from "./CheckpointCompare";
 import { ckptKey } from "@/features/metadata/lib/modelNames";
 import { runBarOf } from "../lib/generatorRunBar";
 import { ConversationRecipe, type RecipeProps } from "./ConversationRecipe";
-import { useOutputUrl, VerdictControl } from "./ConversationOutput";
+import { VerdictControl } from "./ConversationOutput";
+import { useSwipe } from "@/hooks/useSwipe";
+import { useOriginalUrl } from "@/features/images/lib/queries";
 import { ConversationTimeline, TIMELINE_PAGE } from "./ConversationTimeline";
 import { ConversationProposal } from "./ConversationProposal";
 import { PhoneConversationHeader } from "./PhoneConversationHeader";
@@ -95,7 +98,15 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
   // One pane at a time: a phone, or a tablet beside the sidebar.
   const phone = useNarrowPage();
   const [phoneView, setPhoneView] = useState<"chat" | "recipe">("chat");
-  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const swipe = useSwipe(() => setPhoneView("recipe"), () => setPhoneView("chat"), event => {
+    const target = event.target as Element;
+    if (!phone || !event.currentTarget.contains(target) || target.closest("input, textarea, select, [contenteditable], [role=slider], dialog")) return false;
+    // Leave horizontal carousels and strips to their own touch handling.
+    for (let el: Element | null = target; el && el !== event.currentTarget; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth && /auto|scroll/.test(getComputedStyle(el).overflowX)) return false;
+    }
+    return true;
+  });
   const phoneRecipe = phone && phoneView === "recipe";
   const { threads, thread, updateThread, switchThread, removeThread, storage, session } = kept;
   const { locks, turns, pending } = thread;
@@ -133,7 +144,7 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
   const liveRun = (image: string) => shots.find(s => s.image._id === image)?.run;
   const active = shots.find(s => s.image._id === thread.active);
   const activeId = active?.image._id;
-  const original = useOutputUrl(activeId);
+  const original = useOriginalUrl(activeId);
   const reference = activeId ?? form.remix?.image ?? assistant?.reference;
   // The user's own tick for this image, else Settings' "attach the latest
   // output"; a private turn never carries one.
@@ -204,7 +215,7 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
     setPhoneView("chat");
     const { image, fixes } = remix.form.remix ?? {};
     const parts = remix.form.seed.mode === "fixed" ? "prompt, settings and seed" : "prompt and settings";
-    const tried = fixes?.length ? `, with ${fixes.length} ${fixes.length === 1 ? "fix" : "fixes"}` : "";
+    const tried = fixes?.length ? `, with ${plural(fixes.length, "fix", "fixes")}` : "";
     updateThread(target.id, logged({ message: "", recipe: true, ...(image ? { images: [image] } : {}),
       ...(remix.private ? { kept: "recipe" as const } : {}), reply: `Using the ${parts} of this image${tried}` }, target.draft, []));
     remixStarted?.();
@@ -392,7 +403,7 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
   useEffect(() => {
     if (settled == null) return;
     setSettled(undefined);
-    if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-turn="${settled}"] summary`)?.focus({ preventScroll: true });
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-turn="${settled}"] [data-changes] button`)?.focus({ preventScroll: true });
   }, [settled]);
   const proposal = pending?.options[pending.option];
   // Only a change the draft no longer fits is held back; the rest apply.
@@ -510,6 +521,7 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
     number={active ? number(active) : 0} index={active ? shots.indexOf(active) : -1} {...recipe}
           count={shots.length} select={i => { const shot = shots[i]; if (shot) select(shot); }}
           size={active ? (active.image.width ?? active.run.recipe.width) + " × " + (active.image.height ?? active.run.recipe.height) : ""}
+          imageId={active?.image._id} thumb={active?.image.thumb_url ?? undefined}
           image={original ?? active?.image.thumb_url ?? ""} portrait={!!active && (active.image.height ?? 0) > (active.image.width ?? 0)}
           imageSeed={active && seeds.get(active.image._id) != null ? { number: number(active), seed: seeds.get(active.image._id)! } : undefined}
           locks={locks} toggle={toggle}
@@ -520,30 +532,7 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
     <CalibrationHost workflow={form.workflow} checkpoints={runnable(recipe.models?.checkpoints ?? [])} thread={thread.key!} private={secret}
       blocked={blocked ?? (busy ? "Wait for the answer" : null)} where={where} use={usePicked} started={run => runStarted(run)}
       body={checkpoint => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}>
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col text-sm"
-      onTouchStart={event => {
-        swipe.current = null;
-        if (!phone || event.touches.length !== 1) return;
-        const target = event.target as Element;
-        if (!event.currentTarget.contains(target) || target.closest("input, textarea, select, [contenteditable], [role=slider], dialog")) return;
-        // Leave horizontal carousels and strips to their own touch handling.
-        for (let el: Element | null = target; el && el !== event.currentTarget; el = el.parentElement) {
-          if (el.scrollWidth > el.clientWidth && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
-        }
-        const touch = event.touches[0];
-        swipe.current = { x: touch.clientX, y: touch.clientY };
-      }}
-      onTouchCancel={() => { swipe.current = null; }}
-      onTouchEnd={event => {
-        const start = swipe.current;
-        swipe.current = null;
-        if (!phone || !start || event.touches.length) return;
-        const touch = event.changedTouches[0];
-        const dx = touch.clientX - start.x;
-        if (Math.abs(dx) >= 60 && Math.abs(dx) > 2 * Math.abs(touch.clientY - start.y)) {
-          setPhoneView(dx < 0 ? "recipe" : "chat");
-        }
-      }}>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col text-sm" {...swipe}>
       <div className={cn("flex min-h-0 flex-1 flex-col", ROW)}>
       <div className={cn("flex min-h-0 flex-1 gap-1", phone ? "flex-col" : "pt-3")}>
         {!phone && <ConversationThreads beside={beside} folded={folded} threads={threads} busy={busy} open={switchTo} start={newConversation}
@@ -607,7 +596,7 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
           {error && <p className="max-h-20 overflow-auto text-red-300" role="alert">{error}</p>}
           {savedMemory?.thread === thread.id && <SavedMemory id={savedMemory.id} created={savedMemory.created} undone={() => setSavedMemory(undefined)} />}
           {ignoreMemories.length > 0 && <p role="status" className="text-xs text-muted">
-            Skipping {ignoreMemories.length} {ignoreMemories.length === 1 ? "memory" : "memories"} on the next turn.
+            Skipping {plural(ignoreMemories.length, "memory", "memories")} on the next turn.
             <Button type="button" size="sm" variant="ghost" onClick={() => setIgnoreMemories([])}>Clear exclusions</Button>
           </p>}
           <ConversationComposer compact={phone && timeline.away} input={input} session={session} thread={thread.id} send={submit}

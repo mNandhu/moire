@@ -18,8 +18,7 @@ import {
   isManual,
   isPrompt,
   partitionTags,
-  tagFlow,
-} from "./tags";
+  tagFlow, splitWeight, weighted } from "./tags";
 
 describe("formatTag", () => {
   it("strips the manual: prefix", () => {
@@ -297,5 +296,21 @@ describe("bareTagPool", () => {
       { _id: "blue_eyes", count: 5 },
       { _id: "smile", count: 1 },
     ]);
+  });
+});
+
+describe("a tag at a weight", () => {
+  it("reads a term's weight, never an emoticon's", () => {
+    expect(splitWeight("fog:1.1")).toEqual({ name: "fog", weight: 1.1 });
+    expect(splitWeight("a:b:-0.5")).toEqual({ name: "a:b", weight: -0.5 });
+    expect(splitWeight("fog")).toEqual({ name: "fog", weight: 1 });
+    expect(splitWeight(":3")).toEqual({ name: ":3", weight: 1 });
+    expect(splitWeight(":3:1.2")).toEqual({ name: ":3", weight: 1.2 });
+  });
+
+  it("writes one, and none at 1", () => {
+    expect(weighted("fog", 1.1)).toBe("(fog:1.1)");
+    expect(weighted("fog", 1)).toBe("fog");
+    expect(weighted("fog")).toBe("fog");
   });
 });

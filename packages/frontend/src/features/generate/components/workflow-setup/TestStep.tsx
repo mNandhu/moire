@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
@@ -66,7 +67,7 @@ export function TestStep({ id }: { id: string }) {
       {state === "failed" && t?.state === "done" && <p className="text-xs text-red-300">Returned 0 images</p>}
       {state === "waiting" && (
         <p className="text-xs text-muted">
-          It made {t?.outputs} {t?.outputs === 1 ? "image" : "images"}; waiting for the library scan. If nothing arrives, check
+          It made {plural(t?.outputs ?? 0, "image")}; waiting for the library scan. If nothing arrives, check
           that the workflow saves into ComfyUI's output folder.
         </p>
       )}

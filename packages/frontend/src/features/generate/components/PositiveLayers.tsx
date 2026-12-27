@@ -1,6 +1,6 @@
 import { AppliedEditContext, type AppliedEdit } from "../lib/appliedEdit";
 import { useEffect, useMemo, useState } from "react";
-import { DescribeBox } from "@/features/llm/components/DescribeBox";
+import { DescribeBox } from "@/features/generate/components/DescribeBox";
 import { Link } from "react-router-dom";
 import { BookA, Eraser } from "lucide-react";
 import { Badge, Button, Card, Tooltip } from "@/components/ui";

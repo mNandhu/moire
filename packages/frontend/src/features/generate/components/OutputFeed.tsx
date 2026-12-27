@@ -1,4 +1,4 @@
-import { AssistantContext } from "@/features/llm/components/AssistantProvider";
+import { AssistantContext } from "@/features/generate/components/AssistantProvider";
 import { useContext, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { UndoActionContext } from "@/features/generate/lib/undoActions";

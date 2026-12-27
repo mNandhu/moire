@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Clock, History, RefreshCw, Shuffle, Star, type LucideIcon } from "lucide-react";
+import { onRadioKeys } from "@/components/ui/Segmented";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/Tooltip";
 import type { FeedSort } from "@/features/images/lib/imageFilter";
@@ -44,23 +45,11 @@ export function SortControl({
     return () => ro.disconnect();
   }, [index]);
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    // The gallery moves tile focus on arrow keys from a window listener;
-    // the keypress is this control's, so keep it from reaching that.
-    e.preventDefault();
-    e.stopPropagation();
-    const next = (index + step + SORT_OPTIONS.length) % SORT_OPTIONS.length;
-    onChange(SORT_OPTIONS[next].value);
-    refs.current[next]?.focus();
-  };
-
   return (
     <div
       role="radiogroup"
       aria-label="Sort"
-      onKeyDown={onKeyDown}
+      onKeyDown={onRadioKeys}
       className="relative flex h-9 p-0.5 rounded-lg bg-raised border border-line shrink-0"
     >
       <span

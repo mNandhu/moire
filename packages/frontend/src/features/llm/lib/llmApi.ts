@@ -1,6 +1,7 @@
+import { llmKeys } from "./llmKeys";
 import { type QueryClient, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, apiJson, apiRaw, isNotFound, jsonInit } from "@/lib/api";
-import { escapeParens, formatTag, formatWeight } from "@/features/tags/lib/tags";
+import { escapeParens, formatTag, weighted } from "@/features/tags/lib/tags";
 import type { Advice } from "./advice";
 import type { Change } from "./promptChanges";
 import type { BriefPayload, BriefUpdate } from "@/features/generate/lib/brief";
@@ -105,7 +106,7 @@ const enc = (id: string) => id.split("/").map(encodeURIComponent).join("/");
 
 export function useLlmStatus() {
   return useQuery({
-    queryKey: ["llm", "status"],
+    queryKey: llmKeys.status,
     queryFn: ({ signal }) => api<LlmStatus>("/api/v1/llm/status", { signal }),
     staleTime: 5 * 60_000,
   });
@@ -161,10 +162,9 @@ export type ConnectionInfo = LlmConnection & {
 };
 
 export const KEY_MASK = "••••";
-const CONNECTION_KEY = ["llm", "connection"];
 
 export function useLlmConnection() {
-  return useQuery({ queryKey: CONNECTION_KEY, queryFn: () => api<ConnectionInfo>("/api/v1/llm/connection") });
+  return useQuery({ queryKey: llmKeys.connection, queryFn: () => api<ConnectionInfo>("/api/v1/llm/connection") });
 }
 
 /** Saves the connection (when given), then tests it with a fresh probe.
@@ -176,14 +176,14 @@ export function useConnectLlm() {
       let saved: LlmConnection | null = null;
       if (body) {
         saved = await apiJson<LlmConnection>("/api/v1/llm/connection", "PUT", body);
-        await qc.invalidateQueries({ queryKey: CONNECTION_KEY });
+        await qc.invalidateQueries({ queryKey: llmKeys.connection });
         // The taste setting is the saved connection's kind's (hosted or not).
-        await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+        await qc.invalidateQueries({ queryKey: llmKeys.settings });
         // The lists other pages kept are the old address's.
-        void qc.invalidateQueries({ queryKey: ["llm", "models", "profile"] });
+        void qc.invalidateQueries({ queryKey: llmKeys.profileModels });
       }
       const status = await api<LlmStatus>("/api/v1/llm/status?fresh=true");
-      qc.setQueryData(["llm", "status"], status);
+      qc.setQueryData(llmKeys.status, status);
       return { saved, status };
     },
   });
@@ -192,7 +192,7 @@ export function useConnectLlm() {
 /** The models a saved connection offers, asked for once `enabled`. */
 export function useProfileModels(id: string | undefined, enabled: boolean) {
   return useQuery({
-    queryKey: ["llm", "models", "profile", id],
+    queryKey: llmKeys.modelsOf(id),
     queryFn: () => apiJson<{ models: string[] }>("/api/v1/llm/models", "POST", { id }),
     enabled: enabled && !!id,
     retry: false,
@@ -204,7 +204,7 @@ export function useProfileModels(id: string | undefined, enabled: boolean) {
 export function useLlmModels(form: LlmConnection, enabled: boolean) {
   const { provider, base_url, api_key, ca_bundle } = form;
   return useQuery({
-    queryKey: ["llm", "models", provider, base_url, api_key, ca_bundle],
+    queryKey: llmKeys.models(provider, base_url, api_key, ca_bundle),
     queryFn: () =>
       apiJson<{ models: string[] }>("/api/v1/llm/models", "POST", { provider, base_url, api_key, ca_bundle }),
     enabled,
@@ -233,15 +233,15 @@ export function useLlmProfiles() {
             ? apiJson<ConnectionInfo>(`/api/v1/llm/connection/profiles/${o.id}`, "DELETE")
             : apiJson<ConnectionInfo>("/api/v1/llm/connection/active", "PUT", { id: o.id, model: o.model ?? "" }),
     onSuccess: async (info, o) => {
-      const before = qc.getQueryData<ConnectionInfo>(CONNECTION_KEY);
-      qc.setQueryData(CONNECTION_KEY, info);
+      const before = qc.getQueryData<ConnectionInfo>(llmKeys.connection);
+      qc.setQueryData(llmKeys.connection, info);
       if (o.op === "rename") return;
       if (before?.in_use !== info.in_use || before.in_use_model !== info.in_use_model)
-        qc.setQueryData<LlmStatus>(["llm", "status"], (s) => s?.configured ? { ...s, outdated: true } : s);
+        qc.setQueryData<LlmStatus>(llmKeys.status, (s) => s?.configured ? { ...s, outdated: true } : s);
       // Not waited for: checking the model takes as long as it takes to
       // answer, and another can be picked meanwhile.
-      void qc.invalidateQueries({ queryKey: ["llm", "status"] });
-      await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+      void qc.invalidateQueries({ queryKey: llmKeys.status });
+      await qc.invalidateQueries({ queryKey: llmKeys.settings });
     },
   });
 }
@@ -252,7 +252,6 @@ export function useFeedbackReady(): boolean {
   return !!data && data.configured && data.ok && data.vision;
 }
 
-const feedbackKey = (id: string) => ["llm", "feedback", id];
 
 async function getFeedback(id: string): Promise<Feedback | null> {
   try {
@@ -265,7 +264,7 @@ async function getFeedback(id: string): Promise<Feedback | null> {
 
 /** An image's check, from the cache when there. */
 export function feedbackOf(qc: QueryClient, id: string) {
-  return qc.ensureQueryData({ queryKey: feedbackKey(id), queryFn: () => getFeedback(id) });
+  return qc.ensureQueryData({ queryKey: llmKeys.feedback(id), queryFn: () => getFeedback(id) });
 }
 
 /** An image's check. A result never changes. `live`: a check may be on its
@@ -275,7 +274,7 @@ export function feedbackOf(qc: QueryClient, id: string) {
 export function useFeedback(id: string, enabled: boolean, live = false) {
   const waiting = (fb: Feedback | null | undefined) => !fb || (live && !!fb.outdated);
   return useQuery({
-    queryKey: feedbackKey(id),
+    queryKey: llmKeys.feedback(id),
     queryFn: () => getFeedback(id),
     enabled,
     staleTime: (q) => (!waiting(q.state.data) ? Infinity : live ? 0 : 15_000),
@@ -288,11 +287,11 @@ export function useFeedback(id: string, enabled: boolean, live = false) {
  * check, and paging to another image doesn't carry it along. */
 export function useFeedbackRun(id: string) {
   const qc = useQueryClient();
-  const mutationKey = ["llm", "feedback-run", id];
+  const mutationKey = llmKeys.feedbackRun(id);
   const { mutate } = useMutation({
     mutationKey,
     mutationFn: () => apiJson<Feedback>(`/api/v1/llm/feedback/${enc(id)}`, "POST"),
-    onSuccess: (got) => qc.setQueryData(feedbackKey(id), got),
+    onSuccess: (got) => qc.setQueryData(llmKeys.feedback(id), got),
   });
   const states = useMutationState({ filters: { mutationKey, exact: true }, select: (m) => m.state });
   const last = states[states.length - 1];
@@ -321,17 +320,16 @@ export interface LlmSettings {
   use_taste: boolean;
 }
 
-const SETTINGS_KEY = ["llm", "settings"];
 
 export function useLlmSettings() {
-  return useQuery({ queryKey: SETTINGS_KEY, queryFn: () => api<LlmSettings>("/api/v1/llm/settings") });
+  return useQuery({ queryKey: llmKeys.settings, queryFn: () => api<LlmSettings>("/api/v1/llm/settings") });
 }
 
 export function useSaveLlmSettings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: LlmSettings) => apiJson<LlmSettings>("/api/v1/llm/settings", "PUT", body),
-    onSuccess: (got) => qc.setQueryData(SETTINGS_KEY, got),
+    onSuccess: (got) => qc.setQueryData(llmKeys.settings, got),
   });
 }
 
@@ -384,8 +382,7 @@ export function termsText(terms: readonly Term[]): string {
     .flatMap((t) =>
       t.tag.split(", ").map((tag) => {
         // Spelled the way Generate's own edits write a tag (promptWord).
-        const word = escapeParens(formatTag(tag));
-        return t.weight === undefined || t.weight === 1 ? word : `(${word}:${formatWeight(t.weight)})`;
+        return weighted(escapeParens(formatTag(tag)), t.weight);
       }),
     )
     .join(", ");
@@ -451,13 +448,13 @@ type PendingCheck = { pending: boolean; failed?: string };
  * the image's check is read again: polling it is left to live views. */
 export function usePendingCheck(id: string, enabled: boolean) {
   const qc = useQueryClient();
-  const queryKey = ["llm", "pending", id];
+  const queryKey = llmKeys.pending(id);
   return useQuery({
     queryKey,
     queryFn: async () => {
       const was = qc.getQueryData<PendingCheck>(queryKey)?.pending;
       const got = await api<PendingCheck>(`/api/v1/llm/pending/${enc(id)}`);
-      if (was && !got.pending) void qc.invalidateQueries({ queryKey: feedbackKey(id) });
+      if (was && !got.pending) void qc.invalidateQueries({ queryKey: llmKeys.feedback(id) });
       return got;
     },
     enabled,
@@ -483,6 +480,6 @@ export function useAskCheck(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => apiJson<PendingCheck>(`/api/v1/llm/pending/${enc(id)}`, "POST"),
-    onSuccess: (got) => qc.setQueryData(["llm", "pending", id], got),
+    onSuccess: (got) => qc.setQueryData(llmKeys.pending(id), got),
   });
 }

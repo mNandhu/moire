@@ -1,4 +1,6 @@
-import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { PickerAside } from "./PickerAside";
+import { usePickerAside } from "./usePickerAside";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDismiss } from "@/hooks/useDismiss";
 import { focusables } from "@/hooks/useModalKeys";
@@ -36,18 +38,9 @@ export type PickerOption = {
 
 /** Lists longer than this get a search box. */
 const SEARCH_FROM = 8;
-/** The panel beside the list, and the gap between them (px). */
-const ASIDE = 290;
-const ASIDE_GAP = 6;
-/** How long the pointer rests on a row before the panel follows it: on its
- * way to the panel it crosses others. */
-const ASIDE_DELAY = 100;
-
 /** The open list, for a control in `aside`: close it, back on its button, or
  * give the focus back to it (that control went away). */
 export type PickerList = { close: () => void; focus: () => void };
-
-type AsidePlace = { at: "left" | "right" | "under"; from: "top" | "bottom"; max: number };
 
 /**
  * The app's dropdown: use it instead of a native `<select>` (see CLAUDE.md).
@@ -180,9 +173,7 @@ export function Picker({
   const close = (refocus = true) => {
     setOpen(false);
     setQuery("");
-    setUnfolded(undefined);
-    setAsideFor(undefined);
-    byPointer.current = false;
+    panel.reset();
     if (refocus) buttonRef.current?.focus();
   };
   const own: PickerList = { close: () => close(), focus: () => (searchRef.current ?? listRef.current)?.focus({ preventScroll: true }) };
@@ -191,56 +182,16 @@ export function Picker({
     if (!multiple) close();
   };
 
-  // The panel beside the list: which row's it is, and where it fits.
   const touch = useMediaQuery("(hover: none)");
-  const [asidePlace, setAsidePlace] = useState<AsidePlace>();
-  const [asideFor, setAsideFor] = useState<string>();
-  const [unfolded, setUnfolded] = useState<string>();
   const asideRef = useRef<HTMLDivElement>(null);
-  const byPointer = useRef(false);
-  const asideTimer = useRef<number | undefined>(undefined);
-  const pointer = useRef({ x: 0, y: 0 });
   // The press that opened the list, until the next one: the second press of a
   // double click lands on whatever row the list put under the pointer.
   const opening = useRef(false);
   const activeValue = shown[active]?.value;
-  // After the list was put in its place, before it is painted. Settles at
-  // once: set only when it differs.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => {
-    const pop = open && aside ? popRef.current?.getBoundingClientRect() : undefined;
-    if (!pop) return;
-    const room = ASIDE + ASIDE_GAP + 8;
-    const below = window.innerHeight - pop.top - 8;
-    const above = pop.bottom - 8;
-    const from = side === "down" && below >= Math.min(320, above) ? "top" : "bottom";
-    const next: AsidePlace = {
-      at: touch ? "under" : pop.right + room <= window.innerWidth ? "right" : pop.left >= room ? "left" : "under",
-      from, max: Math.round(from === "top" ? below : above),
-    };
-    if (next.at !== asidePlace?.at || next.from !== asidePlace.from || next.max !== asidePlace.max) setAsidePlace(next);
-  });
-  const follow = (value: string | undefined, wait: number) => {
-    window.clearTimeout(asideTimer.current);
-    if (wait) asideTimer.current = window.setTimeout(() => setAsideFor(value), wait);
-    else setAsideFor(value);
-  };
-  useEffect(() => {
-    if (!open) return;
-    follow(activeValue, byPointer.current ? ASIDE_DELAY : 0);
-    return () => window.clearTimeout(asideTimer.current);
-  }, [open, activeValue]);
-  const under = asidePlace?.at === "under";
-  const asideOption = open && aside && asidePlace && !under ? shown.find((o) => o.value === asideFor) : undefined;
+  const panel = usePickerAside({ on: !!aside, open, touch, side, active: activeValue, popRef, listRef });
+  const { under, unfolded, setUnfolded } = panel;
+  const asideOption = panel.beside && shown.find((o) => o.value === panel.beside?.value);
   const asideBody = asideOption && aside?.(asideOption, false, own);
-  /** Heading for the panel: the rows on the way don't take it over. */
-  const onListMove = (e: React.MouseEvent) => {
-    const dx = e.clientX - pointer.current.x, dy = e.clientY - pointer.current.y;
-    pointer.current = { x: e.clientX, y: e.clientY };
-    if (activeValue !== asideFor && Math.abs(dx) >= Math.abs(dy) && (asidePlace?.at === "left" ? dx < 0 : dx > 0)) {
-      follow(activeValue, ASIDE_DELAY);
-    }
-  };
 
   // Opening starts on the chosen option; typing starts on the best match.
   useEffect(() => {
@@ -261,13 +212,6 @@ export function Picker({
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active, drawn]);
-  // Unfolded further than the list shows: its row goes to the top.
-  useEffect(() => {
-    const list = listRef.current, more = list?.querySelector("[data-unfolded]");
-    if (!list || !more?.previousElementSibling) return;
-    const box = list.getBoundingClientRect();
-    if (more.getBoundingClientRect().bottom > box.bottom) list.scrollTop += more.previousElementSibling.getBoundingClientRect().top - box.top;
-  }, [unfolded]);
   // Escape and the arrows are in onKeyDown below; this is the outside press.
   useDismiss([wrapRef, popRef], () => close(false), open, { escape: false });
 
@@ -299,7 +243,7 @@ export function Picker({
       return;
     }
     if (at >= 0 && e.key !== "Escape") return;
-    byPointer.current = false;
+    panel.byKeys();
     if (e.key === "Escape") {
       e.preventDefault();
       close();
@@ -403,7 +347,7 @@ export function Picker({
             aria-label={ariaLabel}
             aria-multiselectable={multiple || undefined}
             aria-activedescendant={!withSearch && shown[active] ? `${listId}-${active}` : undefined}
-            onMouseMove={asideBody ? onListMove : undefined}
+            onMouseMove={asideBody ? panel.onListMove : undefined}
             className={cn("overflow-auto py-1 outline-none focus-visible:shadow-none", listClassName?.list ?? "max-h-72")}
           >
             {shown.length === 0 && <li className="px-3 py-2 text-sm text-faint">No matches</li>}
@@ -425,7 +369,7 @@ export function Picker({
                     // list opens or scrolls: Enter picks this row.
                     onMouseMove={(e) => {
                       if (e.nativeEvent.movementX === 0 && e.nativeEvent.movementY === 0) return;
-                      byPointer.current = true;
+                      panel.pointed();
                       setActive(i);
                     }}
                     className={cn("flex", i === active ? "bg-brand-900/40" : !checks && isOn(o) && "bg-white/[0.06]")}
@@ -486,29 +430,12 @@ export function Picker({
             })}
           </ul>
           {footer && <div data-footer className="border-t border-line p-1">{footer}</div>}
-          {asideBody && asidePlace && (
-            <div
-              ref={asideRef}
-              role="group"
-              aria-label={`About ${asideOption.label}`}
-              // Reached: the row it tells of is the one Enter picks, and the
-              // search box keeps the keyboard.
-              onMouseEnter={() => {
-                byPointer.current = false;
-                follow(asideFor, 0);
-                setActive(Math.max(0, shown.indexOf(asideOption)));
-              }}
-              onMouseDown={(e) => e.preventDefault()}
-              style={{
-                width: ASIDE,
-                maxHeight: asidePlace.max,
-                [asidePlace.from]: -1,
-                [asidePlace.at === "left" ? "right" : "left"]: `calc(100% + ${ASIDE_GAP}px)`,
-              }}
-              className="scroll-more absolute overflow-y-auto overscroll-contain rounded-lg border border-line-strong bg-raised p-3 shadow-panel"
-            >
+          {asideBody && panel.beside && (
+            <PickerAside panelRef={asideRef} place={panel.beside.place} label={asideOption.label}
+              // The row it tells of is the one Enter picks.
+              onReach={() => { panel.reached(); setActive(Math.max(0, shown.indexOf(asideOption))); }}>
               {asideBody}
-            </div>
+            </PickerAside>
           )}
         </div>,
       )}

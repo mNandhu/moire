@@ -10,7 +10,7 @@ import type { WorkflowFamily } from "@/features/metadata/lib/workflows";
 import { useSaveProfile } from "../../hooks/useProfileEdit";
 import { baseDefaults, withPatch } from "../../lib/baseModels";
 import { GENERATORS_KEY, MODELS_KEY, putGenerator, setLoraChoice, useComfyModels, useLoraPresets, useModelProfiles, usePresets, type Generator, type LoraPreset, type ModelDefaults } from "../../lib/generate";
-import { changeDraft, isChanged, setDraft, useDrafts, type ProfileDraft } from "../../lib/profileDrafts";
+import { changeDraft, isChanged, setDraft, useDrafts, type ProfileDraft, draftKey } from "../../lib/profileDrafts";
 import { samplerLabel } from "../../lib/sampling";
 import { modelHref } from "../../lib/modelPage";
 import { TestBadge } from "../TestBadge";
@@ -21,7 +21,7 @@ import { AddRow, DefaultsFields, Field, FieldAction } from "./ModelPanel";
 
 /** The draft of a model's settings; none while they are only read. */
 function useDraft(kind: "checkpoint" | "lora" | "workflow", name: string) {
-  const key = `${kind}:${kind === "checkpoint" ? ckptKey(name) : name}` as const;
+  const key = draftKey(kind, name);
   const draft = useDrafts().get(key);
   return { draft, set: (d: ProfileDraft | null) => setDraft(key, d) };
 }

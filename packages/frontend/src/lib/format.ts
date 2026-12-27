@@ -21,6 +21,9 @@ export function formatBytes(n: number) {
   return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+/** "1 image", "1,234 images"; `many` where an s isn't enough. */
+export const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
 /** "45 s", "3 min", "1 h 5 min". */
 export function formatDuration(s: number): string {
   const sec = Math.max(0, Math.round(s));

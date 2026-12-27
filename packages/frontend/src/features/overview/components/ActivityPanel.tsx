@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Activity } from "lucide-react";
@@ -45,7 +46,6 @@ function Calendar({ days, now }: { days: DayCount[]; now: Date }) {
     const next = new Date(c.date.getFullYear(), c.date.getMonth(), c.date.getDate() + 1);
     return galleryHref({ madeFrom: c.date.getTime() / 1000, madeTo: next.getTime() / 1000 });
   };
-  const images = (n: number) => `${n.toLocaleString()} ${n === 1 ? "image" : "images"}`;
   // A month's name over the first week that starts in it.
   const months = weeks.map((w, i) => {
     const m = w[0]?.date.getMonth();
@@ -81,7 +81,7 @@ function Calendar({ days, now }: { days: DayCount[]; now: Date }) {
                   <Link
                     key={`${i}-${d}`}
                     to={dayHref(c)}
-                    aria-label={`${dayLabel(c.date, now)}: ${images(c.count)}`}
+                    aria-label={`${dayLabel(c.date, now)}: ${plural(c.count, "image")}`}
                     onMouseEnter={() => setHover(c)}
                     onFocus={() => setHover(c)}
                     onBlur={() => setHover(null)}
@@ -114,7 +114,7 @@ function Calendar({ days, now }: { days: DayCount[]; now: Date }) {
             <>
               <span className="font-medium text-neutral-100">{dayLabel(hover.date, now)}</span>
               {": "}
-              {hover.count ? images(hover.count) : "none"}
+              {hover.count ? plural(hover.count, "image") : "none"}
             </>
           ) : (
             " "

@@ -193,3 +193,47 @@ def test_prompt_vocab_matches_fixture():
     assert pp._ABBREV == set(fx["abbrev"])
     assert KAOMOJIS == set(fx["kaomojis"])
     assert pp._EMOTICONS == set(fx["kaomojis"]) | set(fx["emoticons_extra"])
+
+
+BASE_FITS = json.loads(
+    (Path(__file__).parent / "fixtures" / "mirrored" / "base_fits.json").read_text(
+        encoding="utf-8"
+    )
+)
+
+
+@pytest.mark.parametrize("case", BASE_FITS["cases"], ids=lambda c: c["case"])
+def test_base_model_fits_reads_the_shared_cases(case):
+    # baseModels.test.ts reads the same file through its own fits.
+    from moire.services.metadata import base_models
+
+    assert {b["name"]: b["parent"] for b in BASE_FITS["bases"]} == base_models.KNOWN
+    assert base_models.fits(case["supported"], case["base"]) is case["fits"]
+
+
+def test_assistant_limits_and_facets_match():
+    from moire.api import llm, llm_advice
+    from moire.services.llm import brief, memory
+
+    def longest(model, field: str) -> int:
+        return next(
+            m.max_length
+            for m in model.model_fields[field].metadata
+            if hasattr(m, "max_length")
+        )
+
+    src = _src("features/llm/lib/limits.ts")
+    facets = re.search(r"const FACETS = \[([^\]]*)\]", src)
+    assert facets and tuple(_quoted(facets.group(1))) == memory.FACETS
+    assert dict(re.findall(r"const (\w+_MAX) = (\d+);", src)) == {
+        k: str(v)
+        for k, v in {
+            "MEMORY_TEXT_MAX": memory.MAX_TEXT,
+            "BRIEF_ITEMS_MAX": brief.MAX_ITEMS,
+            "BRIEF_VERDICTS_MAX": brief.MAX_VERDICTS,
+            "MESSAGE_MAX": longest(llm.MessageBody, "text"),
+            "CONTEXT_MAX": longest(llm.MessageBody, "conversation"),
+            "BASELINE_PROMPT_MAX": longest(brief.Brief, "baseline_prompt"),
+            "ADVICE_PROMPT_MAX": longest(llm_advice.AdviceBody, "prompt"),
+        }.items()
+    }

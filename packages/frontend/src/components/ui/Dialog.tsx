@@ -1,6 +1,6 @@
-import React, { useEffect, useRef } from "react";
+import React, { useRef } from "react";
 import { createPortal } from "react-dom";
-import { focusables, onModalKeyDown, useModalKeys } from "@/hooks/useModalKeys";
+import { focusables, onModalKeyDown, useModalFocus, useModalKeys } from "@/hooks/useModalKeys";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
 
@@ -54,19 +54,14 @@ export function Dialog({
   /** For a dialog with no title. */
   ariaLabel?: string;
   /** "top": anchored near the top, so a panel whose height changes as you
-   * type (a search) doesn't jump. */
-  placement?: "center" | "top";
+   * type (a search) doesn't jump. "full": nearly the whole window, all of it
+   * on a phone, for images; no padding, and `children` get the height. */
+  placement?: "center" | "top" | "full";
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   useModalKeys(open, panelRef, onClose);
 
-  useEffect(() => {
-    if (!open) return;
-    const opener = document.activeElement as HTMLElement | null;
-    const target = initialFocusRef?.current ?? focusables(panelRef.current)[0];
-    (target ?? panelRef.current)?.focus();
-    return () => opener?.focus?.();
-  }, [open, initialFocusRef]);
+  useModalFocus(open, () => initialFocusRef?.current ?? focusables(panelRef.current)[0] ?? panelRef.current);
 
   if (!open) return null;
 
@@ -75,6 +70,7 @@ export function Dialog({
       className={cn(
         "fixed inset-0 z-[950] flex justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in",
         placement === "top" ? "items-start pt-[12vh]" : "items-center",
+        placement === "full" && "max-md:p-0",
       )}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -93,6 +89,7 @@ export function Dialog({
           // With a footer only the body scrolls, so the footer's buttons stay
           // in view however tall the body grows.
           footer ? "flex flex-col" : "overflow-y-auto",
+          placement === "full" && "flex h-[96dvh] max-w-[98vw] flex-col overflow-hidden p-0 max-md:h-[100dvh] max-md:max-w-none max-md:rounded-none max-md:border-0",
           className,
         )}
       >
@@ -117,6 +114,7 @@ export function Dialog({
             className={cn(
               // Its own scroll box, with room inside for focus rings at the
               // edges (the margins keep the spacing the same).
+              placement === "full" && "flex min-h-0 flex-1 flex-col",
               footer && "-mx-5 min-h-0 overflow-y-auto px-5 py-1",
               (title || description) && (footer ? "mt-3" : "mt-4"),
             )}

@@ -1,5 +1,5 @@
 import { Suspense, useContext, useLayoutEffect, useState } from "react";
-import { SetDraftContext } from "@/features/llm/components/AssistantProvider";
+import { SetDraftContext } from "@/features/generate/components/AssistantProvider";
 import { preloadablePage } from "@/lib/lazyPage";
 import { useThreads } from "../hooks/useThreads";
 import type { ConversationProps } from "./ConversationView";

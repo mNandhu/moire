@@ -7,6 +7,8 @@
  * and only what quotes the user (the server checks), and what it added
  * goes with the turn that added it (taken back, asked again). Pure. */
 
+import { BRIEF_ITEMS_MAX, BRIEF_VERDICTS_MAX, MESSAGE_MAX } from "@/features/llm/lib/limits";
+import { str } from "./read";
 import type { GenerateForm } from "./generateForm";
 import type { ComparisonPayload } from "./trials";
 import { hashNumber, newId } from "./ids";
@@ -17,8 +19,6 @@ export const BRIEF_LABELS: Record<BriefList, string> = { keep: "Keep", change: "
 const VERDICTS = ["works", "off", "mixed"] as const;
 export type VerdictKind = typeof VERDICTS[number];
 export const VERDICT_LABELS: Record<VerdictKind, string> = { works: "Works", off: "Something's off", mixed: "Mixed" };
-/** What a verdict can be about: optional, never asked for. */
-export const FACETS = ["light", "framing", "texture", "colour", "proportions", "mood"] as const;
 
 /** Who said it: the user (typed or picked here; `from`, the turn that added
  * an entry they then reworded), or the model reading the
@@ -62,11 +62,6 @@ export type Branch = {
 /** The branch a thread starts on: id 0, no baseline. */
 const MAIN_BRANCH = 0;
 
-/** The most items a list holds, and verdicts sent (the server's limits). */
-export const MAX_ITEMS = 12;
-export const MAX_VERDICTS = 8;
-/** The most a request's message takes (the server's limit). */
-const MESSAGE_MAX = 1000;
 /** The most branches a thread keeps: past it the oldest unused go. */
 const MAX_BRANCHES = 12;
 
@@ -86,7 +81,7 @@ function nextId(b: Brief) {
 
 const clip = (text: string, max: number) => text.replace(/\s+/g, " ").trim().slice(0, max);
 
-/** A list `items` with `item` added, at most `MAX_ITEMS`: past it the
+/** A list `items` with `item` added, at most `BRIEF_ITEMS_MAX`: past it the
  * oldest the model added go first, the user's last. */
 function capped<T extends { source: string }>(items: T[], max: number): T[] {
   const out = [...items];
@@ -99,11 +94,11 @@ function capped<T extends { source: string }>(items: T[], max: number): T[] {
 
 /** The verdicts kept: every one on the newest batch judged and on the batch
  * judged last (its images are counted and marked by them), and at most
- * `MAX_VERDICTS` others. */
+ * `BRIEF_VERDICTS_MAX` others. */
 function cappedVerdicts(all: Verdict[]): Verdict[] {
   const newest = Math.max(-1, ...all.map(v => v.run ?? -1));
   const whole = (v: Verdict) => v.run != null && (v.run === newest || v.run === all[all.length - 1]?.run);
-  const others = new Set(capped(all.filter(v => !whole(v)), MAX_VERDICTS));
+  const others = new Set(capped(all.filter(v => !whole(v)), BRIEF_VERDICTS_MAX));
   return all.filter(v => whole(v) || others.has(v));
 }
 
@@ -118,7 +113,7 @@ export function addItem(b: Brief, list: BriefList, text: string, why?: string): 
   const t = clip(text, 200);
   if (!t || BRIEF_LISTS.some(k => b[k].some(i => norm(i.text) === norm(t)))) return b;
   const item: BriefItem = { id: nextId(b), text: t, ...(why?.trim() ? { why: clip(why, 200) } : {}), source: "user" };
-  return { ...b, [list]: capped([...b[list], item], MAX_ITEMS), removed: b.removed?.filter(r => r !== norm(t)) };
+  return { ...b, [list]: capped([...b[list], item], BRIEF_ITEMS_MAX), removed: b.removed?.filter(r => r !== norm(t)) };
 }
 
 /** Item `id` reworded by the user: theirs from then on. Empty removes it. */
@@ -260,7 +255,7 @@ export function foldUpdate(b: Brief, update: BriefUpdate | undefined, turn: numb
     for (const n of update[list] ?? []) {
       if (typeof n?.text !== "string" || !fresh(n.text)) continue;
       const item: BriefItem = { id: nextId(out), text: clip(n.text, 200), ...(n.why ? { why: clip(n.why, 200) } : {}), ...from(n) };
-      out = { ...out, [list]: capped([...out[list], item], MAX_ITEMS) };
+      out = { ...out, [list]: capped([...out[list], item], BRIEF_ITEMS_MAX) };
     }
   }
   const feel = update.feel;
@@ -299,7 +294,7 @@ function withoutTurns(b: Brief, live: Set<number>): Brief {
   if (back.length) {
     const restored = { ...b, superseded: (b.superseded ?? []).filter(s => live.has(s.turn)) };
     for (const { list, item } of back) {
-      if (!restored[list].some(i => norm(i.text) === norm(item.text))) restored[list] = capped([...restored[list], item], MAX_ITEMS);
+      if (!restored[list].some(i => norm(i.text) === norm(item.text))) restored[list] = capped([...restored[list], item], BRIEF_ITEMS_MAX);
     }
     return withoutTurns(restored, live);
   }
@@ -412,7 +407,6 @@ export function prunedBriefs<T extends Branched>(t: T): T {
 
 // Reading back what was saved: whatever is malformed is dropped, never the thread.
 
-const str = (x: unknown, max: number) => typeof x === "string" && x.trim() ? x.slice(0, max) : undefined;
 function source(x: Record<string, unknown>): Source | null {
   if (x.source === "user") return { source: "user", ...(typeof x.from === "number" ? { from: x.from } : {}) };
   if (x.source === "chat" && typeof x.turn === "number") return { source: "chat", turn: x.turn, ...(str(x.said, 300) ? { said: str(x.said, 300) } : {}) };
@@ -442,7 +436,7 @@ function readVerdict(x: unknown): Verdict | null {
 function readBrief(x: unknown): Brief {
   if (!x || typeof x !== "object") return emptyBrief();
   const r = x as Record<string, unknown>;
-  const list = (v: unknown) => Array.isArray(v) ? v.map(readItem).filter((i): i is BriefItem => !!i).slice(-MAX_ITEMS) : [];
+  const list = (v: unknown) => Array.isArray(v) ? v.map(readItem).filter((i): i is BriefItem => !!i).slice(-BRIEF_ITEMS_MAX) : [];
   const feel = readItem(r.feel);
   return {
     ...(feel ? { feel } : {}),
@@ -523,7 +517,7 @@ export function briefPayload(b: Brief, baseline: string | undefined, label: (ima
   const compared = extras.comparisons?.length ? extras.comparisons : undefined;
   const verdicts = b.verdicts.filter(v => !v.private && !extras.isPrivate?.(v.image));
   if (briefSize({ ...b, verdicts }) === 0 && !baseline && !compared) return undefined;
-  const items = (l: BriefItem[]) => l.slice(-MAX_ITEMS).map(i => ({
+  const items = (l: BriefItem[]) => l.slice(-BRIEF_ITEMS_MAX).map(i => ({
     text: i.text.slice(0, 200), ...(i.why ? { why: i.why.slice(0, 200) } : saidOf(i)),
   }));
   const base = baseline ? label(baseline) : undefined;
@@ -534,7 +528,7 @@ export function briefPayload(b: Brief, baseline: string | undefined, label: (ima
   return {
     ...(b.feel ? { feel: b.feel.text.slice(0, 300) } : {}),
     keep: items(b.keep), change: items(b.change), avoid: items(b.avoid), concerns: items(b.concerns),
-    verdicts: verdicts.slice(-MAX_VERDICTS).map(v => ({
+    verdicts: verdicts.slice(-BRIEF_VERDICTS_MAX).map(v => ({
       image: label(v.image) ?? "an earlier image", image_id: v.image, verdict: v.verdict,
       ...(v.facet ? { facet: v.facet } : {}), ...(v.note ? { note: v.note } : saidOf(v)),
     })),

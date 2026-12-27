@@ -1,7 +1,8 @@
+import { plural } from "@/lib/format";
 import { FlatLayers } from "./LayerFrame";
 import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { cn } from "@/lib/cn";
+import { FoldChevron } from "@/components/ui/Disclosure";
+import { SMALL } from "@/lib/screen";
 import {
   BOXES,
   hasPerson,
@@ -37,7 +38,7 @@ export type { BoardLayer, BoxKey } from "@/features/generate/lib/promptBoard";
 // starts folded: one box per part, stacked, is a long scroll of empty slots.
 const FOLD_KEY = "moire.generate.boardFolded";
 function phoneWidth(): boolean {
-  return window.matchMedia?.("(max-width: 639px)").matches ?? false;
+  return window.matchMedia?.(SMALL).matches ?? false;
 }
 const NO_OPTIONS: TagSuggestion[] = [];
 
@@ -193,12 +194,12 @@ export function PromptBoard({
         onClick={() => setFold(!folded)}
         className="flex w-full items-center gap-2 rounded-md py-1 text-left text-xs text-muted hover:text-neutral-100"
       >
-        <ChevronDown size={14} className={cn("shrink-0 transition-transform", folded && "-rotate-90")} />
+        <FoldChevron open={!folded} className="text-inherit" />
         <span className="shrink-0 whitespace-nowrap font-medium">Tags by part</span>
         {folded && (
           <span className="flex min-w-0 items-center gap-2 truncate text-faint">
             <span>
-              {mine.length} {mine.length === 1 ? "tag" : "tags"}
+              {plural(mine.length, "tag")}
             </span>
             {unknown > 0 && <span className="text-red-300">{unknown} not known</span>}
             {library > 0 && <span className="text-amber-300">{library} only in your library</span>}

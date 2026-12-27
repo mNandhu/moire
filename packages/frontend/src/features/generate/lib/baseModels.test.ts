@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import baseFits from "../../../../../backend/tests/fixtures/mirrored/base_fits.json";
 import { baseOf, defaultsOf, fitLoras, fits, fittingCheckpoint, followDefaults, goingWith, loraFor, sentLora, switchCheckpoint, withLora, withPatch, type Book } from "./baseModels";
 import { startOnCheckpoint, startWithLora, switchWorkflow } from "./composerEdits";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
@@ -221,4 +222,8 @@ describe("Use in Generate on a workflow that can't", () => {
     expect(on("sdxl", "ink.safetensors")).toEqual(["builtin", "crane_anima.safetensors", [false], "builtin"]);
     expect(on("own", "ink.safetensors")).toEqual(["builtin", "crane_anima.safetensors", [false], "builtin"]);
   });
+});
+
+it.each(baseFits.cases)("fits, as the server has it: $case", ({ supported, base: of, fits: expected }) => {
+  expect(fits(supported, of, { bases: baseFits.bases } as unknown as ModelProfiles)).toBe(expected);
 });

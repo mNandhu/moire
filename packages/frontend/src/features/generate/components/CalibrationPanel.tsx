@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Picker } from "@/components/ui/Picker";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/cn";
 import { etaLabel } from "@/lib/format";
@@ -11,7 +12,6 @@ import { stemOf } from "@/features/metadata/lib/modelNames";
 import { CFG_RANGE, STEPS_RANGE } from "../lib/generationLimits";
 import { limitFor, planSweep, RunActiveError, RUNS_KEY, sameValue, SETTING, useActiveRun, useStartRun, valueText, type Setting, type SettingValue } from "../lib/runs";
 import { AddMark, ActiveRun, Chip, LimitPicker, PanelRow } from "./RunParts";
-import { TOUCH } from "./Segments";
 
 import type { HostProps } from "./Calibration";
 

@@ -5,10 +5,11 @@ import { useFeedback } from "@/features/llm/lib/llmApi";
 import { cn } from "@/lib/cn";
 import { Dialog } from "@/components/ui/Dialog";
 import { useQuietNotices } from "@/components/ui/Toasts";
+import { PHONE } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { Tag } from "./CompareImage";
-import { IconButton, PHONE, Segments } from "./Segments";
-import { Full, TAP_SLOP, useSharedZoom, Zoom } from "./ZoomImage";
+import { IconButton, Segments } from "./Segments";
+import { Full, useSharedZoom, Zoom, ZoomBox } from "./ZoomImage";
 
 /** Reuse checks already read by the conversation. Comparing starts no new work. */
 function CompareLocations({ id }: { id: string }) {
@@ -42,24 +43,14 @@ export function ImageFrame({ label, images, start = 0, onClose, step, children }
   const [mode, setMode] = useState<"side" | "flip">("side");
   const [shown, setShown] = useState<0 | 1>(start);
   const root = useRef<HTMLDivElement>(null);
-  const press = useRef<{ x: number; y: number } | null>(null);
   useQuietNotices();
   const [first, second] = images;
   const flip = !!second && (phone || mode === "flip");
-  const { zoom, setZoom, place, sync } = useSharedZoom(flip, root);
+  const shared = useSharedZoom(flip, root);
   const other = () => setShown(s => s ? 0 : 1);
   const box = (i: number, located: string | null, children: ReactNode, tap?: () => void) => (
     <div data-insight-scope className="flex h-full min-h-0 flex-col">
-      <div ref={place(i)} onScroll={() => sync(i)}
-        className="relative flex-1 min-h-0 touch-pan-x touch-pan-y overflow-auto rounded-lg bg-black/30 [scrollbar-width:thin]">
-        <div className="relative" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}
-          onPointerDown={e => { press.current = { x: e.clientX, y: e.clientY }; }}
-          onClick={tap && (e => {
-            const from = press.current;
-            press.current = null;
-            if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_SLOP) tap();
-          })}>{children}</div>
-      </div>
+      <ZoomBox at={i} shared={shared} tap={tap} className="min-h-0 flex-1">{children}</ZoomBox>
       {located && <CompareLocations id={located} />}
     </div>
   );
@@ -92,10 +83,7 @@ export function ImageFrame({ label, images, start = 0, onClose, step, children }
     <span className="flex items-center gap-1 tabular-nums">{x.baseline && <GitBranch size={12} />}{x.text}</span>
   );
   return (
-    <Dialog open onClose={onClose} ariaLabel={label} initialFocusRef={root}
-      // The Dialog's body wrapper fills the panel, so the images take what the rows leave.
-      className={cn("flex flex-col overflow-hidden p-0 [&>div]:min-h-0 [&>div:first-child]:flex [&>div:first-child]:flex-1 [&>div:first-child]:flex-col",
-        phone ? "-m-4 h-[100dvh] max-h-none w-screen max-w-none rounded-none border-0" : "h-[94dvh] max-w-[min(96vw,1400px)]")}>
+    <Dialog open onClose={onClose} ariaLabel={label} initialFocusRef={root} placement="full" className="md:max-w-[min(98vw,1400px)]">
       <div ref={root} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none" onKeyDown={keys} onMouseDown={keepFocus}>
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line/60 px-2">
           {second && !phone && <Segments label="View" value={mode} pick={setMode}
@@ -107,7 +95,7 @@ export function ImageFrame({ label, images, start = 0, onClose, step, children }
             <IconButton name="Next image" icon={ChevronRight} off={!step.next} onClick={() => step.next?.()} />
           </div>}
           <div className="ml-auto flex items-center gap-2">
-            <Zoom zoom={zoom} set={setZoom} />
+            <Zoom zoom={shared.zoom} set={shared.setZoom} />
             <IconButton name="Close" icon={X} onClick={onClose} />
           </div>
         </div>

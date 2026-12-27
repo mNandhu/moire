@@ -1,7 +1,9 @@
 /** What is known of checkpoints for a prompt (`/api/v1/llm/advice`,
  * services/llm/advice.py), and the words and marks it is shown with. Pure. */
 
-import { formatWeight, formatTag } from "@/features/tags/lib/tags";
+import { isRaw, num } from "@/features/generate/lib/read";
+import { plural } from "@/lib/format";
+import { formatWeight, formatTag, splitWeight } from "@/features/tags/lib/tags";
 
 /** How often a checkpoint draws a tag; "unknown", too few images to tell. */
 export type TagState = "usually" | "sometimes" | "rarely" | "unknown";
@@ -58,9 +60,7 @@ export const splitUsed = (ids: string[]) => ({
   notes: ids.filter(id => !isObservationId(id)), observations: ids.filter(isObservationId),
 });
 
-type Raw = Record<string, unknown>;
-const isRaw = (x: unknown): x is Raw => !!x && typeof x === "object" && !Array.isArray(x);
-const count = (x: unknown) => typeof x === "number" && Number.isFinite(x) ? x : 0;
+const count = (x: unknown) => num(x) ?? 0;
 const STATES: readonly TagState[] = ["usually", "sometimes", "rarely", "unknown"];
 
 function readSide(x: unknown): Side | null {
@@ -92,7 +92,7 @@ export function readAdvice(x: unknown): Advice | undefined {
 
 export const percent = (rate: number) => `${Math.round(rate * 100)}%`;
 export const meanText = (mean: number) => mean.toFixed(1);
-export const imagesText = (n: number) => n === 1 ? "1 image" : n ? `${n.toLocaleString("en")} images` : "No images";
+export const imagesText = (n: number) => n ? plural(n, "image") : "No images";
 
 /** How many tags are in each state, the most drawn first; none left out. */
 export const byState = (tags: readonly Pick<Mark, "state">[]) =>
@@ -109,13 +109,12 @@ export function drawsText(tags: readonly { state: TagState; tag: string }[]): st
   const named = [...rarely.slice(0, MAX_NAMED), ...(rarely.length > MAX_NAMED ? [`${rarely.length - MAX_NAMED} more`] : [])].join(", ");
   const n = Object.fromEntries(byState(tags).map(s => [s.state, s.n])) as Record<TagState, number>;
   return [
-    `draws ${n.usually} of ${tags.length} ${tags.length === 1 ? "tag" : "tags"} usually`,
+    `draws ${n.usually} of ${plural(tags.length, "tag")} usually`,
     n.sometimes && `${n.sometimes} sometimes`, n.rarely && `${n.rarely} rarely (${named})`, n.unknown && `${n.unknown} too few images to tell`,
   ].filter(Boolean).join(", ");
 }
 
-const one = (w: string) => { const s = formatWeight(Number(w)); return s.includes(".") ? s : `${s}.0`; };
-const WEIGHTED = /^(.*?):(-?\d+(?:\.\d+)?)$/;
+const one = (w: number) => { const s = formatWeight(w); return s.includes(".") ? s : `${s}.0`; };
 /** One change of a trial as it is read: "fog 1.0 → 1.2", "+rim lighting",
  * "CFG 5 → 7". The prompt goes unnamed; another field keeps its name. */
 export function changeLine(change: string): string {
@@ -127,11 +126,11 @@ export function changeLine(change: string): string {
   const [before, after] = rest.split(" → ");
   const label = field === "Prompt" ? "" : `${field} `;
   if (after === undefined) {
-    const w = WEIGHTED.exec(rest.slice(1));
-    return label + (rest[0] === "-" ? "\u2212" : rest[0]) + (w ? `${words(w[1])} ${one(w[2])}` : words(rest.slice(1)));
+    const { name, weight } = splitWeight(rest.slice(1));
+    return label + (rest[0] === "-" ? "\u2212" : rest[0]) + words(name) + (weight === 1 ? "" : ` ${one(weight)}`);
   }
-  const [a, b] = [before, after].map(s => { const w = WEIGHTED.exec(s); return w ? { name: w[1], w: w[2] } : { name: s, w: "1" }; });
-  if (a.name === b.name) return `${label}${words(a.name)} ${one(a.w)} → ${one(b.w)}`;
+  const [a, b] = [before, after].map(splitWeight);
+  if (a.name === b.name) return `${label}${words(a.name)} ${one(a.weight)} → ${one(b.weight)}`;
   return `${label}${words(before)} → ${words(after)}`;
 }
 

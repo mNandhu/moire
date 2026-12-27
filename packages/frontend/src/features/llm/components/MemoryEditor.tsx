@@ -1,8 +1,9 @@
+import { MEMORY_TEXT_MAX } from "../lib/limits";
 import { Info } from "lucide-react";
 import { Button, Input, Picker, Tooltip } from "@/components/ui";
 import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import type { Memory, MemoryFields, MemoryScope } from "../lib/memoryApi";
-import { ABOUT_OPTIONS, KEY_EXAMPLE, MAX_TEXT, SCOPE_OPTIONS, fieldsError, keyLabel } from "../lib/memory";
+import { ABOUT_OPTIONS, KEY_EXAMPLE, SCOPE_OPTIONS, fieldsError, keyLabel } from "../lib/memory";
 
 /** An info mark beside a label: hover or focus it for what the label means. */
 export function About({ what, children }: { what: string; children: React.ReactNode }) {
@@ -33,7 +34,7 @@ export function Editor({ value, onChange, onSave, onCancel, pending, kind = "not
         autoFocus
         aria-label={kind === "note" ? "Note" : "Why this image"}
         placeholder={kind === "note" ? "e.g. I like film grain and lots of empty space" : "Why this image (optional)"}
-        maxLength={MAX_TEXT}
+        maxLength={MEMORY_TEXT_MAX}
         value={value.text}
         onChange={(e) => onChange({ ...value, text: e.target.value })}
         className="block min-h-16 w-full bg-transparent px-3.5 py-3 text-sm text-neutral-100 outline-none placeholder:text-faint focus-visible:shadow-none"

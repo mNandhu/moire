@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { ChevronDown } from "lucide-react";
 import { Button, Picker, Tooltip } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -72,7 +73,7 @@ export function PromptSlot({
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
           <Tooltip content={offer.tags.join(", ")}>
             <span tabIndex={0}>
-              {offer.tags.length} {offer.tags.length === 1 ? "tag describes" : "tags describe"} a character or outfit
+              {plural(offer.tags.length, "tag describes", "tags describe")} a character or outfit
             </span>
           </Tooltip>
           <Tooltip content="Generate's Character and Outfit layers add these at queue time, so the default prompt doesn't need them.">

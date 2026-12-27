@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_FORM } from "@/features/generate/lib/generateForm";
-import type { Suggestion } from "@/features/generate/lib/conversationLocks";
+import { DEFAULT_FORM } from "./generateForm";
+import type { Suggestion } from "./conversationLocks";
 import { EMPTY_DESK, landed, modeOf, readDesks, refinement, saveDesks, takeWritten, writtenOptions, type Open } from "./describe";
-import type { Written } from "./llmApi";
+import type { Written } from "@/features/llm/lib/llmApi";
 
 const words = (...tags: string[]): Suggestion[] => tags.map((after) => ({ field: "Prompt", before: "", literal: true, after }));
 const cast = (...names: string[]): Suggestion[] => names.map((after) => ({ field: "Characters", before: "", after }));

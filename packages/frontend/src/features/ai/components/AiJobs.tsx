@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { useState } from "react";
 import { Ban, Check, ChevronDown, CircleAlert, Loader, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -37,7 +38,7 @@ export function JobRow({ job: j }: { job: AiJob }) {
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5">
           <span className={told ? "sr-only" : "text-muted"}>{label}</span>
           <span className="text-sm text-neutral-200">
-            {j.total.toLocaleString()} {j.total === 1 ? "image" : "images"}
+            {plural(j.total, "image")}
           </span>
           {j.failed > 0 && (j.errors?.length ? (
             <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}

@@ -3,10 +3,11 @@ import { Check, Circle, CircleCheck, Minus, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { markedPrompt, stepText, viewable, type Run, type RunStep, type RunVerdict, type Shape, type Tile } from "../lib/runs";
-import { Gone, Tag } from "./CompareImage";
-import { TOUCH } from "./Segments";
+import { LibraryImage } from "@/features/images/components/LibraryImage";
+import { Tag } from "./CompareImage";
 
 /** Columns by the images' shape: four portraits, three squares, two
  * landscapes. In a compact card (its own width, whatever the window's) two,
@@ -50,14 +51,12 @@ export function StepImage({ step, tile, ratio, name, tag, best, open }: {
   step?: RunStep; tile?: Tile; ratio: number;
   name: string; tag?: string; best?: boolean; open?: () => void;
 }) {
-  const [broken, setBroken] = useState<string>();
   const box = cn("relative block w-full overflow-hidden rounded-lg",
     best && "ring-2 ring-brand-400 ring-offset-2 ring-offset-surface");
   if (viewable(step)) return (
     <button type="button" aria-label={`Open ${name} larger`} onClick={open} style={{ aspectRatio: ratio }}
       className={cn(box, "bg-canvas outline-none focus-visible:ring-2 focus-visible:ring-brand-300", best && "focus-visible:ring-4")}>
-      {!step.thumb_url || broken === step.thumb_url ? <Gone />
-        : <img src={step.thumb_url} alt="" className="h-full w-full object-cover" onError={() => setBroken(step.thumb_url!)} />}
+      <LibraryImage key={step.image_id} id={step.image_id} known={step.thumb_url} className="object-cover" />
       {tag && <Tag text={tag} className="absolute bottom-1.5 left-1.5" />}
     </button>
   );
@@ -85,21 +84,13 @@ export function Caption({ children, end }: { children: ReactNode; end?: ReactNod
   );
 }
 
-/** A caption that picks its image: a radio of the row it is in. */
+/** A caption that picks its image: a radio of the row it is in, whose group
+ * has the arrow keys (`onRadioKeys`). */
 export function PickCaption({ on, tabbable, pick, children, end }: { on: boolean; tabbable: boolean; pick: () => void; children: ReactNode; end?: ReactNode }) {
   const touch = useMediaQuery(TOUCH);
   const Icon = on ? CircleCheck : Circle;
   return (
     <button type="button" role="radio" aria-checked={on} tabIndex={tabbable ? 0 : -1} onClick={pick}
-      onKeyDown={e => {
-        const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-        if (!by) return;
-        e.preventDefault();
-        const all = [...e.currentTarget.closest("[role=radiogroup]")?.querySelectorAll<HTMLElement>("[role=radio]") ?? []];
-        const to = all[(all.indexOf(e.currentTarget) + by + all.length) % all.length];
-        to?.focus();
-        to?.click();
-      }}
       className={cn("mt-0.5 flex w-full items-center gap-x-1.5 rounded-md py-1 text-left text-xs leading-4 tabular-nums outline-none transition-colors hover:text-neutral-50 focus-visible:ring-2 focus-visible:ring-brand-400",
         touch && "min-h-10", on ? "text-brand-100" : "text-neutral-200")}>
       <Icon size={13} className={cn("shrink-0", on ? "text-brand-300" : "text-faint")} />

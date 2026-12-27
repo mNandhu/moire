@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { Clock, Layers } from "lucide-react";
@@ -26,7 +27,7 @@ function SessionTile({ session }: { session: Session<FeedItem> }) {
           <span aria-hidden className="absolute inset-x-1.5 top-1 bottom-1 rounded-xl bg-white/[0.1] ring-1 ring-white/5" />
         </>
       )}
-      <Link {...open(best)} className={TILE} aria-label={`${n} ${n === 1 ? "image" : "images"}, ${sessionSpan(session)}`}>
+      <Link {...open(best)} className={TILE} aria-label={`${plural(n, "image")}, ${sessionSpan(session)}`}>
         {best.thumb_url && <ShelfImage src={best.thumb_url} blurhash={best.blurhash} />}
         {n > 1 && (
           <span className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-2xs font-semibold tabular-nums text-brand-100 backdrop-blur-sm">

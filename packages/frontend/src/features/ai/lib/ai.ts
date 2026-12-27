@@ -2,7 +2,7 @@
 // the frontend sees them. Status predicates are pure (the test surface); the
 // polling cadence that used to be hand-rolled in three places now derives from
 // them. See CONTEXT.md › AI Job, Tagger / Model, AI Settings.
-import { formatDuration, roughDuration } from "@/lib/format";
+import { formatDuration, roughDuration, plural } from "@/lib/format";
 import { api, apiJson } from "@/lib/api";
 
 
@@ -208,7 +208,7 @@ export function jobAgo(createdAtS: number, nowMs: number = Date.now()): string {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
   const d = Math.round(h / 24);
-  return `${d} ${d === 1 ? "day" : "days"} ago`;
+  return `${plural(d, "day")} ago`;
 }
 
 /** What the "Run AI tagging" button says while its job runs; null when
@@ -245,7 +245,7 @@ export function formatRate(rate: number): string {
   if (rate >= 1) return `${rate >= 10 ? Math.round(rate) : rate.toFixed(1)} images/s`;
   const perMin = Math.round(rate * 60);
   if (perMin < 1) return "under 1 image/min";
-  return `${perMin} ${perMin === 1 ? "image" : "images"}/min`;
+  return `${plural(perMin, "image")}/min`;
 }
 
 /** An image id's file name: the id is `{library_id}:{relative/path}`, and
