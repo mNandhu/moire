@@ -321,9 +321,21 @@ belongs in this file.
   (`model_renames.moved`). What Moiré keeps under the old name moves along, and
   the old name stays an alias (`model_aliases`) for the images whose files
   still say it: `gen` always has the name of today.
+- **Rename workflow**: a ComfyUI graph of the user's that renames a model file
+  (`services/generate/file_renames.py`). With one, their name for a model
+  becomes its file's too, between two images; a CivitAI file keeps its
+  `civitai_<id>_`. Without one that name is only shown.
 - **Pick**: a CivitAI version put into Generate before it is installed. The
   draft holds the name its file will have once the node pack saves it, and its
   link is kept from then on, so its name and base model are known at once.
+- **Download**: a pick ComfyUI fetches from CivitAI when a batch that needs it
+  comes up, after the user agreed to it and said what to save it as
+  (`model_downloads`, `services/generate/downloads.py`; a batch lists its own in
+  `inputs.downloads`). Batches share one, and wait for all of theirs.
+- **Download workflow**: the ComfyUI graph that does it
+  (`services/civitai/workflow.py`): the built-in one on CivitAI's node pack,
+  which names the file itself, so the user's name for it is only shown; or the
+  user's own, which saves it under that name when it takes `{file_name}`.
 - **Catalogue**: CivitAI's models browsed in Moiré (`/models?from=civitai`).
   CivitAI is off until the user turns it on; while it is off nothing is asked
   of it. What it may show follows the sensitivity filter, never a level of

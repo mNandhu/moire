@@ -9,7 +9,7 @@ import { canRunTest, testState, type RunBar as RunBarSlots } from "@/features/ge
 import { GENERATORS_KEY, RejectedError, refreshModels, startTest, type ComfyModels, type Generator, type NodeError } from "@/features/generate/lib/generate";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
 import { queueTitle, type NewEstimate } from "@/features/generate/lib/eta";
-import { etaShort } from "@/lib/format";
+import { etaShort, formatBytes } from "@/lib/format";
 import { useModelBook, usePickCheckpoint } from "@/features/generate/hooks/useModelBook";
 import { cn } from "@/lib/cn";
 import { countText, type CountMode } from "@/features/generate/lib/requests";
@@ -127,11 +127,13 @@ type RunButtonProps = {
   justQueued: boolean;
   onQueue: () => void;
   estimate: NewEstimate | undefined;
+  /** Bytes of models to download before its images; null for none. */
+  download: number | null;
   count: number;
   countMode: CountMode;
 };
 
-function RunButton({ blocked, ready, connected, pending, justQueued, onQueue, estimate, count, countMode }: RunButtonProps) {
+function RunButton({ blocked, ready, connected, pending, justQueued, onQueue, estimate, download, count, countMode }: RunButtonProps) {
   const canQueue = !blocked && !pending;
   return blocked ? (
     <Tooltip
@@ -144,7 +146,7 @@ function RunButton({ blocked, ready, connected, pending, justQueued, onQueue, es
       </Button>
     </Tooltip>
   ) : (
-    <Tooltip content={queueTitle(estimate)} bubble className="flex w-full">
+    <Tooltip content={download == null ? queueTitle(estimate) : undefined} bubble className="flex w-full">
       <Button
         variant="primary"
         className="w-full h-11 text-[15px]"
@@ -163,7 +165,8 @@ function RunButton({ blocked, ready, connected, pending, justQueued, onQueue, es
         ) : (
           <>
             Queue {countText(count, countMode)}
-            {estimate?.seconds != null && <span className="font-normal tabular-nums opacity-70">~{etaShort(estimate.seconds)}</span>}
+            {download != null && <span className="font-normal tabular-nums opacity-70">after a {download ? `${formatBytes(download)} ` : ""}download</span>}
+            {download == null && estimate?.seconds != null && <span className="font-normal tabular-nums opacity-70">~{etaShort(estimate.seconds)}</span>}
           </>
         )}
       </Button>

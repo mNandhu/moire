@@ -1,3 +1,4 @@
+import type { BatchDownload } from "./downloads";
 import type { ActiveBatch, QueueFrame } from "./generate";
 
 export type Leg = {
@@ -22,6 +23,8 @@ export type Leg = {
   height: number | null;
   /** One per image asked. */
   frames: QueueFrame[];
+  /** The model ComfyUI downloads for it now. */
+  download: BatchDownload | null;
 };
 
 /**
@@ -59,6 +62,7 @@ export function queueLegs(active: readonly ActiveBatch[]): { legs: Leg[]; total:
       width: a.width ?? null,
       height: a.height ?? null,
       frames: a.frames,
+      download: a.download ?? null,
     });
   }
   // The one being made leads, then by when each starts.

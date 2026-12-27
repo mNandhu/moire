@@ -8,7 +8,9 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from .generate.comfyui import WorkflowIn
 from ..services.civitai import catalogue, links, recipe, settings
+from ..services.civitai.workflow import WorkflowError
 from ..services.civitai.client import CivitaiError
 from ..services.tags import index as tag_index
 
@@ -86,6 +88,25 @@ async def put_settings(body: SettingsIn):
     # A LoRA's base model may now be CivitAI's word.
     tag_index.invalidate()
     return {"enabled": body.enabled}
+
+
+async def _workflow():
+    graph, name = await settings.workflow()
+    return {"name": name, "graph": graph}
+
+
+@router.get("/workflow")
+async def get_workflow():
+    return await _workflow()
+
+
+@router.put("/workflow")
+async def put_workflow(body: WorkflowIn):
+    try:
+        await settings.set_workflow(body.graph, body.name)
+    except WorkflowError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return await _workflow()
 
 
 @router.get("/models", dependencies=[On])

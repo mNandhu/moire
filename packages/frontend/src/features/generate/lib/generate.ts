@@ -2,6 +2,7 @@
  * Generation (ComfyUI) API: types, fetchers and the polled queries. The
  * browser never talks to ComfyUI; everything goes through `/api/v1/generate`.
  */
+import type { AskedDownload, BatchDownload } from "./downloads";
 import { GEN_KEY } from "./generateKeys";
 import { testState } from "./generatorRunBar";
 import { queryOptions, keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -57,6 +58,8 @@ export type ActiveBatch = {
   height?: number | null;
   /** One per image asked, in request order, with its thumbnail once in the library. */
   frames: QueueFrame[];
+  /** The model ComfyUI downloads for it now. */
+  download?: BatchDownload | null;
 };
 
 export type QueueFrame = { state: "done" | "failed" | "cancelled" | "making" | "waiting"; thumb: string | null };
@@ -496,6 +499,8 @@ export type Batch = {
   requests: GenRequest[];
   /** More seeds: the image it is of, while there is one to show. */
   original?: Output | null;
+  /** The models it waited, or waits, for. */
+  downloads?: BatchDownload[];
 };
 
 export type BatchSummary = {
@@ -673,7 +678,7 @@ export const updateLoraPreset = (id: string, p: Partial<Pick<LoraPreset, "name" 
   send<LoraPreset>(`/lora-presets/${encodeURIComponent(id)}`, "PUT", p);
 export const deleteLoraPreset = (id: string) =>
   send<{ ok: boolean }>(`/lora-presets/${encodeURIComponent(id)}`, "DELETE");
-export const queueBatch = (body: QueueBody & { private: boolean }) => send<Batch>("/batches", "POST", body);
+export const queueBatch = (body: QueueBody & { private: boolean; downloads?: AskedDownload[] }) => send<Batch>("/batches", "POST", body);
 /** How long a batch would take if queued now, from past runs. */
 export const estimateBatch = (body: EstimateBody, signal?: AbortSignal) =>
   apiJson<NewEstimate>(`${BASE}/estimate`, "POST", body, { signal });

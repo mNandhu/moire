@@ -183,6 +183,7 @@ async def get_batch(batch_id: int, manager: GenerationManager) -> dict[str, Any]
         "requests": requests,
         # More seeds: the image it is of, while there is one to show.
         "original": original,
+        "downloads": await manager.downloads.views(batch.inputs),
     }
 
 
@@ -484,6 +485,7 @@ async def active_summary(manager: GenerationManager) -> list[dict[str, Any]]:
     by_batch: dict[int, list[Any]] = {}
     for q in reqs:
         by_batch.setdefault(q.batch_id, []).append(q)
+    downloading = await manager.downloads.current()
     out = []
     for b in batches:
         rs = by_batch.get(b._id, [])
@@ -504,6 +506,11 @@ async def active_summary(manager: GenerationManager) -> list[dict[str, Any]]:
                 else None,
                 "width": b.inputs.get("width"),
                 "height": b.inputs.get("height"),
+                # The model ComfyUI downloads for it now.
+                "download": downloading
+                if downloading
+                and downloading["_id"] in (b.inputs.get("downloads") or [])
+                else None,
                 "frames": [f for q in rs for f in _frames(q, outputs.get(q._id, []))],
             }
         )

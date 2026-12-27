@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ...services.generate import (
     comfy_connection,
@@ -14,13 +14,22 @@ from ...services.generate import (
     estimate as generation_estimate,
     model_profiles,
     model_pages,
+    file_renames,
     model_renames,
     resource_covers,
 )
+from ...services.civitai.workflow import WorkflowError
 from ...services.library import ops as library_ops
 from ...services.generate.jobs import get_generation_manager
 
 router = APIRouter()
+
+
+class WorkflowIn(BaseModel):
+    """A workflow of the user's; no graph: without one again."""
+
+    name: str | None = Field(None, max_length=200)
+    graph: dict[str, Any] | None = None
 
 
 class ComfyPatch(BaseModel):
@@ -128,17 +137,34 @@ async def put_profile(body: ProfileIn):
 
 @router.get("/comfyui/names")
 async def get_model_names():
-    """The user's own names for models, and the files renamed since."""
-    return await model_renames.view()
+    """The user's own names for models, the files renamed since, and those
+    being renamed."""
+    return {**await model_renames.view(), "renaming": await file_renames.view()}
 
 
 @router.put("/comfyui/names")
 async def put_model_name(body: ModelNameIn):
     try:
-        await model_renames.set_label(body.kind, body.name, body.label)
+        if await file_renames.ask(body.kind, body.name, body.label):
+            get_generation_manager().wake()
     except model_renames.RenameError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    return await model_renames.view()
+    return await get_model_names()
+
+
+@router.get("/comfyui/rename-workflow")
+async def get_rename_workflow():
+    """What renames a model's file, if anything does."""
+    return await file_renames.workflow() or {"name": None, "graph": None}
+
+
+@router.put("/comfyui/rename-workflow")
+async def put_rename_workflow(body: WorkflowIn):
+    try:
+        await file_renames.set_workflow(body.graph, body.name)
+    except WorkflowError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return await get_rename_workflow()
 
 
 @router.get("/comfyui/covers")

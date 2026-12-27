@@ -55,6 +55,8 @@ from .comfy_history import (
 )
 from .. import activity
 from .compose import batch_name
+from .downloads import Downloads
+from .file_renames import FileRenames
 from .image_batch import (
     NOT_RUN,
     NOT_TEST,
@@ -161,6 +163,9 @@ class GenerationManager:
         self.tick_lock = asyncio.Lock()
         #: The steps of runs, which are sent in a way of their own.
         self.steps = StepSender(self)
+        #: The models batches wait for.
+        self.downloads = Downloads(self)
+        self.renames = FileRenames(self)
         self._models_loaded = False
         # Poll cadence (s) with requests in flight / idle; tests shorten it.
         self.interval = 1.0
@@ -321,6 +326,10 @@ class GenerationManager:
         ):
             self._wake.set()
 
+    def wake(self) -> None:
+        """Something else is to be sent."""
+        self._wake.set()
+
     # -- status ----------------------------------------------------------------
 
     def status(self) -> dict[str, Any]:
@@ -370,7 +379,11 @@ class GenerationManager:
         self.queue_remaining = len(running) + len(pending)
         await self._sync(set(running), set(pending))
         await self._submit_next()
-        return await self._has_unfinished()
+        return (
+            await self._has_unfinished()
+            or await self.downloads.busy()
+            or await self.renames.unfinished()
+        )
 
     async def _has_unfinished(self, besides: int | None = None) -> bool:
         """Some request is still to finish (in a batch other than `besides`)."""
@@ -423,9 +436,11 @@ class GenerationManager:
                 await self._tell(row._id, await self._made(row._id), None)
                 continue
             await self._finalize(row._id, pid, entry)
+        others = await self.downloads.sync(running, pending)
+        others |= await self.renames.sync(running, pending)
         # Start times of prompts that are neither ours nor still in ComfyUI
         # (another client's, or one that ended without us finalizing it).
-        keep = running | pending | {row.prompt_id for row in rows}
+        keep = running | pending | {row.prompt_id for row in rows} | others
         for pid in [p for p in self.started if p not in keep]:
             del self.started[pid]
         await self.close_finished_batches()
@@ -651,7 +666,7 @@ class GenerationManager:
                     sa.select(r.c._id).where(r.c.state.in_(IN_COMFY)).limit(1)
                 )
             ).first()
-            if busy:
+            if busy or await self.downloads.busy() or await self.renames.busy():
                 return
             row = (
                 await conn.execute(
@@ -669,11 +684,20 @@ class GenerationManager:
                     .limit(1)
                 )
             ).first()
+        try:
+            if await self.renames.send_next():
+                return
+        except (ComfyUnreachable, ComfyError) as e:
+            self.down(str(e))
+            return
         if row is None:
             return
         if not row.test:
             self.current = row.batch_id
         try:
+            # Its models first.
+            if await self.downloads.send_for(row.batch_id):
+                return
             await self._submit(row.batch_id, row.idx)
         except Rejected as e:
             # That one fails; the next tick goes on with the same batch.
@@ -745,7 +769,7 @@ class GenerationManager:
         # A graph saved before setup cleaned it may still hold NaN.
         graph = gen_metadata.sanitize_json(graph)
         if gen["kind"] != "builtin":
-            info = await self._node_info()
+            info = await self.node_info()
             if info:
                 drop_missing(
                     graph, {n["class_type"] for n in graph.values()} - set(info)
@@ -798,11 +822,13 @@ class GenerationManager:
 
     # -- actions ---------------------------------------------------------------
 
-    async def _node_info(self) -> dict[str, Any]:
-        """ComfyUI's node classes and their inputs, read once per connection;
-        empty when it won't say (then nothing is dropped or filled)."""
-        if self._classes is None:
-            assert self.client is not None
+    async def node_info(self, *, fresh: bool = False) -> dict[str, Any]:
+        """ComfyUI's node classes and their inputs, read once per connection
+        (``fresh``: again); empty when it won't say (then nothing is dropped
+        or filled)."""
+        if self._classes is None or fresh:
+            if self.client is None:
+                return {}
             try:
                 self._classes = await self.client.node_info()
             except (ComfyError, ComfyUnreachable):
@@ -838,8 +864,13 @@ class GenerationManager:
         if not gen["ready"] and not test:
             raise Invalid("Run the workflow's test first")
 
-        plan = build_batch_inputs(body, gen, s, test=test, seeds=seeds)
         async with self.tick_lock:
+            body, waits = await self.downloads.prepare(
+                body, body.get("downloads") or []
+            )
+            plan = build_batch_inputs(
+                body, gen, s, test=test, seeds=seeds, downloads=waits
+            )
             batch_id = await self._insert_and_submit(
                 gen, plan, (body.get("name") or "").strip()
             )
@@ -870,7 +901,8 @@ class GenerationManager:
     ) -> int:
         """Caller holds ``tick_lock``, so the loop can't see the new pending
         rows (and submit them too) or a stale queue snapshot (and call the new
-        prompt lost). With ``reserve`` (a run's step) nothing is sent here."""
+        prompt lost). With ``reserve`` (a run's step), or models to download
+        first, nothing is sent here."""
         b, r = t.generation_batches, t.generation_requests
         inputs = plan.inputs
         now = time.time()
@@ -913,7 +945,7 @@ class GenerationManager:
             )
             if reserve is not None:
                 await reserve(conn, batch_id)
-        if reserve is not None:
+        if reserve is not None or inputs.get("downloads"):
             return batch_id
         # Sent now so ComfyUI checks the graph (a rejection keeps nothing),
         # then parked if other batches are ahead of it.
@@ -928,7 +960,8 @@ class GenerationManager:
             raise Unavailable(str(e)) from e
         if inputs.get("test"):
             return batch_id
-        if await self._has_unfinished(besides=batch_id):
+        # Behind a rename it would ask for a file by its old name.
+        if await self._has_unfinished(besides=batch_id) or await self.renames.busy():
             await self._park(batch_id, pid)
         else:
             self.current = batch_id
@@ -995,6 +1028,7 @@ class GenerationManager:
             "name": None if row.auto_name else row.name,
         }
         body["private"] = private or bool(body["private"])
+        body["downloads"] = await self.downloads.wanted_again(row.inputs)
         return await self.queue_batch(body)
 
     async def more_seeds(
@@ -1021,6 +1055,7 @@ class GenerationManager:
             "count": count,
         }
         body["private"] = private or bool(body["private"])
+        body["downloads"] = await self.downloads.wanted_again(row.inputs)
         first = (row.inputs.get("seeds") or {}).get("batch") or row._id
         return await self.queue_batch(body, seeds={"of": image_id, "batch": first})
 
@@ -1030,6 +1065,7 @@ class GenerationManager:
         async with self.tick_lock:
             await self.steps.refuse(batch_id)
             await self._retry(batch_id, request_id, single=single)
+            await self.downloads.again(batch_id)
         self._wake.set()
 
     async def retry_failed(self, batch_id: int) -> None:
@@ -1051,6 +1087,7 @@ class GenerationManager:
                 )
             for request_id in ids:
                 await self._retry(batch_id, request_id, single=False)
+            await self.downloads.again(batch_id)
         self._wake.set()
 
     async def clear_failed(self, batch_id: int) -> bool:
@@ -1179,6 +1216,7 @@ class GenerationManager:
                 self._wake.set()
                 return req.prompt_id is None and request_id is None
             await self._cancel(batch_id, request_id)
+            await self.downloads.release(batch_id)
             gone = request_id is None and not await self._ever_ran(batch_id)
             if gone:
                 await self.delete_batch(batch_id)

@@ -30,6 +30,12 @@ class Rejected(Exception):
         self.message = message
         self.node_errors = node_errors
 
+    def said(self) -> str:
+        """The first of it, in one line."""
+        first = self.node_errors[0] if self.node_errors else {}
+        why = f"{first.get('message', '')}: {first.get('details', '')}".strip(": ")
+        return why or self.message
+
 
 class GraphInvalid(Rejected):
     """The request's graph couldn't be built (its workflow was deleted, or a

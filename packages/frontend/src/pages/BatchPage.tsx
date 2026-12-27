@@ -15,6 +15,7 @@ import { readThreads } from "@/features/generate/lib/threadStore";
 import { batchMadePrivately } from "@/features/generate/lib/trials";
 import { formFromBatch } from "@/features/generate/lib/remixForm";
 import { BatchInputs } from "@/features/generate/components/BatchInputs";
+import { BatchDownloads } from "@/features/generate/components/BatchDownloads";
 import { BatchResults } from "@/features/generate/components/BatchResults";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useToast } from "@/components/ui/Toasts";
@@ -151,6 +152,7 @@ export default function BatchPage() {
         </div>
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0">
+            <BatchDownloads batch={b} className="mb-4 max-w-md" />
             <StepListContext.Provider value={steps}>
               <BatchResults batch={b} onChanged={changed} />
             </StepListContext.Provider>

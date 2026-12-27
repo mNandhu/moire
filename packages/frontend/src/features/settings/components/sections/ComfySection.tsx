@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { Section } from "@/components/ui/Card";
 import { Badge, Button, Checkbox, Input, Picker, Tooltip } from "@/components/ui";
+import { WorkflowFile } from "@/features/generate/components/WorkflowFile";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
 import {
   GEN_KEY,
@@ -266,6 +267,8 @@ export function ComfySection() {
       </Section>
 
       <NewCharacterOutfit />
+      <WorkflowFile title="Rename workflow" path="/api/v1/generate/comfyui/rename-workflow" without="Not set" clear="Remove"
+        hint="ComfyUI's Export (API) file. With it, renaming a model renames its file too. {old_name} and {new_name} in it become the file's names, {folder} where it is." />
     </fieldset>
     <CivitaiPart />
     </>

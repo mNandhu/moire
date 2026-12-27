@@ -208,6 +208,11 @@ async def match_soon() -> None:
         _task = asyncio.create_task(_match(todo))
 
 
+async def know(kind: str, name: str, v: dict[str, Any]) -> None:
+    """The file ``name`` is, or will be, this version."""
+    await _write(kind, key_of(kind, name), _values(v, "name"))
+
+
 async def expect(version_ids: list[int]) -> None:
     """Versions picked for Generate before they are installed: kept under the
     name each will be saved as, so its base model and name are known from now
@@ -216,7 +221,7 @@ async def expect(version_ids: list[int]) -> None:
         v = await client.get(f"/model-versions/{vid}")
         kind = shape.kind_of((v.get("model") or {}).get("type"))
         if kind and (name := shape.save_name(v)):
-            await _write(kind, key_of(kind, name), _values(v, "name"))
+            await know(kind, name, v)
 
 
 async def expected() -> list[dict[str, Any]]:

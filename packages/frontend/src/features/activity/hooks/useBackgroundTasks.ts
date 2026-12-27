@@ -1,5 +1,7 @@
 import { llmKeys } from "@/features/llm/lib/llmKeys";
 import { PHONE } from "@/lib/screen";
+import { MODELS_KEY } from "@/features/generate/lib/generate";
+import { MODEL_NAMES_KEY } from "@/features/metadata/lib/modelNamesApi";
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, FolderOpen, Sparkles, Wand2, type LucideIcon } from "lucide-react";
@@ -112,6 +114,13 @@ export function useRefreshOnFinish() {
     const started = startedKinds(before.items, data.items);
     const ended = endedKinds(before.ended, data.ended);
     if (started.has("generate") || ended.has("generate")) void qc.invalidateQueries({ queryKey: ACTIVE_RUN_KEY });
+    if (ended.has("civitai_download")) {
+      void qc.invalidateQueries({ queryKey: MODELS_KEY });
+      void qc.invalidateQueries({ queryKey: MODEL_NAMES_KEY });
+      void qc.invalidateQueries({ queryKey: ["civitai"] });
+    }
+    // A file goes by another name now: anything may name it.
+    if (ended.has("model_rename")) void qc.invalidateQueries();
     const any = (kinds: string[]) => kinds.some((k) => started.has(k) || ended.has(k));
     if (any(LIBRARY_WORK)) {
       void qc.invalidateQueries({ queryKey: LIBRARIES_KEY });

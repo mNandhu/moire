@@ -79,6 +79,7 @@ import { StepListContext, useStepList } from "@/lib/stepList";
 import { leftLabel } from "@/features/generate/lib/eta";
 import { queueRoles } from "@/features/generate/lib/queueClock";
 import { useLocalPref } from "@/hooks/useLocalPref";
+import { BatchDownloads } from "./BatchDownloads";
 import { BatchResults } from "./BatchResults";
 
 /** Batches shown in the output column. */
@@ -154,6 +155,7 @@ function BatchPanel({ id, hidden, clears }: { id: number; hidden: ReadonlySet<st
           Batch page
         </Link>
       </div>
+      <BatchDownloads batch={b} tiles className="mb-2 px-2" />
       <BatchResults batch={b} onChanged={changed} variant="panel" hidden={hidden} />
     </section>
   );

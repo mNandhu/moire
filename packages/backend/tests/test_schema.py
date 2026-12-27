@@ -30,6 +30,8 @@ def test_expected_tables_exist():
         "civitai_links",
         "comfy_models",
         "model_files",
+        "model_downloads",
+        "model_file_renames",
         "model_labels",
         "model_aliases",
         "model_profiles",

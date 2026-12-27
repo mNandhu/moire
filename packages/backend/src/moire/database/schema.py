@@ -418,6 +418,25 @@ civitai_links = sa.Table(
     sa.Column("checked_at", sa.Float, nullable=False),
 )
 
+# Models ComfyUI downloads from CivitAI for the batches that need them
+# (services/generate/downloads.py); a batch lists its own in `inputs.downloads`.
+# state: as a request's.
+model_downloads = sa.Table(
+    "model_downloads",
+    metadata,
+    sa.Column("_id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("kind", sa.Text, nullable=False),  # checkpoint / lora / embedding
+    sa.Column("version_id", sa.Integer, nullable=False),
+    sa.Column("name", sa.Text, nullable=False),  # the file it is saved as
+    sa.Column("fills", sa.JSON, nullable=False),  # what the workflow asks for
+    sa.Column("size", sa.Integer),  # bytes, by CivitAI
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("prompt_id", sa.Text),
+    sa.Column("error", sa.JSON),
+    sa.Column("created_at", sa.Float),
+    sa.Column("finished_at", sa.Float),
+)
+
 # The user's own names for models, shown in place of the file's
 # (services/generate/model_renames.py). `key`: `model_names.key_of`.
 model_labels = sa.Table(
@@ -427,6 +446,23 @@ model_labels = sa.Table(
     sa.Column("key", sa.Text, primary_key=True),
     sa.Column("label", sa.Text, nullable=False),
     sa.Column("updated_at", sa.Float),
+)
+
+# Model files being renamed to the user's name for them, by a workflow of
+# theirs (services/generate/file_renames.py). Done ones stay as the record.
+model_file_renames = sa.Table(
+    "model_file_renames",
+    metadata,
+    sa.Column("_id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("kind", sa.Text, nullable=False),  # checkpoint / lora / embedding
+    sa.Column("folder", sa.Text, nullable=False),  # ComfyUI's, for that kind
+    sa.Column("name", sa.Text, nullable=False),
+    sa.Column("new_name", sa.Text, nullable=False),
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("prompt_id", sa.Text),
+    sa.Column("error", sa.Text),
+    sa.Column("created_at", sa.Float),
+    sa.Column("finished_at", sa.Float),
 )
 
 # Model files renamed since: the key one had, and the stem it has now. Images

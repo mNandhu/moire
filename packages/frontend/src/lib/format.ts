@@ -9,6 +9,14 @@
  * Pure.
  */
 
+/** "31 of 49 MB", "1.3 of 6.5 GB": both in the whole's unit. */
+export function bytesOf(done: number, total: number) {
+  const GB = 1024 ** 3;
+  const [by, unit] = total >= GB ? [GB, "GB"] : [1024 ** 2, "MB"];
+  const say = (n: number) => (unit === "GB" ? (n / by).toFixed(1) : Math.round(n / by).toLocaleString());
+  return `${say(done)} of ${say(total)} ${unit}`;
+}
+
 export function formatBytes(n: number) {
   if (!Number.isFinite(n) || n <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB"];

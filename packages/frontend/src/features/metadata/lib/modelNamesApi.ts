@@ -8,6 +8,9 @@ import type { ModelKind } from "./modelNames";
 export type ModelNames = {
   names: { kind: ModelKind; key: string; label: string }[];
   renamed: { kind: ModelKind; key: string; stem: string }[];
+  /** Files being renamed to the user's name for them, and those that
+   * couldn't be (services/generate/file_renames.py). */
+  renaming?: { kind: ModelKind; key: string; state: "pending" | "queued" | "running" | "failed" | "cancelled"; error: string | null }[];
 };
 
 export const MODEL_NAMES_KEY = ["model-names"] as const;

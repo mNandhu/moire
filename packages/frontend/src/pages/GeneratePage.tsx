@@ -1,4 +1,4 @@
-import { useModelNames } from "@/features/metadata/lib/modelNamesApi";
+import { MODEL_NAMES_KEY, useModelNames } from "@/features/metadata/lib/modelNamesApi";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { useLastSeed } from "@/features/generate/hooks/useLastSeed";
 import { AssistantProvider } from "@/features/generate/components/AssistantProvider";
@@ -17,6 +17,9 @@ import { WorkflowPicker } from "@/features/generate/components/WorkflowPicker";
 import { useCivitaiOn } from "@/features/civitai/lib/civitai";
 import { FromCivitai } from "@/features/civitai/components/FromCivitai";
 import { savedVersion } from "@/features/metadata/lib/modelNames";
+import { usePicked } from "@/features/civitai/hooks/usePicked";
+import { DownloadDialog } from "@/features/generate/components/DownloadDialog";
+import { awaitedFiles, planDownloads, type AskedDownload, type DownloadPlan } from "@/features/generate/lib/downloads";
 import { RemixStrip, type RemixState } from "@/features/generate/components/Remix";
 import { blockedReason, countModeOf, defaultBatchSize, forWorkflow, ownCheckpoint, runBarOf } from "@/features/generate/lib/generatorRunBar";
 import { useCharacters } from "@/features/characters/lib/queries";
@@ -62,7 +65,7 @@ import { boardLayersOf } from "@/features/generate/lib/boardLayers";
 import { useFreshModels } from "@/features/generate/hooks/useFreshModels";
 import { rejectedFields } from "@/features/generate/lib/sampling";
 import { checkCountTags, countRanges, expectedTags, fixCountTags, followCast, type Kind } from "@/features/tags/lib/countTags";
-import type { CountMode } from "@/features/generate/lib/requests";
+import { countText, type CountMode } from "@/features/generate/lib/requests";
 import { PromptInput, type PromptFlash } from "@/features/generate/components/PromptInput";
 import { characterPageQuery, useTagAggregate } from "@/features/tags/lib/queries";
 import { characterColours, displayName, mixColours } from "@/features/characters/lib/character";
@@ -234,11 +237,14 @@ export default function GeneratePage() {
   // and asked for again, as it may just have been put back.
   const noCheckpoint = bar.checkpoint && !!form.checkpoint && checkpoints.length > 0 && !checkpoints.includes(form.checkpoint);
   const noLoras = bar.loras && models ? onLoras(form).filter((l) => !models.loras.includes(l.name)) : [];
-  const absent = noCheckpoint ? "Checkpoint" : noLoras.length ? "LoRA" : null;
-  useFreshModels(!!absent);
   const civitai = useCivitaiOn();
+  // One picked on CivitAI is on its way, not lost: ComfyUI downloads it once
+  // the batch is queued. A conversation's own drafts can't ask that.
+  const inConversation = params.get("mode") === "conversation";
+  const lost = (file: string) => inConversation || !civitai || savedVersion(file) == null;
+  const absent = noCheckpoint && lost(form.checkpoint!) ? "Checkpoint" : noLoras.some((l) => lost(l.name)) ? "LoRA" : null;
+  useFreshModels(noCheckpoint || noLoras.length > 0);
   const refused = useMemo(() => rejectedFields(rejected ?? []), [rejected]);
-  // One picked on CivitAI is on its way, not lost.
   const gone = (file: string) => !civitai || savedVersion(file) == null;
   const flagged = {
     ...refused,
@@ -322,17 +328,30 @@ export default function GeneratePage() {
     const t = setTimeout(() => setJustQueued(false), 1500);
     return () => clearTimeout(t);
   }, [queuedTick]);
+  const parts = toParts(form, presets, loraPresets);
+  const awaited = civitai && models && !inConversation
+    ? awaitedFiles({
+        checkpoint: noCheckpoint ? form.checkpoint : null,
+        loras: noLoras.map((l) => l.name),
+        text: `${previewText(parts.positive, [])} ${previewText(parts.negative, [])}`,
+      }, models)
+    : [];
+  const versions = usePicked(awaited.map((f) => f.name), NO_STRINGS);
+  const download = awaited.length ? [...versions.values()].reduce((n, v) => n + (v?.size ?? 0), 0) : null;
   const queueBody = (f: GenerateForm) => {
     const body = forWorkflow(toQueueBody(f, gen?._id ?? "builtin", characters ?? [], presets, loraPresets), bar);
     return conversation ? { ...body, composer: { ...body.composer, conversation: true } } : body;
   };
   const [lastSeed, noteSeed] = useLastSeed();
   const queue = useMutation({
-    mutationFn: (secret: boolean) => queueBatch({ ...queueBody(form), private: secret }),
+    mutationFn: ({ secret, downloads }: { secret: boolean; downloads?: AskedDownload[] }) => queueBatch({ ...queueBody(form), private: secret, downloads }),
     onMutate: () => setRejected(null),
     // No toast: the button says so and the batch glows where it lands in the deck.
-    onSuccess: (batch) => {
+    onSuccess: (batch, { downloads }) => {
       noteSeed(batch);
+      setPlan(null);
+      // The files may go by other names now.
+      if (downloads?.length) void qc.invalidateQueries({ queryKey: MODEL_NAMES_KEY });
       setQueuedTick((n) => n + 1);
       history.quietly();
       set("name", null);
@@ -342,9 +361,25 @@ export default function GeneratePage() {
     },
     onError: (e) => {
       if (e instanceof RejectedError) setRejected(e.nodeErrors);
-      else toast.push(e.message, "error");
+      else if (!plan) toast.push(e.message, "error");
     },
   });
+  // What has to be downloaded first is asked about, once.
+  const [plan, setPlan] = useState<DownloadPlan | null>(null);
+  const planning = useMutation({
+    mutationFn: planDownloads,
+    onSuccess: (p) => {
+      if (p.items.some((i) => !i.coming)) setPlan(p);
+      else queue.mutate({ secret, downloads: p.items.map(({ kind, name }) => ({ kind, name })) });
+    },
+    onError: (e) => toast.push(e.message, "error"),
+  });
+  const queueing = queue.isPending || planning.isPending;
+  const press = () => {
+    if (!awaited.length) return queue.mutate({ secret });
+    queue.reset();
+    planning.mutate(awaited);
+  };
   const refresh = useMutation({
     mutationFn: refreshModels,
     onSuccess: (m) => qc.setQueryData(MODELS_KEY, m),
@@ -454,7 +489,7 @@ export default function GeneratePage() {
 
   const openNav = useContext(MobileNavContext);
   const phone = useNarrowPage();
-  const conversation = params.get("mode") === "conversation";
+  const conversation = inConversation;
   const setConversation = (enabled: boolean) => {
     const next = new URLSearchParams(window.location.search);
     if (enabled) next.set("mode", "conversation");
@@ -488,7 +523,6 @@ export default function GeneratePage() {
     );
   }
 
-  const parts = toParts(form, presets, loraPresets);
   const positive = previewText(
     parts.positive,
     recipes.flatMap((r) => (r ? [characterTags(r, form.identityOff[r.tag]), wornTags(form.outfits[r.tag])] : [])),
@@ -533,10 +567,10 @@ export default function GeneratePage() {
     absent,
   });
   queueKey.current = () => {
-    if (!conversation && !blocked && !queue.isPending) queue.mutate(secret);
+    if (!conversation && !blocked && !queueing) press();
   };
 
-  const usePicked = (values: Picked, checkpoint: string | null) =>
+  const takePicked = (values: Picked, checkpoint: string | null) =>
     setForm((f) => withPicked(f, values, bar.checkpoint ? checkpoint : null));
 
   const sentPreview = (
@@ -629,7 +663,7 @@ export default function GeneratePage() {
             : <span className="text-xs text-muted">Built-in</span>}
         </>}
         board={boardLayers} blocked={blocked} queuePending={queue.isPending}
-        enqueue={queue.mutateAsync} queueBody={queueBody}
+        enqueue={(secret) => queue.mutateAsync({ secret })} queueBody={queueBody}
         switchDraft={draft => {
           history.quietly();
           history.reset();
@@ -644,7 +678,7 @@ export default function GeneratePage() {
         visible={conversation} draftPrivate={secret} tellPrivate={setSecret} layers={layers} form={form} setForm={setForm}
         gen={gen} models={models} autoName={autoName} defaultPerRequest={defaultPerRequest} />
       {!conversation && <CalibrationHost workflow={gen?._id ?? "builtin"} checkpoints={known.fitting(checkpoints)} thread={null} private={secret} blocked={blocked}
-        where={(thread) => (thread ? "a conversation" : undefined)} use={usePicked} started={(run) => navigate(runHref(run.id, null), { replace: true })}
+        where={(thread) => (thread ? "a conversation" : undefined)} use={takePicked} started={(run) => navigate(runHref(run.id, null), { replace: true })}
         body={(checkpoint) => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}><PageBody width="wide" className="pb-0">
         {/* The output gives way first: the settings need 24rem, more than an
             open sidebar leaves them beside a full column on a small laptop. */}
@@ -678,9 +712,10 @@ export default function GeneratePage() {
                 blocked,
                 ready,
                 connected,
-                pending: queue.isPending,
+                pending: queueing,
+                download,
                 justQueued,
-                onQueue: () => queue.mutate(secret),
+                onQueue: press,
                 estimate,
               }}
             />
@@ -703,6 +738,11 @@ export default function GeneratePage() {
           </aside>
         </div>
       </PageBody></CalibrationHost>}
+      {plan && (
+        <DownloadDialog plan={plan} queue={`Queue ${countText(form.count, countMode)}`} busy={queue.isPending}
+          error={queue.error && !(queue.error instanceof RejectedError) ? queue.error.message : null}
+          onConfirm={(downloads) => queue.mutate({ secret, downloads })} onClose={() => setPlan(null)} />
+      )}
       </div>
     </AssistantProvider>
   );

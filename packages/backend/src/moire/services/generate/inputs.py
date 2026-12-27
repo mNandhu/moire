@@ -216,6 +216,7 @@ DERIVED_KEYS = (
     "test",
     "run",
     "seeds",
+    "downloads",
 )
 
 
@@ -237,12 +238,14 @@ def build_batch_inputs(
     test: bool = False,
     run: dict[str, Any] | None = None,
     seeds: dict[str, Any] | None = None,
+    downloads: list[int] | None = None,
 ) -> BatchPlan:
     """The batch a queue body asks for, as it is kept: every key of its
     ``inputs`` is in :data:`REPLAY_KEYS` or :data:`DERIVED_KEYS`. Pure but
     for random seeds. ``run``: ``{id, step}`` when a run queues it;
-    ``seeds``: ``{of, batch}`` when it is More seeds of an image. Neither is
-    ever read from the body."""
+    ``seeds``: ``{of, batch}`` when it is More seeds of an image;
+    ``downloads``: the ``model_downloads`` it waits for. None of them is ever
+    read from the body."""
     shape = batch_shape(gen, body, settings)
     count = shape["count"]
     sizes = split_requests(count, shape["per_request"])
@@ -290,6 +293,8 @@ def build_batch_inputs(
         # Carries what a private turn wrote: said by the browser, which alone
         # knows, and kept by whatever is queued from this batch.
         inputs["private"] = True
+    if downloads:
+        inputs["downloads"] = downloads
     positive = _parts(body.get("positive"))
     if positive is not None:
         # The layered composer: ordered parts, and its own state for

@@ -1,5 +1,5 @@
 import { aiJobPhaseLabel } from "@/features/ai/lib/ai";
-import { etaLabel, formatDuration } from "@/lib/format";
+import { bytesOf, etaLabel, formatDuration } from "@/lib/format";
 
 /**
  * Background work as the activity indicator shows it. The server lists what
@@ -19,12 +19,16 @@ type TaskKind =
   | "faces"
   | "outline_download"
   | "likeness_download"
+  | "civitai_download"
+  | "model_rename"
   | "generate";
 
 export type BackgroundTask = {
   key: string;
   kind: TaskKind | string;
   library_id?: string | null;
+  /** The model a CivitAI download is of. */
+  name?: string;
   done?: number;
   total?: number | null;
   unit?: "bytes";
@@ -50,14 +54,9 @@ export type TaskView = {
   pct: number | null;
 };
 
-const MB = 1024 * 1024;
-
 function count(t: BackgroundTask, noun: string): string | null {
   if (!t.total) return null;
-  if (t.unit === "bytes") {
-    const mb = (n: number) => Math.round(n / MB).toLocaleString();
-    return `${mb(t.done ?? 0)} of ${mb(t.total)} MB`;
-  }
+  if (t.unit === "bytes") return bytesOf(t.done ?? 0, t.total);
   return `${(t.done ?? 0).toLocaleString()} of ${t.total.toLocaleString()} ${noun}`;
 }
 
@@ -114,6 +113,10 @@ export function describeTask(
       return { title: "Downloading the outline model", detail: count(t, ""), pct };
     case "likeness_download":
       return { title: "Downloading the likeness model", detail: count(t, ""), pct };
+    case "civitai_download":
+      return { title: `Downloading ${t.name ?? "a model"}`, detail: count(t, ""), pct };
+    case "model_rename":
+      return { title: "Renaming a model's file", detail: null, pct: null };
     case "faces":
       return { title: "Centering avatars on faces", detail: count(t, "images"), pct };
     case "generate":

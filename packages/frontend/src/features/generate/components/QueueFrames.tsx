@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import type { QueueFrame } from "@/features/generate/lib/generate";
+import { downloadText } from "@/features/generate/lib/downloads";
 import { clockText, plural } from "@/lib/format";
 import { useLiveQueue, type LiveLeg } from "@/features/generate/hooks/useLiveQueue";
 
@@ -57,9 +58,10 @@ export function FrameRow({ leg, size, max, className, frameClass }: { leg: LiveL
 }
 
 /** "0:47 left" on the batch being made ("+0:12" once past its estimate),
- * "in 1:32" on the rest. */
+ * "31 of 49 MB" while its model downloads, "in 1:32" on the rest. */
 export const legWhen = (l: LiveLeg, paused = false) =>
   paused ? (l.running ? "Paused" : "Waiting")
+    : l.download ? downloadText(l.download)
     : l.running ? (l.left < 1 && l.late > 0 ? `+${clockText(l.late, "round")}` : `${clockText(l.left, "round")} left`)
     : `in ${clockText(l.startsIn, "round")}`;
 

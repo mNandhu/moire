@@ -1,11 +1,19 @@
-"""Whether CivitAI is used at all (``app_settings`` row "civitai"): off until
-the user turns it on. While off, nothing asks CivitAI anything."""
+"""Whether CivitAI is used at all, and the workflow that downloads from it
+(``app_settings`` row "civitai"). Off until the user turns it on: while off,
+nothing asks CivitAI anything."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from .. import app_settings
+from . import workflow as wf
 
 ROW = "civitai"
+
+
+async def _change(**values: Any) -> None:
+    await app_settings.write(ROW, {**(await app_settings.read(ROW) or {}), **values})
 
 
 async def enabled() -> bool:
@@ -13,4 +21,20 @@ async def enabled() -> bool:
 
 
 async def set_enabled(on: bool) -> None:
-    await app_settings.write(ROW, {"enabled": bool(on)})
+    await _change(enabled=bool(on))
+
+
+async def workflow() -> tuple[dict[str, Any], str | None]:
+    """The download workflow, and the name of the user's own (None: the
+    built-in one)."""
+    own = (await app_settings.read(ROW) or {}).get("workflow")
+    return (own["graph"], own["name"]) if own else (wf.BUILTIN, None)
+
+
+async def set_workflow(graph: dict[str, Any] | None, name: str | None) -> None:
+    """None: the built-in one again. Raises WorkflowError."""
+    if graph is None:
+        await _change(workflow=None)
+        return
+    wf.check(graph)
+    await _change(workflow={"graph": graph, "name": (name or "").strip() or "Yours"})

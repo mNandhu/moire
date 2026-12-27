@@ -201,6 +201,16 @@ async def moved(kind: str, old: str, new: str) -> None:
             .where(t.lora_choices.c.name == old, sa.literal(kind == "lora"))
             .values(name=new)
         )
+        # A batch queued again looks for what it downloaded.
+        d = t.model_downloads.c
+        got = await conn.execute(sa.select(d._id, d.name).where(d.kind == kind))
+        for row in got.fetchall():
+            if key_of(kind, row.name) == was:
+                await conn.execute(
+                    sa.update(t.model_downloads)
+                    .where(d._id == row._id)
+                    .values(name=model_names.with_stem(row.name, stem))
+                )
         await _rewrite(conn, kind, old, new)
         if was != now:
             for table in (t.model_profiles, t.civitai_links, t.model_labels):

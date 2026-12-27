@@ -21,7 +21,7 @@ from ..database import schema as t
 from ..database.db import async_conn
 from ..services import activity
 from ..services.ai import face_worker, likeness_model, outline_model
-from ..services.generate import estimate as generation_estimate
+from ..services.generate import downloads, file_renames, estimate as generation_estimate
 from ..services.ai.jobs import get_ai_job_manager
 from ..services.ai.settings import get_ai_settings
 from ..services.ai.tagger import model_status_view, resolved_model_target
@@ -77,7 +77,23 @@ async def background_activity():
 
     manager = get_generation_manager()
     gen = manager.status()
-    if gen.get("busy"):
+    queued = gen["queue_remaining"]
+    if download := await manager.downloads.current():
+        queued -= 1
+        items.append(
+            {
+                "key": f"civitai:{download['_id']}",
+                "kind": downloads.KIND,
+                "name": await downloads.title(download["kind"], download["name"]),
+                "done": download["done"] or 0,
+                "total": download["total"],
+                "unit": "bytes",
+            }
+        )
+    if await manager.renames.busy():
+        queued -= 1
+        items.append({"key": "model-rename", "kind": file_renames.KIND})
+    if queued > 0:
         try:
             eta = (
                 await generation_estimate.queue_plan(manager.started, manager.current)
@@ -90,7 +106,7 @@ async def background_activity():
             {
                 "key": "generate",
                 "kind": "generate",
-                "total": gen["queue_remaining"],
+                "total": queued,
                 # Seconds left on our queue, from past runs; absent when
                 # some of it can't be told.
                 **({"eta_s": eta} if eta else {}),

@@ -35,6 +35,78 @@ def set_run(seconds: float):
     return RUN
 
 
+# LoRAs it downloaded, listed from then on; POST /fake/forget drops them. How
+# far each download is goes out on the websocket.
+LORAS: list[str] = []
+PROGRESS: dict[str, dict] = {}
+SIZE = 50 * 1024 * 1024
+
+
+@app.post("/fake/forget")
+def forget():
+    LORAS.clear()
+    return LORAS
+
+
+# The installed LoRA that a RenameModel node may rename, by its name now.
+INK = {"name": "ink_wash.safetensors"}
+
+
+def renames(graph) -> tuple[str, str] | None:
+    """The names a rename workflow gives."""
+    for node in graph.values():
+        if node["class_type"] == "RenameModel":
+            return node["inputs"]["old"], node["inputs"]["new"]
+    return None
+
+
+async def rename(pid, old, new, fail):
+    await asyncio.sleep(0.2)
+    pending.remove(pid)
+    if fail or old != INK["name"]:
+        error = {"node_id": "1", "exception_message": "There is no such file"}
+        status = {"status_str": "error", "messages": [["execution_error", error]]}
+    else:
+        INK["name"] = new
+        status = {"status_str": "success", "completed": True, "messages": []}
+    hist[pid] = {"outputs": {}, "status": status}
+
+
+def downloads(graph) -> str | None:
+    """The file a download workflow saves, by its {file_name} or as
+    CivitAI's node pack does."""
+    for node in graph.values():
+        if node["class_type"] == "CivitaiModelSelector":
+            vid = node["inputs"]["air"].rsplit("@", 1)[-1]
+            return f"civitai_{vid}_{vid}.safetensors"
+        if node["class_type"] == "FetchModel":
+            return node["inputs"]["file"]
+    return None
+
+
+async def download(pid, name, fail):
+    await asyncio.sleep(0.2)
+    pending.remove(pid)
+    running.append(pid)
+    for n in range(1, 11):
+        PROGRESS[pid] = {
+            "prompt_id": pid,
+            "node": "1",
+            "value": SIZE * n // 10,
+            "max": SIZE,
+        }
+        await asyncio.sleep(RUN["seconds"] / 10)
+    del PROGRESS[pid]
+    running.remove(pid)
+    if fail:
+        error = {"node_id": "1", "exception_message": "No CivitAI API key"}
+        status = {"status_str": "error", "messages": [["execution_error", error]]}
+    else:
+        LORAS.append(name)
+        status = {"status_str": "success", "completed": True, "messages": []}
+    hist[pid] = {"outputs": {}, "status": status}
+
+
 @app.get("/system_stats")
 def stats():
     return {"system": {"comfyui_version": "fake"}, "devices": []}
@@ -75,7 +147,11 @@ def info(cls: str):
             "input": {
                 "required": {
                     "lora_name": [
-                        ["styles/flat_color_xl.safetensors", "ink_wash.safetensors"]
+                        [
+                            "styles/flat_color_xl.safetensors",
+                            INK["name"],
+                            *LORAS,
+                        ]
                     ]
                 }
             }
@@ -86,7 +162,7 @@ def info(cls: str):
 @app.get("/view_metadata/{folder}")
 def metadata(folder: str, filename: str):
     # Only its header says what the ink LoRA is for.
-    if filename == "ink_wash.safetensors":
+    if filename == INK["name"]:
         return {"modelspec.architecture": "anima-preview/lora"}
     return Response(status_code=404)
 
@@ -185,7 +261,15 @@ async def prompt(req: Request):
     fail = FAIL["count"] > 0
     if fail:
         FAIL["count"] -= 1
-    task = asyncio.create_task(run(pid, body["prompt"], fail))
+    name = downloads(body["prompt"])
+    names = renames(body["prompt"])
+    task = asyncio.create_task(
+        rename(pid, *names, fail)
+        if names
+        else download(pid, name, fail)
+        if name
+        else run(pid, body["prompt"], fail)
+    )
     tasks.add(task)
     task.add_done_callback(tasks.discard)
     return {"prompt_id": pid, "number": 1, "node_errors": {}}
@@ -213,7 +297,9 @@ def interrupt():
 async def ws(w: WebSocket):
     await w.accept()
     while True:
-        await asyncio.sleep(1)
+        await asyncio.sleep(0.5)
+        for data in list(PROGRESS.values()):
+            await w.send_json({"type": "progress", "data": data})
         await w.send_json(
             {
                 "type": "status",

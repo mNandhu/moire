@@ -21,6 +21,7 @@ from ...services.generate.limits import (
     STEPS_RANGE,
 )
 from ...services.tags.image_tags import find_image
+from .downloads import MAX_FILES, DownloadIn
 from .queue_errors import QUEUE_ERRORS, queue_error
 
 router = APIRouter()
@@ -98,6 +99,8 @@ class BatchIn(BaseModel):
     name: str | None = None
     #: It carries what a private turn wrote.
     private: bool = False
+    #: Models to download first, as the user agreed to.
+    downloads: list[DownloadIn] = Field(default_factory=list, max_length=MAX_FILES)
 
 
 class RenameIn(BaseModel):

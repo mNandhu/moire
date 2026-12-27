@@ -22,6 +22,13 @@ describe("describeTask", () => {
     expect(describeTask(t)).toMatchObject({ detail: "50 of 200 MB", pct: 25 });
   });
 
+  it("says which model comes from CivitAI, and how much of it", () => {
+    const MB = 1024 * 1024;
+    const t: BackgroundTask = { key: "civitai:1", kind: "civitai_download", name: "Harbour ink", unit: "bytes" };
+    expect(describeTask({ ...t, done: 31 * MB, total: 49 * MB })).toEqual({ title: "Downloading Harbour ink", detail: "31 of 49 MB", pct: 63 });
+    expect(describeTask({ ...t, done: 0, total: null })).toMatchObject({ detail: null, pct: null });
+  });
+
   it("tells an AI job waiting on the model from one tagging", () => {
     expect(describeTask({ key: "a", kind: "ai_job", phase: "model", done: 0, total: 1 }).detail).toBe(
       "Waiting for model",

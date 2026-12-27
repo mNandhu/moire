@@ -1,6 +1,6 @@
 import { plural } from "@/lib/format";
 import { useMemo, useRef, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { Boxes, ExternalLink, Settings2, Wand2 } from "lucide-react";
 import { PageHeader } from "@/app/components/PageHeader";
 import { Button, ButtonLink, Tooltip } from "@/components/ui";
@@ -13,8 +13,8 @@ import { useImageGroups } from "@/features/images/hooks/useImageFeed";
 import { galleryHref, DEFAULT_FILTERS, type Filters } from "@/features/images/lib/imageFilter";
 import { term, termText } from "@/features/images/lib/query";
 import { useToast } from "@/components/ui/Toasts";
-import { useSetModelName } from "@/features/metadata/lib/modelNamesApi";
-import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
+import { useModelNames, useSetModelName } from "@/features/metadata/lib/modelNamesApi";
+import { ckptKey, modelKey, stemOf } from "@/features/metadata/lib/modelNames";
 import { useSignatures } from "@/features/metadata/lib/rules";
 import { groupWorkflows, type WorkflowFamily } from "@/features/metadata/lib/workflows";
 import { PinnableGallery } from "@/features/tags/components/stats/PinnableGallery";
@@ -97,6 +97,10 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   const originalOf = useOriginalName();
   const rename = useSetModelName(kind === "workflow" ? "lora" : kind, file ?? name);
   const { push } = useToast();
+  const names = useModelNames().data;
+  const saveName = (label: string | null) => rename.mutate(label, { onError: (e) => push(e.message, "error") });
+  const own = kind === "workflow" ? null : modelKey(kind, file ?? name);
+  const renaming = names?.renaming?.find((r) => r.kind === kind && r.key === own);
   const title = kind === "workflow" ? subject.title : nameOf(kind, file ?? page?.name ?? subject.title);
   const filters: Filters = useMemo(() => ({ ...DEFAULT_FILTERS, ...filtersOf(subject.kind, name, page?.name) }), [subject.kind, page?.name, name]);
   // The best of each batch: a row of one prompt's says little.
@@ -131,6 +135,10 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
     lead = n ? plural(n, "version") : null;
   }
 
+  // Its file has another name since: so has its page.
+  const moved = kind !== "workflow" && ready && !file && !unsure && names?.renamed.find((r) => r.kind === kind && r.key === own);
+  if (moved) return <Navigate replace to={`/models/${kind}s/${encodeURIComponent(moved.stem)}`} />;
+
   const main = kind === "workflow" ? <UseWorkflow gen={gen ?? generatorFor(generators, { family: family?.id })} family={family} /> : page && file ? <UseInGenerate kind={kind} file={file} page={page} />
     : unsure ? <Tooltip content="Choose its file first" bubble><span className="block"><Button variant="primary" className={MAIN} disabled><Wand2 size={17} /> Use in Generate</Button></span></Tooltip> : null;
   return (
@@ -160,7 +168,8 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
         ) : (
           <div className="space-y-5">
             <Intro title={title} page={page} lead={lead}
-              rename={kind === "workflow" ? undefined : { original: originalOf(kind, file ?? page.name ?? name), save: (label) => rename.mutate(label, { onError: (e) => push(e.message, "error") }) }} />
+              rename={kind === "workflow" ? undefined : { original: originalOf(kind, file ?? page.name ?? name), save: saveName }} />
+            {renaming && <RenamingFile {...renaming} busy={rename.isPending} again={() => saveName(title)} />}
             {/* Laid out as a character's page: the panel over the right edge,
                 the images flowing round it. */}
             <div className="relative flex flex-col gap-8" style={{ minHeight: sidebarHeight || undefined }}>
@@ -201,6 +210,17 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
         )}
       </div>
     </>
+  );
+}
+
+/** The file behind a new name: on its way to it, or why it kept the old one. */
+function RenamingFile({ state, error, busy, again }: { state: string; error: string | null; busy: boolean; again: () => void }) {
+  if (state !== "failed") return <p role="status" className="-mt-3 text-sm text-muted">Renaming its file</p>;
+  return (
+    <div role="alert" className="-mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-amber-300">
+      <span className="min-w-0 [overflow-wrap:anywhere]">Its file wasn't renamed{error && `: ${error}`}</span>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={again}>Try again</Button>
+    </div>
   );
 }
 
