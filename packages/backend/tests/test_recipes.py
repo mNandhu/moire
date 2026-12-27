@@ -339,6 +339,20 @@ def _rows(picks, cands, have, bases):
     return [(r.bases, r.stem, r.strength, r.edited) for r in got]
 
 
+def test_a_lora_gone_from_comfyui_doesnt_hide_one_that_is_there():
+    bases = {"il": ["Illustrious"], "il2": ["Illustrious"], "an": ["Anima"]}
+    there = (["Illustrious"], "il2", 0.6, False)
+    assert _rows({}, [("il", 0.8), ("il2", 0.6)], {"il2"}, bases) == [there]
+    # For a base model nothing there is for, it still shows.
+    assert _rows({}, [("an", 0.8), ("il2", 0.6)], {"il2"}, bases) == [
+        there,
+        (["Anima"], "an", 0.8, False),
+    ]
+    assert _rows({}, [("il", 0.8), ("il2", 0.6)], set(), bases) == [
+        (["Illustrious"], "il", 0.8, False)
+    ]
+
+
 def test_a_character_has_a_lora_for_each_base_model_or_none():
     bases = {"il": ["Illustrious"], "an": ["Anima"], "an2": ["Anima"], "who": []}
     cands = [("an", 0.8), ("il", 0.7), ("an2", 1.0), ("who", 1.0)]

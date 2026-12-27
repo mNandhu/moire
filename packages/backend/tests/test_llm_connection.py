@@ -434,6 +434,7 @@ async def test_a_model_that_refuses_a_temperature_is_asked_without(monkeypatch):
             return Fake(self.temperature, tools=True)
 
         async def ainvoke(self, msgs):
+            await asyncio.sleep(0.01)
             if self.temperature is not None:
                 raise RuntimeError(
                     "Error code: 400 - {'error': {'message': "
@@ -470,6 +471,20 @@ async def test_a_model_that_refuses_a_temperature_is_asked_without(monkeypatch):
     )
     assert (text, took) == ("done", True)
     assert built == [0.7, None]
+
+    # Several at once, all on their way before the first is refused.
+    ask = [{"role": "user", "content": "hi"}]
+    client.use(None)
+    got = await asyncio.gather(
+        *(client.chat_json(cfg, ask, schema={}, hint="{}") for _ in range(3)),
+        return_exceptions=True,
+    )
+    assert got == [{"a": 1}] * 3
+    client.use(None)
+    got = await asyncio.gather(
+        *(client.run_tools(cfg, ask, tools=[], call=AsyncMock()) for _ in range(3))
+    )
+    assert [g[1:] for g in got] == [("done", True)] * 3
     client.use(None)
 
 

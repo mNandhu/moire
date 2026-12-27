@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, Mock
+
 from moire.services import startup
 from moire.services.tags import index as tag_index
 
@@ -23,3 +25,14 @@ async def test_a_failed_warm_up_is_only_logged(monkeypatch, caplog):
     monkeypatch.setattr(startup.tag_browse, "browse", broken)
     await startup._warm_views()
     assert "Building the tag views at startup failed" in caplog.text
+
+
+async def test_runs_that_cant_be_taken_up_dont_stop_the_app(client, monkeypatch):
+    """The app starts, and no run goes on by itself."""
+    manager, runs = Mock(), Mock()
+    runs.recover = AsyncMock(side_effect=RuntimeError("unreadable"))
+    monkeypatch.setattr(startup, "get_generation_manager", lambda: manager)
+    monkeypatch.setattr(startup, "get_run_engine", lambda: runs)
+    await startup._start_generation()
+    manager.start.assert_called_once()
+    runs.start.assert_not_called()

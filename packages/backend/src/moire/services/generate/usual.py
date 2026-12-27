@@ -5,13 +5,13 @@ From Moiré's own batches first (the composer state each one stored), then,
 for the negative only, the library's images made with that checkpoint (a
 prefix there is part of the prompt, so it can't be told apart). Only a
 clear habit counts: a few uses, the most common one. A run's batches and
-images are no habit: the run chose their settings."""
+images are no habit (the run chose their settings), a private turn's aren't
+offered elsewhere, and neither is what a hidden image was given."""
 
 from __future__ import annotations
 
 import json
 from collections import Counter
-from pathlib import PurePath
 from typing import Any
 
 import sqlalchemy as sa
@@ -19,7 +19,9 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.schema import SORT_RECENT
 from ...database.db import async_conn
-from .image_batch import NOT_RUN, not_run_image
+from ..images import visibility
+from ..metadata.model_names import ckpt_key
+from .image_batch import NOT_RUN, not_private_image, not_run_image
 
 #: Newest batches and library images looked at.
 BATCHES = 300
@@ -27,12 +29,6 @@ IMAGES = 500
 #: Uses that make a habit: Moiré's batches, the library's images.
 MIN_BATCHES = 2
 MIN_IMAGES = 3
-
-
-def stem(name: str | None) -> str:
-    """A checkpoint's file name without folders or extension, lowercased:
-    ComfyUI's path and a file's metadata spell the same one differently."""
-    return PurePath((name or "").replace("\\", "/")).stem.lower()
 
 
 def _ref(v: Any) -> tuple[str, str] | None:
@@ -101,7 +97,7 @@ def pick(
 
 
 async def usual(checkpoint: str | None) -> dict[str, Any]:
-    want = stem(checkpoint)
+    want = ckpt_key(checkpoint)
     b, im, pp = t.generation_batches.c, t.images.c, t.prompt_presets.c
     async with async_conn() as conn:
         batches = (
@@ -115,7 +111,7 @@ async def usual(checkpoint: str | None) -> dict[str, Any]:
         }
         negatives: list[str] = []
         if want:
-            # The library's spelling of the checkpoint: matched by stem.
+            # The library's spellings of the checkpoint.
             models = [
                 m
                 for (m,) in (
@@ -125,7 +121,7 @@ async def usual(checkpoint: str | None) -> dict[str, Any]:
                         .distinct()
                     )
                 ).all()
-                if stem(m) == want
+                if ckpt_key(m) == want
             ]
             if models:
                 negatives = [
@@ -133,7 +129,12 @@ async def usual(checkpoint: str | None) -> dict[str, Any]:
                     for (n,) in (
                         await conn.execute(
                             sa.select(sa.func.json_extract(im.gen, "$.negative"))
-                            .where(im.gen_model.in_(models), not_run_image(im._id))
+                            .where(
+                                im.gen_model.in_(models),
+                                visibility.visible(),
+                                not_run_image(im._id),
+                                not_private_image(im._id),
+                            )
                             .order_by(SORT_RECENT.desc(), im._id.desc())
                             .limit(IMAGES)
                         )
@@ -144,9 +145,11 @@ async def usual(checkpoint: str | None) -> dict[str, Any]:
     for (inputs,) in batches:
         if isinstance(inputs, str):
             inputs = json.loads(inputs)
-        if not isinstance(inputs, dict) or inputs.get("test"):
+        if not isinstance(inputs, dict) or inputs.get("test") or inputs.get("private"):
             continue
         c = inputs.get("composer")
-        if isinstance(c, dict) and (not want or stem(inputs.get("checkpoint")) == want):
+        if isinstance(c, dict) and (
+            not want or ckpt_key(inputs.get("checkpoint")) == want
+        ):
             composers.append(c)
     return pick(composers, negatives, presets)

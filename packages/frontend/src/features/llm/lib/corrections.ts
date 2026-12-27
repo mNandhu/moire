@@ -26,6 +26,12 @@ export function correction(text: string, fix: Fix, inherited: Set<string>) {
   return { next: result.text, before, after: result.text.slice(updated.start, updated.end) };
 }
 
+/** `tag` as `text` writes it, weight and all; undefined where it doesn't. */
+export function termText(text: string, tag: string) {
+  const term = promptTerms(text).find((t) => t.name === tag);
+  return term && text.slice(term.start, term.end);
+}
+
 /** `form` with each fix applied to its field, where it applies cleanly (a
  * fix on a tag that comes from a preset or a block, or isn't there to
  * change, is left out). Pure. */

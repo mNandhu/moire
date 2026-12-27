@@ -260,10 +260,20 @@ async def _stored_trial(
 async def _gone(key: str) -> bool:
     """Whether the thread was deleted (services/llm/conversations.py): a page
     still open on it elsewhere keeps nothing more under its key."""
-    c = t.conversations
     async with async_conn() as conn:
-        q = sa.select(c.c._id).where(c.c._id == key, c.c.deleted_at.is_not(None))
-        return (await conn.execute(q)).first() is not None
+        return await _gone_on(conn, key)
+
+
+async def _gone_on(conn, key: str) -> bool:
+    c = t.conversations
+    q = sa.select(c.c._id).where(c.c._id == key, c.c.deleted_at.is_not(None))
+    return (await conn.execute(q)).first() is not None
+
+
+async def _keeps_still(conn, key: str) -> bool:
+    """Asked again on the write itself: the thread may have been deleted, or
+    history turned off, while the snapshots were read."""
+    return await enabled() and not await _gone_on(conn, key)
 
 
 async def _made_privately(conn, batch_id: int | None, *images: str) -> bool:
@@ -331,6 +341,8 @@ async def record_trial(
     async with (
         nullcontext(connection) if connection is not None else async_tx()
     ) as conn:
+        if not await _keeps_still(conn, key):
+            return {**_public(snap), "stored": False}
         await conn.execute(sqlite_insert(_T).values(**row).on_conflict_do_nothing())
         have = await _stored_trial(conn, key, batch_id, snap["batch_created"])
     return {**_public(have or {**snap, "id": row["_id"]}), "stored": True}
@@ -558,6 +570,8 @@ async def record_outcome(
     async with (
         nullcontext(connection) if connection is not None else async_tx()
     ) as conn:
+        if not await _keeps_still(conn, key):
+            return {"outcome": outcome, "evidence": evidence, "stored": False}
         await conn.execute(
             sqlite_insert(_O)
             .values(

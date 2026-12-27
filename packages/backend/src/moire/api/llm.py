@@ -283,6 +283,13 @@ class Attached(BaseModel):
         return self
 
 
+def _prompt_length(text: str | None, refines: bool) -> None:
+    """A prompt is up to 4,000 characters; with an open suggestion's words
+    added, it may run past that."""
+    if text and len(text) > 4000 and not refines:
+        raise ValueError("The prompt is longer than 4,000 characters")
+
+
 class WriteBody(BaseModel):
     #: The answer as a stream: lookups as they happen, then the result.
     stream: bool = False
@@ -302,7 +309,7 @@ class WriteBody(BaseModel):
         default_factory=list, max_length=pictures.MAX_ATTACHED
     )
     text: str = Field(min_length=1, max_length=1000)
-    current: str | None = Field(default=None, max_length=4000)
+    current: str | None = Field(default=None, max_length=8000)
     #: ``current`` is the last prompt written, still open: this refines it.
     open_suggestion: bool = False
     variants: int = Field(default=1, ge=1, le=4)
@@ -319,6 +326,11 @@ class WriteBody(BaseModel):
     #: the turn may read of other conversations and propose (advice.turn).
     thread: str = Field(default="", max_length=100)
     checkpoint_locked: bool = False
+
+    @model_validator(mode="after")
+    def _own_length(self) -> WriteBody:
+        _prompt_length(self.current, self.open_suggestion)
+        return self
 
 
 async def _attached(body: WriteBody | EditBody) -> dict:
@@ -424,8 +436,7 @@ class EditBody(BaseModel):
 
     @model_validator(mode="after")
     def _own_length(self) -> EditBody:
-        if len(self.current) > 4000 and not self.open_suggestion:
-            raise ValueError("The prompt is longer than 4,000 characters")
+        _prompt_length(self.current, bool(self.open_suggestion))
         return self
 
 

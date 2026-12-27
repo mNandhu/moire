@@ -13,6 +13,7 @@ import sqlalchemy as sa
 from ...database.db import async_tx
 from ...database import schema as t
 from .. import app_settings
+from .model_profiles import forget_presets
 from .preset_store import PresetError, Store, clean_name, clean_text
 
 KINDS = ("positive", "negative")
@@ -80,4 +81,5 @@ store = Store(
     clean,
     [t.prompt_presets.c.kind, sa.func.lower(t.prompt_presets.c.name)],
     seed=_seed,
+    on_delete=forget_presets,
 )

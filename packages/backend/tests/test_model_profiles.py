@@ -264,3 +264,22 @@ async def test_a_checkpoints_own_text_is_a_preset_of_its_own(client):
         },
     )
     assert long.status_code == 400
+
+
+async def test_a_deleted_preset_is_no_models_default(client):
+    """Kept, it would hide what the base model starts on."""
+    preset = (
+        await client.post(
+            "/generate/presets",
+            json={"name": "Soft", "kind": "positive", "text": "soft light"},
+        )
+    ).json()["_id"]
+    await _put(client, "checkpoint", "rain", prefix=preset, steps=30)
+    await _put(client, "checkpoint", "fog", prefix=preset)
+    await _put(client, "base", "Anima", prefix="other")
+    r = await client.delete(f"/generate/presets/{preset}")
+    assert r.status_code == 200
+    async with async_conn() as conn:
+        c = t.model_profiles.c
+        rows = (await conn.execute(sa.select(c.key, c.prefix, c.steps))).all()
+    assert {tuple(r) for r in rows} == {("rain", None, 30), ("Anima", "other", None)}

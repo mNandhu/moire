@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { errorText } from "@/lib/api";
 import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import { useFeedback, useFeedbackRun, usePendingCheck, type Feedback } from "../lib/llmApi";
-import { correction, fixOutcome } from "../lib/corrections";
+import { correction, fixOutcome, termText } from "../lib/corrections";
 import { AssistantContext } from "./AssistantProvider";
 import { feedbackCounts, verdicts } from "../lib/feedback";
 import { FIX_OP } from "../lib/fixOps";
@@ -100,7 +100,7 @@ function Corrections({ feedback }: { feedback: Feedback }) {
           <div key={i} className="mt-2 space-y-1 border-t border-line pt-2">
             <div className="flex flex-wrap items-center gap-2">
               <span>{field === "negative" ? "Negative" : "Prompt"}</span>
-              {accepted[i] === form[field] ? <span role="status">Applied · {formatTag(fix.tag)}</span> : edit ? (
+              {accepted[i] != null && termText(accepted[i], fix.tag) === termText(form[field], fix.tag) ? <span role="status">Applied · {formatTag(fix.tag)}</span> : edit ? (
                 <>
                   {edit.before && <del className="text-red-300">− {edit.before}</del>}
                   {edit.after && <span className="text-emerald-300">+ {edit.after}</span>}

@@ -445,9 +445,10 @@ def _refuses_temperature(e: Exception) -> bool:
     )
 
 
-def _note_temperature(cfg: "LlmConfig", model: str, e: Exception) -> None:
-    """Raise :class:`_NoTemperature` the first time ``model`` refuses one."""
-    if _refuses_temperature(e) and (cfg, model) not in _no_temperature:
+def _note_temperature(cfg: "LlmConfig", model: str, e: Exception, sent: bool) -> None:
+    """Raise :class:`_NoTemperature` where ``model`` refused the one this call
+    ``sent``, though another on its way at the same time was told so first."""
+    if sent and _refuses_temperature(e):
         _no_temperature.add((cfg, model))
         raise _NoTemperature from e
 
@@ -941,6 +942,7 @@ async def _chat_json(cfg, mid, messages, schema, hint, name, max_tokens, tempera
 async def _chat_json_on(
     slots, cfg, mid, messages, schema, hint, name, max_tokens, temperature
 ):
+    warm = (cfg, mid) not in _no_temperature
     model = chat_model(cfg, mid, temperature=temperature, max_tokens=max_tokens)
     msgs = _with_note(
         _messages(messages), f"\nReply with JSON only, in this shape: {hint}"
@@ -963,7 +965,7 @@ async def _chat_json_on(
         except (asyncio.CancelledError, ContextChanged):
             raise
         except Exception as e:
-            _note_temperature(cfg, mid, e)
+            _note_temperature(cfg, mid, e, warm)
             err = _fail(e)
             if _fatal(e):
                 raise LlmUnreachable(str(err), plain=err.plain) from e
@@ -1018,6 +1020,7 @@ async def _run_tools_on(
     rounds = 0
     while rounds < max_rounds:
         if bound is None:
+            warm = (cfg, mid) not in _no_temperature
             model = chat_model(cfg, mid, temperature=temperature, max_tokens=max_tokens)
             bound = model.bind_tools(tools, tool_choice="auto")
         try:
@@ -1029,7 +1032,7 @@ async def _run_tools_on(
             raise
         except Exception as e:
             try:
-                _note_temperature(cfg, mid, e)
+                _note_temperature(cfg, mid, e, warm)
             except _NoTemperature:
                 bound = None  # the same round again, without one
                 continue

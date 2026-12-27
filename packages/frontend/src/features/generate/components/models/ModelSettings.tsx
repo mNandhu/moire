@@ -41,7 +41,8 @@ function Settings({ draft, saving, onEdit, onCancel, onSave, children }: {
           <Button size="sm" variant="primary" disabled={saving || !isChanged(draft)} onClick={onSave}>Save</Button>
         </>
       )}>
-      {children}
+      {/* What was typed after Save would go with the draft it clears. */}
+      <fieldset disabled={saving} className="contents">{children}</fieldset>
     </PanelSection>
   );
 }

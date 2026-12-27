@@ -38,7 +38,14 @@ test("a checkpoint's base model and defaults, set on its page, are what Generate
     await expect(tile(page, "hazel_mix_v2")).toContainText("Unsaved changes");
     await tile(page, "hazel_mix_v2").click();
     await expect(steps).toHaveValue("33");
+    // Nothing typed while it saves would be kept: the fields wait.
+    let saved = () => {};
+    const held = new Promise<void>((done) => { saved = done; });
+    await page.route("**/comfyui/profiles", async (route) => { await held; await route.continue(); });
     await panel.getByRole("button", { name: "Save" }).click();
+    await expect(steps).toBeDisabled();
+    await expect(panel.getByRole("button", { name: "Base model", exact: true })).toBeDisabled();
+    saved();
     await expect(panel.getByRole("button", { name: "Edit" })).toBeVisible();
     await expect(panel).toContainText("NoobAI");
     await expect(panel).toContainText("33");

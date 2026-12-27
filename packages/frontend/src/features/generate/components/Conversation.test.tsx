@@ -692,6 +692,21 @@ it("answers every verdict of a batch in one comment, once all its images are jud
   expect(asked()[0].reference_id).toBe("first");
 }, 20_000);
 
+it("isn't named after its own review of a batch queued without a message", async () => {
+  mount((url, body) => url.includes("/feedback/") ? {
+    image_id: url.includes("first") ? "first" : "second", model: "m", secs: 1, at: 1, summary: "A plain test picture.", unchecked: [], matched: [], missed: [], unwanted: [], fixes: [],
+  } : url.endsWith("/llm/settings") ? { check_generated: true, attach_latest: false, check_all: false, use_taste: false }
+    : url.endsWith("/edit") && /just judged/.test(body.text ?? "") ? said("Go on from the first.") : undefined, true, { ...DEFAULT_FORM, prompt: "sky" });
+  fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+  await screen.findByText("Active image #1");
+  judge(1);
+  fireEvent.click(screen.getByLabelText("Select image #2"));
+  judge(2, "Something's off");
+  await screen.findByText("Go on from the first.", undefined, { timeout: VERDICT_SETTLE + 2000 });
+  await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns.slice(-1)[0].reply).toBe("Go on from the first."));
+  expect(readThreads(DEFAULT_FORM)[0].name).toBe("New conversation");
+}, 20_000);
+
 it("comments on a batch larger than a request's verdicts once all are judged, each still marked", async () => {
   const ids = Array.from({ length: 12 }, (_, i) => `out${i + 1}`);
   const many = { ...batch, requests: [{ ...batch.requests[0], outputs: ids.map(image_id => ({ ...batch.requests[0].outputs[0], image_id })) }] } as Batch;
@@ -1710,6 +1725,13 @@ it("queues more seeds of an output beside it, the draft and the active image lef
   expect(screen.getAllByAltText("Output #2")).toHaveLength(2);
   fireEvent.click(within(strip()).getByRole("button", { name: "Select image #4" }));
   expect(screen.getByText("Active image #4")).toBeInTheDocument();
+
+  // Stepping on from the original by the panel shows where it went.
+  fireEvent.click(within(strip()).getByRole("button", { name: "Select the original, #2" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next image" }));
+  expect(screen.getByText("Active image #3")).toBeInTheDocument();
+  expect(within(strip()).getByRole("button", { name: "Select image #3" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(within(strip()).getByRole("button", { name: "Select image #4" }));
 
   // Another count, from the arrow beside it.
   fireEvent.click(screen.getAllByRole("button", { name: "How many more seeds" }).slice(-1)[0]);

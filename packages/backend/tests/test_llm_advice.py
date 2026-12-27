@@ -269,6 +269,40 @@ async def test_a_suggestion_is_a_proposed_change_unless_it_cant_be(
     assert rows["weak"]["installed"] is False and rows["weak"]["current"]
 
 
+async def test_an_image_made_here_counts_once_and_tests_and_runs_dont(library):
+    """A retry returns the same image from another request."""
+    made = [("a", {}, 2), ("b", {"test": True}, 1), ("c", {"run": {"id": "r"}}, 1)]
+    with db.sync_tx() as conn:
+        for i, (_, more, requests) in enumerate(made):
+            batch = conn.execute(
+                sa.insert(t.generation_batches).values(
+                    name="b",
+                    generator_id="wf",
+                    state="done",
+                    created_at=1,
+                    inputs={"checkpoint": "weak.safetensors", **more},
+                )
+            ).inserted_primary_key[0]
+            for n in range(requests):
+                r = conn.execute(
+                    sa.insert(t.generation_requests).values(
+                        batch_id=batch,
+                        idx=n,
+                        state="done",
+                        seed=1,
+                    )
+                ).inserted_primary_key[0]
+                conn.execute(
+                    sa.insert(t.generation_outputs).values(
+                        request_id=r,
+                        idx=0,
+                        filename="x.png",
+                        image_id=f"OUT:weak{i}.png",
+                    )
+                )
+    assert await advice._ran("wf") == {"weak": 1}
+
+
 async def test_hidden_images_count_nowhere(client, library):
     with db.sync_tx() as conn:
         conn.execute(

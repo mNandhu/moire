@@ -629,7 +629,7 @@ class RunEngine:
         thread = asked.get("thread")
         if thread is not None:
             store.key(thread, "conversation's key")
-        if asked.get("private"):
+        if asked.get("private") or asked["body"].get("private"):
             raise Invalid("A private turn can't start a run")
         kind, planner = asked.get("kind"), _PLANNERS.get(asked.get("kind") or "")
         if planner is None:

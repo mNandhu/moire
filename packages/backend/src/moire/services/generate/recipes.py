@@ -158,8 +158,8 @@ def lora_rows(
     bases: dict[str, list[str]],
 ) -> list[LoraRow]:
     """The user's picks, then what the library has for the base models they
-    leave: its best, and of the others only those ComfyUI has. By base
-    model, in the order those are listed. Pure."""
+    leave: those ComfyUI has, and its best even when gone from there, for a
+    base model none of them is for. By base model, in the order those are listed. Pure."""
     usual = {c.stem: c.strength for c in candidates}
 
     def at(stem: str, strength: float | None) -> float:
@@ -192,10 +192,14 @@ def lora_rows(
         else:
             rows.append(row)
     found: list[LoraRow] = []
-    for i, c in enumerate(candidates if ANY not in picks else []):
+    # What ComfyUI has comes first; the most theirs, gone from it, only for
+    # the base models none of those is for.
+    have = [c for c in candidates if c.stem in installed]
+    gone = [c for c in candidates[:1] if c.stem not in installed]
+    for c in [*have, *gone] if ANY not in picks else []:
         own = bases.get(c.stem, [])
         left = [b for b in own if b not in picks]
-        if (i and c.stem not in installed) or (own and not left):
+        if own and not left:
             continue
         # One of an unknown base model is for those the user left; picked for
         # some, it is for those.

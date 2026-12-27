@@ -4,7 +4,7 @@ Status of every finding of the 2026-12-26 review (branch at 5cbc91ed). Details p
 
 Legend: `[ ]` open, `[x]` done (commit hash), `[-]` dropped (reason). Tags: kind, severity, size S/M/L, leverage L1-5; *checked* = the coordinator confirmed it in the code or on the screen. Update the line in the same commit as the fix.
 
-Fixes started 2026-12-27: P0 and the high and medium findings of P1 are done. Low P1, then P2 to P6, are next.
+Fixes started 2026-12-27: P0 and P1 are done. P2 to P6 are next.
 
 ## Decisions needed first
 
@@ -47,20 +47,20 @@ High and medium first. A test that fails first for each.
 - [x] **B3.3** Model picker offers the old server's models after a connection is changed (bug, med, S, L3, *checked*) Fixed 2026-12-27.
 - [x] **U.3** A calibration card's heading covers the page header when Generate is one column (bug, med, S, L4, *checked*) Fixed 2026-12-27.
 - [x] **U.10** The thumbnail outlined in a batch isn't always the active image (ux, med, S, L3) Fixed 2026-12-27.
-- [ ] **Q1.9** usual.py names checkpoints by its own rule, which cuts a version off a name without a file extension (bug, low, S, L4; same as B2.5)
-- [ ] **Q1.20** The usual negative is read from images the sensitivity filter hides and quarantined ones (invariant, low, S, L2)
-- [ ] **Q2.13** LoRA names in the recipe summary are cut by hand, wrong for backslash paths (bug, low, S, L2)
-- [ ] **B1.6** Parallel options fail when a model refuses a temperature (bug, low, S, L3)
-- [ ] **B1.7** A trial can be kept for a conversation deleted meanwhile, and still counts (bug, low, S, L3)
-- [ ] **B1.8** Advice counts an image once per request that returned it (bug, low, S, L2)
-- [ ] **B2.6** Deleting a preset leaves model defaults pointing at it, which hides the base model's own default (bug, low, S, L3)
-- [ ] **B2.7** A character's uninstalled LoRA hides an installed one for the same base model (bug, low, S, L2)
-- [ ] **B3.6** A conversation can be named after the app's own prompt (bug, low, S, L3)
-- [ ] **B3.7** Edits made on a Models page while Save runs are lost (bug, low, S, L2)
-- [ ] **B3.8** Applying a second fix offers the first one again (bug, low, S, L2)
-- [ ] **B3.9** A More seeds batch stays on the original while another of its images is active (bug, low, S, L2)
-- [ ] **C.1** Describe refuses a prompt over 4,000 characters that Edit accepts (bug, low, S, L2, *checked*)
-- [ ] **C.2** An error while resuming runs would keep the app from starting (bug, low, S, L2, *checked*)
+- [x] **Q1.9** usual.py names checkpoints by its own rule, which cuts a version off a name without a file extension (bug, low, S, L4; same as B2.5) Fixed 2026-12-27.
+- [x] **Q1.20** The usual negative is read from images the sensitivity filter hides and quarantined ones (invariant, low, S, L2) Fixed 2026-12-27. Private batches and images are left out too.
+- [x] **Q2.13** LoRA names in the recipe summary are cut by hand, wrong for backslash paths (bug, low, S, L2) Fixed 2026-12-27. runs.ts keeps its own longer list: `model_stem` not knowing .gguf and .sft would need a reprojection to change.
+- [x] **B1.6** Parallel options fail when a model refuses a temperature (bug, low, S, L3) Fixed 2026-12-27.
+- [x] **B1.7** A trial can be kept for a conversation deleted meanwhile, and still counts (bug, low, S, L3) Fixed 2026-12-27.
+- [x] **B1.8** Advice counts an image once per request that returned it (bug, low, S, L2) Fixed 2026-12-27. Tests and runs are left out too.
+- [x] **B2.6** Deleting a preset leaves model defaults pointing at it, which hides the base model's own default (bug, low, S, L3) Fixed 2026-12-27.
+- [x] **B2.7** A character's uninstalled LoRA hides an installed one for the same base model (bug, low, S, L2) Fixed 2026-12-27. Installed ones come first; a missing one still shows for a base model none of them covers.
+- [x] **B3.6** A conversation can be named after the app's own prompt (bug, low, S, L3) Fixed 2026-12-27.
+- [x] **B3.7** Edits made on a Models page while Save runs are lost (bug, low, S, L2) Fixed 2026-12-27.
+- [x] **B3.8** Applying a second fix offers the first one again (bug, low, S, L2) Fixed 2026-12-27.
+- [x] **B3.9** A More seeds batch stays on the original while another of its images is active (bug, low, S, L2) Fixed 2026-12-27.
+- [x] **C.1** Describe refuses a prompt over 4,000 characters that Edit accepts (bug, low, S, L2, *checked*) Fixed 2026-12-27. The same limit as Edit's: 4,000, more with an open suggestion.
+- [x] **C.2** An error while resuming runs would keep the app from starting (bug, low, S, L2, *checked*) Fixed 2026-12-27.
 
 ## P2. UI and UX
 

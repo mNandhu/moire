@@ -39,7 +39,7 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
 }) {
   // The original has its own batch: here only while picked here.
   const [onOriginal, setOnOriginal] = useState(false);
-  const picked = (onOriginal && group.length ? original : undefined) ?? (active && group.includes(active) ? active : undefined)
+  const picked = (onOriginal && group.length && original && active?.image._id === original.image._id ? original : undefined) ?? (active && group.includes(active) ? active : undefined)
     ?? group.find(s => s.image._id === selected) ?? group[0];
   // A cancelled request's images won't come: out of the count.
   const asked = (r: Batch["requests"][number]) => Math.max(r.images ?? 1, r.outputs.length);

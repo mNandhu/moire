@@ -9,13 +9,6 @@ from moire.services.generate import usual
 PRESETS = {"p1": ("positive", "best quality"), "n1": ("negative", "blurry, lowres")}
 
 
-def test_stem_matches_a_path_and_a_bare_file_name():
-    assert usual.stem("SDXL\\Anime\\Model_v1.safetensors") == usual.stem(
-        "model_v1.safetensors"
-    )
-    assert usual.stem(None) == ""
-
-
 def test_a_preset_used_twice_is_the_habit():
     composers = [
         {
@@ -130,3 +123,61 @@ async def test_a_runs_batches_and_images_say_nothing_of_what_is_usual(client, se
             conn.execute(sa.insert(t.run_images).values(image_id=f"L1:{i}.png"))
     got = await client.get("/generate/usual", params={"checkpoint": "one"})
     assert got.json() == {"prefix": None, "negative": None}
+
+
+async def test_a_version_is_part_of_a_checkpoints_name(client, seed):
+    # A file's metadata names it without an extension.
+    for i in range(3):
+        seed(f"L1:{i}.png", gen={"model": "rain_v1.5", "negative": "grainy"})
+
+    async def negative(checkpoint):
+        got = await client.get("/generate/usual", params={"checkpoint": checkpoint})
+        return got.json()["negative"]
+
+    assert (await negative("a/rain_v1.5.safetensors"))["text"] == "grainy"
+    assert await negative("a/rain_v1.0.safetensors") is None
+    assert await negative("a/rain_v1.safetensors") is None
+
+
+async def test_hidden_and_private_images_offer_no_negative(client, seed):
+    gen = {"model": "rain", "negative": "grainy"}
+    seed("L1:a.png", gen=gen)
+    seed("L1:b.png", gen=gen)
+    seed("L1:c.png", gen=gen)
+
+    async def negative():
+        got = await client.get("/generate/usual", params={"checkpoint": "rain"})
+        return got.json()["negative"]
+
+    assert (await negative())["text"] == "grainy"
+    with db.sync_tx() as conn:
+        conn.execute(sa.insert(t.private_images).values(image_id="L1:a.png", at=9e12))
+    assert await negative() is None
+    with db.sync_tx() as conn:
+        conn.execute(sa.delete(t.private_images))
+        conn.execute(
+            sa.update(t.images)
+            .where(t.images.c._id == "L1:a.png")
+            .values(quarantined=True)
+        )
+    assert await negative() is None
+
+
+async def test_a_private_batch_says_nothing_elsewhere(client):
+    with db.sync_tx() as conn:
+        for i in range(3):
+            conn.execute(
+                sa.insert(t.generation_batches).values(
+                    name=f"b{i}",
+                    generator_id="g",
+                    state="done",
+                    created_at=i,
+                    inputs={
+                        "checkpoint": "rain",
+                        "private": True,
+                        "composer": {"negative": "grainy"},
+                    },
+                )
+            )
+    got = await client.get("/generate/usual", params={"checkpoint": "rain"})
+    assert got.json()["negative"] is None

@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ...database.db import async_conn, async_tx
 
@@ -40,12 +41,16 @@ class Store:
         order_by: list[Any],
         defaults: dict[str, Any] | None = None,
         seed: Callable[[], Awaitable[None]] | None = None,
+        on_delete: Callable[[AsyncConnection, list[str]], Awaitable[None]]
+        | None = None,
     ) -> None:
         self.table = table
         self.clean = clean
         self.order_by = order_by
         self.defaults = defaults or {}
         self.seed = seed
+        #: Lets go of deleted presets, in the transaction that deletes them.
+        self.on_delete = on_delete
 
     async def listing(self) -> list[dict[str, Any]]:
         if self.seed:
@@ -86,4 +91,6 @@ class Store:
         p = self.table
         async with async_tx() as conn:
             res = await conn.execute(sa.delete(p).where(p.c._id == preset_id))
+            if res.rowcount and self.on_delete:
+                await self.on_delete(conn, [preset_id])
         return bool(res.rowcount)

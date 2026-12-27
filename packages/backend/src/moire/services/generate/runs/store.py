@@ -4,6 +4,7 @@ crash leaves one state or the other."""
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from collections.abc import Awaitable, Callable, Collection
@@ -19,6 +20,8 @@ from ..errors import Invalid
 from ..recipe_diff import graph_hash
 from . import model
 from .model import Run, Step
+
+log = logging.getLogger(__name__)
 
 _R, _S = t.runs, t.run_steps
 _b, _r, _o = t.generation_batches, t.generation_requests, t.generation_outputs
@@ -402,7 +405,15 @@ async def recover() -> list[Run]:
             )
             .returning(_R)
         )
-        return [_run(r) for r in rows]
+        paused = list(rows)
+    # Paused already: one that can't be read costs only its own notice.
+    runs = []
+    for r in paused:
+        try:
+            runs.append(_run(r))
+        except Exception:
+            log.exception("run %s can't be read", r._id)
+    return runs
 
 
 # --- Steps --------------------------------------------------------------------
@@ -426,7 +437,10 @@ async def save(run: Run, notes: dict[int, dict], progress: dict | None) -> Run |
         same = await conn.execute(
             sa.update(_R)
             .where(_R.c._id == run.id, _R.c.rev == run.rev)
-            .values(progress=_R.c.progress if progress is None else progress, rev=_R.c.rev + 1)
+            .values(
+                progress=_R.c.progress if progress is None else progress,
+                rev=_R.c.rev + 1,
+            )
             .returning(_R)
         )
         if (row := same.first()) is not None:
@@ -453,8 +467,13 @@ async def hold(run: Run, step: Step) -> bool:
         await conn.execute(sa.insert(_S).values(run_id=run.id, **_row(step)))
 
     return await move(
-        run.id, (model.RUNNING,), model.WAITING, "approve", rev=run.rev,
-        from_mode=model.SUPERVISED, also=put,
+        run.id,
+        (model.RUNNING,),
+        model.WAITING,
+        "approve",
+        rev=run.rev,
+        from_mode=model.SUPERVISED,
+        also=put,
     )
 
 
@@ -473,7 +492,12 @@ async def decide(run: Run, n: int, state: str) -> bool:
 
     try:
         return await move(
-            run.id, (model.WAITING,), model.RUNNING, why="approve", rev=run.rev, also=put
+            run.id,
+            (model.WAITING,),
+            model.RUNNING,
+            why="approve",
+            rev=run.rev,
+            also=put,
         )
     except NotReserved:
         return False
@@ -500,7 +524,11 @@ async def reserve(conn: AsyncConnection, run: Run, step: Step, batch_id: int) ->
         _R.c.rev == run.rev,
         _R.c.deleted_at.is_(None),
     ]
-    if run.kind == model.EXPERIMENT and step.parent is not None and step.state != "approved":
+    if (
+        run.kind == model.EXPERIMENT
+        and step.parent is not None
+        and step.state != "approved"
+    ):
         where.append(_R.c.mode == model.AUTO)
     left = await conn.execute(
         # A write first: from here on no other change of the run gets in.

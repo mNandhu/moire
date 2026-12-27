@@ -51,6 +51,8 @@ MIN_IMAGES = 3
 MIN_SHARE = 0.8
 
 _P, _F, _M = t.model_profiles, t.model_files, t.comfy_models
+#: A row nothing is set on any more: not kept.
+_EMPTY = sa.and_(_P.c.bases.is_(None), *(_P.c[k].is_(None) for k in DEFAULTS))
 
 
 class ProfileError(ValueError):
@@ -141,15 +143,15 @@ async def update(kind: str, name: str, patch: dict[str, Any]) -> None:
             .values(kind=kind, key=key, **values)
             .on_conflict_do_update(index_elements=["kind", "key"], set_=values)
         )
-        # Nothing set any more: no row.
-        await conn.execute(
-            sa.delete(_P).where(
-                _P.c.kind == kind,
-                _P.c.key == key,
-                _P.c.bases.is_(None),
-                *(_P.c[k].is_(None) for k in DEFAULTS),
-            )
-        )
+        await conn.execute(sa.delete(_P).where(_EMPTY))
+
+
+async def forget_presets(conn: AsyncConnection, ids: list[str]) -> None:
+    """No model starts on these presets any more, on the transaction that
+    deletes them: what its base model starts on shows again."""
+    for k in ("prefix", "negative"):
+        await conn.execute(sa.update(_P).where(_P.c[k].in_(ids)).values({k: None}))
+    await conn.execute(sa.delete(_P).where(_EMPTY))
 
 
 async def _own_preset(
@@ -160,7 +162,8 @@ async def _own_preset(
     p = t.prompt_presets
     mine = sa.and_(p.c.model == key, p.c.kind == kind)
     if not text:
-        await conn.execute(sa.delete(p).where(mine))
+        gone = await conn.execute(sa.delete(p).where(mine).returning(p.c._id))
+        await forget_presets(conn, [i for (i,) in gone])
         return None
     now = time.time()
     found = (await conn.execute(sa.select(p.c._id).where(mine))).scalar()

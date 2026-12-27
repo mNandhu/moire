@@ -82,19 +82,29 @@ async def start() -> None:
         logger.exception("Failed to resume the LLM checks")
     await _start_ai()
     await _start_watchers()
-    # ComfyUI generation: reconnects and reconciles unfinished requests in the
-    # background, so a ComfyUI that is down never delays startup.
-    # The runs first: one that was going is paused before anything is sent.
-    llm_experiment.register()
-    await get_run_engine().recover()
-    get_generation_manager().start()
-    get_run_engine().start()
+    await _start_generation()
     # Asks PyPI for a newer release at most once a day, in the background.
     update_checker.start()
     global _warm_task
     if _warm_task is not None:
         _warm_task.cancel()
     _warm_task = asyncio.get_running_loop().create_task(_warm_views())
+
+
+async def _start_generation() -> None:
+    """ComfyUI generation: reconnects and reconciles unfinished requests in
+    the background, so a ComfyUI that is down never delays startup. The runs
+    first: one that was going is paused before anything is sent."""
+    llm_experiment.register()
+    try:
+        await get_run_engine().recover()
+        runs = True
+    except Exception:
+        logger.exception("Failed to take up the runs")
+        runs = False  # one not paused mustn't go on by itself
+    get_generation_manager().start()
+    if runs:
+        get_run_engine().start()
 
 
 async def _warm_views() -> None:

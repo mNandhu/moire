@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import sqlalchemy as sa
@@ -408,6 +409,14 @@ async def test_restart_with_a_step_reserved_but_not_sent(kit):
     assert (await kit.run())["images"]["used"] == 1
 
 
+async def test_a_run_that_cant_be_read_is_paused_all_the_same(kit, monkeypatch):
+    await kit.start()
+    with monkeypatch.context() as m:
+        m.setattr(store, "_run", Mock(side_effect=KeyError("plan")))
+        assert await store.recover() == []
+    assert await kit.at() == ("paused", "restart")
+
+
 async def test_restart_with_the_job_in_comfyui_finds_it(kit):
     await kit.start()
     await kit.turn()
@@ -597,6 +606,11 @@ async def test_a_workflow_edited_mid_run_pauses(kit, monkeypatch):
 
 async def test_start_refuses_a_private_turn(kit):
     r = await kit.start(expect=400, private=True)
+    assert "private" in r["detail"]
+
+
+async def test_start_refuses_a_private_draft(kit):
+    r = await kit.start(expect=400, body={**BODY, "private": True})
     assert "private" in r["detail"]
 
 

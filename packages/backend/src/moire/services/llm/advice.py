@@ -41,6 +41,7 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.db import async_conn
 from ..generate import comfy_models
+from ..generate.image_batch import NOT_RUN, NOT_TEST
 from ..images import visibility
 from ..metadata.model_names import ckpt_key, model_stem
 from ..tags import categories as tag_categories, sensitivity_filter
@@ -229,7 +230,8 @@ def _scores(stars: list[int]) -> dict[str, Any]:
 
 
 async def _ran(workflow: str | None) -> dict[str, int]:
-    """Per checkpoint, the visible images made in ``workflow`` by Moiré."""
+    """Per checkpoint, the visible images made in ``workflow`` by Moiré, but
+    for its tests and runs. One a retry returned again is one image."""
     if not workflow:
         return {}
     b, r, o, im = (
@@ -243,13 +245,13 @@ async def _ran(workflow: str | None) -> dict[str, int]:
         sa.func.json_extract(b.c.inputs, "$.checkpoint"), im.c.gen_model
     )
     stmt = (
-        sa.select(ckpt, sa.func.count())
+        sa.select(ckpt, sa.func.count(im.c._id.distinct()))
         .select_from(
             b.join(r, r.c.batch_id == b.c._id)
             .join(o, o.c.request_id == r.c._id)
             .join(im, im.c._id == o.c.image_id)
         )
-        .where(b.c.generator_id == workflow, visibility.visible())
+        .where(b.c.generator_id == workflow, visibility.visible(), NOT_TEST, NOT_RUN)
         .group_by(ckpt)
     )
     out: dict[str, int] = defaultdict(int)

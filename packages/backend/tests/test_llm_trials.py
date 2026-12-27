@@ -547,6 +547,40 @@ async def test_deleting_a_thread_deletes_its_evidence_only(client, scene, histor
     assert len(left["trials"]) == 1 and left["trials"][0]["thread_key"] == OTHER
 
 
+async def test_a_thread_deleted_meanwhile_keeps_nothing(
+    client, scene, history, monkeypatch
+):
+    await history(True)
+    real, real_provenance = trial_store.snapshot, trial_store.provenance
+
+    async def gone():
+        with db.sync_tx() as conn:
+            conn.execute(
+                sa.insert(t.conversations)
+                .prefix_with("OR IGNORE")
+                .values(_id=KEY, deleted_at=1.0)
+            )
+
+    async def snapshot(*a, **kw):
+        got = await real(*a, **kw)
+        await gone()
+        return got
+
+    async def provenance(*a, **kw):
+        got = await real_provenance(*a, **kw)
+        await gone()
+        return got
+
+    with monkeypatch.context() as m:
+        m.setattr(trial_store, "snapshot", snapshot)
+        assert (await _record(client, scene))["stored"] is False
+    with db.sync_tx() as conn:
+        conn.execute(sa.delete(t.conversations))
+    monkeypatch.setattr(trial_store, "provenance", provenance)
+    assert (await _judge(client, scene, "event-0001"))["stored"] is False
+    assert _rows(t.llm_trials) == 0 and _rows(t.llm_outcomes) == 0
+
+
 async def test_clearing_a_judgment_removes_its_outcomes_only(client, scene, history):
     await history(True)
     await _record(client, scene)

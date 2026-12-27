@@ -239,7 +239,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
           : {};
         return {
           ...briefed,
-          name: t.name === NEW_THREAD_NAME ? threadName(message, options) : t.name,
+          name: !auto && t.name === NEW_THREAD_NAME ? threadName(message, options) : t.name,
           follow: undefined, seen: form,
           ...(typed || resent ? { sending: undefined } : {}),
           ...withPending(now, [...earlier, ...logged, {
