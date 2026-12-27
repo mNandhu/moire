@@ -320,7 +320,8 @@ belongs in this file.
 - **Renamed model file**: the file itself under another name in ComfyUI
   (`model_renames.moved`). What Moiré keeps under the old name moves along, and
   the old name stays an alias (`model_aliases`) for the images whose files
-  still say it: `gen` always has the name of today.
+  still say it: `gen` always has the name of today. Once ComfyUI lists another
+  file under the old name, images made from then on are that file's (`until`).
 - **Rename workflow**: a ComfyUI graph of the user's that renames a model file
   (`services/generate/file_renames.py`). With one, their name for a model
   becomes its file's too, between two images; a CivitAI file keeps its
@@ -331,7 +332,8 @@ belongs in this file.
 - **Download**: a pick ComfyUI fetches from CivitAI when a batch that needs it
   comes up, after the user agreed to it and said what to save it as
   (`model_downloads`, `services/generate/downloads.py`; a batch lists its own in
-  `inputs.downloads`). Batches share one, and wait for all of theirs.
+  `inputs.downloads`). Batches share one, and wait for all of theirs. Or one asked for
+  on its CivitAI page alone (`alone`), which goes next, before any batch.
 - **Download workflow**: the ComfyUI graph that does it
   (`services/civitai/workflow.py`): the built-in one on CivitAI's node pack,
   which names the file itself, so the user's name for it is only shown; or the

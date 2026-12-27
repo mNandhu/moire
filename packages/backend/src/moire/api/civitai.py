@@ -164,7 +164,7 @@ async def get_versions(
     ids: Annotated[list[int], Query(max_length=catalogue.MAX_VERSIONS)],
 ):
     try:
-        return await catalogue.versions(ids)
+        return await catalogue.shown_versions(ids)
     except CivitaiError as e:
         raise _failed(e) from e
 

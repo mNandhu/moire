@@ -4,6 +4,7 @@ import { Boxes, ChevronDown } from "lucide-react";
 import { Button, EmptyState, Picker } from "@/components/ui";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useReturnScroll } from "@/hooks/useReturnScroll";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/api";
 import { TILES } from "@/features/generate/components/models/ModelTile";
@@ -38,6 +39,7 @@ export function Catalogue({ kind, search }: { kind: CivitaiKind; search: string 
   const query = useCatalogue({ kind, base: base === ANY ? null : base, q, sort }, !!profiles);
   // Pages can overlap when figures move between them.
   const items = useMemo(() => [...new Map((query.data?.pages ?? []).flatMap((p) => p.items).map((m) => [m.id, m])).values()], [query.data]);
+  const top = useReturnScroll(items.length > 0);
   const others = (profiles?.bases ?? []).map((b) => b.name).filter((b) => !own.includes(b));
   const other = base !== ANY && !own.includes(base) ? base : "";
 
@@ -65,7 +67,7 @@ export function Catalogue({ kind, search }: { kind: CivitaiKind; search: string 
         </div>
       ) : (
         <>
-          {items.length > 0 ? <div className={TILES}>{items.map((m) => <CivitaiTile key={m.id} model={m} />)}</div>
+          {items.length > 0 ? <div ref={top} className={TILES}>{items.map((m) => <CivitaiTile key={m.id} model={m} />)}</div>
             : !query.hasNextPage && <p className="py-10 text-center text-sm text-faint">No match</p>}
           <PageEnd query={query} />
         </>

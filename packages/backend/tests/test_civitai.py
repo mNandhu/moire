@@ -522,3 +522,38 @@ async def test_a_pick_already_installed_goes_by_its_file(on, site):
     body = an_image(resources=[{"kind": "lora", "version_id": 40}])
     doc = (await on.post("/civitai/recipe", json=body)).json()
     assert doc["loras"] == [{"name": "ink.safetensors", "strength": 1.0}]
+
+
+@pytest.mark.asyncio
+async def test_names_the_filter_hides(on, site, monkeypatch):
+    monkeypatch.setattr(
+        sensitivity_filter, "text_allowed", lambda s: "fog" not in (s or "").lower()
+    )
+    v = version(
+        10,
+        name="Fog v2",
+        trainedWords=["lamp", "fog"],
+        model={"id": 1, "name": "Fog Light", "type": "LORA"},
+    )
+    meta = {"resources": [{"type": "lora", "name": "fog_light"}]}
+    site["answers"] = {
+        "/models/1": model(1, name="Fog Light", modelVersions=[v]),
+        "/model-versions/10": v,
+        "/images": {
+            "items": [
+                {"id": 5, "url": IMG.format(5, 5), "browsingLevel": 1, "meta": meta}
+            ],
+            "metadata": {},
+        },
+    }
+    got = (await on.get("/civitai/models/1")).json()
+    (shown,) = got["versions"]
+    assert (got["name"], shown["name"], shown["words"]) == (
+        "Hidden",
+        "Hidden",
+        ["lamp"],
+    )
+    got = (await on.get("/civitai/versions?ids=10")).json()["10"]
+    assert (got["name"], got["version"], got["words"]) == ("Hidden", "Hidden", ["lamp"])
+    (image,) = (await on.get("/civitai/images?version=10")).json()["items"]
+    assert image["resources"][0]["name"] == "Hidden"

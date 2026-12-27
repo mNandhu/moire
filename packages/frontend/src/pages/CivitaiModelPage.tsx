@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Boxes, Check, ChevronDown, Copy, ExternalLink } from "lucide-react";
 import { PageHeader } from "@/app/components/PageHeader";
 import { Button, ButtonLink, EmptyState, Picker, Tooltip } from "@/components/ui";
@@ -10,9 +10,11 @@ import { cn } from "@/lib/cn";
 import { useAmbientTint } from "@/lib/ambient";
 import { ambientPalette } from "@/lib/blurhash";
 import { formatBytes } from "@/lib/format";
-import { catalogueHref, useCivitaiImages, useCivitaiModel, useCivitaiOn, useLinks, type CivitaiModel, type CivitaiVersion, type ImageSort, type RichNode } from "@/features/civitai/lib/civitai";
+import { catalogueHref, useCivitaiImages, useCivitaiModel, useCivitaiOn, useLinks, type CivitaiModel, type CivitaiVersion, type FromList, type ImageSort, type RichNode } from "@/features/civitai/lib/civitai";
 import { Creator, Metrics, Reactions, Rich } from "@/features/civitai/components/parts";
 import { ImageDialog } from "@/features/civitai/components/ImageDialog";
+import { DownloadModel } from "@/features/civitai/components/DownloadModel";
+import { useDownloads } from "@/features/generate/lib/downloads";
 import { PageEnd } from "@/features/civitai/components/PageEnd";
 import { Carousel, ROW_ITEM } from "@/features/generate/components/models/Carousel";
 import { PanelSection, Row, Rows } from "@/features/generate/components/models/PanelSection";
@@ -36,7 +38,15 @@ export default function CivitaiModelPage() {
   const wanted = Number(params.get("version"));
   const version = model?.versions.find((v) => v.id === wanted) ?? model?.versions[0];
   const kind = model?.kind ?? "checkpoint";
-  const back = catalogueHref(kind);
+  // Opened from the list, it leads back to it: the search and how far down.
+  const from = useLocation().state as FromList | null;
+  const navigate = useNavigate();
+  const back = from?.list ?? catalogueHref(kind);
+  const goBack = (e: React.MouseEvent) => {
+    if (!from?.list || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    void navigate(-1);
+  };
   return (
     <>
       <PageHeader title={model?.name ?? "CivitAI"} width="wide"
@@ -48,14 +58,14 @@ export default function CivitaiModelPage() {
           : (
             <>
               <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-faint">
-                <Link to={back} className="text-muted hover:text-neutral-100">CivitAI</Link>
+                <Link to={back} onClick={goBack} className="text-muted hover:text-neutral-100">CivitAI</Link>
                 <span className="mx-1.5">/</span>
-                {model.kind && <><Link to={back} className="text-muted hover:text-neutral-100">{KIND[model.kind]}</Link><span className="mx-1.5">/</span></>}
+                {model.kind && <><Link to={back} onClick={goBack} className="text-muted hover:text-neutral-100">{KIND[model.kind]}</Link><span className="mx-1.5">/</span></>}
                 <span aria-current="page">{model.name}</span>
               </nav>
               <Intro model={model} version={version} />
               {version ? <>
-                <Versions versions={model.versions} at={version} onPick={(v) => setParams({ version: String(v) }, { replace: true })} />
+                <Versions versions={model.versions} at={version} onPick={(v) => setParams({ version: String(v) }, { replace: true, state: from })} />
                 <Version key={version.id} model={model} version={version} />
               </> : <EmptyState icon={Boxes} title="No versions to show" />}
             </>
@@ -113,12 +123,13 @@ function Versions({ versions, at, onPick }: { versions: CivitaiVersion[]; at: Ci
 function Version({ model, version }: { model: CivitaiModel; version: CivitaiVersion }) {
   const copy = useCopy();
   const { file } = version;
+  const downloads = useDownloads(!file);
   // Lit by its first image, as an installed model's page is.
   const light = version.images[0]?.blurhash;
   useAmbientTint(useMemo(() => (light ? ambientPalette([light]) : []), [light]));
   const main = !model.kind ? null
     : file ? <UseInstalled kind={model.kind} file={file} />
-    : version.save_as ? <UseInGenerate kind={model.kind} file={version.save_as} pick={{ version: version.id, size: version.size }} />
+    : version.save_as ? <DownloadModel key={version.id} kind={model.kind} version={version} file={version.save_as} download={downloads?.find((d) => d.version_id === version.id)} />
     : null;
   return (
     <>

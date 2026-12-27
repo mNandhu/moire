@@ -64,7 +64,7 @@ Tagging a library is one click on the AI Tagging page. The model (about 380 MB) 
 - You can rate images 1 to 5 stars, quarantine them without deleting, tag by hand and select in bulk.
 - With a ComfyUI connected, you pick characters and outfits, write the scene and queue. Use the built-in workflow, or set up your own from an exported workflow file or any image it made. Any image in the viewer can be remixed.
 - A virtualized masonry grid and keyset paging keep scrolling smooth with tens of thousands of images, and the app tints itself to the colours of the images on screen. Moiré watches your libraries, so new images show up by themselves.
-- With CivitAI turned on, the Models page also browses its checkpoints, LoRAs and embeddings, and shows which of yours are which. Generate can start from one you don't have, or from an image made with it: ComfyUI downloads it before the batch.
+- With CivitAI turned on, the Models page also browses its checkpoints, LoRAs and embeddings, and shows which of yours are which. Generate can start from one you don't have, or from an image made with it: ComfyUI downloads it before the batch. Or just download it from its page.
 - Run it on your LAN and it works on your phone too.
 
 ## Screenshots
@@ -141,7 +141,7 @@ A character you pick in Generate brings their recipe (the tags that make them lo
 
 A model picked on CivitAI that you don't have is downloaded by ComfyUI, which needs [CivitAI's node pack](https://github.com/civitai/civitai-comfy-nodes) and, for most models, your CivitAI API key in its `CIVITAI_API_TOKEN` environment variable. Moiré asks before each download. You can replace the workflow that does it in Settings, under ComfyUI: an *Export (API)* file with `{air}`, `{version_id}` or `{url}` where the model goes in. With `{link}` it gets the file's temporary address instead, which Moiré asks CivitAI for with the API key you save there, so ComfyUI never needs the key. With `{file_name}` (and `{folder}`) in it too, the file is saved under the name you give the model.
 
-The pencil on a model's page changes the name Moiré shows. To rename the file as well, set a rename workflow there too, with `{old_name}`, `{new_name}` and, if it needs it, `{folder}` in it.
+The pencil on a model's page changes the name Moiré shows. To rename the file as well, set a rename workflow there too, with `{old_name}`, `{new_name}` and, if it needs it, `{folder}` in it. ComfyUI lists embeddings without their extension, so for one `{old_name}` and `{new_name}` have none either: the workflow's node has to find the file by its name alone.
 
 If a custom workflow's prompt or model doesn't come through in the viewer, its [rules](https://github.com/mNandhu/moire/blob/v0.1.0/README.md#custom-workflows) map it by hand.
 

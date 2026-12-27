@@ -614,8 +614,8 @@ export const setLoraChoice = (stem: string, name: string | null) =>
   send<{ ok: boolean }>("/comfyui/lora-choices", "PUT", { stem, name });
 export const putProfile = (kind: ModelKind, name: string, patch: ProfilePatch) =>
   send<ModelProfiles>("/comfyui/profiles", "PUT", { kind, name, patch });
-export const startTest = (generatorId: string, checkpoint: string | null) =>
-  send<{ batch_id: number }>(`/generators/${generatorId}/test`, "POST", { checkpoint });
+export const startTest = (generatorId: string, checkpoint: string | null, downloads: AskedDownload[] = []) =>
+  send<{ batch_id: number }>(`/generators/${generatorId}/test`, "POST", { checkpoint, downloads });
 export const discoverGenerator = (source: GeneratorSourceIn) =>
   send<GeneratorSetup>("/generators/discover", "POST", source);
 export const createGenerator = (body: {

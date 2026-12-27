@@ -15,6 +15,8 @@ import { formatBytes } from "@/lib/format";
 import { usePicked } from "@/features/civitai/hooks/usePicked";
 import { COUNT_MAX } from "@/features/generate/lib/generateForm";
 
+const NONE: string[] = [];
+
 export function CheckpointPicker({
   value,
   options,
@@ -27,7 +29,8 @@ export function CheckpointPicker({
   bases,
 }: {
   value: string | null;
-  options: readonly string[];
+  /** Undefined: not known yet. */
+  options: readonly string[] | undefined;
   onChange: (v: string) => void;
   invalid?: string | null;
   disabled?: boolean;
@@ -39,7 +42,7 @@ export function CheckpointPicker({
   /** The base models the workflow runs: others are listed apart. */
   bases?: readonly string[];
 }) {
-  const picked = usePicked(value ? [value] : [], options.length ? options : undefined).get(value ?? "");
+  const picked = usePicked(value ? [value] : [], options).get(value ?? "");
   return (
     <div>
       <div className="flex justify-between gap-2"><FieldLabel>Checkpoint</FieldLabel>{picked?.size && (
@@ -49,7 +52,7 @@ export function CheckpointPicker({
         <div className={cn("w-full", invalid && "rounded-lg ring-1 ring-red-700")}>
           <CheckpointList
             value={value}
-            options={options}
+            options={options ?? NONE}
             onChange={onChange}
             prompt={prompt}
             workflow={workflow}

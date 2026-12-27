@@ -59,6 +59,41 @@ test("the catalogue lists by base model, kind and name, and follows the sensitiv
   await expect(page.getByRole("tab", { name: "Workflows" })).toBeVisible();
 });
 
+test("going back to the catalogue finds the search and the place it was left at", async ({ page, request }) => {
+  await turn(request, true);
+  await page.setViewportSize({ width: 390, height: 420 });
+  await page.goto("/models?from=civitai&base=all");
+  const box = page.getByRole("textbox", { name: "Search CivitAI" });
+  // The list's scroller; `to` scrolls it.
+  const top = (to?: number) => card(page, "Paper Boats").evaluate((el, to) => {
+    let p = el.parentElement!;
+    while (!/auto|scroll/.test(getComputedStyle(p).overflowY)) p = p.parentElement!;
+    if (to !== undefined) p.scrollTop = to;
+    return p.scrollTop;
+  }, to);
+  const searched = async () => ((await (await request.get(FAKE)).json()) as string[]).filter((q) => q.includes("query=a")).length;
+  await box.fill("a");
+  await expect(page).toHaveURL(/q=a/);
+  await expect.poll(searched).toBeGreaterThan(0);
+  await expect(card(page, "Paper Boats")).toBeVisible();
+  for (const leave of [() => page.goBack(), () => page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "CivitAI" }).click()]) {
+    const was = await top(99_999);
+    expect(was).toBeGreaterThan(50);
+    await card(page, "Paper Boats").click();
+    await expect(page.getByRole("heading", { name: "Paper Boats", level: 2 })).toBeVisible();
+    const before = await searched();
+    await leave();
+    await expect(card(page, "Paper Boats")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Search CivitAI" })).toHaveValue("a");
+    await expect.poll(async () => Math.abs((await top()) - was)).toBeLessThan(3);
+    // Nothing is asked again.
+    expect(await searched()).toBe(before);
+  }
+  // Opened anew, it starts over.
+  await page.goto("/models?from=civitai");
+  await expect(page.getByRole("textbox", { name: "Search CivitAI" })).toHaveValue("");
+});
+
 test("a model's page: its versions, its description, and an image with what it was made with", async ({ page, request }) => {
   await turn(request, true);
   await filter(request, "general");

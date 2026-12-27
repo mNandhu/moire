@@ -1,9 +1,12 @@
 // Models picked on CivitAI that ComfyUI doesn't have yet: which a draft needs,
 // what the user agrees to before queueing it, and how far each one is.
 
-import { apiJson } from "@/lib/api";
+import { useEffect, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, apiJson } from "@/lib/api";
 import { bytesOf } from "@/lib/format";
 import { modelKey, savedVersion, type ModelKind } from "@/features/metadata/lib/modelNames";
+import { GEN_KEY } from "./generateKeys";
 
 export type ModelFile = { kind: ModelKind; name: string };
 /** What the user agreed to download, and the name they gave it. */
@@ -33,6 +36,45 @@ export type BatchDownload = ModelFile & {
   done: number | null;
   total: number | null;
 };
+
+/** One on the CivitAI page of its version. */
+export type VersionDownload = BatchDownload & {
+  version_id: number;
+  /** A batch waits for it: it stops with that. */
+  for_batch: boolean;
+  /** Cancelled, and ComfyUI hasn't let go of it yet. */
+  stopping: boolean;
+  error: { message: string } | null;
+};
+
+const DOWNLOADS = "/api/v1/generate/downloads";
+export const DOWNLOADS_KEY = [...GEN_KEY, "downloads"] as const;
+export const underWay = (d: Pick<BatchDownload, "state">) => d.state === "pending" || d.state === "queued" || d.state === "running";
+
+/** Each version's last download, followed while one is under way; what shows
+ * which models are installed is read again once one is done. */
+export function useDownloads(enabled: boolean) {
+  const qc = useQueryClient();
+  const query = useQuery({
+    enabled,
+    queryKey: DOWNLOADS_KEY,
+    queryFn: ({ signal }) => api<VersionDownload[]>(DOWNLOADS, { signal }),
+    refetchInterval: (q) => (q.state.data?.some(underWay) ? 1000 : false),
+    staleTime: 0,
+  });
+  const done = query.data?.filter((d) => d.state === "done").map((d) => d._id).join();
+  const was = useRef(done);
+  useEffect(() => {
+    if (done === undefined || was.current === done) return;
+    // What was done before the page opened is known already.
+    if (was.current !== undefined && done) void qc.invalidateQueries({ queryKey: ["civitai"] });
+    was.current = done;
+  }, [done, qc]);
+  return query.data;
+}
+
+export const startDownload = (file: AskedDownload) => apiJson<VersionDownload[]>(DOWNLOADS, "POST", file);
+export const stopDownload = (id: number) => apiJson<VersionDownload[]>(`${DOWNLOADS}/${id}`, "DELETE");
 
 export const planDownloads = (files: readonly ModelFile[]) =>
   apiJson<DownloadPlan>("/api/v1/generate/downloads/plan", "POST", { files });

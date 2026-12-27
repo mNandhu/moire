@@ -39,6 +39,8 @@ def set_run(seconds: float):
 # far each download is goes out on the websocket.
 LORAS: list[str] = []
 PROGRESS: dict[str, dict] = {}
+# Downloads to stop.
+STOP: set[str] = set()
 SIZE = 50 * 1024 * 1024
 
 
@@ -92,6 +94,8 @@ async def download(pid, name, fail):
     pending.remove(pid)
     running.append(pid)
     for n in range(1, 11):
+        if pid in STOP:
+            break
         PROGRESS[pid] = {
             "prompt_id": pid,
             "node": "1",
@@ -99,9 +103,11 @@ async def download(pid, name, fail):
             "max": SIZE,
         }
         await asyncio.sleep(RUN["seconds"] / 10)
-    del PROGRESS[pid]
+    PROGRESS.pop(pid, None)
     running.remove(pid)
-    if fail:
+    if pid in STOP:
+        status = {"status_str": "error", "messages": [["execution_interrupted", {}]]}
+    elif fail:
         error = {"node_id": "1", "exception_message": "No CivitAI API key"}
         status = {"status_str": "error", "messages": [["execution_error", error]]}
     else:
@@ -291,8 +297,16 @@ def queue():
     }
 
 
+@app.post("/queue")
+async def delete(req: Request):
+    # Only downloads: an image queued is made all the same.
+    STOP.update((await req.json()).get("delete") or [])
+    return {}
+
+
 @app.post("/interrupt")
 def interrupt():
+    STOP.update(p for p in running if p in PROGRESS)
     return {}
 
 

@@ -66,6 +66,62 @@ test("Queue asks before a missing model is downloaded, then says how far it is",
   await expect(queue(page)).not.toContainText("download");
 });
 
+test("a model is downloaded from its page alone, and says there how far it is", async ({ page, request }) => {
+  await page.goto("/models/civitai/4");
+  const download = page.getByRole("button", { name: /^Download 50\.0 MB/ });
+  const ask = page.getByRole("dialog", { name: "Download 1 model, 50.0 MB" });
+  const bar = page.getByRole("progressbar", { name: "Downloading Soft ink two" });
+  const start = async () => {
+    await download.click();
+    await ask.getByRole("textbox").fill("Soft ink two");
+    await ask.getByRole("button", { name: "Download", exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(bar).toBeVisible();
+  };
+  await start();
+  // Changed one's mind.
+  await page.getByRole("button", { name: "Cancel download" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(download).toBeVisible();
+  await expect.poll(async () => (await (await request.get(`${API}/generate/downloads`)).json()).length).toBe(0);
+  await start();
+  await expect(page.getByRole("complementary", { name: "Details" }).getByText(/^\d+ of 50 MB$/)).toBeVisible({ timeout: 10_000 });
+  // Still told after a look elsewhere; then it is installed, with no batch made.
+  await page.reload();
+  await expect(bar).toBeVisible();
+  await expect(page.getByRole("tab", { name: "v1 Installed" })).toBeVisible({ timeout: 15_000 });
+  await expect(download).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Use in Generate" })).toBeVisible();
+});
+
+test("a ComfyUI without a checkpoint asks before the test run too", async ({ page }) => {
+  await page.route("**/api/v1/generate/comfyui/models", async (route) => {
+    const said = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...said, checkpoints: [] } });
+  });
+  await page.route("**/api/v1/generate/comfyui/refresh", async (route) => {
+    const said = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...said, checkpoints: [] } });
+  });
+  await page.route("**/api/v1/generate/generators", async (route) => {
+    const said = (await (await route.fetch()).json()) as { _id: string }[];
+    await route.fulfill({ json: said.map((g) => (g._id === "builtin" ? { ...g, ready: false, test: null } : g)) });
+  });
+  let sent: unknown;
+  await page.route("**/api/v1/generate/generators/builtin/test", async (route) => {
+    sent = route.request().postDataJSON();
+    await route.fulfill({ json: { batch_id: 0 } });
+  });
+  await page.goto("/models/civitai/1");
+  await page.getByRole("button", { name: /^Use in Generate/ }).click();
+  await page.getByRole("button", { name: "Test run", exact: true }).click();
+  const ask = page.getByRole("dialog", { name: "Download 1 model, 50.0 MB" });
+  await ask.getByRole("textbox").fill("Lamp");
+  await ask.getByRole("button", { name: "Download and run the test" }).click();
+  await expect(ask).toHaveCount(0);
+  expect(sent).toMatchObject({ checkpoint: expect.stringMatching(/^civitai_/), downloads: [{ kind: "checkpoint", save_as: "Lamp" }] });
+});
+
 test("a download that fails says why on the batch, and a retry asks for it again", async ({ page, request }) => {
   await request.post(`${COMFY}/fake/run?seconds=${FAKE_COMFY_RUN}`);
   await request.post(`${COMFY}/fake/fail?count=1`);

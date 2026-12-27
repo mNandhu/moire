@@ -1,15 +1,16 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Check } from "lucide-react";
 import { formatBytes } from "@/lib/format";
 import { Cover } from "@/features/generate/components/models/ModelTile";
-import { civitaiHref, type CivitaiTile as Tile } from "../lib/civitai";
+import { civitaiHref, type FromList, type CivitaiTile as Tile } from "../lib/civitai";
 import { Creator, Metrics } from "./parts";
 
 /** One of CivitAI's models, leading to its page: its picture, who made it,
  * its name and figures, and its size or the version installed. */
 export function CivitaiTile({ model }: { model: Tile }) {
+  const { pathname, search } = useLocation();
   return (
-    <Link to={civitaiHref(model.id)} className="group relative block aspect-[2/3] overflow-hidden bg-surface text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
+    <Link to={civitaiHref(model.id)} state={{ list: pathname + search } satisfies FromList} className="group relative block aspect-[2/3] overflow-hidden bg-surface text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
       {model.cover
         ? <img src={model.cover.thumb} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover object-[50%_20%] transition-[filter] group-hover:brightness-110" />
         : <Cover />}

@@ -16,6 +16,7 @@ from ...services.generate import (
 from ...services.generate.jobs import get_generation_manager
 from ...services.generate.generator_setup import SetupError
 from ...services.generate.generators_store import load_generator
+from .downloads import MAX_FILES, DownloadIn
 from .queue_errors import QUEUE_ERRORS, queue_error
 
 router = APIRouter()
@@ -23,6 +24,8 @@ router = APIRouter()
 
 class TestIn(BaseModel):
     checkpoint: str | None = None
+    # The checkpoint picked on CivitAI, agreed to: downloaded first.
+    downloads: list[DownloadIn] = Field(default_factory=list, max_length=MAX_FILES)
 
 
 class SourceIn(BaseModel):
@@ -181,7 +184,12 @@ async def get_generator(generator_id: str):
 async def test_generator(generator_id: str, body: TestIn):
     m = get_generation_manager()
     try:
-        batch_id = await generator_test.start_test(m, generator_id, body.checkpoint)
+        batch_id = await generator_test.start_test(
+            m,
+            generator_id,
+            body.checkpoint,
+            [d.model_dump() for d in body.downloads],
+        )
     except QUEUE_ERRORS as e:
         return queue_error(e)
     return {"batch_id": batch_id}

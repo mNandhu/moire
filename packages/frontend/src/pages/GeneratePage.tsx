@@ -235,17 +235,20 @@ export default function GeneratePage() {
   const usage = useMemo(() => new Map((models?.matching ?? []).map((m) => [m.stem, m.images])), [models]);
   // What ComfyUI no longer has would be turned down: said before it is queued,
   // and asked for again, as it may just have been put back.
-  const noCheckpoint = bar.checkpoint && !!form.checkpoint && checkpoints.length > 0 && !checkpoints.includes(form.checkpoint);
-  const noLoras = bar.loras && models ? onLoras(form).filter((l) => !models.loras.includes(l.name)) : [];
   const civitai = useCivitaiOn();
   // One picked on CivitAI is on its way, not lost: ComfyUI downloads it once
   // the batch is queued. A conversation's own drafts can't ask that.
   const inConversation = params.get("mode") === "conversation";
-  const lost = (file: string) => inConversation || !civitai || savedVersion(file) == null;
+  const gone = (file: string) => !civitai || savedVersion(file) == null;
+  const lost = (file: string) => inConversation || gone(file);
+  // An empty list may only not have been read; a ComfyUI that has none yet
+  // still downloads the one picked.
+  const listed = checkpoints.length > 0 || (!!models && !!status?.connected && !!form.checkpoint && !lost(form.checkpoint));
+  const noCheckpoint = bar.checkpoint && !!form.checkpoint && listed && !checkpoints.includes(form.checkpoint);
+  const noLoras = bar.loras && models ? onLoras(form).filter((l) => !models.loras.includes(l.name)) : [];
   const absent = noCheckpoint && lost(form.checkpoint!) ? "Checkpoint" : noLoras.some((l) => lost(l.name)) ? "LoRA" : null;
   useFreshModels(noCheckpoint || noLoras.length > 0);
   const refused = useMemo(() => rejectedFields(rejected ?? []), [rejected]);
-  const gone = (file: string) => !civitai || savedVersion(file) == null;
   const flagged = {
     ...refused,
     checkpoint: refused.checkpoint || (noCheckpoint && gone(form.checkpoint!)),
@@ -698,6 +701,7 @@ export default function GeneratePage() {
               setForm={setForm}
               models={models}
               flagged={flagged}
+              awaited={awaited.some((f) => f.kind === "checkpoint")}
               setupLink={setupLink}
               countMode={countMode}
               defaultPerRequest={defaultPerRequest}

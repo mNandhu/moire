@@ -10,20 +10,21 @@ import type { Book } from "../../lib/baseModels";
 import { startOnCheckpoint, startWithLora } from "../../lib/composerEdits";
 import { PROFILES_KEY, useComfyModels, useGenerators, useModelProfiles, usePresets, type Generator, type ModelPageData, type ModelProfiles } from "../../lib/generate";
 import { usePickVersion } from "@/features/civitai/lib/civitai";
-import { DownloadSize } from "@/features/civitai/components/parts";
 import { loadDraft, saveDraft } from "../../lib/generateDraft";
 import { withEmbedding, type GenerateForm } from "../../lib/generateForm";
 
 const LORA_STRENGTH = 0.7;
 
 /** Generate's draft on this checkpoint, or with this LoRA or embedding. */
-export function UseInGenerate({ kind, file, page, pick }: {
+export function UseInGenerate({ kind, file, page, pick, second }: {
   kind: "checkpoint" | "lora" | "embedding";
   file: string;
   /** How it was used here; none for one that isn't installed. */
   page?: ModelPageData;
   /** The CivitAI version it is, not downloaded yet. */
-  pick?: { version: number; size: number | null };
+  pick?: { version: number };
+  /** Beside a button that comes first. */
+  second?: boolean;
 }) {
   const qc = useQueryClient();
   const pickVersion = usePickVersion();
@@ -61,9 +62,8 @@ export function UseInGenerate({ kind, file, page, pick }: {
     navigate("/generate");
   };
   return (
-    <Button variant="primary" className="h-11 w-full" disabled={busy || !profiles || !presets || !generators} onClick={() => void go()}>
+    <Button variant={second ? "secondary" : "primary"} className="h-11 w-full" disabled={busy || !profiles || !presets || !generators} onClick={() => void go()}>
       <Wand2 size={17} /> Use in Generate
-      {pick?.size && <DownloadSize bytes={pick.size} className="font-normal opacity-80" />}
     </Button>
   );
 }

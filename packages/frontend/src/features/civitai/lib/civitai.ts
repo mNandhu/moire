@@ -121,6 +121,8 @@ export function useCatalogue(query: CatalogueQuery, enabled: boolean) {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.cursor,
     staleTime: FRESH,
+    // Every page scrolled through, for as long as a model or two is read.
+    gcTime: 30 * 60_000,
     retry,
   });
 }
@@ -220,6 +222,8 @@ export function useImageRecipe() {
 
 export const civitaiHref = (model: number, version?: number) => `/models/civitai/${model}${version ? `?version=${version}` : ""}`;
 /** The catalogue of one kind of model. */
+/** Kept with a model's page opened from the list: the list as it was. */
+export type FromList = { list: string };
 export const catalogueHref = (kind: CivitaiKind) => `/models?${new URLSearchParams({ from: "civitai", ...(kind === "checkpoint" ? {} : { tab: `${kind}s` }) })}`;
 
 /** 1676273 as "1.7M", 96040 as "96K", 2157 as "2.2K". */

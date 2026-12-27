@@ -8,10 +8,10 @@ import type { AskedDownload, DownloadPlan } from "@/features/generate/lib/downlo
  * with the name each goes by from then on. */
 export function DownloadDialog({ plan, queue, busy, error, onConfirm, onClose }: {
   plan: DownloadPlan;
-  /** "Queue 4 images". */
-  queue: string;
+  /** What follows, "Queue 4 images"; without it, nothing does. */
+  queue?: string;
   busy: boolean;
-  /** Why the last press didn't queue it. */
+  /** Why the last press did nothing. */
   error: string | null;
   onConfirm: (asked: AskedDownload[]) => void;
   onClose: () => void;
@@ -27,7 +27,7 @@ export function DownloadDialog({ plan, queue, busy, error, onConfirm, onClose }:
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" form="download-form" variant="primary" disabled={busy || absent || nameless}>Download and {queue.charAt(0).toLowerCase() + queue.slice(1)}</Button>
+          <Button type="submit" form="download-form" variant="primary" disabled={busy || absent || nameless}>{queue ? `Download and ${queue.charAt(0).toLowerCase()}${queue.slice(1)}` : "Download"}</Button>
         </>
       }>
       {absent && (

@@ -1,5 +1,5 @@
 import { plural } from "@/lib/format";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Boxes, Pencil, Plus, RefreshCw, Search } from "lucide-react";
@@ -9,6 +9,8 @@ import { Segmented } from "@/components/ui/Segmented";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toasts";
 import { ApiError } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useReturnScroll } from "@/hooks/useReturnScroll";
 import { cn } from "@/lib/cn";
 import { fuzzyRank } from "@/lib/fuzzy";
 import { Catalogue } from "@/features/civitai/components/Catalogue";
@@ -77,12 +79,20 @@ export default function ModelsPage() {
   const tab: Tab = TABS.find((t) => t.id === params.get("tab"))?.id ?? "checkpoints";
   const filter = params.get("show") ?? ALL;
   const opened = params.get("open");
-  const [query, setQuery] = useState("");
+  // The search is in the address too, so going back to the list finds it.
+  const asked = params.get("q") ?? "";
+  const [query, setQuery] = useState(asked);
+  const settled = useDebouncedValue(query.trim(), 300);
   const put = (change: Record<string, string | null>) =>
     setParams((p) => {
       for (const [k, v] of Object.entries(change)) if (v) p.set(k, v); else p.delete(k);
       return p;
     }, { replace: true });
+  // Each only when its own side changed: what is being typed is never undone.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (settled !== asked) put({ q: settled || null }); }, [settled]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (asked !== settled) setQuery(asked); }, [asked]);
 
   const { data: models, isPending } = useComfyModels();
   const { data: profiles } = useModelProfiles();
@@ -170,6 +180,7 @@ export default function ModelsPage() {
     setParams({ ...(from ? { from } : {}), ...(tab === "checkpoints" || (from && !kind) ? {} : { tab }) }, { replace: true });
   };
   const loading = tab === "workflows" ? !generators : isPending;
+  const top = useReturnScroll(!browsing && !loading);
 
   return (
     <>
@@ -211,7 +222,7 @@ export default function ModelsPage() {
             {Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="aspect-[2/3] rounded-none" />)}
           </div>
         ) : shown.length ? (
-          <div className={TILES}>
+          <div ref={top} className={TILES}>
             {shown.map((i) => {
               const changed = isChanged(drafts.get(draftKey(tab === "checkpoints" ? "checkpoint" : tab === "loras" ? "lora" : "workflow", i.id)));
               const unset = profiles && !changed ? i.unset : undefined;

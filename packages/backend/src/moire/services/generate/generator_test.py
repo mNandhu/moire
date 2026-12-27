@@ -30,12 +30,16 @@ def _default_checkpoint(gen: dict[str, Any], installed: list[str]) -> str | None
 
 
 async def start_test(
-    manager: GenerationManager, generator_id: str, checkpoint: str | None
+    manager: GenerationManager,
+    generator_id: str,
+    checkpoint: str | None,
+    downloads: list[dict[str, Any]] | None = None,
 ) -> int:
     """Queue the Generator's test run: one image, with one installed LoRA
     chained at strength 0 so a bad insertion point fails here. Without a
     ``checkpoint`` it runs on the workflow's own: another family's may not
-    work with the rest of its graph (its CLIP and VAE)."""
+    work with the rest of its graph (its CLIP and VAE). ``downloads``: as a
+    batch's, a ``checkpoint`` ComfyUI has yet to download."""
     gen = await load_generator(generator_id)
     if gen is None:
         raise Invalid("Unknown workflow")
@@ -62,6 +66,7 @@ async def start_test(
             "loras": loras,
             "count": 1,
             "name": "Test run",
+            "downloads": downloads or [],
         },
         test=True,
     )

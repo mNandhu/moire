@@ -6,6 +6,8 @@ One ``model_downloads`` row a file, shared by the batches that need it
 (``inputs.downloads`` lists theirs). The manager's loop drives it: nothing
 else of ours is in ComfyUI while a download is, and a batch waits for all of
 its own. One that fails fails its batches' requests; retrying them asks again.
+A model can also be asked for on its own (:meth:`Downloads.ask`): it goes next,
+between two images.
 """
 
 from __future__ import annotations
@@ -39,6 +41,8 @@ log = logging.getLogger("moire.generate")
 _D, _b, _r = t.model_downloads, t.generation_batches, t.generation_requests
 KIND = "civitai_download"
 MAX_FILES = 40
+#: How long one that is done stays listed, for its page to say so.
+_DONE_S = 600
 #: A progress count this large is of bytes, not of steps.
 _BYTES = 10_000
 
@@ -298,6 +302,21 @@ class Downloads:
         async with async_tx() as conn:
             await conn.execute(sa.update(_D).where(_D.c._id == row_id).values(**values))
 
+    async def unfinished(self) -> bool:
+        """Whether one is in ComfyUI, or asked for on its own and to be sent."""
+        async with async_conn() as conn:
+            row = await conn.execute(
+                sa.select(_D.c._id)
+                .where(
+                    sa.or_(
+                        _D.c.state.in_(IN_COMFY),
+                        sa.and_(_D.c.alone, _D.c.state == "pending"),
+                    )
+                )
+                .limit(1)
+            )
+            return row.first() is not None
+
     async def busy(self) -> bool:
         async with async_conn() as conn:
             row = await conn.execute(
@@ -308,7 +327,20 @@ class Downloads:
     async def send_for(self, batch_id: int) -> bool:
         """Sends the next model the batch waits for; False when it waits for
         none. Raises ComfyUnreachable / ComfyError."""
-        rows = await self._of_batch(batch_id)
+        return await self._send_first(await self._of_batch(batch_id))
+
+    async def send_next(self) -> bool:
+        """Sends the next one asked for on its own. Raises as
+        :meth:`send_for`."""
+        async with async_conn() as conn:
+            rows = await conn.execute(
+                sa.select(_D)
+                .where(_D.c.alone, _D.c.state == "pending")
+                .order_by(_D.c._id)
+            )
+            return await self._send_first(list(rows.fetchall()))
+
+    async def _send_first(self, rows: list[Any]) -> bool:
         if not any(r.state != "done" for r in rows):
             return False
         have = await _installed()
@@ -330,6 +362,10 @@ class Downloads:
     async def _send(self, row: Any) -> None:
         m = self.manager
         assert m.client is not None
+        if not await civitai_settings.enabled():
+            # Since it was agreed to.
+            await self._fail(row, {"message": "CivitAI is turned off"})
+            return
         graph, _ = await civitai_settings.workflow()
         fills = row.fills
         if wf.asks(graph, "link"):
@@ -383,8 +419,9 @@ class Downloads:
 
     async def _arrived(self, row: Any) -> bool:
         """The file is there: found by its name, else by its version. False
-        when ComfyUI can't be asked now."""
-        if not await self.manager.check(refresh_models=True):
+        when ComfyUI can't be asked now: what it listed before says nothing."""
+        m = self.manager
+        if not await m.check(refresh_models=True) or not m.models_fresh:
             return False
         have = await _installed()
         found = have.get((row.kind, key_of(row.kind, row.name))) or next(
@@ -439,16 +476,54 @@ class Downloads:
 
     # -- the user's changes ----------------------------------------------------
 
+    async def ask(self, asked: dict[str, Any]) -> None:
+        """Downloads a model on its own: ``{kind, name, save_as}``. Raises
+        Invalid / Unavailable."""
+        m = self.manager
+        if not await m.check():
+            raise Unavailable("Can't reach ComfyUI")
+        async with m.tick_lock:
+            _, ids = await self.prepare({}, [asked])
+            needed = await self._needed()
+            if any(
+                r.state in IN_COMFY and not r.alone and r._id not in needed
+                for r in await self._rows(ids)
+            ):
+                raise Invalid("It is still being cancelled")
+            for row_id in ids:
+                await self._set(row_id, alone=True)
+        m.wake()
+
+    async def cancel(self, row_id: int) -> None:
+        """Stops one asked for on its own. Raises Invalid when a batch waits
+        for it: that one is cancelled instead."""
+        m = self.manager
+        async with m.tick_lock:
+            if row_id in await self._needed():
+                raise Invalid("A batch waits for it")
+            await self._set(row_id, alone=False)
+            await self._stop(
+                [r for r in await self._rows([row_id]) if r.state in UNFINISHED]
+            )
+        m.wake()
+
+    async def _needed(self) -> set[int]:
+        """Those a batch waits for."""
+        return {i for ids in (await self._waiting()).values() for i in ids}
+
     async def release(self, batch_id: int) -> None:
         """Stops what only this batch, cancelled, was waiting for."""
+        needed = await self._needed()
+        await self._stop(
+            [
+                r
+                for r in await self._of_batch(batch_id)
+                if r.state in UNFINISHED and r._id not in needed and not r.alone
+            ]
+        )
+
+    async def _stop(self, rows: list[Any]) -> None:
         m = self.manager
-        waiting = await self._waiting()
-        needed = {i for ids in waiting.values() for i in ids}
-        rows = [
-            r
-            for r in await self._of_batch(batch_id)
-            if r.state in UNFINISHED and r._id not in needed
-        ]
         sent = [r for r in rows if r.state in IN_COMFY]
         for r in rows:
             if r.state == "pending":
@@ -499,6 +574,43 @@ class Downloads:
             "total": p["max"] if known else None,
             "error": r.error,
         }
+
+    async def listed(self) -> list[dict[str, Any]]:
+        """Each version's last download: under way, just done, or failed when
+        it was asked for on its own."""
+        last = sa.select(sa.func.max(_D.c._id)).group_by(_D.c.version_id)
+        async with async_conn() as conn:
+            rows = await conn.execute(
+                sa.select(_D)
+                .where(
+                    _D.c._id.in_(last),
+                    sa.or_(
+                        _D.c.state.in_(UNFINISHED),
+                        sa.and_(
+                            _D.c.state == "done",
+                            _D.c.finished_at > time.time() - _DONE_S,
+                        ),
+                        sa.and_(_D.c.state == "failed", _D.c.alone),
+                    ),
+                )
+                .order_by(_D.c._id.desc())
+                .limit(MAX_FILES)
+            )
+            found = list(rows.fetchall())
+        needed, have = await self._needed(), await _installed()
+        return [
+            {
+                **self._view(r),
+                "version_id": r.version_id,
+                # It ends with the batch, not by itself.
+                "for_batch": r._id in needed,
+                # Nothing wants it any more, and ComfyUI hasn't stopped yet.
+                "stopping": r.state in IN_COMFY and not r.alone and r._id not in needed,
+            }
+            for r in found
+            # One removed since is there to download again.
+            if r.state != "done" or (r.kind, key_of(r.kind, r.name)) in have
+        ]
 
     async def views(self, inputs: dict[str, Any]) -> list[dict[str, Any]]:
         """A batch's downloads."""

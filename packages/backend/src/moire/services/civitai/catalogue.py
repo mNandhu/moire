@@ -64,9 +64,31 @@ async def models(
     return {"items": items, "cursor": cursor}
 
 
+#: What stands for a name the sensitivity filter hides.
+HIDDEN = "Hidden"
+
+
+def _shown(name: str | None) -> str | None:
+    return name if sensitivity_filter.text_allowed(name) else HIDDEN
+
+
+def _words(words: list[str]) -> list[str]:
+    return [w for w in words if sensitivity_filter.text_allowed(w)]
+
+
 async def model(model_id: int) -> dict[str, Any]:
-    m = await client.get(f"/models/{model_id}")
-    return shape.model(m, _mask(), await links.have())
+    """A model's page. Its description is its maker's own words, unfiltered."""
+    m = shape.model(
+        await client.get(f"/models/{model_id}"), _mask(), await links.have()
+    )
+    return {
+        **m,
+        "name": _shown(m["name"]),
+        "versions": [
+            {**v, "name": _shown(v["name"]), "words": _words(v["words"])}
+            for v in m["versions"]
+        ],
+    }
 
 
 async def images(
@@ -88,11 +110,26 @@ async def images(
         return sensitivity_filter.hidden_prompt_spans(text, "a1111")
 
     following = (page.get("metadata") or {}).get("nextCursor")
+    items = [x for i in page.get("items") or [] if (x := shape.image(i, mask, hidden))]
+    for x in items:
+        x["resources"] = [{**r, "name": _shown(r["name"])} for r in x["resources"]]
     return {
-        "items": [
-            x for i in page.get("items") or [] if (x := shape.image(i, mask, hidden))
-        ],
+        "items": items,
         "cursor": str(following) if following else None,
+    }
+
+
+async def shown_versions(ids: list[int]) -> dict[str, dict[str, Any]]:
+    """:func:`versions` without the names the sensitivity filter hides."""
+    return {
+        vid: {
+            **v,
+            "name": _shown(v["name"]),
+            "version": _shown(v["version"]),
+            "original": _shown(v["original"]),
+            "words": _words(v["words"]),
+        }
+        for vid, v in (await versions(ids)).items()
     }
 
 

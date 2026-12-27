@@ -6,11 +6,14 @@ import { BatchName, CheckpointPicker, CountStepper, FixedValue, SeedControl, Siz
 import { SamplingControl } from "./SamplingControl";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { canRunTest, testState, type RunBar as RunBarSlots } from "@/features/generate/lib/generatorRunBar";
-import { GENERATORS_KEY, RejectedError, refreshModels, startTest, type ComfyModels, type Generator, type NodeError } from "@/features/generate/lib/generate";
+import { GENERATORS_KEY, RejectedError, invalidateQueue, refreshModels, startTest, type ComfyModels, type Generator, type NodeError } from "@/features/generate/lib/generate";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
 import { queueTitle, type NewEstimate } from "@/features/generate/lib/eta";
 import { etaShort, formatBytes } from "@/lib/format";
 import { useModelBook, usePickCheckpoint } from "@/features/generate/hooks/useModelBook";
+import { planDownloads, type AskedDownload, type DownloadPlan } from "@/features/generate/lib/downloads";
+import { MODEL_NAMES_KEY } from "@/features/metadata/lib/modelNamesApi";
+import { DownloadDialog } from "./DownloadDialog";
 import { cn } from "@/lib/cn";
 import { countText, type CountMode } from "@/features/generate/lib/requests";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -66,17 +69,45 @@ function RejectedBox({
 }
 
 /** The test-run gate: one image proves the output folder and the checkpoint. */
-function TestRunCard({ gen, checkpoint, disabled }: { gen: Generator; checkpoint: string | null; disabled: boolean }) {
+function TestRunCard({ gen, checkpoint, awaited, disabled }: {
+  gen: Generator;
+  checkpoint: string | null;
+  /** The checkpoint has to be downloaded first. */
+  awaited: boolean;
+  disabled: boolean;
+}) {
   const qc = useQueryClient();
   const [errors, setErrors] = useState<NodeError[] | null>(null);
   const run = useMutation({
-    mutationFn: () => startTest(gen._id, checkpoint),
+    mutationFn: (downloads: AskedDownload[]) => startTest(gen._id, checkpoint, downloads),
     onMutate: () => setErrors(null),
+    onSuccess: (_, downloads) => {
+      setPlan(null);
+      // The file may go by another name now.
+      if (downloads.length) void qc.invalidateQueries({ queryKey: MODEL_NAMES_KEY });
+      invalidateQueue(qc);
+    },
     onError: (e) => {
       if (e instanceof RejectedError) setErrors(e.nodeErrors);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: GENERATORS_KEY }),
   });
+  // Asked about first, as for a batch.
+  const [plan, setPlan] = useState<DownloadPlan | null>(null);
+  const planning = useMutation({
+    mutationFn: planDownloads,
+    onSuccess: (p) => {
+      if (p.items.some((i) => !i.coming)) setPlan(p);
+      else run.mutate(p.items.map(({ kind, name }) => ({ kind, name })));
+    },
+  });
+  const press = () => {
+    run.reset();
+    if (awaited && checkpoint) planning.mutate([{ kind: "checkpoint", name: checkpoint }]);
+    else run.mutate([]);
+  };
+  const starting = run.isPending || planning.isPending;
+  const failure = run.error instanceof RejectedError ? null : (run.error ?? planning.error);
   const t = gen.test;
   const state = testState(gen);
   const running = state === "running";
@@ -90,10 +121,10 @@ function TestRunCard({ gen, checkpoint, disabled }: { gen: Generator; checkpoint
           <Button
             size="sm"
             variant="primary"
-            onClick={() => run.mutate()}
-            disabled={disabled || !canRunTest(state) || run.isPending}
+            onClick={press}
+            disabled={disabled || !canRunTest(state) || starting}
           >
-            {(running || run.isPending) && <Loader2 size={14} className="animate-spin" />}
+            {(running || starting) && <Loader2 size={14} className="animate-spin" />}
             {running ? "Running" : waiting || failed ? "Run again" : "Test run"}
           </Button>
         </Tooltip>
@@ -106,14 +137,13 @@ function TestRunCard({ gen, checkpoint, disabled }: { gen: Generator; checkpoint
       {failed && !t?.error && t?.state !== "done" && <div className="mt-2 text-xs text-red-300">{t?.state === "lost" ? "Lost" : "Cancelled"}</div>}
       {failed && t?.state === "done" && <div className="mt-2 text-xs text-red-300">Returned 0 images</div>}
       {waiting && <div className="mt-2 text-xs text-muted">Waiting for the library scan</div>}
-      {run.error && !(run.error instanceof RejectedError) && (
-        <div className="mt-2 text-xs text-red-300">{run.error.message}</div>
-      )}
+      {failure && !plan && <div className="mt-2 text-xs text-red-300">{failure.message}</div>}
       {errors && (
         <div className="mt-3">
           <RejectedBox errors={errors} onRefresh={() => refreshModels()} onDismiss={() => setErrors(null)} refreshing={false} />
         </div>
       )}
+      {plan && <DownloadDialog plan={plan} queue="Run the test" busy={run.isPending} error={failure?.message ?? null} onConfirm={run.mutate} onClose={() => setPlan(null)} />}
     </Card>
   );
 }
@@ -184,6 +214,7 @@ export function RunBar({
   setForm,
   models,
   flagged,
+  awaited,
   setupLink,
   countMode,
   defaultPerRequest,
@@ -202,6 +233,8 @@ export function RunBar({
   setForm: React.Dispatch<React.SetStateAction<GenerateForm>>;
   models: ComfyModels | undefined;
   flagged: { checkpoint: boolean; sampling: boolean };
+  /** The checkpoint is one to download first. */
+  awaited: boolean;
   setupLink: { text: string; to: string } | undefined;
   countMode: CountMode;
   defaultPerRequest: number;
@@ -224,7 +257,6 @@ export function RunBar({
   const nameOf = useModelName();
   const hasSampling = bar.sampling;
   const ownBatchSize = bar.batchSize;
-  const checkpoints = models?.checkpoints ?? NO_STRINGS;
   const runButton = <RunButton {...run} count={form.count} countMode={countMode} />;
   return (
     <>
@@ -232,7 +264,7 @@ export function RunBar({
       <div className="lg:sticky bottom-0 z-[5] -mx-2 bg-gradient-to-t from-canvas from-[calc(100%-0.75rem)] to-transparent px-2 pb-4 pt-3">
         <Card className="space-y-3 p-4 shadow-panel">
           {gen && !ready && (
-            <TestRunCard gen={gen} checkpoint={bar.checkpoint ? form.checkpoint : null} disabled={!connected} />
+            <TestRunCard gen={gen} checkpoint={bar.checkpoint ? form.checkpoint : null} awaited={awaited} disabled={!connected} />
           )}
           <div className="run-settings" role="group" aria-label="Run settings">
           <div
@@ -247,7 +279,7 @@ export function RunBar({
             {bar.checkpoint ? (
               <CheckpointPicker
                 value={form.checkpoint}
-                options={checkpoints}
+                options={models?.checkpoints}
                 onChange={pickCheckpoint}
                 bases={gen?.bases}
                 prompt={form.prompt}

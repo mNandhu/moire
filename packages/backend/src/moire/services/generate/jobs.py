@@ -228,6 +228,8 @@ class GenerationManager:
             return False
         self._up()
         if refresh_models or not self._models_loaded:
+            # Until it has been read again; the loop's next pass tries too.
+            self._models_loaded = False
             try:
                 await comfy_models.refresh(self.client)
                 self._models_loaded = True
@@ -235,6 +237,11 @@ class GenerationManager:
             except (ComfyUnreachable, ComfyError) as e:
                 log.warning("ComfyUI model refresh failed: %s", e)
         return True
+
+    @property
+    def models_fresh(self) -> bool:
+        """Whether the last read of what ComfyUI has went through."""
+        return self._models_loaded
 
     def _read_files(self, client: ComfyClient) -> None:
         """Beside everything else: hundreds of files take a while, and until
@@ -384,7 +391,7 @@ class GenerationManager:
         await self._submit_next()
         return (
             await self._has_unfinished()
-            or await self.downloads.busy()
+            or await self.downloads.unfinished()
             or await self.renames.unfinished()
         )
 
@@ -688,7 +695,7 @@ class GenerationManager:
                 )
             ).first()
         try:
-            if await self.renames.send_next():
+            if await self.renames.send_next() or await self.downloads.send_next():
                 return
         except (ComfyUnreachable, ComfyError) as e:
             self.down(str(e))
