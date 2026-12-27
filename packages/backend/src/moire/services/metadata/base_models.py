@@ -72,7 +72,13 @@ _ARCHITECTURES: list[tuple[str, str]] = [
 _ARCHITECTURE_KEYS = ("ss_base_model_version", "modelspec.architecture")
 _NAME_KEYS = ("ss_sd_model_name", "modelspec.title", "ss_output_name")
 #: The metadata :func:`guess` reads: all that is kept of a file's.
-META_KEYS = (*_ARCHITECTURE_KEYS, *_NAME_KEYS)
+META_KEYS = (
+    *_ARCHITECTURE_KEYS,
+    *_NAME_KEYS,
+    # Not for the guess: which CivitAI version it is (civitai/links.py).
+    "sshs_model_hash",
+    "modelspec.hash_sha256",
+)
 
 MAX_NAME = 40
 

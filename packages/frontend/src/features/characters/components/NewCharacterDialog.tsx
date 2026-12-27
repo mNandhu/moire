@@ -17,7 +17,7 @@ import { canonicalName, formatTag, unescapeParens } from "@/features/tags/lib/ta
 import { createCharacter } from "@/features/tags/lib/tagMutations";
 import { TAGS_KEY } from "@/features/tags/lib/queries";
 import { putDefaultOutfit, putRecipe, useCharacterNames, useComfyModels, useLoraWords } from "@/features/generate/lib/generate";
-import { stemOf } from "@/features/metadata/lib/modelNames";
+import { shownName } from "@/features/metadata/lib/modelNames";
 import { errorText } from "@/lib/api";
 import { postAiTagImage, postAiTagImageUrl } from "@/features/ai/lib/ai";
 import { pastedLink, refill } from "@/features/characters/lib/pictureTags";
@@ -234,7 +234,7 @@ export function NewCharacterDialog({
             value={lora}
             options={[
               { value: "", label: "None" },
-              ...(models?.loras ?? []).map((n) => ({ value: n, label: stemOf(n), detail: n.includes("/") ? n : undefined })),
+              ...(models?.loras ?? []).map((n) => ({ value: n, label: shownName(n), detail: n.includes("/") ? n : undefined })),
             ]}
             onChange={setLora}
             placeholder="None"

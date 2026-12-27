@@ -124,7 +124,7 @@ const TOGGLE_HEIGHT = 20;
  * full one pushed into scrolling; past that, "Show more". Otherwise 3 lines.
  * Words the sensitivity filter hides show blurred until clicked.
  */
-function PromptBlock({
+export function PromptBlock({
   text,
   fit = false,
   highlight,

@@ -27,6 +27,7 @@ def test_expected_tables_exist():
         "workflow_names",
         "workflow_files",
         "app_settings",
+        "civitai_links",
         "comfy_models",
         "model_files",
         "model_profiles",

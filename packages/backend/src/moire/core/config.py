@@ -121,6 +121,9 @@ class Settings(BaseSettings):
     # False turns it off for good, whatever Settings says.
     update_check: bool = True
 
+    # Where CivitAI is read (services/civitai); only the e2e suite moves it.
+    civitai_url: str = "https://civitai.com"
+
     rate_limit_enabled: bool = False
     rate_limit_rescan_per_minute: int = 1
 

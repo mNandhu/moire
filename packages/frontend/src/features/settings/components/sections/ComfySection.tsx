@@ -1,3 +1,4 @@
+import { CivitaiPart } from "@/features/civitai/components/CivitaiPart";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
@@ -96,8 +97,9 @@ export function ComfySection() {
     onError: (e) => toast.push(e.message, "error"),
   });
   return (
-    // Until the stored settings arrive, nothing takes input: the first load
-    // sets every field and would overwrite what was typed before it.
+    <>
+    {/* Until the stored settings arrive, nothing takes input: the first load
+        sets every field and would overwrite what was typed before it. */}
     <fieldset disabled={!settings} className="min-w-0 space-y-5">
       <Section
         title="Connection"
@@ -265,6 +267,8 @@ export function ComfySection() {
 
       <NewCharacterOutfit />
     </fieldset>
+    <CivitaiPart />
+    </>
   );
 }
 

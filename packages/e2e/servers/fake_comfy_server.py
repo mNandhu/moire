@@ -3,12 +3,14 @@ import json
 import os
 import itertools
 import time
+from fake_civitai import router as civitai
 from fastapi import FastAPI, Request, Response, WebSocket
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
 OUT = os.environ.get("FAKE_COMFY_OUT", "out")
 app = FastAPI()
+app.include_router(civitai, prefix="/civitai")
 hist, pending, running = {}, [], []
 # The loop only holds tasks weakly: keep each run alive until it finishes.
 tasks: set[asyncio.Task] = set()

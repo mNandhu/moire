@@ -298,8 +298,8 @@ belongs in this file.
   form a tree (`services/metadata/base_models.py`, NoobAI on Illustrious on
   SDXL): supporting one supports all that is built on it. A checkpoint has
   one, a LoRA and a Generator any number; each is the user's word, else read
-  from the file's header and name, else (a LoRA) from the checkpoints the
-  library used it with. Unknown is never held against anything, and a
+  CivitAI's for the version it is linked to, else read from the file's header
+  and name, else (a LoRA) from the checkpoints the library used it with. Unknown is never held against anything, and a
   mismatch switches a style LoRA off or warns, but never blocks a batch.
 - **Model defaults**: the prefix and negative presets, sampler, scheduler,
   steps and CFG Generate starts a checkpoint on; each missing one is its base
@@ -307,6 +307,15 @@ belongs in this file.
   Picking another checkpoint swaps them, but for what the user changed by hand.
   Its prefix and negative are a shared preset or its **own preset**: text
   written on its page, a `prompt_presets` row with `model` set, one of each kind.
+- **CivitAI link**: the CivitAI model and version an installed file is
+  (`civitai_links`, `services/civitai/links.py`). The user's word wins, then
+  the version id in a name CivitAI's node pack saved
+  (`civitai_<versionId>_<name>`), then the file's hash. That prefix stays on
+  disk, since the node pack goes by it, and is never shown.
+- **Catalogue**: CivitAI's models browsed in Moiré (`/models?from=civitai`).
+  CivitAI is off until the user turns it on; while it is off nothing is asked
+  of it. What it may show follows the sensitivity filter, never a level of
+  its own.
 - **Models page** (`/models`): every checkpoint, LoRA, embedding and workflow
   as a picture. A **cover** is the best image it made: highest Score, newest
   among equals, a landscape one only where there is no other, never a quarantined one or one the sensitivity filter hides

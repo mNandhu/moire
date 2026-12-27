@@ -5,7 +5,7 @@ import { Pencil, RotateCcw } from "lucide-react";
 import { Button, Picker } from "@/components/ui";
 import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
-import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
+import { ckptKey, shownName } from "@/features/metadata/lib/modelNames";
 import type { WorkflowFamily } from "@/features/metadata/lib/workflows";
 import { useSaveProfile } from "../../hooks/useProfileEdit";
 import { baseDefaults, withPatch } from "../../lib/baseModels";
@@ -90,7 +90,7 @@ export function CheckpointSettings({ file }: { file: string }) {
             <BasePicker value={p.base} none="As the file says" placeholder={draft.bases === null ? "As the file says" : undefined} onChange={(b) => change({ bases: b ? [b] : null })} />
           </Field>
           <DefaultsFields value={p.defaults} inherited={baseDefaults(p.base, profiles)} models={models} onPatch={change}
-            own={{ model: ckptKey(file), name: stemOf(file), prefix: draft.prefix_text, negative: draft.negative_text }} />
+            own={{ model: ckptKey(file), name: shownName(file), prefix: draft.prefix_text, negative: draft.negative_text }} />
         </div>
       ) : (
         <Rows>
@@ -239,7 +239,7 @@ export function WorkflowSettings({ gen, family }: { gen: Generator; family: Work
       )}
       <Rows>
         {!draft && <Row label="Base models" dim={!gen.bases.length}>{gen.bases.join(", ") || "Any"}</Row>}
-        {own && <Row label="Its checkpoint"><Link to={modelHref("checkpoint", own)} className="hover:text-white hover:underline">{stemOf(own)}</Link></Row>}
+        {own && <Row label="Its checkpoint"><Link to={modelHref("checkpoint", own)} className="hover:text-white hover:underline">{shownName(own)}</Link></Row>}
         <Row label="Test run"><TestBadge gen={gen} plain /></Row>
         {family?.id && <Row label="Set up from"><Link to={modelHref("workflow", family.id)} className="hover:text-white hover:underline">{family.name}</Link></Row>}
       </Rows>

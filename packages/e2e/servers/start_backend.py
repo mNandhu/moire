@@ -165,6 +165,8 @@ def main() -> None:
         "MODEL_CACHE_DIR": str(model_cache()),
         "WATCH_ENABLED_DEFAULT": "false",
         "LOG_TO_FILE": "false",
+        # The fake one (fake_civitai.py); started by hand without it, nowhere.
+        "CIVITAI_URL": os.environ.get("CIVITAI_URL", "http://127.0.0.1:9"),
         # No model server in the sandbox, whatever the shell has set.
         **{
             f"LLM_{k}": ""

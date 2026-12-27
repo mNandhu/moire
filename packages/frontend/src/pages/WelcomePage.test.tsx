@@ -161,7 +161,7 @@ describe("WelcomePage setup", () => {
   });
 
   /** The AI step, past a folder and ComfyUI. */
-  async function openAiStep() {
+  async function openAiStep(civitai = false) {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Set up Moiré" }));
     await addPath("C:\\ComfyUI\\output");
@@ -169,6 +169,9 @@ describe("WelcomePage setup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { name: "ComfyUI" });
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await screen.findByRole("heading", { name: "CivitAI" });
+    if (civitai) fireEvent.click(screen.getByRole("switch", { name: /Browse CivitAI/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { name: "AI tagging" });
   }
   const outlinesSwitch = () => screen.queryByRole("switch", { name: /Lift AI insights off the picture/ });
@@ -206,6 +209,12 @@ describe("WelcomePage setup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Moiré" }));
     await waitFor(() => expect(sent("/onboarding")).not.toHaveLength(0));
     expect(sent("/ai/")).toHaveLength(0);
+  });
+
+  it("turns CivitAI on only when its switch is", async () => {
+    await openAiStep(true);
+    fireEvent.click(screen.getByRole("button", { name: "Open Moiré" }));
+    await waitFor(() => expect(sent("/civitai").map((c) => c.body)).toEqual([{ enabled: true }]));
   });
 
   it("hides the switches for models that are there", async () => {

@@ -4,7 +4,7 @@ import { Check, CircleAlert, FlaskConical, Loader2, Lock, Wand2 } from "lucide-r
 import { Button, Card } from "@/components/ui";
 import { BatchName, CheckpointPicker, CountStepper, FixedValue, SeedControl, SizePicker } from "./fields";
 import { SamplingControl } from "./SamplingControl";
-import { stemOf } from "@/features/metadata/lib/modelNames";
+import { shownName } from "@/features/metadata/lib/modelNames";
 import { canRunTest, testState, type RunBar as RunBarSlots } from "@/features/generate/lib/generatorRunBar";
 import { GENERATORS_KEY, RejectedError, refreshModels, startTest, type ComfyModels, type Generator, type NodeError } from "@/features/generate/lib/generate";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
@@ -253,7 +253,7 @@ export function RunBar({
             ) : (
               <FixedValue
                 label="Checkpoint"
-                value={gen?.fixed.checkpoint ? stemOf(gen.fixed.checkpoint) : null}
+                value={gen?.fixed.checkpoint ? shownName(gen.fixed.checkpoint) : null}
                 why={`${gen?.name ?? "This workflow"} loads its checkpoint itself. To choose one here, map its checkpoint in the workflow's setup.`}
                 fix={setupLink}
               />

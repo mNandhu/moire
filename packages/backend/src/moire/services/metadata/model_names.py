@@ -16,6 +16,16 @@ def model_stem(name: str) -> str:
     return _MODEL_EXT.sub("", base).strip()
 
 
+#: How CivitAI's own node pack names what it saves.
+_SAVED = re.compile(r"^civitai_(\d+)_(?=.)", re.IGNORECASE)
+
+
+def saved_version(name: str) -> int | None:
+    """The CivitAI version id in ``civitai_<id>_<name>``, or None."""
+    m = _SAVED.match(re.split(r"[\\/]", name.strip())[-1])
+    return int(m[1]) if m else None
+
+
 _CKPT_EXT = (".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft")
 
 

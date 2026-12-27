@@ -54,7 +54,7 @@ export default defineConfig({
     {
       command: `node ../../scripts/uv-backend.mjs run python ../e2e/servers/start_backend.py`,
       url: `http://127.0.0.1:${BACKEND_PORT}/health`,
-      env: { E2E_BACKEND_PORT: String(BACKEND_PORT), E2E_COMFY_OUT: COMFY_OUT, E2E_MODEL_CACHE_DIR: MODEL_CACHE_DIR },
+      env: { E2E_BACKEND_PORT: String(BACKEND_PORT), CIVITAI_URL: `http://127.0.0.1:${COMFY_PORT}/civitai`, E2E_COMFY_OUT: COMFY_OUT, E2E_MODEL_CACHE_DIR: MODEL_CACHE_DIR },
       reuseExistingServer: false,
       timeout: 120_000,
     },

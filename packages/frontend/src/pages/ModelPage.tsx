@@ -1,10 +1,9 @@
 import { plural } from "@/lib/format";
 import { useMemo, useRef, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { Boxes, ExternalLink, Settings2, Wand2 } from "lucide-react";
 import { PageHeader } from "@/app/components/PageHeader";
 import { Button, ButtonLink, Tooltip } from "@/components/ui";
-import { useToast } from "@/components/ui/Toasts";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useHeight } from "@/hooks/useHeight";
@@ -21,21 +20,20 @@ import { generatorFor } from "@/features/generate/components/InGenerate";
 import { SetBase } from "@/features/generate/components/models/BasePickers";
 import { useFreshModels } from "@/features/generate/hooks/useFreshModels";
 import { BestImages } from "@/features/generate/components/models/BestImages";
+import { UseInGenerate } from "@/features/generate/components/models/UseInGenerate";
+import { CivitaiLink } from "@/features/civitai/components/CivitaiLink";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { GoesWith, NoImages, useCompanions } from "@/features/generate/components/models/GoesWith";
 import { CheckpointSettings, LoraSettings, WorkflowSettings } from "@/features/generate/components/models/ModelSettings";
 import { Characters, Checkpoints, Details, Findings, Intro, LeftOut, Loras, MadeWith, UsedFor, UsedMost, Versions } from "@/features/generate/components/models/PageSections";
-import { baseOf, loraBases, type Book } from "@/features/generate/lib/baseModels";
-import { startOnCheckpoint, startWithLora } from "@/features/generate/lib/composerEdits";
-import { useComfyModels, useGenerators, useModelPage, useModelProfiles, usePresets, type Generator, type ModelPageData } from "@/features/generate/lib/generate";
-import { loadDraft, saveDraft } from "@/features/generate/lib/generateDraft";
+import { baseOf, loraBases } from "@/features/generate/lib/baseModels";
+import { useComfyModels, useGenerators, useModelPage, useModelProfiles, type Generator } from "@/features/generate/lib/generate";
 import { useDrafts, draftKey } from "@/features/generate/lib/profileDrafts";
-import { withEmbedding, type GenerateForm } from "@/features/generate/lib/generateForm";
 import { testState } from "@/features/generate/lib/generatorRunBar";
 import { shownVersions, withoutCopies, type ModelPageKind } from "@/features/generate/lib/modelPage";
 
 type Kind = "checkpoint" | "lora" | "embedding" | "workflow";
 const BEST = 24;
-const LORA_STRENGTH = 0.7;
 const MAIN = "h-11 w-full";
 const TABS: Record<Kind, { label: string; to: string }> = {
   checkpoint: { label: "Checkpoints", to: "/models" },
@@ -93,7 +91,8 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   const sidebarHeight = useHeight(sidebarRef, !!page && ready);
 
   // One that isn't installed goes by its images' spelling.
-  const title = file || kind === "workflow" ? subject.title : stemOf(page?.name ?? subject.title);
+  const nameOf = useModelName();
+  const title = kind === "workflow" ? subject.title : nameOf(kind, file ?? page?.name ?? subject.title);
   const filters: Filters = useMemo(() => ({ ...DEFAULT_FILTERS, ...filtersOf(subject.kind, name, page?.name) }), [subject.kind, page?.name, name]);
   // The best of each batch: a row of one prompt's says little.
   const top: Filters = useMemo(() => ({ ...filters, sort: "top" }), [filters]);
@@ -183,6 +182,7 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
                 {kind === "lora" && <LoraSettings stem={name} file={file} />}
                 {kind === "checkpoint" && file && <CheckpointSettings file={file} />}
                 {gen && <WorkflowSettings gen={gen} family={family} />}
+                {kind !== "workflow" && file && <CivitaiLink kind={kind} file={file} />}
                 <Details page={page} />
                 {family && !gen && <Versions family={family} page={page} />}
                 <UsedMost page={page} file={kind === "checkpoint" ? file : undefined} />
@@ -195,36 +195,6 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
         )}
       </div>
     </>
-  );
-}
-
-/** Generate's draft on this checkpoint, or with this LoRA or embedding. */
-function UseInGenerate({ kind, file, page }: { kind: "checkpoint" | "lora" | "embedding"; file: string; page: ModelPageData }) {
-  const { push } = useToast();
-  const navigate = useNavigate();
-  const { data: profiles } = useModelProfiles();
-  const { data: presets } = usePresets();
-  const { data: generators } = useGenerators();
-  const { data: models } = useComfyModels();
-  const go = () => {
-    const draft = loadDraft();
-    const book: Book = { profiles, presets };
-    const all = generators ?? [], installed = models?.checkpoints ?? [];
-    const used = page.checkpoints.flatMap((c) => models?.checkpoints.find((n) => ckptKey(n) === c.key) ?? []);
-    const next: Record<typeof kind, () => { form: GenerateForm; to?: Generator }> = {
-      checkpoint: () => startOnCheckpoint(draft, file, all, installed, book),
-      lora: () => startWithLora(draft, file, page.strength?.usual ?? LORA_STRENGTH, used, all, installed, book),
-      embedding: () => ({ form: withEmbedding(draft, file, !!page.sides && page.sides.negative > page.sides.positive) }),
-    };
-    const { form, to } = next[kind]();
-    saveDraft(form);
-    if (to) push(`Switched to ${to.name}: the last workflow can't run ${stemOf(file)}`, "info");
-    navigate("/generate");
-  };
-  return (
-    <Button variant="primary" className={MAIN} disabled={!profiles || !presets || !generators} onClick={go}>
-      <Wand2 size={17} /> Use in Generate
-    </Button>
   );
 }
 

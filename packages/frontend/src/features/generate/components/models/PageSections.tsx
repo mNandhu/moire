@@ -8,7 +8,7 @@ import { useCharacters } from "@/features/characters/lib/queries";
 import { galleryHref, type Filters } from "@/features/images/lib/imageFilter";
 import { allOf, term, type Term } from "@/features/images/lib/query";
 import { useDropped } from "@/features/llm/lib/adviceApi";
-import { stemOf } from "@/features/metadata/lib/modelNames";
+import { shownName, stemOf } from "@/features/metadata/lib/modelNames";
 import { formatUsedRange, type WorkflowFamily } from "@/features/metadata/lib/workflows";
 import { MonthChart } from "@/features/tags/components/stats/MonthChart";
 import { useTagWorkflows } from "@/features/tags/hooks/useTagWorkflows";
@@ -206,7 +206,7 @@ export function Loras({ page }: { page: ModelPageData }) {
       <Heading>LoRAs</Heading>
       <ModelRows>
         {page.loras.map((l) => (
-          <ModelRow key={l.name} to={modelHref("lora", l.name)} src={covers?.loras[stemOf(l.name)]?.thumb_url} name={stemOf(l.name)} count={l.count}
+          <ModelRow key={l.name} to={modelHref("lora", l.name)} src={covers?.loras[stemOf(l.name)]?.thumb_url} name={shownName(l.name)} count={l.count}
             detail={l.strength != null && <span>at {l.strength}</span>} />
         ))}
       </ModelRows>

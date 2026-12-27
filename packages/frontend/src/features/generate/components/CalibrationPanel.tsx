@@ -8,7 +8,7 @@ import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/cn";
 import { etaLabel } from "@/lib/format";
-import { stemOf } from "@/features/metadata/lib/modelNames";
+import { shownName } from "@/features/metadata/lib/modelNames";
 import { CFG_RANGE, STEPS_RANGE } from "../lib/generationLimits";
 import { limitFor, planSweep, RunActiveError, RUNS_KEY, sameValue, SETTING, useActiveRun, useStartRun, valueText, type Setting, type SettingValue } from "../lib/runs";
 import { AddMark, ActiveRun, Chip, LimitPicker, PanelRow } from "./RunParts";
@@ -75,7 +75,7 @@ export default function CalibrationPanel({ checkpoint, body: build, checkpoints,
     }
   }
   return (
-    <Dialog open onClose={close} className="max-w-md" title={<span className="[overflow-wrap:anywhere]">Calibrate{checkpoint ? ` ${stemOf(checkpoint)}` : ""}</span>} labelledBy="calibrate-title" initialFocusRef={content}>
+    <Dialog open onClose={close} className="max-w-md" title={<span className="[overflow-wrap:anywhere]">Calibrate{checkpoint ? ` ${shownName(checkpoint)}` : ""}</span>} labelledBy="calibrate-title" initialFocusRef={content}>
       <div ref={content} tabIndex={-1} className="text-xs outline-none focus-visible:shadow-none">
         {!proposed.data && !failed && !secret && <div aria-busy="true" aria-label="Reading the workflow" className="h-[10.25rem]" />}
         {rows.map(s => {
@@ -89,7 +89,7 @@ export default function CalibrationPanel({ checkpoint, body: build, checkpoints,
               {(s.setting === "cfg" || s.setting === "steps") && on < MAX_VALUES && <AddNumber setting={s.setting} add={v => { if (v !== s.start) add(s.setting, v); }} />}
               {s.setting === "checkpoint" && on < MAX_VALUES && (
                 <Picker aria-label="Add a checkpoint" value="" searchable portal onChange={v => add("checkpoint", v)}
-                  options={checkpoints.filter(c => c !== s.start && !all.some(e => e.on && e.value === c)).map(c => ({ value: c, label: stemOf(c) }))}
+                  options={checkpoints.filter(c => c !== s.start && !all.some(e => e.on && e.value === c)).map(c => ({ value: c, label: shownName(c) }))}
                   trigger={() => <AddMark />} />
               )}
             </PanelRow>

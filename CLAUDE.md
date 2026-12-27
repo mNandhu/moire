@@ -55,6 +55,7 @@ The backend's import package is `moire` (`packages/backend/src/moire`, PyPI name
 - `metadata/`: reading generation metadata out of files: `gen_metadata.py`, `prompt_parse.py`, `reproject.py` (prompt-tag extraction), extraction rulesets, workflow identity/signatures, ComfyUI graph text.
 - `ai/`: the tagger (`tagger.py`: WD ONNX model lifecycle vs pure `select_tags` inference), `jobs.py` (queued cancellable batch tagging worker, started in lifespan), `settings.py`, and the small models a part can do without (`optional_model.py`: face detection, insight outlines, character likeness).
 - `generate/`: Generate and ComfyUI: batches, jobs, compose, limits, Generators, `comfy_*` client/settings, presets, recipes, remix, prompt board, `runs/` (the run engine: calibration sweeps and experiments).
+- `civitai/`: CivitAI's catalogue (`client.py` the only thing that asks it, off until switched on; `catalogue.py`, `shape.py`) and which model an installed file is (`links.py`). Its rating mask always comes from the sensitivity filter.
 - `characters/`: character pages, look, attire, outfits.
 - top level: cross-domain pieces (`activity.py`, `app_settings.py`, `onboarding.py`, `startup.py`).
 
@@ -64,7 +65,7 @@ The backend's import package is `moire` (`packages/backend/src/moire`, PyPI name
 
 `src/` is grouped by domain, mirroring the backend's `services/` subpackages. Import across folders with the `@/` alias (`@/features/tags/lib/tags`), and within one folder with `./`:
 
-- `features/<domain>/` holds a domain's `components/`, `hooks/` and `lib/` (pure logic and its TanStack queries, `lib/queries.ts`): `images` (gallery feed, filters, grid, `components/viewer/` for the image view), `tags` (incl. sensitivity, tag settings, `components/stats/`), `characters` (incl. outfits), `generate` (incl. prompt board, `components/workflow-setup/`, `lib/prompt/`), `metadata` (rules, workflow families, gen metadata), `ai`, `activity` (background tasks), `library`, `onboarding`, `overview`, `settings` (the Settings page's `components/sections/` and their `registry`).
+- `features/<domain>/` holds a domain's `components/`, `hooks/` and `lib/` (pure logic and its TanStack queries, `lib/queries.ts`): `images` (gallery feed, filters, grid, `components/viewer/` for the image view), `tags` (incl. sensitivity, tag settings, `components/stats/`), `characters` (incl. outfits), `generate` (incl. prompt board, `components/workflow-setup/`, `lib/prompt/`), `metadata` (rules, workflow families, gen metadata), `civitai` (catalogue and model pages), `ai`, `activity` (background tasks), `library`, `onboarding`, `overview`, `settings` (the Settings page's `components/sections/` and their `registry`).
 - `app/`: the shell (`App`, `RootRoutes`, `PageHeader`/`PageBody`, sidebar, search palette, shortcut overlay). `pages/`: route entry points only.
 - Top-level `components/ui/`, `hooks/` and `lib/` hold only what is shared across domains (design system, `useHotkeys`/`useDismiss`/`useLocalPref`, `api`/`cn`/`format`/`fuzzy`/`media`/`shortcuts`). New code goes in its domain's feature folder; move it up only once a second domain needs it.
 - Imports point down only: ESLint (`no-restricted-imports`) stops shared code importing `@/features`, `@/app` or `@/pages`, and a feature importing `@/app` or `@/pages`. Features may import each other.

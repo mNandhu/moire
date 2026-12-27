@@ -8,6 +8,8 @@ import { MoireMark } from "@/components/ui/Logo";
 import { RingBackground } from "@/features/onboarding/components/RingBackground";
 import { FoldersStep, folderSummary, type FolderEntry } from "@/features/onboarding/components/FoldersStep";
 import { ComfyStep, comfySummary, type ComfyState, type WorkflowRead } from "@/features/onboarding/components/ComfyStep";
+import { CivitaiStep } from "@/features/onboarding/components/CivitaiStep";
+import { putCivitai } from "@/features/civitai/lib/civitai";
 import { TaggingStep } from "@/features/onboarding/components/TaggingStep";
 import { Dot } from "@/features/onboarding/components/parts";
 import { errorText } from "@/lib/api";
@@ -37,8 +39,10 @@ import { useVersionStatus } from "@/features/update/lib/version";
 const STEPS = [
   { id: "folders", title: "Image folders", optional: false },
   { id: "comfy", title: "ComfyUI", optional: true },
+  { id: "civitai", title: "CivitAI", optional: true },
   { id: "tagging", title: "AI tagging", optional: true },
 ] as const;
+const LAST = STEPS.length - 1;
 
 /**
  * What a fresh install opens on: a landing page (logo, one line, Set up or
@@ -143,7 +147,8 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
   const [comfy, setComfy] = useState<ComfyState>({ address: "", phase: "idle" });
   const [workflows, setWorkflows] = useState<WorkflowRead | null>(null);
 
-  // Step 3: saved on Open Moiré, so Back and Skip leave it as it was.
+  // Step 3, and step 4: saved on Open Moiré, so Back and Skip leave it as it was.
+  const [civitai, setCivitai] = useState(false);
   const [autoTag, setAutoTag] = useState(false);
   const [faces, setFaces] = useState(false);
   const { data: faceStatus } = useFaceStatus();
@@ -158,7 +163,7 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
   const [finishing, setFinishing] = useState(false);
   // What Open Moiré couldn't save; a retry only redoes those.
   const [finishError, setFinishError] = useState<string | null>(null);
-  const saved = useRef({ autoTag: false, faces: false, outlines: false, likeness: false });
+  const saved = useRef({ civitai: false, autoTag: false, faces: false, outlines: false, likeness: false });
   const { data: aiStatus } = useQuery({ queryKey: AI_STATUS_KEY, queryFn: ({ signal }) => fetchAiStatus(signal) });
   useEffect(() => {
     let live = true;
@@ -237,7 +242,7 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
   const next = async () => {
     if (at === 0) {
       if (await createLibraries()) go(1);
-    } else if (at === 1) go(2);
+    } else if (at < LAST) go(at + 1);
     else {
       setFinishing(true);
       setFinishError(null);
@@ -251,6 +256,7 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
           failed.push(`${problem}: ${errorText(e)}`);
         }
       };
+      if (civitai) await save("civitai", () => putCivitai(true), "CivitAI couldn't be turned on");
       if (autoTag) {
         // Tags what is indexed once the scans end, then each new image.
         await save("autoTag", () => postAiSettingsPatch({ auto_tag: true }), "Auto-tagging couldn't be turned on");
@@ -289,7 +295,8 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
   const summaries = [
     folderSummary(folders, split),
     reached < 1 ? "Optional" : comfySummary(comfy, workflows),
-    reached < 2 ? "Optional" : autoTag ? "On" : "Off",
+    reached < 2 ? "Optional" : civitai ? "On" : "Off",
+    reached < LAST ? "Optional" : autoTag ? "On" : "Off",
   ];
 
   const nextLabel =
@@ -303,7 +310,9 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
         ? comfy.phase === "connected" || workflows?.items.length
           ? "Continue"
           : "Skip"
-        : finishError
+        : at < LAST
+          ? "Continue"
+          : finishError
           ? "Try again"
           : "Open Moiré";
 
@@ -388,7 +397,8 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
           {at === 1 && (
             <ComfyStep comfy={comfy} setComfy={setComfy} workflows={workflows} setWorkflows={setWorkflows} />
           )}
-          {at === 2 && (
+          {at === 2 && <CivitaiStep on={civitai} onChange={setCivitai} />}
+          {at === LAST && (
             <TaggingStep
               images={images}
               capped={capped}
@@ -404,7 +414,7 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
               onLikenessChange={setLikeness}
             />
           )}
-          {at === 2 && finishError && (
+          {at === LAST && finishError && (
             <p role="alert" className="mt-4 max-w-[620px] whitespace-pre-wrap text-[13px] text-red-300">
               {finishError}
             </p>
@@ -425,7 +435,7 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
                 Back
               </Button>
             )}
-            {at === 2 && finishError && (
+            {at === LAST && finishError && (
               <Button variant="ghost" disabled={finishing} onClick={() => onLeave("done")}>
                 Open anyway
               </Button>

@@ -5,11 +5,15 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Boxes, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { PageBody, PageHeader } from "@/app/components/PageHeader";
 import { Button, ButtonLink, EmptyState, Input, Tooltip } from "@/components/ui";
+import { Segmented } from "@/components/ui/Segmented";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toasts";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { fuzzyRank } from "@/lib/fuzzy";
+import { Catalogue } from "@/features/civitai/components/Catalogue";
+import { useCivitaiOn, type CivitaiKind } from "@/features/civitai/lib/civitai";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
 import { useSignatures } from "@/features/metadata/lib/rules";
 import { groupWorkflows } from "@/features/metadata/lib/workflows";
@@ -41,6 +45,8 @@ const TABS = [
   { id: "workflows", label: "Workflows" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
+const CIVITAI_KINDS: Record<Exclude<Tab, "workflows">, CivitaiKind> = { checkpoints: "checkpoint", loras: "lora", embeddings: "embedding" };
+const SOURCES = [{ value: "", label: "Installed" }, { value: "civitai", label: "CivitAI" }];
 
 /** Filters beside the base models' own names. */
 const ALL = "", UNSET = "unset", ABSENT = "absent", IN_GENERATE = "generate", FROM_IMAGES = "images";
@@ -84,6 +90,11 @@ export default function ModelsPage() {
   const { data: generators } = useGenerators();
   const { data: sigs } = useSignatures({ enabled: tab === "workflows" });
   const drafts = useDrafts();
+  const nameOf = useModelName();
+  // CivitAI's own models, in place of the installed ones. It has no workflows.
+  const civitai = useCivitaiOn();
+  const browsing = !!civitai && params.get("from") === "civitai";
+  const kind = tab === "workflows" ? null : CIVITAI_KINDS[tab];
   const { data: status } = useComfyStatus();
   const families = useMemo(() => groupWorkflows(sigs ?? []), [sigs]);
 
@@ -94,12 +105,12 @@ export default function ModelsPage() {
     const told = !!models && [models.checkpoints, models.diffusion_models, models.loras, models.embeddings].some((l) => l.length > 0);
     const absent = (kind: "checkpoint" | "embedding", used: Record<string, ModelCover> | undefined, has: Set<string>) =>
       (told ? Object.entries(used ?? {}) : []).filter(([key, c]) => c.images > 0 && !has.has(ckptKey(key))).map(([key, cover]): Item => (
-        { id: key, name: stemOf(cover.name ?? key), go: modelHref(kind, key), line: "Not installed", cover, under: [ABSENT], apart: true })).sort(byUse);
+        { id: key, name: nameOf(kind, cover.name ?? key), go: modelHref(kind, key), line: "Not installed", cover, under: [ABSENT], apart: true })).sort(byUse);
     if (tab === "checkpoints") {
       const installed = models?.checkpoints ?? [];
       return [...installed.map((n): Item => {
         const base = profiles?.checkpoints.find((c) => c.name === n)?.base;
-        return { id: n, name: stemOf(n), go: modelHref("checkpoint", n), cover: covers?.checkpoints[ckptKey(n)], ...based(base ? [base] : []), ...(base ? {} : { unset: "checkpoint" }) };
+        return { id: n, name: nameOf("checkpoint", n), go: modelHref("checkpoint", n), cover: covers?.checkpoints[ckptKey(n)], ...based(base ? [base] : []), ...(base ? {} : { unset: "checkpoint" }) };
       }).sort(byUse), ...absent("checkpoint", covers?.checkpoints, new Set([...installed, ...(models?.diffusion_models ?? [])].map(ckptKey)))];
     }
     if (tab === "loras") {
@@ -109,15 +120,15 @@ export default function ModelsPage() {
         ...stems.map((s): Item => {
           const bases = profiles?.loras.find((l) => l.stem === s)?.bases ?? [];
           const unsure = models?.matching.some((m) => m.stem === s && m.files.length > 1 && !m.name);
-          return { id: s, name: s, go: modelHref("lora", s), cover: covers?.loras[s], ...based(bases), ...(unsure ? { todo: "Choose its file" } : bases.length ? {} : { unset: "lora" }) };
+          return { id: s, name: nameOf("lora", s), go: modelHref("lora", s), cover: covers?.loras[s], ...based(bases), ...(unsure ? { todo: "Choose its file" } : bases.length ? {} : { unset: "lora" }) };
         }).sort(byUse),
-        ...gone.map((m): Item => ({ id: m.stem, name: m.stem, go: modelHref("lora", m.stem), line: "Not installed", cover: covers?.loras[m.stem], under: [ABSENT], apart: true })).sort(byUse),
+        ...gone.map((m): Item => ({ id: m.stem, name: nameOf("lora", m.stem), go: modelHref("lora", m.stem), line: "Not installed", cover: covers?.loras[m.stem], under: [ABSENT], apart: true })).sort(byUse),
       ];
     }
     if (tab === "embeddings") {
       const installed = models?.embeddings ?? [];
       return [
-        ...installed.map((n): Item => ({ id: n, name: stemOf(n), go: modelHref("embedding", n), line: null, cover: covers?.embeddings[stemOf(n)], under: [] })).sort(byUse),
+        ...installed.map((n): Item => ({ id: n, name: nameOf("embedding", n), go: modelHref("embedding", n), line: null, cover: covers?.embeddings[stemOf(n)], under: [] })).sort(byUse),
         ...absent("embedding", covers?.embeddings, new Set(installed.map(ckptKey))),
       ];
     }
@@ -138,7 +149,7 @@ export default function ModelsPage() {
         };
       }),
     ];
-  }, [tab, models, profiles, covers, generators, families]);
+  }, [tab, models, profiles, covers, generators, families, nameOf]);
 
   // In the order the server lists base models, then what is left to do.
   const count = (u: string) => items.filter((i) => i.under.includes(u)).length;
@@ -153,27 +164,37 @@ export default function ModelsPage() {
   const close = () => put({ open: null });
   // A base model's own defaults: offered while its checkpoints are listed.
   const base = tab === "checkpoints" && ![ALL, UNSET, ABSENT].includes(at) ? at : null;
+  const searchLabel = browsing ? "Search CivitAI" : "Search models";
+  const switchTo = (from: string) => {
+    setQuery("");
+    setParams({ ...(from ? { from } : {}), ...(tab === "checkpoints" || (from && !kind) ? {} : { tab }) }, { replace: true });
+  };
   const loading = tab === "workflows" ? !generators : isPending;
 
   return (
     <>
-      <PageHeader title="Models" width="wide" long actions={<RefreshModels />}>
+      <PageHeader title="Models" width="wide" long actions={<RefreshModels hidden={browsing} />}>
         <div className="flex min-w-0 items-center gap-5">
-          <div role="tablist" aria-label="Models" className="-my-3 flex min-w-0 gap-5 lg:ml-3 overflow-x-auto [scrollbar-width:none]">
-            {TABS.map((t) => (
+          {civitai && <Segmented label="Models from" className="max-lg:hidden lg:ml-3" value={browsing ? "civitai" : ""} options={SOURCES} onChange={switchTo} />}
+          <div role="tablist" aria-label="Models" className="-my-3 flex min-w-0 gap-5 overflow-x-auto [scrollbar-width:none]">
+            {TABS.filter((t) => !browsing || t.id !== "workflows").map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
-                onClick={() => { setQuery(""); setParams(t.id === "checkpoints" ? {} : { tab: t.id }, { replace: true }); }}
+                onClick={() => { setQuery(""); setParams({ ...(browsing ? { from: "civitai", ...(params.get("base") ? { base: params.get("base")! } : {}) } : {}), ...(t.id === "checkpoints" ? {} : { tab: t.id }) }, { replace: true }); }}
                 className={cn("h-11 shrink-0 border-b-2 text-sm transition-colors lg:h-16",
                   tab === t.id ? "border-brand-500 text-neutral-50" : "border-transparent text-muted hover:text-neutral-100")}>
                 {t.label}
               </button>
             ))}
           </div>
-          <SearchBox className="ml-auto w-44 max-lg:hidden xl:w-56" value={query} onChange={setQuery} />
+          <SearchBox className="ml-auto w-44 max-lg:hidden xl:w-56" value={query} onChange={setQuery} label={searchLabel} />
         </div>
       </PageHeader>
       <PageBody width="wide" className="pt-3">
-        <SearchBox className="mb-3 lg:hidden" value={query} onChange={setQuery} />
+        <div className="mb-3 flex items-center gap-3 lg:hidden">
+          {civitai && <Segmented label="Models from" value={browsing ? "civitai" : ""} options={SOURCES} onChange={switchTo} />}
+          <SearchBox className="flex-1" value={query} onChange={setQuery} label={searchLabel} />
+        </div>
+        {browsing && kind ? <Catalogue key={kind} kind={kind} search={query} /> : <>
         {status?.configured && !status.connected && <div className="mb-3"><ComfyStatusLine /></div>}
         <div className="mb-3 flex min-h-8 empty:hidden flex-wrap items-center gap-x-5 gap-y-1 text-sm">
           {filters.length > 0 && [{ id: ALL, label: "All", n: items.filter((i) => !i.apart).length }, ...filters].map((f) => (
@@ -209,25 +230,28 @@ export default function ModelsPage() {
           <EmptyState icon={Boxes} title={`No ${TABS.find((t) => t.id === tab)!.label.toLowerCase()} yet`}
             actions={<ButtonLink to="/settings?section=comfyui">ComfyUI settings</ButtonLink>} />
         )}
+        </>}
       </PageBody>
       {base && opened === `base:${base}` && profiles && <BasePanel key={base} base={base} profiles={profiles} onClose={close} />}
     </>
   );
 }
 
-function SearchBox({ className, value, onChange }: { className: string; value: string; onChange: (v: string) => void }) {
+function SearchBox({ className, value, onChange, label }: { className: string; value: string; label: string; onChange: (v: string) => void }) {
   return (
     <div className={cn("relative min-w-0", className)}>
       <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
-      <Input className="h-8 pl-8 text-sm" value={value} placeholder="Search" aria-label="Search models" onChange={(e) => onChange(e.target.value)} />
+      <Input className="h-8 pl-8 text-sm" value={value} placeholder={label} aria-label={label} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 }
 
-function RefreshModels() {
+function RefreshModels({ hidden }: { hidden: boolean }) {
   const qc = useQueryClient();
   const { push } = useToast();
   const { isFetching, refetch } = useFreshModels();
+  // CivitAI's list isn't ComfyUI's; what is installed is still asked for on opening it.
+  if (hidden) return null;
   const onClick = async () => {
     const { error } = await refetch();
     if (error) {

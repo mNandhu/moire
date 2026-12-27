@@ -3,7 +3,7 @@ import { Picker, type PickerList, type PickerOption } from "@/components/ui";
 import { useNavigate } from "react-router-dom";
 import { baseOf, fits } from "../lib/baseModels";
 import { useModelProfiles } from "../lib/generate";
-import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
+import { ckptKey, shownName } from "@/features/metadata/lib/modelNames";
 import { drawsText, imagesText, meanText, type CheckpointRow } from "@/features/llm/lib/advice";
 import { useAdvice } from "@/features/llm/lib/adviceApi";
 import { CheckpointName, MeanScore, TagStrip } from "./CheckpointMarks";
@@ -66,7 +66,7 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
   const some = options.some(n => !runs(n));
   const listed = some ? [...options.filter(runs), ...options.filter(n => !runs(n))] : options;
   const opts: PickerOption[] = listed.map(n => {
-    const name = stemOf(n);
+    const name = shownName(n);
     const base = baseOf(n, profiles);
     const apart = some ? (runs(n) ? { group: "For this workflow" } : { group: "Other base models", dim: true }) : {};
     if (!workflow) return { value: n, label: name, detail: n.includes("/") ? n : undefined, ...apart };
@@ -79,7 +79,7 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
   });
   return (
     <Picker aria-label="Checkpoint" value={value ?? ""} options={opts} onChange={onChange}
-      placeholder={value ? stemOf(value) : "Choose a checkpoint"} searchable portal disabled={disabled} className={className} side={side}
+      placeholder={value ? shownName(value) : "Choose a checkpoint"} searchable portal disabled={disabled} className={className} side={side}
       trigger={trigger && (({ open }) => trigger(open))} fill={!!trigger}
       {...(workflow ? {
         checks: false,
@@ -98,7 +98,7 @@ export function CheckpointList({ value, options, onChange, prompt = "", workflow
           if (!row || (under && !row.tags.length && !row.scores.count && !row.trials.total)) {
             // Nothing known of it: it can be calibrated all the same.
             return own ? <div className="text-xs text-neutral-200">
-              {!under && <p className="mb-2 text-sm font-medium leading-snug text-neutral-100 [overflow-wrap:anywhere]">{stemOf(o.value)}</p>}{own}
+              {!under && <p className="mb-2 text-sm font-medium leading-snug text-neutral-100 [overflow-wrap:anywhere]">{shownName(o.value)}</p>}{own}
             </div> : null;
           }
           return <CheckpointProfile row={row} workflow={workflow} under={under}>{own}</CheckpointProfile>;

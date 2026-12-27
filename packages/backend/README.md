@@ -64,6 +64,7 @@ Tagging a library is one click on the AI Tagging page. The model (about 380 MB) 
 - You can rate images 1 to 5 stars, quarantine them without deleting, tag by hand and select in bulk.
 - With a ComfyUI connected, you pick characters and outfits, write the scene and queue. Use the built-in workflow, or set up your own from an exported workflow file or any image it made. Any image in the viewer can be remixed.
 - A virtualized masonry grid and keyset paging keep scrolling smooth with tens of thousands of images, and the app tints itself to the colours of the images on screen. Moiré watches your libraries, so new images show up by themselves.
+- With CivitAI turned on, the Models page also browses its checkpoints, LoRAs and embeddings, and shows which of yours are which.
 - Run it on your LAN and it works on your phone too.
 
 ## Screenshots
@@ -119,11 +120,12 @@ services:
 
 ## First run
 
-The welcome screen has three steps, and each one can be skipped:
+The welcome screen has four steps, and each one can be skipped:
 
 1. Folders: add the folders your images are in. Tick "each subfolder becomes its own library" to split a big output folder. Moiré previews what it will add, then scans in the background.
-2. AI tagging: download the tagger model (about 380 MB, from Hugging Face, once) and tag what you have. Later, the AI Tagging page tags whatever is still untagged in one click.
-3. ComfyUI: enter your ComfyUI address (`127.0.0.1:8188`). Generate shows up in the sidebar once it connects.
+2. ComfyUI: enter your ComfyUI address (`127.0.0.1:8188`). Generate shows up in the sidebar once it connects.
+3. CivitAI: turn it on to browse its models on the Models page. It's off until you do, and nothing is sent to it while it's off.
+4. AI tagging: download the tagger model (about 380 MB, from Hugging Face, once) and tag what you have. Later, the AI Tagging page tags whatever is still untagged in one click.
 
 You can change all of it later in Settings.
 

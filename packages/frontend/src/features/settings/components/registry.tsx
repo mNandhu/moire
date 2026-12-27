@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Tags, FileText, Plug, Palette, ShieldCheck, Info, ScanFace, Lasso, UserCheck, Tag, Wand2, EyeOff, Highlighter, GalleryHorizontal, Bell, Sparkles, Brain } from "lucide-react";
+import { Tags, FileText, Plug, Palette, ShieldCheck, Info, ScanFace, Lasso, UserCheck, Tag, Wand2, EyeOff, Highlighter, GalleryHorizontal, Bell, Sparkles, Brain, Boxes } from "lucide-react";
 import type { ComponentType } from "react";
 import { lazyPage } from "@/lib/lazyPage";
 
@@ -88,6 +88,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     icon: Plug,
     description: "The ComfyUI that Generate queues on.",
     Component: panel("ComfySection"),
+    parts: [{ id: "civitai", label: "CivitAI", icon: Boxes }],
   },
   {
     id: "llm",

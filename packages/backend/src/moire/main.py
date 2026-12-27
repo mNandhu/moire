@@ -4,6 +4,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .api import activity, libraries, images, tags, ai, rules, generate, onboarding
 from .api import (
+    civitai,
     llm,
     llm_advice,
     llm_conversations,
@@ -84,6 +85,7 @@ api.include_router(llm_trials.router, prefix="/llm/trials", tags=["llm"])
 api.include_router(llm_conversations.router, prefix="/llm/conversations", tags=["llm"])
 api.include_router(llm_advice.router, prefix="/llm/advice", tags=["llm"])
 api.include_router(llm.router, prefix="/llm", tags=["llm"])
+api.include_router(civitai.router, prefix="/civitai", tags=["civitai"])
 api.include_router(version.router, prefix="/version", tags=["version"])
 app.include_router(api)
 # Last, so its catch-all route never shadows an API route.

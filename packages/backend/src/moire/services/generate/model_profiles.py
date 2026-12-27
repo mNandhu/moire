@@ -1,7 +1,8 @@
 """What Moiré knows of each installed model: its base model, and for a
 checkpoint the defaults Generate starts it on.
 
-A base model is the user's word, else read from the file's metadata and name
+A base model is the user's word, else CivitAI's for a file linked to it, else
+read from the file's metadata and name
 (:func:`base_models.guess`), else, for a LoRA, from the checkpoints the
 library used it with. One nothing says is unknown, and never held against it.
 Defaults are a checkpoint's own, falling back one by one on its base model's
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
+from ..civitai import links as civitai_links
 from ..metadata import base_models
 from ..metadata.model_names import ckpt_key, model_stem
 from ..tags import index as tag_index
@@ -49,6 +51,8 @@ _FOLDER = {"checkpoint": "checkpoints", "lora": "loras"}
 #: one base model.
 MIN_IMAGES = 3
 MIN_SHARE = 0.8
+#: Files read before this lack keys kept since (the hashes): read again.
+_KEYS_SINCE = 1_798_377_000.0
 
 _P, _F, _M = t.model_profiles, t.model_files, t.comfy_models
 #: A row nothing is set on any more: not kept.
@@ -184,7 +188,9 @@ async def read_files(client: ComfyClient) -> None:
     async with async_conn() as conn:
         have = {
             (r.kind, r.name)
-            for r in await conn.execute(sa.select(_F.c.kind, _F.c.name))
+            for r in await conn.execute(
+                sa.select(_F.c.kind, _F.c.name).where(_F.c.read_at >= _KEYS_SINCE)
+            )
         }
         want = [
             (r.kind, r.name)
@@ -279,9 +285,10 @@ async def bases() -> tuple[
     said = {(r.kind, r.key): r.bases for r in profiles if r.bases}
     ckpts: dict[str, str | None] = {}
     loras: dict[str, list[str]] = {}
+    linked = await civitai_links.bases()
     for r in files:
-        base = base_models.guess(r.name, r.meta)
         key = key_of(r.kind, r.name)
+        base = linked.get((r.kind, key)) or base_models.guess(r.name, r.meta)
         if r.kind == "checkpoint":
             ckpts[key] = ckpts.get(key) or base
         else:

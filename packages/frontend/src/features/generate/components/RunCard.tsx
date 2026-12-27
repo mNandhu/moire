@@ -11,7 +11,7 @@ import { useLocalPref } from "@/hooks/useLocalPref";
 import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { focusables } from "@/hooks/useModalKeys";
-import { stemOf } from "@/features/metadata/lib/modelNames";
+import { shownName } from "@/features/metadata/lib/modelNames";
 import {
   experimentTiles, hiddenTiles, limitText, openSection, pendingStep, picked, runLine, runShape, secondsText, SETTING, stepChange, stepText, sweepSections, useRunActions, valueText, viewable,
   type Run, type RunActions, type RunStep, type Setting, type SettingValue, type Shape,
@@ -96,7 +96,7 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
   const { ratio, shape } = runShape(run);
   const experiment = run.kind === "experiment";
   const checkpoint = run.checkpoint;
-  const title = experiment ? run.goal : `Calibration${checkpoint ? `, ${stemOf(checkpoint)}` : ""}`;
+  const title = experiment ? run.goal : `Calibration${checkpoint ? `, ${shownName(checkpoint)}` : ""}`;
   const line = run.asking ? null : runLine(run);
   const live = run.state !== "ended";
   const now = pendingStep(run)?.progress;

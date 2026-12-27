@@ -401,6 +401,23 @@ model_files = sa.Table(
     sa.Column("read_at", sa.Float),
 )
 
+# Which CivitAI version an installed model is (services/civitai/links.py).
+# `key` as in `model_profiles`. `by`: what told (name / hash / user);
+# `version_id` NULL: not one of CivitAI's, as far as that says.
+civitai_links = sa.Table(
+    "civitai_links",
+    metadata,
+    sa.Column("kind", sa.Text, primary_key=True),  # checkpoint / lora / embedding
+    sa.Column("key", sa.Text, primary_key=True),
+    sa.Column("version_id", sa.Integer),
+    sa.Column("model_id", sa.Integer),
+    sa.Column("model_name", sa.Text),
+    sa.Column("version_name", sa.Text),
+    sa.Column("base", sa.Text),  # `base_models` name, or CivitAI's own
+    sa.Column("by", sa.Text, nullable=False),
+    sa.Column("checked_at", sa.Float, nullable=False),
+)
+
 # What the user set for a model: the base models a checkpoint is (one) or a
 # LoRA works on, and the defaults Generate starts a checkpoint on. `key`:
 # `ckpt_key`, the LoRA's stem, or for kind "base" the base model's name, whose

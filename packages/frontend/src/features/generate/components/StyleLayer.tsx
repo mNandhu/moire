@@ -23,7 +23,7 @@ import { PresetDialogShell } from "./PresetDialogShell";
 import { PresetPicker } from "./PresetPicker";
 import { ExpandButton } from "./Layers";
 import { NumberStepper } from "@/components/ui/NumberStepper";
-import { stemOf } from "@/features/metadata/lib/modelNames";
+import { shownName, stemOf } from "@/features/metadata/lib/modelNames";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 const DEFAULT_STRENGTH = 0.7;
@@ -66,7 +66,7 @@ export function LoraPresetDialog({
       title={
         <span className="flex items-baseline gap-2.5">
           {preset ? "Edit preset" : "New preset"}
-          <span className="truncate font-mono text-xs font-normal text-muted">{stemOf(lora)}</span>
+          <span className="truncate font-mono text-xs font-normal text-muted">{shownName(lora)}</span>
         </span>
       }
       editing={!!preset}
@@ -194,7 +194,7 @@ function LoraRow({
       <div className={cn("flex w-48 min-w-24 items-center gap-1 max-sm:order-1 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1", dim)}>
         <div className="min-w-0 flex-1">
           <PresetPicker
-            aria-label={`${stemOf(lora.name)} preset`}
+            aria-label={`${shownName(lora.name)} preset`}
             presets={mine}
             loaded={!!presets}
             value={lora.preset?.id}
@@ -223,12 +223,12 @@ function LoraRow({
         step={0.05}
         value={Math.min(Math.max(lora.strength, 0), 2)}
         onChange={(e) => onChange({ ...lora, strength: Number(e.target.value) })}
-        aria-label={`${stemOf(lora.name)} strength`}
+        aria-label={`${shownName(lora.name)} strength`}
         className={cn("w-24 min-w-10 accent-brand-500 max-sm:hidden", dim)}
       />
       <div className={cn("shrink-0 max-sm:order-1", dim)}>
         <NumberStepper
-          label={`${stemOf(lora.name)} strength value`}
+          label={`${shownName(lora.name)} strength value`}
           value={lora.strength}
           onChange={(n) => onChange({ ...lora, strength: n })}
           step={0.05}
@@ -242,7 +242,7 @@ function LoraRow({
       <button
         type="button"
         onClick={onRemove}
-        aria-label={`Remove ${stemOf(lora.name)}`}
+        aria-label={`Remove ${shownName(lora.name)}`}
         className="shrink-0 rounded p-1 text-muted hover:bg-line hover:text-neutral-100"
       >
         <X size={14} />
@@ -297,7 +297,7 @@ export function StyleLayer({
       .filter((n) => !taken.has(n))
       .map((n) => ({
         value: n,
-        label: stemOf(n),
+        label: shownName(n),
         detail: n.includes("/") ? n : undefined,
         hint: usage.get(stemOf(n)) ? usage.get(stemOf(n))!.toLocaleString() : undefined,
       }))
@@ -323,7 +323,7 @@ export function StyleLayer({
   const summary = value
     .map((l) => {
       const p = l.preset ? presetsOf(l.name, presets).find((x) => x._id === l.preset!.id) : null;
-      return l.off ? `${stemOf(l.name)} off` : `${stemOf(l.name)} ${l.strength}${p ? ` ${p.name}` : ""}`;
+      return l.off ? `${shownName(l.name)} off` : `${shownName(l.name)} ${l.strength}${p ? ` ${p.name}` : ""}`;
     })
     .join(" · ");
   return (

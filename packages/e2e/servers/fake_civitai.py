@@ -1,0 +1,160 @@
+"""A stand-in for CivitAI's API (`CIVITAI_URL`), served by the fake ComfyUI:
+a few made-up models, their versions and images. ``GET /civitai/fake/asked``
+says what it was asked."""
+
+import io
+
+from fastapi import APIRouter, Request, Response
+from PIL import Image
+
+router = APIRouter()
+asked: list[str] = []
+
+
+def picture(base: str, n: int, level: int = 1) -> dict:
+    return {
+        "url": f"{base}/picture/{n}/original=true/{n}.png",
+        "nsfwLevel": level,
+        "width": 800,
+        "height": 1200,
+        "type": "image",
+    }
+
+
+def version(base: str, vid: int, name: str, family: str, level: int = 1) -> dict:
+    return {
+        "id": vid,
+        "name": name,
+        "baseModel": family,
+        "publishedAt": "2026-04-23T13:02:02Z",
+        "trainedWords": ["harbour_light", "soft glow"] if vid == 108 else [],
+        "description": None,
+        "stats": {"downloadCount": vid * 10, "thumbsUpCount": vid},
+        "files": [{"primary": True, "sizeKB": 50 * 1024, "name": f"{vid}.safetensors"}],
+        "images": [picture(base, vid, level), picture(base, vid + 500, level)],
+    }
+
+
+def model(base: str, mid: int, name: str, kind: str, versions: list, about="") -> dict:
+    return {
+        "id": mid,
+        "name": name,
+        "type": kind,
+        "description": about,
+        "creator": {"username": "lamp_maker", "image": None},
+        "stats": {
+            "downloadCount": 1676273,
+            "thumbsUpCount": 87647,
+            "commentCount": 2157,
+        },
+        "modelVersions": versions,
+    }
+
+
+ABOUT = (
+    "<h2>How to use</h2><p>Steps <strong>20</strong>, see "
+    '<a href="https://example.com/a/very/long/address/that/goes/on/and/on">'
+    "https://example.com/a/very/long/address/that/goes/on/and/on</a></p>"
+    '<img src="x" onerror="document.title=1">' + "<p>More about the harbour.</p>" * 30
+)
+
+
+def models(base: str) -> list[dict]:
+    v = [
+        version(base, 100 + n, f"v{n}.0", "Illustrious") for n in (8, 7, 6, 5, 4, 3, 2)
+    ]
+    return [
+        model(base, 1, "Harbour Light", "Checkpoint", v, ABOUT),
+        model(
+            base,
+            2,
+            "Night Tram",
+            "Checkpoint",
+            [version(base, 201, "v1", "Illustrious", 16)],
+        ),
+        model(
+            base, 3, "Paper Boats", "Checkpoint", [version(base, 301, "v1", "Anima")]
+        ),
+        model(base, 4, "Ink Wash", "LORA", [version(base, 401, "v1", "Anima")]),
+    ]
+
+
+def here(req: Request) -> str:
+    return str(req.base_url).rstrip("/") + "/civitai"
+
+
+@router.get("/fake/asked")
+def what_was_asked():
+    return asked
+
+
+@router.get("/picture/{n}/{size}/{name}")
+def a_picture(n: int, size: str, name: str):
+    out = io.BytesIO()
+    Image.new("RGB", (80, 120), (n * 53 % 200, 90, n * 29 % 200)).save(out, "PNG")
+    return Response(out.getvalue(), media_type="image/png")
+
+
+@router.get("/api/v1/models")
+def get_models(req: Request):
+    asked.append(str(req.url.query))
+    q = req.query_params
+    kinds, bases = q.getlist("types"), q.getlist("baseModels")
+    found = [
+        m
+        for m in models(here(req))
+        if (not kinds or m["type"] in kinds)
+        and (not bases or any(v["baseModel"] in bases for v in m["modelVersions"]))
+        and q.get("query", "").lower() in m["name"].lower()
+    ]
+    return {"items": found, "metadata": {}}
+
+
+@router.get("/api/v1/models/{mid}")
+def get_model(mid: int, req: Request):
+    asked.append(f"model {mid}")
+    found = next((m for m in models(here(req)) if m["id"] == mid), None)
+    return found or Response(status_code=404)
+
+
+@router.get("/api/v1/model-versions/{vid}")
+def get_version(vid: int, req: Request):
+    asked.append(f"version {vid}")
+    for m in models(here(req)):
+        for v in m["modelVersions"]:
+            if v["id"] == vid:
+                about = {"name": m["name"], "type": m["type"]}
+                return {**v, "modelId": m["id"], "model": about}
+    return Response(status_code=404)
+
+
+@router.get("/api/v1/images")
+def get_images(req: Request):
+    asked.append(str(req.url.query))
+    level = int(req.query_params.get("browsingLevel", 1))
+    first = not req.query_params.get("cursor")
+    base = here(req)
+    items = [
+        {
+            **picture(base, n),
+            "id": n,
+            "browsingLevel": 1 if n % 10 else 16,
+            "username": f"painter_{n}",
+            "stats": {"likeCount": 6951 - n, "heartCount": 486},
+            "meta": {
+                "prompt": f"scenery, lighthouse, take {n}",
+                "negativePrompt": "lowres",
+                "sampler": "Euler a",
+                "steps": 19,
+                "cfgScale": 4,
+                "seed": n,
+                "civitaiResources": [
+                    {"type": "checkpoint", "modelVersionId": 108},
+                    {"type": "lora", "modelVersionId": 401, "weight": 0.8},
+                ],
+            },
+        }
+        for n in (range(1, 21) if first else range(21, 25))
+    ]
+    shown = [i for i in items if i["browsingLevel"] & level]
+    return {"items": shown, "metadata": {"nextCursor": "more"} if first else {}}

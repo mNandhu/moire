@@ -15,7 +15,7 @@ import { FieldLabel } from "@/components/ui/FieldLabel";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import { LoraFold } from "./LoraFold";
 import { useBaseOptions } from "./models/BasePickers";
-import { stemOf } from "@/features/metadata/lib/modelNames";
+import { shownName, stemOf } from "@/features/metadata/lib/modelNames";
 import { TagAddInput } from "@/features/tags/components/TagAddInput";
 import { TagPill } from "./TagPill";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -48,7 +48,7 @@ function LoraRowEdit({ row, recipe, installed, invalid, label, onPick, onStrengt
     const taken = new Set(recipe.candidates.map((c) => c.stem));
     const rest = installed.filter((n) => !taken.has(stemOf(n))).map((n) => {
       const made = loraBases(stemOf(n), profiles);
-      return { runs: runs(made), option: { value: n, label: stemOf(n), detail: basesText(made) || undefined, group: "Installed" } };
+      return { runs: runs(made), option: { value: n, label: shownName(n), detail: basesText(made) || undefined, group: "Installed" } };
     });
     const all = [...used, ...rest];
     return [

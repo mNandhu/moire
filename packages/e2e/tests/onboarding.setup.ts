@@ -23,6 +23,15 @@ setup("onboarding adds a library and connects ComfyUI", async ({ page, request }
   await expect(page.getByText("Connected. Generate will show in the sidebar.")).toBeVisible();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
 
+  // Left off: the CivitAI specs turn it on themselves.
+  await expect(page.getByRole("heading", { name: "CivitAI" })).toBeVisible();
+  const civitai = page.getByRole("switch", { name: /Browse CivitAI in Models/ });
+  await expect(civitai).toHaveAttribute("aria-checked", "false");
+  await civitai.click();
+  await expect(page.getByRole("navigation", { name: "Setup steps" }).getByText("On", { exact: true })).toBeVisible();
+  await civitai.click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+
   await expect(page.getByRole("heading", { name: "AI tagging" })).toBeVisible();
   // Left off: the sandbox runs the real CPU tagger, which the AI specs drive.
   const autoTag = page.getByRole("switch", { name: /Tag images with AI/ });
