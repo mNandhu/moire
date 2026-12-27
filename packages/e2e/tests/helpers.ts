@@ -59,7 +59,8 @@ type FeedRow = { _id: string; score?: number };
 
 /** A fixture image by a piece of its path, e.g. "weighted/weighted.png". */
 export async function imageByPath(request: APIRequestContext, part: string): Promise<FeedRow> {
-  const res = await request.get(`${API}/images?limit=200`);
+  // The most one page gives: a whole run adds hundreds above the fixtures.
+  const res = await request.get(`${API}/images?limit=1000`);
   expect(res.ok()).toBeTruthy();
   const body = await res.json();
   const found = ((body.items ?? body) as FeedRow[]).find((i) => i._id.includes(part));

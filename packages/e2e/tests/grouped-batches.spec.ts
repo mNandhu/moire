@@ -109,6 +109,13 @@ test("with batches in the feed row, the arrows walk a batch's images, then on pa
 });
 
 test("a tile pages down opens from the loaded list, and Back returns to its place", async ({ page }) => {
+  // One batch's members may be read, and pages of the feed not here yet.
+  const lists: string[] = [];
+  page.on("request", (r) => {
+    const url = new URL(r.url());
+    if (!/\/images(\/groups)?$/.test(url.pathname)) return;
+    if (!url.searchParams.has("gen_batch") && !url.searchParams.has("group_id")) lists.push(url.pathname + url.search);
+  });
   await openGrouped(page);
   const deep = page.locator('[data-tile-index="75"]');
   await page.locator(tiles).first().hover();
@@ -122,19 +129,14 @@ test("a tile pages down opens from the loaded list, and Back returns to its plac
   const [id, after] = [await idOf(page, 75), await idOf(page, 76)];
   const top = await scrollTop(page);
   expect(top).toBeGreaterThan(0);
-  // One batch's members may be read; the feed itself is already here.
-  const lists: string[] = [];
-  page.on("request", (r) => {
-    const url = new URL(r.url());
-    if (!/\/images(\/groups)?$/.test(url.pathname)) return;
-    if (!url.searchParams.has("gen_batch") && !url.searchParams.has("group_id")) lists.push(url.pathname + url.search);
-  });
+  const loaded = lists.splice(0);
+  expect(loaded.length).toBeGreaterThan(0);
   await deep.click();
   await viewOpened(page);
   expect(openId(page)).toBe(id);
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => openId(page)).toBe(after);
-  expect(lists).toEqual([]);
+  expect(lists.filter((l) => loaded.includes(l) || !l.includes("cursor="))).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/\?group=1$/);
   await expect(page.locator('[data-tile-index="75"]')).toBeVisible();

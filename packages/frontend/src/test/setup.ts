@@ -1,26 +1,20 @@
 import "@testing-library/jest-dom/vitest";
 
-// This jsdom environment runs on an opaque origin, which leaves `localStorage`
-// undefined rather than merely empty. Anything reading a persisted preference
-// (useFilters' grouped-view memory, useDensity's zoom) therefore can't be
-// exercised at all without a stand-in. An in-memory implementation, reset
-// between files by the fresh module registry, keeps those paths testable.
-if (typeof globalThis.localStorage === "undefined") {
-  const store = new Map<string, string>();
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: {
-      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-      setItem: (k: string, v: string) => void store.set(k, String(v)),
-      removeItem: (k: string) => void store.delete(k),
-      clear: () => store.clear(),
-      key: (i: number) => Array.from(store.keys())[i] ?? null,
-      get length() {
-        return store.size;
-      },
-    },
-  });
-}
+// An in-memory `localStorage`, whatever Node runs this: some versions leave it
+// undefined here, others give jsdom's, whose methods a test can't replace
+// (a spy on `setItem` is stored as an item of that name).
+const store = new Map<string, string>();
+const storage = {
+  getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+  setItem: (k: string, v: string) => void store.set(k, String(v)),
+  removeItem: (k: string) => void store.delete(k),
+  clear: () => store.clear(),
+  key: (i: number) => Array.from(store.keys())[i] ?? null,
+  get length() {
+    return store.size;
+  },
+};
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
 
 // jsdom implements neither observer. Both are pure layout-measurement APIs that
 // never fire in a zero-size jsdom layout anyway, so inert stand-ins are the

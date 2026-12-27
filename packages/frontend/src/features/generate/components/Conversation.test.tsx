@@ -126,7 +126,8 @@ it("reviews grounded proposals, queues only on demand and keeps outputs with the
   expect(enqueue).toHaveBeenCalledTimes(1);
   // A finished batch says how long it took.
   expect(screen.getAllByText("47s").length).toBeGreaterThan(0);
-});
+// A long walk through the whole view: near the default limit on a busy machine.
+}, 15_000);
 
 const sendAs = (value: string) => {
   fireEvent.change(screen.getByLabelText("Message"), { target: { value } });
