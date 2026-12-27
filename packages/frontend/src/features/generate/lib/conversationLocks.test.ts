@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
-import { MAX_CHARACTERS } from "../lib/generationLimits";
+import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
+import { MAX_CHARACTERS } from "./generationLimits";
 import { applyProposal, fitting, misfits, type Proposal, type Suggestion } from "./conversationLocks";
 
 const misfit = (c: Suggestion, from: GenerateForm, now: GenerateForm) => misfits([c], [], from, now)[0];

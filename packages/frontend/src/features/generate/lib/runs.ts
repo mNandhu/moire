@@ -8,7 +8,7 @@ import { ACTIVE_RUN_KEY, RUNS_KEY, RUN_VIEWS_KEY } from "./generateKeys";
 export { ACTIVE_RUN_KEY, RUNS_KEY } from "./generateKeys";
 import type { BriefItem } from "./brief";
 import type { GenerateForm } from "./generateForm";
-import { restore } from "../components/conversationState";
+import { restore } from "./generateDraft";
 import { promptTerms } from "./prompt/promptOutline";
 import type { Attachment } from "./pictures";
 import { randomKey, validKey } from "./trials";

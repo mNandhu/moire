@@ -4,8 +4,8 @@
  * A private turn goes as its place alone, and nothing it wrote or caused
  * goes at all; where that can't be told, it stays. Pure. */
 
-import type { Proposal } from "../components/conversationLocks";
-import { quiet, type Desk, type Pending, type Thread, type Turn } from "../components/conversationState";
+import type { Proposal } from "./conversationLocks";
+import { quiet, type Desk, type Pending, type Thread, type Turn } from "./conversationState";
 import type { BriefItem, Superseded, Verdict } from "./brief";
 import { hashOf, omit } from "./ids";
 import { turnPictures } from "./pictures";

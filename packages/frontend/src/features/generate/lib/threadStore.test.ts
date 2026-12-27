@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest";
-import { newThread } from "../components/conversationState";
+import { newThread } from "./conversationState";
 import { DEFAULT_FORM } from "./generateForm";
 import { readStored, tabPictures, writeStored } from "./threadStore";
 import { NOT_SYNCED } from "./threadSync";

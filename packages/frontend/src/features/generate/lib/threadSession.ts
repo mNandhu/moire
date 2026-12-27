@@ -3,7 +3,8 @@
  * (docs/dev/llm-integration-plan.md, "Conversations on every device").
  * `useThreads` puts it in React; nothing here knows of it. */
 
-import { browserStorage, NEW_THREAD_NAME, newThread, nextThreadId, recipeEdits, UNNAMED, withTurnIds, type Thread } from "../components/conversationState";
+import { browserStorage, NEW_THREAD_NAME, newThread, nextThreadId, UNNAMED, withTurnIds, type Thread } from "./conversationState";
+import { recipeEdits } from "./recipeEdits";
 import { isNotFound } from "@/lib/api";
 import { prunedBriefs } from "./brief";
 import { markDraftPrivate, saveDraft } from "./generateDraft";
@@ -157,6 +158,8 @@ export class ThreadSession {
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getSnapshot = () => this.snapshot;
+  /** The message being typed in the thread shown. */
+  shownText = () => this.shown.thread.text;
   private publish() {
     const threads = this.entries.map(e => e.thread);
     const storage = this.note();

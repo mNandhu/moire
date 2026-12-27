@@ -6,16 +6,19 @@ import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
 import { ToastProvider } from "@/components/ui/Toasts";
 import { MemoryRouter } from "react-router-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { Conversation } from "./Conversation";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { preloadCalibration } from "./Calibration";
+import { Conversation, preloadConversation } from "./Conversation";
 import { PROFILES_KEY } from "@/features/generate/lib/generate";
 import { DEFAULT_FORM, toQueueBody } from "../lib/generateForm";
 import type { Batch } from "../lib/generate";
-import { newThread } from "./conversationState";
-import { applyProposal, protectedBy, writtenProposal } from "./conversationLocks";
+import { newThread } from "../lib/conversationState";
+import { applyProposal, protectedBy, writtenProposal } from "../lib/conversationLocks";
 import { OLD_KEY as storageKey, readThreads } from "../lib/threadStore";
 import { conversationServer } from "@/test/conversationServer";
 import { TURN_DEADLINE } from "../hooks/useConversationAsk";
+
+beforeAll(async () => { await preloadConversation(); await preloadCalibration(); });
 
 const batch = {
   _id: 27, created_at: 123, name: "Test batch", state: "done", inputs: {},

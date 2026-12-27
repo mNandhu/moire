@@ -6,8 +6,9 @@
 import { setCharacters } from "@/features/generate/lib/composerEdits";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
 import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
-import { fitting, writtenProposal, type Proposal, type Suggestion } from "@/features/generate/components/conversationLocks";
-import { conversationContext, reviseTurn, type Pending, type Turn } from "@/features/generate/components/conversationState";
+import { fitting, writtenProposal, type Proposal, type Suggestion } from "@/features/generate/lib/conversationLocks";
+import { conversationContext } from "@/features/generate/lib/conversationContext";
+import { reviseTurn, type Pending, type Turn } from "@/features/generate/lib/conversationState";
 import { termsText, type LiveCall, type Term, type Written } from "./llmApi";
 
 export type AskKind = "write" | "edit";

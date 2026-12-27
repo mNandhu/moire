@@ -1,4 +1,4 @@
-import { MAX_ATTACHED, sameAttachment, type Attachment } from "../lib/pictures";
+import { MAX_ATTACHED, sameAttachment, type Attachment } from "./pictures";
 import { finishTurn, quiet, reviseTurn, turnAt, type Pending, type Thread, type Turn } from "./conversationState";
 
 /** The turn whose proposal is open: the last one, unless another device

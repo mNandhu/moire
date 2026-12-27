@@ -1,7 +1,7 @@
 import { FlatLayers, TagLocks } from "./LayerFrame";
 import { useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Lock, LockOpen } from "lucide-react";
-import { lockable, sections, tagKey, type Section } from "./conversationLocks";
+import { lockable, sections, tagKey, type Section } from "../lib/conversationLocks";
 import type { InspectorPart } from "./PositiveLayers";
 import { Button, Picker } from "@/components/ui";
 import { cn } from "@/lib/cn";

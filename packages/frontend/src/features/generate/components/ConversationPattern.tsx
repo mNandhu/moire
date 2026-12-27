@@ -7,7 +7,7 @@ import { llmErrorText } from "@/features/llm/lib/llmErrors";
 import { branchesOf } from "../lib/brief";
 import { saidIds } from "../lib/said";
 import { SavedMemory } from "./ConversationMemory";
-import type { Thread } from "./conversationState";
+import type { Thread } from "../lib/conversationState";
 
 /** How long after something was said a look starts: it is on the server by
  * then (a change is sent within a second), and a burst makes one look. */

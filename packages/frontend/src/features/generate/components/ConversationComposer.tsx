@@ -13,6 +13,8 @@ import type { MemoryPreview } from "@/features/llm/lib/memoryApi";
 import { modelState, sendBlock } from "@/features/llm/lib/llmState";
 import { AddImage, StagedImages } from "./ConversationAttachment";
 import { pastedImage, type Attachment, type Given } from "../lib/pictures";
+import { useThreadText } from "../hooks/useThreads";
+import type { ThreadSession } from "../lib/threadSession";
 import { Popover } from "./Popover";
 import { TOUCH } from "./Segments";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -22,12 +24,13 @@ import { ModelSwitch } from "@/features/llm/components/ModelSwitch";
 /** The message box and what goes with a message: the model, the image to
  * attach, how many drafts, then Queue and Send. */
 export function ConversationComposer({
-  compact, input, text, setText, send, stop, model, waiting, sending, busy, hasPrompt, attach, image, privateTurn, setPrivateTurn, memoryPreview, memoryPreviewKey, variants, setVariants, queue, experiment,
+  compact, input, session, thread, send, stop, model, waiting, sending, busy, hasPrompt, attach, image, privateTurn, setPrivateTurn, memoryPreview, memoryPreviewKey, variants, setVariants, queue, experiment,
 }: {
   compact?: boolean;
   input: RefObject<HTMLTextAreaElement>;
-  text: string;
-  setText: (text: string) => void;
+  /** Holds the message typed in the thread shown (`thread`, its id). */
+  session: ThreadSession;
+  thread: number;
   send: () => void;
   /** Stops the answer on its way: Send turns into it while sending. */
   stop?: () => void;
@@ -48,7 +51,8 @@ export function ConversationComposer({
   };
   privateTurn?: boolean;
   setPrivateTurn?: (value: boolean) => void;
-  memoryPreview?: () => Promise<MemoryPreview>;
+  memoryPreview?: (text: string) => Promise<MemoryPreview>;
+  /** Changes with whatever else than the message decides what is sent. */
   memoryPreviewKey?: string;
   variants: number;
   setVariants: (n: number) => void;
@@ -56,8 +60,9 @@ export function ConversationComposer({
   queue: { run: () => void; count: number; pending: boolean; blocked: string | null; warn?: string };
   /** What the menu beside Queue opens, over the message box: the message
    * is its goal, and can be typed meanwhile. */
-  experiment?: (close: () => void) => ReactNode;
+  experiment?: (close: () => void, goal: string) => ReactNode;
 }) {
+  const text = useThreadText(session);
   const [trying, setTrying] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLFormElement>(null);
@@ -91,12 +96,12 @@ export function ConversationComposer({
   }, [busy, input]);
   const { data: connections } = useLlmConnection();
   // Another connection may run a model of the same name, elsewhere.
-  const previewKey = `${connections?.active ?? ""} ${memoryPreviewKey ?? ""}`;
+  const previewKey = `${connections?.active ?? ""} ${memoryPreviewKey ?? ""} ${text}`;
   const currentPreview = preview?.key === previewKey ? preview : undefined;
   const keyNow = useRef(previewKey);
   useEffect(() => { keyNow.current = previewKey; });
   const seePreview = async () => {
-    const sent = await memoryPreview!().catch(() => undefined);
+    const sent = await memoryPreview!(text).catch(() => undefined);
     // Asked before the message (or where it goes) changed: of no use now.
     if (keyNow.current === previewKey) setPreview({ key: previewKey, sent });
   };
@@ -115,7 +120,7 @@ export function ConversationComposer({
       <div className={cn("relative min-w-0", small && "flex-1")}>
         <AutoTextarea ref={input} onFocus={() => setFocused(true)} aria-label="Message" maxLength={1000} disabled={busy}
           className={cn("block min-w-0 w-full bg-transparent p-1 focus-visible:shadow-none", (setPrivateTurn || memoryPreview) && (privateTurn ? "pr-28" : "pr-10"), small ? "max-h-7" : "mb-3")} value={text}
-          onChange={e => setText(e.target.value)}
+          onChange={e => session.update(thread, { text: e.target.value })}
           onKeyDown={e => {
             // Enter sends, Shift+Enter adds a line (not while an IME composes).
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -165,7 +170,7 @@ export function ConversationComposer({
           </Button>
         </Tooltip>}
         {experiment && <Popover anchor={box} open={trying} onClose={closePanel} label="Experiment" above end takeFocus className="w-80">
-          <div ref={panel}>{experiment(closePanel)}</div>
+          <div ref={panel}>{experiment(closePanel, text)}</div>
         </Popover>}
         </span>
         </div>

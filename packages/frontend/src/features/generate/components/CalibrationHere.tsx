@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { isNotFound } from "@/lib/api";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { useActiveRun, useRuns } from "../lib/runs";
-import { RunCard, type RunCardProps } from "./RunCard";
+import { preloadablePage } from "@/lib/lazyPage";
+import type { RunCardProps } from "./RunCard";
+
+/** Most drafts have no calibration beside them. */
+const { Page: RunCard } = preloadablePage<RunCardProps>(() => import("./RunCard").then(m => ({ default: m.RunCard })));
 
 /** The calibration last started outside a conversation. */
 const LAST_RUN = "moire.generate.calibration";
@@ -37,5 +41,5 @@ export function CalibrationHere({ takePicked, canUseWorkflow }: Pick<RunCardProp
     return () => window.clearTimeout(t);
   }, [flash]);
   if (!id) return null;
-  return <RunCard id={id} run={gone ? undefined : run} gone={gone} flash={flash === id} dense canUseWorkflow={canUseWorkflow} takePicked={takePicked} close={() => setLast("")} />;
+  return <Suspense fallback={null}><RunCard id={id} run={gone ? undefined : run} gone={gone} flash={flash === id} dense canUseWorkflow={canUseWorkflow} takePicked={takePicked} close={() => setLast("")} /></Suspense>;
 }

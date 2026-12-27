@@ -4,8 +4,9 @@
  * Everything here is the thread as this device has it, private turns
  * included; `threadShare` says what of it may leave. Pure. */
 
-import { NEW_THREAD_NAME, readTurnTrial, restore, withTurnIds, type Desk, type Pending, type Thread, type Turn } from "../components/conversationState";
-import { pendingTurn } from "../components/conversationTurns";
+import { NEW_THREAD_NAME, readTurnTrial, withTurnIds, type Desk, type Pending, type Thread, type Turn } from "./conversationState";
+import { restore } from "./generateDraft";
+import { pendingTurn } from "./conversationTurns";
 import { BRIEF_LISTS, distinct, prunedBriefs, readBranches, type Branch, type Brief, type BriefItem, type BriefList, type Verdict } from "./brief";
 import { readAdvice } from "@/features/llm/lib/advice";
 import { readCards } from "./compare";

@@ -3,7 +3,7 @@
  * private turns, which are nowhere else. The server has the rest
  * (docs/dev/llm-integration-plan.md, "Conversations on every device"). */
 
-import { browserStorage, newThread, NEW_THREAD_NAME, quiet, readThread, type Desk, type Thread, type Turn } from "../components/conversationState";
+import { browserStorage, newThread, NEW_THREAD_NAME, quiet, readThread, type Desk, type Thread, type Turn } from "./conversationState";
 import type { ToolCall } from "@/features/llm/lib/llmApi";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import { hashOf, omit } from "./ids";

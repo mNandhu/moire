@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newThread, type Thread } from "../components/conversationState";
+import { newThread, type Thread } from "./conversationState";
 import { OLD_KEY as storageKey, readThreads } from "./threadStore";
 import { DEFAULT_FORM } from "./generateForm";
 import { validKey, type Trial } from "./trials";

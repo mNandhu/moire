@@ -4,8 +4,8 @@
  * with what the suggestion changed as data, and the answer comes back as the
  * whole suggestion for the draft as it is. Pure.
  */
-import { applyProposal, fitting, protectedBy, type Proposal, type Suggestion } from "../components/conversationLocks";
-import { selectedChanges, toProposals, type Pending } from "../components/conversationState";
+import { applyProposal, fitting, protectedBy, type Proposal, type Suggestion } from "./conversationLocks";
+import { selectedChanges, toProposals, type Pending } from "./conversationState";
 import type { EditVariant } from "@/features/llm/lib/llmApi";
 import { editContext } from "@/features/llm/lib/promptChanges";
 import { fullNegative, type GenerateForm } from "./generateForm";

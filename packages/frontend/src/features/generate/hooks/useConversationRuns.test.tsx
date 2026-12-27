@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { newThread, type Thread } from "../components/conversationState";
+import { newThread, type Thread } from "../lib/conversationState";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import { useConversationRuns } from "./useConversationRuns";
 

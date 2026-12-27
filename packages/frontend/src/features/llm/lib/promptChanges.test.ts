@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applyProposal, misfits } from "@/features/generate/components/conversationLocks";
+import { applyProposal, misfits } from "@/features/generate/lib/conversationLocks";
 import { DEFAULT_FORM } from "@/features/generate/lib/generateForm";
 import { promptTerms } from "@/features/generate/lib/prompt/promptOutline";
 import mergeCases from "../../../../../backend/tests/fixtures/mirrored/open_suggestion.json";

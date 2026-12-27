@@ -11,8 +11,7 @@ import { errorText } from "@/lib/api";
 import { TOUCH } from "./Segments";
 import { invalidateQueue, moreSeeds, type RemixInfo } from "../lib/generate";
 import { loadDraft } from "../lib/generateDraft";
-import { readThreads } from "../lib/threadStore";
-import { imageMadePrivately } from "../lib/trials";
+import { madeInPrivate } from "../lib/madeInPrivate";
 
 /** How many a click queues, and the counts its menu has. */
 const COUNT = 4;
@@ -46,7 +45,7 @@ export function ImageMoreSeeds({ info }: { info: RemixInfo }) {
   const toast = useToast();
   const navigate = useNavigate();
   const queue = useMutation({
-    mutationFn: (count: number) => moreSeeds(info.image_id, count, imageMadePrivately(readThreads(loadDraft()), info)),
+    mutationFn: async (count: number) => moreSeeds(info.image_id, count, await madeInPrivate(loadDraft(), info)),
     onSuccess: (batch, count) => {
       invalidateQueue(qc);
       toast.push(`Queued ${count} more seeds`, {

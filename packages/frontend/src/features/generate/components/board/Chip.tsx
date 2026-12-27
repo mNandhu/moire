@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
 import { TagLocks } from "../LayerFrame";
-import { tagKey } from "../conversationLocks";
+import { tagKey } from "../../lib/conversationLocks";
 import { Lock, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Cover, Placed } from "@/features/generate/lib/promptBoard";

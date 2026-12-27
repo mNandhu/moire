@@ -6,7 +6,7 @@ import { formFromBatch } from "../lib/remixForm";
 import { resultSlots, shownImages } from "../lib/batches";
 import type { StepItem } from "@/lib/stepList";
 import { isNotFound } from "@/lib/api";
-import { newNumbers, type Thread, type Turn } from "../components/conversationState";
+import { newNumbers, type Thread, type Turn } from "../lib/conversationState";
 import type { ThreadPatch } from "./useThreads";
 
 export type Run = NonNullable<Turn["batch"]>;

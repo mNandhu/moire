@@ -112,6 +112,23 @@ def _seed_signature(seed):
         )
 
 
+async def test_a_workflows_picture_is_never_one_put_away(client, seed):
+    tag_sensitivity.ship_for_tests({"level_three_tag": 3})
+    seed(
+        "L1:a.png", gen={"workflow_sig": "S1"}, mtime=1, tags=("cat",), rating="general"
+    )
+    seed("L1:b.png", gen={"workflow_sig": "S1"}, mtime=2, tags=("level_three_tag",))
+    seed("L1:c.png", gen={"workflow_sig": "S1"}, mtime=3)
+    assert "c.png" in (await _sig(client))["sample_thumb_url"]
+    await client.post("/images/L1:c.png/quarantine", json={"quarantined": True})
+    assert "b.png" in (await _sig(client))["sample_thumb_url"]
+    await client.post("/sensitivity", json={"max_level": "sensitive"})
+    assert "a.png" in (await _sig(client))["sample_thumb_url"]
+    await client.post("/sensitivity", json={"max_level": None})
+    await client.post("/images/L1:b.png/purge", json={"confirm": True})
+    assert "a.png" in (await _sig(client))["sample_thumb_url"]
+
+
 async def test_a_ruleset_shows_in_the_signatures(client, seed):
     _seed_signature(seed)
     assert (await _sig(client))["has_ruleset"] is False

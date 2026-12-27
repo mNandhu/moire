@@ -22,7 +22,7 @@ import { cn } from "@/lib/cn";
 import type { ComfyModels, Generator, LoraPreset, NodeError, Preset } from "@/features/generate/lib/generate";
 import type { RunBar } from "@/features/generate/lib/generatorRunBar";
 import type { TagSuggestion } from "@/features/tags/lib/tagSuggest";
-import type { Section } from "./conversationLocks";
+import type { Section } from "../lib/conversationLocks";
 
 const NO_STRINGS: string[] = [];
 

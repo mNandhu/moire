@@ -194,6 +194,11 @@ export function loadDraft(storage: Pick<Storage, "getItem"> | null = safeStorage
   }
 }
 
+/** `form` as a saved one reads: a copy of its own, what no longer fits left out. */
+export function restore(form: GenerateForm) {
+  return loadDraft({ getItem: () => JSON.stringify(form) });
+}
+
 export function saveDraft(f: GenerateForm, storage: Pick<Storage, "setItem"> | null = safeStorage()): void {
   try {
     storage?.setItem(DRAFT_KEY, JSON.stringify(f));

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { newThread } from "../components/conversationState";
+import { newThread } from "./conversationState";
 import { DEFAULT_FORM } from "./generateForm";
 import { attachmentBlock, copyPictures, givenImage, keepPicture, leftOf, libraryImage, MAX_ATTACHED, pastedImage, readAttachment, readAttachments, readPicture, threadPictures } from "./pictures";
 

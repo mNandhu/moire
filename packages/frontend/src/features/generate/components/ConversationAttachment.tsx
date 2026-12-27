@@ -9,9 +9,10 @@ import { cn } from "@/lib/cn";
 import { useThumbUrl } from "@/features/images/lib/queries";
 import { dataUrl, pictureOf, PICTURE_TYPES, readPicture, type Attachment } from "../lib/pictures";
 
-/** How often an image another device is still sending is looked for, and
- * how many times before it is only looked for now and then. */
-const LOOK_EVERY = 5000, LOOKS = 24;
+/** How often an image another device is still sending is looked for, then
+ * less often, and how many times in all: one that never came is looked for
+ * again only when the window is back or the image is shown anew. */
+const LOOK_EVERY = 5000, LOOKS = 24, LATER = 60_000, LAST_LOOK = LOOKS + 30;
 
 /** An attached image's address: null until it is here, or once `gone`. */
 export function useAttachmentUrl(thread: string, a: Attachment, mine: boolean) {
@@ -21,7 +22,11 @@ export function useAttachmentUrl(thread: string, a: Attachment, mine: boolean) {
     queryKey: ["llm", "picture", thread, picture, mine], enabled: !!picture,
     queryFn: () => readPicture(thread, picture!, mine),
     staleTime: Infinity, retry: false,
-    refetchInterval: q => q.state.data || mine ? false : q.state.dataUpdateCount < LOOKS ? LOOK_EVERY : 60_000,
+    refetchInterval: q => {
+      const looks = q.state.dataUpdateCount + q.state.errorUpdateCount;
+      return q.state.data || mine || looks >= LAST_LOOK ? false : looks < LOOKS ? LOOK_EVERY : LATER;
+    },
+    refetchOnWindowFocus: q => !q.state.data && !mine && "always",
   });
   return { url: picture ? data ? dataUrl(data) : null : thumb, gone: !!picture && (data === null || isError) };
 }

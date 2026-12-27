@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemory } from "@/features/llm/lib/memoryApi";
-import type { Thread } from "../components/conversationState";
+import type { Thread } from "../lib/conversationState";
 import type { ThreadPatch } from "./useThreads";
 import { judged, judgmentOf, sendable, type CompareCard, type Judgment } from "../lib/compare";
 import { mayBeHeld, validKey, withComparison, withoutComparison, type Comparison } from "../lib/trials";

@@ -3,10 +3,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { conversationServer } from "@/test/conversationServer";
-import { newThread, type Thread } from "../components/conversationState";
+import { newThread, type Thread } from "../lib/conversationState";
 import { DEFAULT_FORM, type GenerateForm } from "../lib/generateForm";
 import { OLD_KEY, readThreads } from "../lib/threadStore";
-import { useThreads } from "./useThreads";
+import { useThreads, useThreadText } from "./useThreads";
 
 let server: ReturnType<typeof conversationServer>;
 const seed = (...threads: Thread[]) => localStorage.setItem(OLD_KEY, JSON.stringify(threads));
@@ -74,4 +74,20 @@ it("says storage is unavailable when even reaching it throws", async () => {
   await pass(1000);
   expect(result.current.storage).toBe("unavailable");
   expect(result.current.threads).toHaveLength(1);
+});
+
+it("draws nothing but the message box for a key typed, and saves the message all the same", async () => {
+  seed(thread(1));
+  const { result } = mount();
+  await pass(100);
+  const box = renderHook(() => useThreadText(result.current.session));
+  const before = result.current;
+  act(() => result.current.updateThread(1, { text: "softer light" }));
+  expect(result.current).toBe(before);
+  expect(box.result.current).toBe("softer light");
+  // The next change of anything else brings it along.
+  act(() => result.current.updateThread(1, { name: "Renamed" }));
+  expect(result.current.thread).toMatchObject({ name: "Renamed", text: "softer light" });
+  await pass(1000);
+  expect(readThreads(DEFAULT_FORM)[0].text).toBe("softer light");
 });

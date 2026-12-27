@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { emptyBrief } from "../lib/brief";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import { ConversationPattern } from "./ConversationPattern";
-import { newThread, type Thread } from "./conversationState";
+import { newThread, type Thread } from "../lib/conversationState";
 
 const OFFER = {
   id: "p1", text: "Film grain", scope: "global", scope_key: "", replaces: null as null | Record<string, unknown>,

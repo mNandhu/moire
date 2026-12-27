@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applyProposal, type Suggestion } from "../components/conversationLocks";
+import { applyProposal, type Suggestion } from "./conversationLocks";
 import { DEFAULT_FORM } from "./generateForm";
 import { editProposals, editRequest, openSuggestion } from "./openSuggestion";
 

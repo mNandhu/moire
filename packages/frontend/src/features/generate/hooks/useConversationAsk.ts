@@ -7,9 +7,10 @@ import { feedbackOf, useEditPrompt, useWritePrompt, withCall, type Feedback, typ
 import type { GenerateForm } from "../lib/generateForm";
 import type { BoardLayer } from "../lib/promptBoard";
 import { closedBy, editProposals, editRequest, openSuggestion } from "../lib/openSuggestion";
-import { writtenProposal, type Proposal } from "../components/conversationLocks";
-import { conversationContext, inHistory, NEW_THREAD_NAME, threadName, type Thread, type Turn } from "../components/conversationState";
-import { before, openAt, pendingTurn, reopening, settledBy, withoutReopens, withPending } from "../components/conversationTurns";
+import { writtenProposal, type Proposal } from "../lib/conversationLocks";
+import { conversationContext, inHistory } from "../lib/conversationContext";
+import { NEW_THREAD_NAME, threadName, type Thread, type Turn } from "../lib/conversationState";
+import { before, openAt, pendingTurn, reopening, settledBy, withoutReopens, withPending } from "../lib/conversationTurns";
 import { activeBranch, briefPayload, foldUpdate, prunedBriefs, withBranch, type BriefUpdate } from "../lib/brief";
 import { newId } from "../lib/ids";
 import { sentAttachments, type Attachment } from "../lib/pictures";

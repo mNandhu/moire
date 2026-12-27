@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_FORM } from "@/features/generate/lib/generateForm";
-import type { Suggestion } from "@/features/generate/components/conversationLocks";
+import type { Suggestion } from "@/features/generate/lib/conversationLocks";
 import { EMPTY_DESK, landed, modeOf, readDesks, refinement, saveDesks, takeWritten, writtenOptions, type Open } from "./describe";
 import type { Written } from "./llmApi";
 

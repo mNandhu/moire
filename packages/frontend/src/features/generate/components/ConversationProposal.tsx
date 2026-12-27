@@ -6,9 +6,9 @@ import { EditDiagnostics, ModelSays } from "./ConversationReply";
 import { weightChange } from "@/features/llm/lib/promptChanges";
 import { ConversationLibrary } from "./ConversationLibrary";
 import { ProposalChips } from "./ProposalChips";
-import { misfits, type Suggestion } from "./conversationLocks";
+import { misfits, type Suggestion } from "../lib/conversationLocks";
 import type { GenerateForm } from "../lib/generateForm";
-import type { Pending } from "./conversationState";
+import type { Pending } from "../lib/conversationState";
 
 function describeSelection(selected: Suggestion[]) {
   if (!selected.length) return "No changes selected.";

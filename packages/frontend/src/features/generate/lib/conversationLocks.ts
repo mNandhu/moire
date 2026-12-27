@@ -1,9 +1,9 @@
 import { termsText, type ToolCall, type Written } from "@/features/llm/lib/llmApi";
 import { applyChanges, copiesChange, namedBy, weighted, type Change } from "@/features/llm/lib/promptChanges";
-import { setCharacters } from "../lib/composerEdits";
-import { MAX_CHARACTERS } from "../lib/generationLimits";
-import { fullNegative, type GenerateForm } from "../lib/generateForm";
-import { appendPiece, promptTerms } from "../lib/prompt/promptOutline";
+import { setCharacters } from "./composerEdits";
+import { MAX_CHARACTERS } from "./generationLimits";
+import { fullNegative, type GenerateForm } from "./generateForm";
+import { appendPiece, promptTerms } from "./prompt/promptOutline";
 
 export const sections = ["Prompt", "Characters", "Style", "Negative", "Settings", "Extras"] as const;
 export type Section = typeof sections[number];

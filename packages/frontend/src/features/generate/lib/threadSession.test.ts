@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { conversationServer } from "@/test/conversationServer";
-import { NEW_THREAD_NAME, newThread, threadLabel, type Pending, type Thread, type Turn } from "../components/conversationState";
+import { NEW_THREAD_NAME, newThread, threadLabel, type Pending, type Thread, type Turn } from "./conversationState";
 import { branchesOf, foldUpdate, setVerdict } from "./brief";
 import { loadDraft } from "./generateDraft";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";

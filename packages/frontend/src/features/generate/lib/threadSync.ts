@@ -5,7 +5,9 @@
  * never sent, nor mistaken for a change. The server refuses a write made
  * on an older revision, so every merge happens here. Pure. */
 
-import { NEW_THREAD_NAME, recipeEdits, restore, type Desk, type Thread, type Turn } from "../components/conversationState";
+import { NEW_THREAD_NAME, type Desk, type Thread, type Turn } from "./conversationState";
+import { recipeEdits } from "./recipeEdits";
+import { restore } from "./generateDraft";
 import { canonical, hashOf, omit } from "./ids";
 import { branchOf, deskOf, fromParts, kindOf, partId, plain, readDesk, toParts, type Parts } from "./threadParts";
 import { share, type Foreign, type Shared } from "./threadShare";

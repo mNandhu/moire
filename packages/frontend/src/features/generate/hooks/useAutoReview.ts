@@ -4,7 +4,7 @@ import { useAskCheck, useFeedback, usePendingCheck } from "@/features/llm/lib/ll
 import { privateOutput } from "../lib/trials";
 import { verdictMessage, type Verdict } from "../lib/brief";
 import type { Batch } from "../lib/generate";
-import { reviewableTurn, type Turn } from "../components/conversationState";
+import { reviewableTurn, type Turn } from "../lib/conversationState";
 import type { AskOptions } from "./useConversationAsk";
 import type { Run, Shot } from "./useConversationRuns";
 

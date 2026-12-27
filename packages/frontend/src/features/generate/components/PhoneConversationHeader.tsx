@@ -5,7 +5,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { SensitivityControl } from "@/features/tags/components/SensitivityControl";
 import { cn } from "@/lib/cn";
 import { ConversationSheet } from "./ConversationThreads";
-import { threadLabel, type Thread } from "./conversationState";
+import { threadLabel, type Thread } from "../lib/conversationState";
 
 const ICON = "flex size-10 items-center justify-center rounded-lg";
 

@@ -2,7 +2,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { formatTag } from "@/features/tags/lib/tags";
 import type { GenerateForm } from "@/features/generate/lib/generateForm";
-import { misfits, type Suggestion } from "@/features/generate/components/conversationLocks";
+import { misfits, type Suggestion } from "@/features/generate/lib/conversationLocks";
 import { EditDiagnostics, ModelSays, ToolCalls } from "@/features/generate/components/ConversationReply";
 import { ProposalChips } from "@/features/generate/components/ProposalChips";
 import type { AskKind, Open } from "../lib/describe";

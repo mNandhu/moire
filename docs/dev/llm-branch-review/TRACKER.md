@@ -4,7 +4,7 @@ Status of every finding of the 2026-12-26 review (branch at 5cbc91ed). Details p
 
 Legend: `[ ]` open, `[x]` done (commit hash), `[-]` dropped (reason). Tags: kind, severity, size S/M/L, leverage L1-5; *checked* = the coordinator confirmed it in the code or on the screen. Update the line in the same commit as the fix.
 
-Fixes started 2026-12-27: P0 to P2 are done. P3 to P6 are next.
+Fixes started 2026-12-27: P0 to P3 are done. P4 to P6 are next.
 
 ## Decisions needed first
 
@@ -90,12 +90,12 @@ Before and after screenshots; Playwright specs and `docs/dev/e2e-scenarios.md` i
 
 One piece of work: the moves in Q2.1 and Q2.3 are what make Q2.2 and R.3 possible.
 
-- [ ] **Q2.1** Conversation types and rules live in components/, imported by the lib layer, with a runtime import cycle (boundary, med, M, L4)
-- [ ] **Q2.3** Conversation.tsx is 1018 lines with about 19 state variables and 11 effects (split, med, L, L3)
-- [ ] **Q2.2** Every keystroke in the conversation composer updates thread state and re-renders all of Conversation (perf, med, M, L4)
-- [ ] **R.3** Opening Generate or an image loads two to three times the code, also with no LLM set up (perf, med, M, L3)
-- [ ] **R.5** The workflow signature list ranks every image on each request (perf, low, S, L2)
-- [ ] **Q2.27** A sent picture that no longer exists is polled once a minute for as long as it is mounted (perf, low, S, L1)
+- [x] **Q2.1** Conversation types and rules live in components/, imported by the lib layer, with a runtime import cycle (boundary, med, M, L4) Fixed 2026-12-27.
+- [x] **Q2.3** Conversation.tsx is 1018 lines with about 19 state variables and 11 effects (split, med, L, L3) Fixed 2026-12-27.
+- [x] **Q2.2** Every keystroke in the conversation composer updates thread state and re-renders all of Conversation (perf, med, M, L4) Fixed 2026-12-27.
+- [x] **R.3** Opening Generate or an image loads two to three times the code, also with no LLM set up (perf, med, M, L3) Fixed 2026-12-27.
+- [x] **R.5** The workflow signature list ranks every image on each request (perf, low, S, L2) Fixed 2026-12-27.
+- [x] **Q2.27** A sent picture that no longer exists is polled once a minute for as long as it is mounted (perf, low, S, L1) Fixed 2026-12-27.
 
 ## P4. Backend structure and duplicates
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newThread, type Thread, type Turn } from "../components/conversationState";
+import { newThread, type Thread, type Turn } from "./conversationState";
 import { setFeel } from "./brief";
 import { DEFAULT_FORM } from "./generateForm";
 import { hashOf } from "./ids";

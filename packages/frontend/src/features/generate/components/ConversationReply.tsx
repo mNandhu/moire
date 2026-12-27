@@ -9,7 +9,7 @@ import { CharacterAvatar } from "@/features/characters/components/CharacterAvata
 import { displayName } from "@/features/characters/lib/character";
 import { useCharacterLookup } from "@/features/characters/lib/queries";
 import { cn } from "@/lib/cn";
-import type { Turn } from "./conversationState";
+import type { Turn } from "../lib/conversationState";
 
 /** A character as Manual shows one: face and display name, not the tag. */
 export function CharacterTag({ tag }: { tag: string }) {

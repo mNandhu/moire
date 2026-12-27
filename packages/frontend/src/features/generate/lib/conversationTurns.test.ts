@@ -1,6 +1,6 @@
 import { inBox } from "./conversationTurns";
 import { expect, it } from "vitest";
-import { DEFAULT_FORM } from "../lib/generateForm";
+import { DEFAULT_FORM } from "./generateForm";
 import { finishTurn, newThread, reviseTurn, withTurnIds, type Thread } from "./conversationState";
 import { before, reopening, settledBy, takeBack, withOpenLast, withoutReopens } from "./conversationTurns";
 

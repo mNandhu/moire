@@ -34,20 +34,27 @@ async def list_signatures() -> list[dict[str, Any]]:
     Reads every image with a signature, so the list is kept in the tag index's
     cache (no visibility filter applies: quarantined images count too). Its
     inputs invalidate it: scans, deletes and reprojection (the ``gen``
-    columns), and here a ruleset, a family name or an imported file. The
-    pictures are added per request: each version's best image (never a
-    quarantined one, whatever the sample is), its URL versioned as it is now."""
+    columns), and here a ruleset, a family name or an imported file. So are
+    the pictures: each version's best image (never a quarantined one, whatever
+    the sample is). A new Score is no invalidation: the picture follows once
+    the view is past its TTL. Their URLs are added per request, versioned as
+    they are now."""
     rows = await tag_index.cached("views", "signatures", _signatures)
-    async with async_conn() as conn:
-        best = await covers.best(conn, t.images.c.gen_workflow_sig, t.images)
-    thumbs = await thumb_version.urls(ids[0] for ids in best.values())
+    best = await tag_index.cached("views", "signature_covers", _covers)
+    thumbs = await thumb_version.urls(best.values())
     return [
         {
             **r,
-            "sample_thumb_url": thumbs.get((best.get(r["workflow_sig"]) or [None])[0]),
+            "sample_thumb_url": thumbs.get(best.get(r["workflow_sig"])),
         }
         for r in rows
     ]
+
+
+async def _covers() -> dict[str, str]:
+    async with async_conn() as conn:
+        best = await covers.best(conn, t.images.c.gen_workflow_sig, t.images)
+    return {sig: ids[0] for sig, ids in best.items()}
 
 
 async def _signatures() -> list[dict[str, Any]]:

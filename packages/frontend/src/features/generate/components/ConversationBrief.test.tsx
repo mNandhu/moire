@@ -2,12 +2,15 @@ import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { Conversation } from "./Conversation";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { preloadCalibration } from "./Calibration";
+import { Conversation, preloadConversation } from "./Conversation";
 import { DEFAULT_FORM, toQueueBody } from "../lib/generateForm";
 import type { Batch } from "../lib/generate";
 import { OLD_KEY as storageKey, readThreads } from "../lib/threadStore";
-import type { Thread } from "./conversationState";
+import type { Thread } from "../lib/conversationState";
+
+beforeAll(async () => { await preloadConversation(); await preloadCalibration(); });
 
 // Every model answer here comes from a fake: no provider is called.
 const batch = {

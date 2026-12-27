@@ -5,12 +5,9 @@ import React, {
   useMemo,
   useRef,
   useState,
+  Suspense,
 } from "react";
-import {
-  Link,
-  useParams,
-  useSearchParams,
-} from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorText } from "@/lib/api";
 import { isHiddenBySensitivity } from "@/features/tags/lib/sensitivityQueries";
@@ -41,7 +38,6 @@ import { ScoreMark, ScorePicker } from "@/components/ui/ScoreMark";
 import { GenPanel, PanelFit } from "@/features/images/components/viewer/GenPanel";
 import { RatingEditor } from "@/features/images/components/viewer/RatingEditor";
 import { DetailTabs } from "@/features/images/components/viewer/DetailTabs";
-import { FeedbackPanel } from "@/features/llm/components/FeedbackPanel";
 import { ReferenceButton } from "@/features/llm/components/ReferenceButton";
 import { useInsightsTab } from "@/features/llm/lib/llmApi";
 import { CharacterHoverProvider } from "@/features/images/components/viewer/CharacterHover";
@@ -50,6 +46,7 @@ import { ImagePath } from "@/features/images/components/viewer/ImagePath";
 import { FILMSTRIP_ROOM } from "@/features/images/components/viewer/FilmStrip";
 import { FilmStripRows } from "@/features/images/components/viewer/FilmStripRows";
 import { useLocalPref } from "@/hooks/useLocalPref";
+import { preloadablePage } from "@/lib/lazyPage";
 
 import { OVERLAY_BTN, ViewContext } from "@/features/images/components/viewer/ImageViewLoading";
 import { cachedTile, imageDocKey, invalidateFeeds, syncFeedsFromDoc } from "@/features/images/lib/feedCache";
@@ -58,6 +55,9 @@ import { imageName } from "@/features/images/lib/triageUndo";
 import { useTriageUndo } from "@/features/images/hooks/useTriageUndo";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { QuarantineBar } from "@/features/images/components/viewer/QuarantineBar";
+
+/** Read when the tab is first opened: most images are looked at without it. */
+const { Page: FeedbackPanel } = preloadablePage<{ imageId: string; preview?: boolean }>(() => import("@/features/llm/components/FeedbackPanel").then(m => ({ default: m.FeedbackPanel })));
 
 /** How long an image is on screen before it counts as opened. */
 const VIEW_DWELL_MS = 1500;
@@ -825,7 +825,7 @@ export default function ImageView() {
                       imageId={data._id}
                       hasGen={!!data.gen?.source}
                       insights={hasInsights
-                        ? <FeedbackPanel preview={!phone || sheet === "full"} key={data._id} imageId={data._id} />
+                        ? <Suspense fallback={null}><FeedbackPanel preview={!phone || sheet === "full"} key={data._id} imageId={data._id} /></Suspense>
                         : undefined}
                       tagCount={shownTagCount}
                       generation={

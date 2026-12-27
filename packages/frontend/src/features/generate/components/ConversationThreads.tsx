@@ -7,7 +7,7 @@ import { InlineRename } from "@/components/ui/InlineRename";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { onModalKeyDown, useModalKeys } from "@/hooks/useModalKeys";
 import { cn } from "@/lib/cn";
-import { byRecency, threadLabel, type Thread } from "./conversationState";
+import { byRecency, threadLabel, type Thread } from "../lib/conversationState";
 
 type ListProps = {
   threads: Thread[];

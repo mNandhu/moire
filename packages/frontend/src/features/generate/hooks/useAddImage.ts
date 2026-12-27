@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from "react";
 import { llmErrorText } from "@/features/llm/lib/llmErrors";
-import type { Thread } from "../components/conversationState";
+import type { Thread } from "../lib/conversationState";
 import { givenImage, keepPicture, MAX_ATTACHED, preparePicture, sameAttachment, type Attachment, type Given } from "../lib/pictures";
 import type { ThreadPatch } from "./useThreads";
 

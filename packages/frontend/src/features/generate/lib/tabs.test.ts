@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { conversationServer } from "@/test/conversationServer";
-import type { Thread } from "../components/conversationState";
+import type { Thread } from "./conversationState";
 import { DEFAULT_FORM } from "./generateForm";
 
 /** The channels open in the browser: a crashed page's go without a word. */

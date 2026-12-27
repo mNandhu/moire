@@ -10,8 +10,7 @@ import { fetchRemix, remixKey, useGenerators, useRemix, type Generator, type Rem
 import type { GenerateForm, RemixFix } from "@/features/generate/lib/generateForm";
 import { formatTag } from "@/features/tags/lib/tags";
 import { loadDraft, replaceDraft } from "@/features/generate/lib/generateDraft";
-import { readThreads } from "@/features/generate/lib/threadStore";
-import { imageMadePrivately } from "@/features/generate/lib/trials";
+import { madeInPrivate } from "@/features/generate/lib/madeInPrivate";
 import { formFromRemix, type SeedChoice } from "@/features/generate/lib/remixForm";
 import { generatorFor, InGenerateBadge } from "./InGenerate";
 import { useToast } from "@/components/ui/Toasts";
@@ -42,8 +41,8 @@ function useRemixInto() {
 function useOpenRemix() {
   const navigate = useNavigate();
   const { into } = useRemixInto();
-  return (form: GenerateForm, info: RemixInfo) => {
-    const secret = imageMadePrivately(readThreads(form), info);
+  return async (form: GenerateForm, info: RemixInfo) => {
+    const secret = await madeInPrivate(form, info);
     if (into === "manual") {
       replaceDraft(form, secret);
     }
@@ -94,7 +93,7 @@ export function useStartRemix(imageId: string) {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(imageId, true), queryFn: () => fetchRemix(imageId) });
       const form = edit(formFromRemix(doc, target, own && exact ? "same" : "new", loadDraft(), own));
-      open(form, doc);
+      await open(form, doc);
     } catch (e) {
       toast.push(e instanceof Error ? e.message : "Couldn't read this image", "error");
     }
@@ -190,7 +189,7 @@ export function RemixButton({ info, words }: {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(info.image_id, true), queryFn: () => fetchRemix(info.image_id) });
       const form = formFromRemix(doc, target, mine ? seedChoice : "new", loadDraft(), mine);
-      open(form, doc);
+      await open(form, doc);
       if (doc.prompt_from === "ai_tags") {
         toast.push("This image has no prompt. Remix used AI Tags");
       }

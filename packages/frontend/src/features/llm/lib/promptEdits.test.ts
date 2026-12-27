@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyProposal, type Suggestion } from "@/features/generate/components/conversationLocks";
+import { applyProposal, type Suggestion } from "@/features/generate/lib/conversationLocks";
 import { DEFAULT_FORM, toQueueBody, type GenerateForm } from "@/features/generate/lib/generateForm";
 import fixture from "../../../../../backend/tests/fixtures/mirrored/prompt_edits.json";
 

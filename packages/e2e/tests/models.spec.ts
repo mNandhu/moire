@@ -327,6 +327,8 @@ test("Models says when ComfyUI can't be reached", async ({ page }) => {
   await expect(tile(page, "illustriousXL_v01")).toBeVisible();
   await page.getByRole("button", { name: "Refresh models" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Couldn't reach ComfyUI" })).toBeVisible();
+  // A status still being answered would fail the test as the page closes.
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 test("Models' tabs fit a tablet, and its filters a finger", async ({ page }) => {

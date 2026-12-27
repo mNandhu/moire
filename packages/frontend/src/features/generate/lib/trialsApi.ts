@@ -1,5 +1,5 @@
 import { api, apiJson } from "@/lib/api";
-import type { Thread } from "../components/conversationState";
+import type { Thread } from "./conversationState";
 import type { Observation } from "./compare";
 import { outcomeBody, privateOutput, randomKey, readTrial, trialOf, validKey, withComparison, withEvidence, type BaselineInfo, type Comparison, type Effect, type Evidence, type Preference, type Side, type Trial } from "./trials";
 

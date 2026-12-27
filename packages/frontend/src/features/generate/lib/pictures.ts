@@ -6,7 +6,7 @@
 
 import { api, apiRaw, ApiError } from "@/lib/api";
 import { imageUrl } from "@/lib/media";
-import type { Thread, Turn } from "../components/conversationState";
+import type { Thread, Turn } from "./conversationState";
 
 /** What a message carries: an image of the user's own (`picture`, the id its
  * content gives it) or one of the library's. */

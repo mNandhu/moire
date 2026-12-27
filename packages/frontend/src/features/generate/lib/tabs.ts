@@ -2,7 +2,7 @@
  * of its own that outlives a reload, with a note of whether it is still here
  * (docs/dev/llm-integration-plan.md, "Conversations on every device"). */
 
-import { browserStorage } from "../components/conversationState";
+import { browserStorage } from "./conversationState";
 import { randomKey, validKey } from "./trials";
 
 const TAB = "moire.generate.tab";

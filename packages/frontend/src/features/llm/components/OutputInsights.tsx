@@ -1,5 +1,5 @@
 import { Locations } from "./Locations";
-import { Fragment, useContext, useState } from "react";
+import { Fragment, Suspense, useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchImage, imageDocKey } from "@/features/images/lib/imageApi";
 import type { RemixFix } from "@/features/generate/lib/generateForm";
@@ -13,7 +13,11 @@ import { correction, fixOutcome, termText } from "../lib/corrections";
 import { AssistantContext } from "./AssistantProvider";
 import { feedbackCounts, verdicts } from "../lib/feedback";
 import { FIX_OP } from "../lib/fixOps";
-import { Results } from "./FeedbackPanel";
+import { preloadablePage } from "@/lib/lazyPage";
+import type { Results as ResultsView } from "./FeedbackPanel";
+
+/** The whole report, read when one is first unfolded. */
+const { Page: Results } = preloadablePage<Parameters<typeof ResultsView>[0]>(() => import("./FeedbackPanel").then(m => ({ default: m.Results })));
 
 export function OutputInsights({ id, fixes = [] }: { id: string; fixes?: RemixFix[] }) {
   const assistant = useContext(AssistantContext);
@@ -74,7 +78,7 @@ function Insights({ id, auto }: { id: string; auto: boolean }) {
       )}</Locations>
       {fb.fixes.length > 0 && <Corrections key={fb.at} feedback={fb} />}
       <details><summary className="cursor-pointer">Show details</summary>
-        <div className="pt-3"><Results fb={fb} inline /></div>
+        <div className="pt-3"><Suspense fallback={null}><Results fb={fb} inline /></Suspense></div>
       </details>
     </div>
   );

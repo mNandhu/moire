@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 import { weightChange } from "@/features/llm/lib/promptChanges";
 import type { GenerateForm } from "../lib/generateForm";
 import { CharacterTag } from "./ConversationReply";
-import { misfits, protectedBy, type Misfit, type Suggestion } from "./conversationLocks";
+import { misfits, protectedBy, type Misfit, type Suggestion } from "../lib/conversationLocks";
 
 function misfitText(why: Misfit, field: Suggestion["field"]) {
   if (why === "changed") return "You changed its weight";

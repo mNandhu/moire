@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FORM } from "../lib/generateForm";
-import {
-  byRecency, conversationContext, finishTurn, newNumbers, newThread, nextThreadId, recipeEdits, reviewableTurn,
-  threadName, toProposals, type Turn,
-} from "./conversationState";
+import { DEFAULT_FORM } from "./generateForm";
+import { byRecency, finishTurn, newNumbers, newThread, nextThreadId, reviewableTurn, threadName, toProposals, type Turn } from "./conversationState";
+import { conversationContext } from "./conversationContext";
+import { recipeEdits } from "./recipeEdits";
 
 it("lists the user's recipe edits by part, leaving out what the model has no use for", () => {
   const before = { ...DEFAULT_FORM, prompt: "1girl, hat, (smile:1.2)", checkpoint: "a.safetensors", sampling: { steps: 20 } };
