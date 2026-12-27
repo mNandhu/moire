@@ -1,4 +1,7 @@
 import asyncio
+import os
+import subprocess
+import sys
 import pytest
 
 from moire.services.generate.comfy_client import (
@@ -106,3 +109,15 @@ async def test_events_with_a_certificate_kept_from_an_https_address():
         assert msg["type"] == "progress"
         await gen.aclose()
         await c.aclose()
+
+
+def test_the_client_id_outlives_a_restart_but_is_not_a_copys(tmp_path):
+    """Else a prompt queued before the restart sends its progress to nobody."""
+    say = "from moire.services.generate.comfy_client import CLIENT_ID; print(CLIENT_ID)"
+
+    def started_on(db):
+        env = {**os.environ, "SQLITE_PATH": str(db)}
+        return subprocess.check_output([sys.executable, "-c", say], env=env, text=True)
+
+    a, again, copy = map(started_on, (tmp_path / "a", tmp_path / "a", tmp_path / "b"))
+    assert a == again != copy

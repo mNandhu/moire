@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import json
 import logging
+import platform
 import ssl
 import uuid
+from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
 import httpx
 
+from ...core.config import settings
 from .errors import Rejected
 
 log = logging.getLogger(__name__)
@@ -23,9 +26,16 @@ log = logging.getLogger(__name__)
 # off would fill the log. Moiré reports the connection state itself.
 logging.getLogger("websockets.client").setLevel(logging.WARNING)
 
-# One id for this Moiré process: ComfyUI routes per-prompt websocket events to
-# the client_id the prompt was queued with.
-CLIENT_ID = uuid.uuid4().hex
+
+def client_id_of(database: Path) -> str:
+    """The id for the Moiré of one database on one machine. ComfyUI sends a
+    prompt's events only to the client_id it was queued with, so the id stays
+    the same after a restart, and a copy of the database elsewhere gets its
+    own: two with one id would take each other's events."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"moire:{platform.node()}:{database}").hex
+
+
+CLIENT_ID = client_id_of(settings.sqlite_file)
 
 # In a prompt's extra data: the id it was asked to have.
 _MARK = "moire_prompt"
