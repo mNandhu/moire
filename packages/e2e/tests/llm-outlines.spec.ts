@@ -86,9 +86,10 @@ test("an insight lifts off the picture along its real outline", async ({ page })
 
   // No clean outline found: the soft window stays.
   clean = false;
+  // Listening first: the open tab asks by itself, maybe before the hover.
+  const answered = page.waitForResponse("**/api/v1/llm/outlines/**");
   await page.reload();
   await page.getByRole("tablist", { name: "Image details" }).getByRole("tab", { name: "AI Insights" }).click();
-  const answered = page.waitForResponse("**/api/v1/llm/outlines/**");
   await chip.hover();
   await answered;
   await expect(lit(page, "window")).toHaveCount(1);

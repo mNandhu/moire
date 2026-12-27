@@ -277,6 +277,8 @@ test("arrow keys step through the feed, also past a quarantined image", async ({
   try {
     await page.goto(viewerUrl(_id));
     await expect(page.getByText("furina_63.png", { exact: true })).toBeVisible();
+    // Its place in the feed is found: a page read after the quarantine leaves it out.
+    await expect(page.getByRole("button", { name: "Next", exact: true })).toBeEnabled();
     await page.keyboard.press("x");
     await expect(page.getByRole("button", { name: "Restore", exact: true })).toBeVisible();
     // The toast names the image, so a keypress can't quarantine the wrong one unseen.
