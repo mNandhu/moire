@@ -1,3 +1,4 @@
+import asyncio
 import pytest
 
 from moire.services.generate.comfy_client import (
@@ -87,3 +88,21 @@ async def test_events_skip_binary():
     msg = await gen.__anext__()
     assert msg["type"] == "status"
     await gen.aclose()
+
+
+async def test_events_with_a_certificate_kept_from_an_https_address():
+    """The real websocket library refuses a certificate for a ws:// address."""
+    import certifi
+    from websockets.asyncio.server import serve
+
+    async def comfy(ws):
+        await ws.send('{"type": "progress", "data": {}}')
+
+    async with serve(comfy, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        c = ComfyClient(f"http://127.0.0.1:{port}", ca_cert=certifi.where())
+        gen = c.events()
+        msg = await asyncio.wait_for(anext(gen), 5)
+        assert msg["type"] == "progress"
+        await gen.aclose()
+        await c.aclose()

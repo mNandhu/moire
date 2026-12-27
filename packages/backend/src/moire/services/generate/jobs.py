@@ -295,6 +295,7 @@ class GenerationManager:
                 pass
 
     async def _ws_loop(self, client: ComfyClient) -> None:
+        said = ""
         while True:
             try:
                 async for msg in client.events(connect=self.ws_connect):
@@ -302,7 +303,9 @@ class GenerationManager:
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                log.debug("ComfyUI websocket: %s", e)
+                if str(e) != said:
+                    said = str(e)
+                    log.warning("No live progress from ComfyUI: %s", e)
             await asyncio.sleep(5)
 
     def _on_event(self, msg: dict[str, Any]) -> None:

@@ -299,10 +299,11 @@ class ComfyClient:
             connect = ws_connect
         from websockets.exceptions import ConnectionClosed
 
-        extra: dict[str, Any] = {"ssl": self._ssl} if self._ssl is not None else {}
-        async for ws in connect(
-            ws_url(self.base_url), additional_headers=self.headers or None, **extra
-        ):
+        url = ws_url(self.base_url)
+        # A certificate kept from an https address is refused for a ws:// one.
+        secure = self._ssl is not None and url.startswith("wss:")
+        extra: dict[str, Any] = {"ssl": self._ssl} if secure else {}
+        async for ws in connect(url, additional_headers=self.headers or None, **extra):
             try:
                 async for raw in ws:
                     if isinstance(raw, (bytes, bytearray)):
