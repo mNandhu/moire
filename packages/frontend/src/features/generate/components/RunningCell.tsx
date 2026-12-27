@@ -57,7 +57,7 @@ export function WaitingCell({
   return (
     <div
       className={cn(
-        "relative flex flex-col overflow-hidden rounded-lg p-2 [container-type:inline-size]",
+        "relative isolate flex flex-col overflow-hidden rounded-lg p-2 [container-type:inline-size]",
         running ? cn("border bg-raised", late ? "border-amber-600/60" : "border-brand-700/70") : "bg-raised/50",
       )}
       style={{ aspectRatio: ratio }}
