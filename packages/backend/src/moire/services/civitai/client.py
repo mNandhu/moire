@@ -80,5 +80,36 @@ async def get(path: str, **params: Any) -> dict[str, Any]:
     return body
 
 
+async def file_link(version_id: int, key: str | None) -> str:
+    """The address of a version's file, which works for a while without the
+    key. The key goes to CivitAI only."""
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as http:
+            r = await http.get(
+                f"{settings.civitai_url.rstrip('/')}/api/download/models/{version_id}",
+                headers={
+                    "User-Agent": f"moire/{__version__}",
+                    **({"Authorization": f"Bearer {key}"} if key else {}),
+                },
+            )
+    except httpx.HTTPError as e:
+        raise CivitaiError("Couldn't reach CivitAI") from e
+    to = r.headers.get("Location", "")
+    if r.status_code in (401, 403) or (r.is_redirect and "/login" in to):
+        raise CivitaiError(
+            "CivitAI refused your API key for this model"
+            if key
+            else "CivitAI wants an API key for this model: add yours in Settings",
+            401,
+        )
+    if r.status_code == 404:
+        raise CivitaiError("CivitAI no longer has this file", 404)
+    if not r.is_redirect or not to:
+        raise CivitaiError(
+            f"CivitAI answered with an error (HTTP {r.status_code})", r.status_code
+        )
+    return str(r.url.join(to))
+
+
 def forget() -> None:
     _kept.clear()

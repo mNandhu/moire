@@ -4,9 +4,11 @@ when that fails or is cancelled. ComfyUI and CivitAI are fakes."""
 
 from __future__ import annotations
 
+import httpx
 import pytest
 import pytest_asyncio
 
+from moire.services.civitai import client as civitai
 from moire.services.civitai import workflow as wf
 from moire.services.generate import comfy_models, jobs as generation_jobs
 from moire.services.generate.downloads import file_name
@@ -239,3 +241,61 @@ async def test_turning_civitai_off_and_on_keeps_the_workflow(kit):
     assert (await kit.client.get("/civitai/workflow")).json()["name"] == "a"
     r = await kit.client.put("/civitai/workflow", json={"graph": None})
     assert r.json() == {"name": None, "graph": wf.BUILTIN}
+
+
+async def test_the_key_only_asks_for_the_link(kit, monkeypatch):
+    client, comfy, m = kit.client, kit.fake, get_generation_manager()
+    graph = {"1": {"class_type": "Fetch", "inputs": {"from": "{link}"}}}
+    r = await client.put("/civitai/workflow", json={"name": "a", "graph": graph})
+    assert r.status_code == 200
+    r = await client.put("/civitai/key", json={"key": " secret \n"})
+    assert r.json()["has_key"] and "secret" not in r.text
+    seen = []
+
+    async def link(version_id, key):
+        seen.append((version_id, key))
+        return "https://files.example.com/x?signed=1"
+
+    monkeypatch.setattr(civitai, "file_link", link)
+    batch = await queue(client, downloads=asked())
+    await m.tick()
+    sent = comfy.prompts[comfy.order[-1]]
+    assert sent["1"]["inputs"]["from"] == "https://files.example.com/x?signed=1"
+    assert seen == [(20, "secret")]
+
+    async def refused(version_id, key):
+        raise civitai.CivitaiError("CivitAI refused your API key for this model", 401)
+
+    # Asked again on a retry: a link lasts a while only.
+    monkeypatch.setattr(civitai, "file_link", refused)
+    comfy.fail(comfy.order[-1])
+    await m.tick()
+    await client.post(f"/generate/batches/{batch['_id']}/retry-failed")
+    await m.tick()
+    failed = await get(client, batch)
+    assert "refused your API key" in failed["requests"][0]["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    "status, to, said",
+    [
+        (307, "https://files.example.com/x", None),
+        (307, "/login?reason=x", "add yours in Settings"),
+        (401, "", "add yours in Settings"),
+        (404, "", "no longer has"),
+        (200, "", "HTTP 200"),
+    ],
+)
+async def test_what_civitai_says_to_a_download(monkeypatch, status, to, said):
+    real = httpx.AsyncClient
+    answer = httpx.MockTransport(
+        lambda r: httpx.Response(status, headers={"Location": to} if to else {})
+    )
+    monkeypatch.setattr(
+        civitai.httpx, "AsyncClient", lambda **kw: real(transport=answer, **kw)
+    )
+    if said is None:
+        assert await civitai.file_link(5, None) == to
+        return
+    with pytest.raises(civitai.CivitaiError, match=said):
+        await civitai.file_link(5, None)

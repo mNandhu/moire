@@ -137,7 +137,7 @@ The built-in workflow is ComfyUI's default text-to-image graph with your checkpo
 
 A character you pick in Generate brings their recipe (the tags that make them look right) and whichever outfit you choose. You can save prefixes, negative prompts and style LoRAs as presets.
 
-A model picked on CivitAI that you don't have is downloaded by ComfyUI, which needs [CivitAI's node pack](https://github.com/civitai/civitai-comfy-nodes) and, for most models, your CivitAI API key in its `CIVITAI_API_TOKEN` environment variable. Moiré asks before each download. You can replace the workflow that does it in Settings, under ComfyUI: an *Export (API)* file with `{air}`, `{version_id}` or `{url}` where the model goes in. With `{file_name}` (and `{folder}`) in it too, the file is saved under the name you give the model.
+A model picked on CivitAI that you don't have is downloaded by ComfyUI, which needs [CivitAI's node pack](https://github.com/civitai/civitai-comfy-nodes) and, for most models, your CivitAI API key in its `CIVITAI_API_TOKEN` environment variable. Moiré asks before each download. You can replace the workflow that does it in Settings, under ComfyUI: an *Export (API)* file with `{air}`, `{version_id}` or `{url}` where the model goes in. With `{link}` it gets the file's temporary address instead, which Moiré asks CivitAI for with the API key you save there, so ComfyUI never needs the key. With `{file_name}` (and `{folder}`) in it too, the file is saved under the name you give the model.
 
 The pencil on a model's page changes the name Moiré shows. To rename the file as well, set a rename workflow there too, with `{old_name}`, `{new_name}` and, if it needs it, `{folder}` in it.
 

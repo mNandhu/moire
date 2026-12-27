@@ -158,3 +158,12 @@ def get_images(req: Request):
     ]
     shown = [i for i in items if i["browsingLevel"] & level]
     return {"items": shown, "metadata": {"nextCursor": "more"} if first else {}}
+
+
+@router.get("/api/download/models/{vid}")
+def download(vid: int, request: Request):
+    """Where the file is, for whoever has a key."""
+    if request.headers.get("authorization") != "Bearer lamp-key":
+        return Response(status_code=401)
+    to = f"https://files.example.com/{vid}?signed=1"
+    return Response(status_code=307, headers={"Location": to})

@@ -1,4 +1,5 @@
-"""Whether CivitAI is used at all, and the workflow that downloads from it
+"""Whether CivitAI is used at all, the user's API key for it, and the
+workflow that downloads from it
 (``app_settings`` row "civitai"). Off until the user turns it on: while off,
 nothing asks CivitAI anything."""
 
@@ -22,6 +23,16 @@ async def enabled() -> bool:
 
 async def set_enabled(on: bool) -> None:
     await _change(enabled=bool(on))
+
+
+async def api_key() -> str | None:
+    """The user's: for asking CivitAI for a file, never sent elsewhere."""
+    return (await app_settings.read(ROW) or {}).get("api_key") or None
+
+
+async def set_api_key(key: str) -> None:
+    """Empty: none."""
+    await _change(api_key="".join(key.split()))
 
 
 async def workflow() -> tuple[dict[str, Any], str | None]:

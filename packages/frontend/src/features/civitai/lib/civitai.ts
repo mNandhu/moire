@@ -93,12 +93,18 @@ const FRESH = 5 * 60_000;
  * while CivitAI limits how much is asked. */
 const retry = (n: number, e: unknown) => n < 1 && retryUnlessNotFound(n, e) && !(e instanceof ApiError && e.status === 429);
 
-export const putCivitai = (enabled: boolean) => apiJson<{ enabled: boolean }>(BASE, "PUT", { enabled });
+type CivitaiSettings = { enabled: boolean; has_key?: boolean };
+export const putCivitai = (enabled: boolean) => apiJson<CivitaiSettings>(BASE, "PUT", { enabled });
+
+/** Empty: none. */
+export const putCivitaiKey = (key: string) => apiJson<CivitaiSettings>(`${BASE}/key`, "PUT", { key });
+
+export function useCivitaiSettings() {
+  return useQuery({ queryKey: CIVITAI_KEY, queryFn: ({ signal }) => api<CivitaiSettings>(BASE, { signal }), staleTime: FRESH }).data;
+}
 
 /** Whether CivitAI is turned on; undefined until known. */
-export function useCivitaiOn(): boolean | undefined {
-  return useQuery({ queryKey: CIVITAI_KEY, queryFn: ({ signal }) => api<{ enabled: boolean }>(BASE, { signal }), staleTime: FRESH }).data?.enabled;
-}
+export const useCivitaiOn = (): boolean | undefined => useCivitaiSettings()?.enabled;
 
 export type CatalogueSort = "downloads" | "rating" | "newest";
 export type CatalogueQuery = { kind: CivitaiKind; base: string | null; q: string; sort: CatalogueSort };

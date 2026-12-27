@@ -80,6 +80,9 @@ def downloads(graph) -> str | None:
             vid = node["inputs"]["air"].rsplit("@", 1)[-1]
             return f"civitai_{vid}_{vid}.safetensors"
         if node["class_type"] == "FetchModel":
+            link = node["inputs"].get("link")
+            # Only ever the signed address.
+            assert link is None or "signed=1" in link
             return node["inputs"]["file"]
     return None
 

@@ -331,8 +331,18 @@ class Downloads:
         m = self.manager
         assert m.client is not None
         graph, _ = await civitai_settings.workflow()
+        fills = row.fills
+        if wf.asks(graph, "link"):
+            try:
+                link = await civitai.file_link(
+                    row.version_id, await civitai_settings.api_key()
+                )
+            except civitai.CivitaiError as e:
+                await self._fail(row, {"message": str(e)})
+                return
+            fills = {**fills, "link": link}
         try:
-            pid = await m.client.queue_prompt(wf.filled(graph, row.fills))
+            pid = await m.client.queue_prompt(wf.filled(graph, fills))
         except Rejected as e:
             await self._fail(row, {"message": e.said()})
             return

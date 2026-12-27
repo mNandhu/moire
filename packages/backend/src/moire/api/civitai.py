@@ -36,6 +36,12 @@ class SettingsIn(BaseModel):
     enabled: bool
 
 
+class KeyIn(BaseModel):
+    """The user's API key; empty: none."""
+
+    key: str = Field(max_length=200)
+
+
 class LinkIn(BaseModel):
     """Which version an installed file is: ``version_id``, or a pasted
     ``url``. Neither: not one of CivitAI's."""
@@ -78,7 +84,11 @@ class PickIn(BaseModel):
 
 @router.get("")
 async def get_settings():
-    return {"enabled": await settings.enabled()}
+    """The key itself never leaves the server, only whether there is one."""
+    return {
+        "enabled": await settings.enabled(),
+        "has_key": bool(await settings.api_key()),
+    }
 
 
 @router.put("")
@@ -87,7 +97,13 @@ async def put_settings(body: SettingsIn):
     await links.match_soon()
     # A LoRA's base model may now be CivitAI's word.
     tag_index.invalidate()
-    return {"enabled": body.enabled}
+    return await get_settings()
+
+
+@router.put("/key")
+async def put_key(body: KeyIn):
+    await settings.set_api_key(body.key)
+    return await get_settings()
 
 
 async def _workflow():

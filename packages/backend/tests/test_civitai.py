@@ -244,7 +244,7 @@ def test_a_header_hash():
 @pytest.mark.asyncio
 async def test_off_asks_nothing(client, site):
     installed(("lora", "civitai_70_ink.safetensors"))
-    assert (await client.get("/civitai")).json() == {"enabled": False}
+    assert (await client.get("/civitai")).json() == {"enabled": False, "has_key": False}
     assert (await client.get("/civitai/links")).json() == {
         "links": [],
         "matching": False,

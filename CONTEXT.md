@@ -335,7 +335,8 @@ belongs in this file.
 - **Download workflow**: the ComfyUI graph that does it
   (`services/civitai/workflow.py`): the built-in one on CivitAI's node pack,
   which names the file itself, so the user's name for it is only shown; or the
-  user's own, which saves it under that name when it takes `{file_name}`.
+  user's own, which saves it under that name when it takes `{file_name}`. With `{link}` it
+  gets the file's temporary address: the **API key** stays in Moiré.
 - **Catalogue**: CivitAI's models browsed in Moiré (`/models?from=civitai`).
   CivitAI is off until the user turns it on; while it is off nothing is asked
   of it. What it may show follows the sensitivity filter, never a level of

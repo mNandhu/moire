@@ -11,8 +11,9 @@ from typing import Any
 
 #: Where the built-in one's node comes from.
 PACK_URL = "https://github.com/civitai/civitai-comfy-nodes"
-#: What a workflow can ask for. One of the first three says which model.
-TELLS = ("air", "version_id", "url")
+#: What a workflow can ask for. One of these says which model. ``link`` is
+#: the file's own address, asked for when it is sent (``client.file_link``).
+TELLS = ("air", "version_id", "url", "link")
 MAX_BYTES = 200_000
 
 #: The path output is what makes the node download.

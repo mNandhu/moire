@@ -29,7 +29,10 @@ test.afterEach(async ({ request }) => {
   await request.post(`${COMFY}/fake/fail?count=0`);
   await request.put(`${API}/civitai/workflow`, { data: { graph: null } });
   await request.post(`${COMFY}/fake/forget`);
-  await request.put(`${API}/generate/comfyui/names`, { data: { kind: "lora", name: "civitai_401_401.safetensors", label: null } });
+  for (const file of ["401", "Soft_ink_two", "Linked_ink"]) {
+    await request.put(`${API}/generate/comfyui/names`, { data: { kind: "lora", name: `civitai_401_${file}.safetensors`, label: null } });
+  }
+  await request.put(`${API}/civitai/key`, { data: { key: "" } });
   await request.post(`${API}/generate/comfyui/refresh`);
   await request.post(`${API}/sensitivity`, { data: { max_level: null } });
   await request.put(`${API}/civitai`, { data: { enabled: false } });
@@ -98,6 +101,33 @@ test("the user's own download workflow saves the file under the name given", asy
   await page.goto("/settings?section=civitai");
   await page.getByRole("button", { name: "Use built-in" }).click();
   await expect(page.getByText("Built-in", { exact: true })).toBeVisible();
+});
+
+test("the API key gets the file's link, and stays in Moiré", async ({ page, request }) => {
+  await request.post(`${COMFY}/fake/run?seconds=${FAKE_COMFY_RUN}`);
+  await request.put(`${API}/civitai/workflow`, { data: { name: "link.json", graph: { "1": { class_type: "FetchModel", inputs: { link: "{link}", file: "{file_name}" } } } } });
+  await pickLora(page);
+  await queue(page).click();
+  await page.getByRole("textbox", { name: "Save Ink Wash v1 as" }).fill("Linked ink");
+  await page.getByRole("button", { name: /^Download and queue/ }).click();
+  const output = page.getByRole("complementary", { name: "Output" });
+  await expect(output.getByText(/wants an API key for this model/).first()).toBeVisible({ timeout: 15_000 });
+
+  await page.goto("/settings?section=comfyui#civitai");
+  const key = page.getByLabel("CivitAI API key");
+  await key.fill("lamp-key");
+  await key.press("Enter");
+  await expect(key).toHaveValue("");
+  await expect(key).toHaveAttribute("placeholder", "Saved");
+  expect(await (await request.get(`${API}/civitai`)).text()).not.toContain("lamp-key");
+  await page.goto("/generate");
+  await page.getByRole("complementary", { name: "Output" }).getByRole("link", { name: "Batch page" }).first().click();
+  await page.getByRole("button", { name: /^Retry failed/ }).click();
+  await expect.poll(async () => (await (await request.get(`${API}/generate/comfyui/models`)).json()).loras, { timeout: 15_000 }).toContain("civitai_401_Linked_ink.safetensors");
+
+  await page.goto("/settings?section=comfyui#civitai");
+  await page.getByRole("button", { name: "Remove", exact: true }).first().click();
+  await expect(key).toHaveAttribute("placeholder", "Not set");
 });
 
 test("with a rename workflow, renaming a model renames its file", async ({ page, request }) => {
