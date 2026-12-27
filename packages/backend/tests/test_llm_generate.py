@@ -121,9 +121,9 @@ async def test_a_chat_whose_first_draft_was_all_turned_down_gets_no_random_setti
 async def test_reference_never_silently_downgrades(monkeypatch):
     monkeypatch.setattr(writer, "_reference", AsyncMock(return_value=([], "scene")))
     with pytest.raises(client.LlmError):
-        await writer.visual_context("missing", True)
+        await writer.visual_context(Mock(), "missing", True)
     with pytest.raises(client.LlmError):
-        await writer.visual_context("missing", False)
+        await writer.visual_context(Mock(), "missing", False)
 
 
 @pytest.mark.asyncio

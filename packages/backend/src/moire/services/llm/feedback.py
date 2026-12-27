@@ -43,6 +43,7 @@ from ...database import schema as t
 from ...database.db import async_conn, async_tx, sync_tx
 from ..characters import attire, look as character_look
 from ..generate import recipes
+from ..generate.batches import private_image
 from ..generate.image_batch import image_batch
 from ..generate.inputs import characters_of, outfit_tags
 from ..library import storage_fs, thumb_version
@@ -50,7 +51,7 @@ from ..tags import sensitivity_filter
 from ..tags.image_tags import find_image
 from ..tags.kinds import is_prompt
 from ..tags.names import canonical_name
-from . import client, outlines
+from . import client, memory, outlines
 from .strengths import UNJUDGED
 from .vocab import grounding, prompt_pieces
 
@@ -640,6 +641,10 @@ async def _run(image_id: str) -> dict[str, Any] | None:
     doc = await find_image(image_id, _FIELDS)
     if doc is None:
         return None
+    if client.hosted(cfg.provider):
+        async with async_conn() as conn:
+            if await private_image(conn, doc["_id"]):
+                raise client.LlmError(memory.PRIVATE_IMAGE)
     g = await grounding()
     seen, matched, missed = _split(doc, g)
     gen = doc.get("gen") or {}

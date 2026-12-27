@@ -30,6 +30,7 @@ from . import (
     shapes as image_shapes,
     visibility as image_visibility,
 )
+from ..generate.image_batch import not_private_image
 from ..tags import index as tag_index, kinds as tag_kinds
 from ..tags import sensitivity as tag_sensitivity
 from ..metadata import workflow_family
@@ -173,6 +174,9 @@ class FeedFilter:
     made_from: float | None = None
     made_to: float | None = None
     sort: str = "newest"
+    # Leave out what a private batch made (what a model is told of the
+    # library; not a user input).
+    no_private: bool = False
     # `unviewed_days`' cutoff (epoch seconds), fixed when the filter is made
     # so every query of one request agrees on it (not a user input).
     viewed_before: float | None = None
@@ -532,6 +536,8 @@ def feed_where(f: FeedFilter):
     conds += _score_conds(f)
     conds += _made_conds(f)
     conds += _workflow_conds(f)
+    if f.no_private:
+        conds.append(not_private_image(t.images.c._id))
     return sa.and_(*conds) if conds else sa.true()
 
 

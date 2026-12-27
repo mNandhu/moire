@@ -16,6 +16,7 @@ import json
 import re
 from typing import Any
 
+from ..metadata import gen_metadata
 from ..metadata.model_names import model_stem
 from ..metadata.prompt_parse import parse_prompt
 from .generator_graph import SAMPLING, slot_value
@@ -192,7 +193,13 @@ def from_batch(
         for c in chars
         if isinstance(c, dict) and isinstance(c.get("lora"), dict)
     ]
-    out["lora"] = _loras([*char_loras, *(inputs.get("loras") or [])])
+    picked = [*char_loras, *(inputs.get("loras") or [])]
+    written = gen_metadata.prompt_loras(inputs.get("positive_text"))
+    if written and (gen is None or stale):
+        missing.append("lora")  # whether it read them can't be told
+    elif written and (gen.get("slots") or {}).get("lora_text"):
+        picked += written
+    out["lora"] = _loras(picked)
     out["character"] = [
         str(c["tag"])[:200] for c in chars if isinstance(c, dict) and c.get("tag")
     ]
@@ -340,7 +347,7 @@ def diff(
 ) -> list[dict[str, Any]]:
     """What the trial changed from the baseline, from the two snapshots: an
     entry per term added, removed or reweighted, per LoRA, character and
-    setting. A field the baseline doesn't record is left out (its snapshot
+    setting. A field either doesn't record is left out (its snapshot
     lists it as missing). The characters' own tags count as prompt terms
     unless the characters differ (:func:`_worn_too`). Each entry is ``by`` "proposal" when the applied
     ``proposed`` changes explain it, "user" when they don't, and has no
@@ -353,7 +360,8 @@ def diff(
         return []
     out: list[dict[str, Any]] = []
     for f in ("prompt", "negative", "lora", "character"):
-        if base.get(f) is None or trial.get(f) is None or f in base.get("missing", []):
+        gaps = [*base.get("missing", []), *trial.get("missing", [])]
+        if base.get(f) is None or trial.get(f) is None or f in gaps:
             continue
         before, after = list(base[f]), list(trial[f])
         if f == "prompt":

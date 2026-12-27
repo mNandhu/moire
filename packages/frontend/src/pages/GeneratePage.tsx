@@ -48,7 +48,7 @@ import {
   type Recipe,
 } from "@/features/generate/lib/generate";
 import { nameWords, onLoras, previewText, toParts, toEstimateBody, toQueueBody, type GenerateForm } from "@/features/generate/lib/generateForm";
-import { draftIsPrivate, loadDraft, markDraftPrivate, rekeyCast, saveDraft } from "@/features/generate/lib/generateDraft";
+import { draftIsPrivate, loadDraft, rekeyCast } from "@/features/generate/lib/generateDraft";
 import { sentLora, switchCheckpoint } from "@/features/generate/lib/baseModels";
 import { useFollowDefaults, useModelBook } from "@/features/generate/hooks/useModelBook";
 import { settleFresh, switchWorkflow } from "@/features/generate/lib/composerEdits";
@@ -165,9 +165,9 @@ export default function GeneratePage() {
   }, [form.fresh, startAs, history]);
 
   // Whether the draft came of a private turn: Conversation says while it
-  // shows, and Manual goes on with the same draft.
+  // shows, and Manual goes on with the same draft. Both are stored by
+  // Conversation, with the conversation they are of (`useThreads`).
   const [secret, setSecret] = useState(draftIsPrivate);
-  useEffect(() => { saveDraft(form); markDraftPrivate(secret); }, [form, secret]);
   // A remix made from the viewer while this page sat under it: the page
   // stayed mounted, so the draft it saved isn't read again.
   const location = useLocation();

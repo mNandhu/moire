@@ -22,6 +22,7 @@ import sqlalchemy as sa
 
 from ...database import schema as t
 from ...database.db import async_conn
+from ..generate.image_batch import not_run_image
 from ..generate.prompt_board import place
 from ..images import visibility as image_visibility
 from ..metadata.prompt_parse import parse_prompt
@@ -149,10 +150,12 @@ async def _build() -> Grounding:
     tags = await danbooru.load_present()
     vocab = await tag_categories.load()
     it, im = t.image_tags, t.images
+    # A run repeats one prompt on purpose: none of the user's habits.
+    habits = (image_visibility.visible(), not_run_image(im.c._id))
     base = (
         sa.select(it.c.base, sa.func.count())
         .select_from(it.join(im, im.c._id == it.c.image_id))
-        .where(it.c.tag.like("prompt:%"), image_visibility.visible())
+        .where(it.c.tag.like("prompt:%"), *habits)
         .group_by(it.c.base)
     )
     async with async_conn() as conn:
@@ -161,15 +164,13 @@ async def _build() -> Grounding:
         liked_n = (
             await conn.execute(
                 sa.select(sa.func.count()).where(
-                    im.c.score >= 4, im.c.has_prompt_tags, image_visibility.visible()
+                    im.c.score >= 4, im.c.has_prompt_tags, *habits
                 )
             )
         ).scalar_one()
         all_n = (
             await conn.execute(
-                sa.select(sa.func.count()).where(
-                    im.c.has_prompt_tags, image_visibility.visible()
-                )
+                sa.select(sa.func.count()).where(im.c.has_prompt_tags, *habits)
             )
         ).scalar_one()
     return Grounding(

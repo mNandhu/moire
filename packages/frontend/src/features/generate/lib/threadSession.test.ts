@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { conversationServer } from "@/test/conversationServer";
 import { NEW_THREAD_NAME, newThread, threadLabel, type Pending, type Thread, type Turn } from "../components/conversationState";
 import { branchesOf, foldUpdate, setVerdict } from "./brief";
+import { loadDraft } from "./generateDraft";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import { keepPicture, readPicture } from "./pictures";
 import { ThreadSession } from "./threadSession";
@@ -1066,4 +1067,38 @@ describe("images of one's own", () => {
     expect([...server.pictures]).toEqual([`${a.thread.key}/${id}`]);
     expect(await readPicture(a.thread.key!, id, true)).toBe(btoa("webp"));
   });
+});
+
+it("opens each of two tabs' conversations on its own recipe, whichever stored last", async () => {
+  const recipe = (prompt: string): GenerateForm => ({ ...DEFAULT_FORM, prompt });
+  const edits = (d: Device, prompt: string) => {
+    d.use();
+    d.form = recipe(prompt);
+    d.session.setForm(d.form);
+    d.session.holdDraft(d.form, false);
+  };
+  const reload = async (d: Device) => {
+    d.use();
+    d.session.leaveDraft(d.form, false);
+    close(d);
+    d.form = loadDraft();
+    return d.load();
+  };
+  const a = await new Device().load();
+  edits(a, "harbour");
+  await a.say("a harbour");
+  const b = await tabOf(a);
+  b.use();
+  b.session.switchTo(newThread(99, DEFAULT_FORM));
+  edits(b, "forest");
+  await b.say("a forest");
+  // An answer arriving in the first tab doesn't take the draft over.
+  await a.update({ name: "a harbour" });
+  expect(loadDraft().prompt).toBe("forest");
+
+  await reload(a);
+  expect([threadLabel(a.thread), a.form.prompt]).toEqual(["a harbour", "harbour"]);
+  await reload(b);
+  expect([threadLabel(b.thread), b.form.prompt]).toEqual(["a forest", "forest"]);
+  expect(Object.fromEntries(kept(a).map(t => [threadLabel(t), t.draft.prompt]))).toEqual({ "a harbour": "harbour", "a forest": "forest" });
 });

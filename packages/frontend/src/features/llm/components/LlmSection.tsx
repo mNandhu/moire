@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/api";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { modelState } from "../lib/llmState";
+import { About } from "./MemoryEditor";
 import {
   KEY_MASK,
   type LlmSettings,
@@ -461,10 +462,13 @@ function Segmented<T extends string>({ value, options, onChange, disabled, label
 }
 
 /** One setting: its name on the left, its control on the right. */
-function SettingRow({ label, children, why }: { label: string; children: React.ReactNode; why?: string | null }) {
+function SettingRow({ label, children, why, about }: { label: string; children: React.ReactNode; why?: string | null; about?: string }) {
   const row = (
-    <div className="flex min-h-9 items-center justify-between gap-4 py-1">
-      <span className={cn("text-sm", why ? "text-faint" : "text-neutral-100")}>{label}</span>
+    <div className={cn("flex min-h-9 items-center justify-between gap-y-1 py-1", about ? "flex-wrap gap-x-2 whitespace-nowrap" : "gap-x-4")}>
+      <span className={cn("flex items-center gap-1 text-sm", why ? "text-faint" : "text-neutral-100")}>
+        {label}
+        {about && !why && <About what={label.toLowerCase()}>{about}</About>}
+      </span>
       {children}
     </div>
   );
@@ -481,7 +485,7 @@ function GenerateToggles({ settings, off, busy, save }: {
 }) {
   return (
     <div className="divide-y divide-line/60">
-      <SettingRow label="Check new images" why={off}>
+      <SettingRow label="Check new images" why={off} about="Each check sends a small copy of the image and its prompt to the model above, hosted or not. Images from private turns never go to a hosted model.">
         <Segmented label="Check new images" value={checksOf(settings)} disabled={!!off || busy}
           options={[["off", "Off"], ["last", "Last image"], ["every", "Every image"]]}
           onChange={(v) => save(withChecks(settings, v))} />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ArrowUp, Brain, ChevronUp, Play, Square } from "lucide-react";
+import { ArrowUp, Brain, ChevronUp, Play, Square, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
@@ -102,7 +102,7 @@ export function ConversationComposer({
       {image.staged && <StagedImages thread={image.thread} attachments={image.staged} block={image.block} disabled={busy} remove={image.remove} />}
       <div className={cn("relative min-w-0", small && "flex-1")}>
         <AutoTextarea ref={input} onFocus={() => setFocused(true)} aria-label="Message" maxLength={1000} disabled={busy}
-          className={cn("block min-w-0 w-full bg-transparent p-1 focus-visible:shadow-none", (setPrivateTurn || memoryPreview) && "pr-10", small ? "max-h-7" : "mb-3")} value={text}
+          className={cn("block min-w-0 w-full bg-transparent p-1 focus-visible:shadow-none", (setPrivateTurn || memoryPreview) && (privateTurn ? "pr-28" : "pr-10"), small ? "max-h-7" : "mb-3")} value={text}
           onChange={e => setText(e.target.value)}
           onKeyDown={e => {
             // Enter sends, Shift+Enter adds a line (not while an IME composes).
@@ -110,8 +110,10 @@ export function ConversationComposer({
             e.preventDefault();
             submit();
           }}
-          placeholder={waiting ? "Refine the suggestion…" : hasPrompt ? "What should change?" : "Describe an image…"} />
-        {!busy && (setPrivateTurn || memoryPreview) && <div ref={memory} className="absolute right-0 top-0">
+          placeholder={privateTurn ? "Private message" : waiting ? "Refine the suggestion…" : hasPrompt ? "What should change?" : "Describe an image…"} />
+        {!busy && (setPrivateTurn || memoryPreview) && <div ref={memory} className="absolute right-0 top-0 flex items-center">
+          {privateTurn && setPrivateTurn && <button type="button" aria-label="Turn off private" onClick={() => { setPrivateTurn(false); input.current?.focus(); }}
+            className="inline-flex h-7 items-center gap-1 rounded px-1 text-xs text-brand-300 hover:text-brand-200 max-md:h-9">Private<X size={13} /></button>}
           <DropdownMenu size="sm" variant="link"
             aria-label={privateTurn ? "Memory options (private turn)" : "Memory options"}
             icon={<Brain size={16} className={privateTurn ? "text-brand-300" : "text-muted"} />}
@@ -139,10 +141,10 @@ export function ConversationComposer({
         <Picker aria-label="Drafts" current={String(variants)} className="w-24" side="up" value={String(variants)} onChange={v => setVariants(Number(v))}
           options={[1, 2, 3].map(n => ({ value: String(n), label: `${n} draft${n > 1 ? "s" : ""}` }))} />
         <span className="inline-flex">
-        <Tooltip content={queue.blocked ?? queue.warn}>
+        <Tooltip content={waiting ? "Apply or dismiss the suggestion first" : queue.blocked ?? queue.warn}>
           <Button type="button" size="sm" aria-label="Queue" pending={queue.pending} className={experiment && "rounded-r-none"}
             disabled={busy || waiting || !!queue.blocked} onClick={queue.run}><Play size={13} />Queue ×{queue.count}
-            {queue.warn && !queue.blocked && <span aria-hidden className="size-1.5 rounded-full bg-amber-400" />}</Button>
+            {queue.warn && !queue.blocked && !waiting && <span aria-hidden className="size-1.5 rounded-full bg-amber-400" />}</Button>
         </Tooltip>
         {experiment && <Tooltip bubble content={trying ? undefined : "Experiment"}>
           <Button ref={more} type="button" size="sm" aria-label="Experiment" aria-haspopup="dialog" aria-expanded={trying} active={trying}

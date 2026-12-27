@@ -77,7 +77,7 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
               {[...(original ? [original] : []), ...group].map(shot => (
                 <button key={shot.image._id} aria-label={shot === original ? `Select the original, #${number(shot)}` : `Select image #${number(shot)}`} aria-pressed={picked === shot}
                   onClick={() => { setOnOriginal(shot === original); select(shot); }}
-                  className={cn("relative h-16 w-14 shrink-0 overflow-hidden rounded-lg bg-raised aria-pressed:ring-2 aria-pressed:ring-brand-400", shot === original && "mr-2")}>
+                  className={cn("relative h-16 w-14 shrink-0 overflow-hidden rounded-lg bg-raised aria-pressed:ring-2", active === shot ? "aria-pressed:ring-brand-400" : "aria-pressed:ring-neutral-400", shot === original && "mr-2")}>
                   {shot.image.thumb_url && <img loading="lazy" src={shot.image.thumb_url} className="h-full w-full object-cover" alt="" />}
                   <VerdictMark verdict={verdict?.(shot).current?.verdict} />
                   {shot === original && <span className="absolute inset-x-0 top-0 bg-black/70 text-center text-2xs text-white">Original</span>}

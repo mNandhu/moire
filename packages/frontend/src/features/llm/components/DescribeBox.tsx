@@ -20,6 +20,8 @@ import { selectedChanges } from "@/features/generate/components/conversationStat
 import { layersText, type Change } from "../lib/promptChanges";
 import { editable, landed, modeOf, refinement, takeWritten, writtenOptions, type AskKind, type Open } from "../lib/describe";
 import { modelState, sendBlock } from "../lib/llmState";
+import { showsPictures } from "@/features/generate/lib/pictures";
+import { useMemory } from "../lib/memoryApi";
 import { useEditPrompt, useLlmStatus, useWritePrompt } from "../lib/llmApi";
 import { AssistantContext, FOLDED_KEY, ProposalsContext } from "./AssistantProvider";
 import { DescribeSuggestion, foldedText, FoldedState, Working } from "./DescribeSuggestion";
@@ -104,6 +106,7 @@ export function DescribeBox({
 }) {
   const statusQuery = useLlmStatus();
   const status = statusQuery.data;
+  const sharing = useMemory().data?.settings;
   const applied = useContext(AppliedEditContext);
   const assistant = useContext(AssistantContext);
   const store = useContext(ProposalsContext);
@@ -130,8 +133,8 @@ export function DescribeBox({
   const open = desk.open[kind];
   const other: AskKind = kind === "edit" ? "write" : "edit";
   const pick = (mode: AskKind) => patch({ mode, modeFor: remix, error: undefined, note: undefined });
-  const sees = !!status?.configured && status.ok && status.vision;
-  // A remix is its own reference (a model that can't see it reads its prompt).
+  const sees = !!status?.configured && status.ok && status.vision && (!sharing || showsPictures(sharing));
+  // A remix is its own reference (a model that can't be shown it reads its prompt).
   const ref = remix ? (sees ? remix : undefined) : assistant?.reference;
   const blocked = sendBlock(state);
 

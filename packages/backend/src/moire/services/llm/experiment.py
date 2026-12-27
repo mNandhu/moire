@@ -92,7 +92,7 @@ def _who(cfg: client.LlmConfig) -> str:
 async def _shares(cfg: client.LlmConfig) -> bool:
     """Whether the user lets this provider be sent images."""
     settings = await memory.get_settings()
-    return memory.sharing(settings, client.hosted(cfg.provider))["pixels"]
+    return memory.shows_pictures(settings, client.hosted(cfg.provider))
 
 
 def _down(e: Exception) -> bool:

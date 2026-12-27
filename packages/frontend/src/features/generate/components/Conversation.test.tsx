@@ -79,6 +79,11 @@ it("reviews grounded proposals, queues only on demand and keeps outputs with the
   };
   send("A sunset");
   const apply = await screen.findByText("Apply changes");
+  const queue = screen.getByRole("button", { name: "Queue" });
+  expect(queue).toBeDisabled();
+  fireEvent.pointerEnter(queue.parentElement!, { pointerType: "mouse" });
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Apply or dismiss the suggestion first");
+  fireEvent.pointerLeave(queue.parentElement!, { pointerType: "mouse" });
   fireEvent.click(screen.getByLabelText("Lock Prompt"));
   expect(apply).toBeDisabled();
   fireEvent.click(screen.getByLabelText("Unlock Prompt"));
@@ -763,6 +768,13 @@ it("keeps a private turn private when its send fails and is sent again", async (
   const fetch = mount(url => url.endsWith("/write") && fail ? new Response("no", { status: 500 }) : undefined);
   fireEvent.click(screen.getByRole("button", { name: "Memory options" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Use private turn" }));
+  // Said in words, and turned off where it is said.
+  expect(screen.getByLabelText("Message")).toHaveAttribute("placeholder", "Private message");
+  fireEvent.click(screen.getByRole("button", { name: "Turn off private" }));
+  expect(screen.queryByText("Private")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Memory options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Use private turn" }));
+  expect(screen.getByText("Private")).toBeInTheDocument();
   sendAs("A sunset");
   await screen.findByRole("alert");
   expect(screen.getByLabelText("Message")).toHaveValue("A sunset");
@@ -1178,6 +1190,15 @@ it("keeps a sent message through a reload, offering it again", async () => {
   expect(screen.getByLabelText("Message")).toHaveValue("a cat on a roof");
   expect(screen.queryByRole("group", { name: "Interrupted message" })).toBeNull();
   expect(fetch.mock.calls.some(([url]) => url.endsWith("/write"))).toBe(false);
+});
+
+it("keeps what is typed when an earlier message is edited", async () => {
+  mount(url => url.endsWith("/write") ? { variants: [{ reply: "A cat it is.", title: "", terms: [], characters: [], dropped: [] }] } : undefined);
+  sendAs("a cat on a roof");
+  await screen.findByText("A cat it is.");
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "my long new text" } });
+  fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
+  expect(screen.getByLabelText("Message")).toHaveValue("a cat on a roof\nmy long new text");
 });
 
 it("sends an interrupted message again on Retry", async () => {

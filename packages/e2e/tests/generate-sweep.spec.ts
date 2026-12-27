@@ -322,6 +322,20 @@ test("Pause, Resume and Stop, with what was made still to pick from", async ({ p
   await expect.poll(() => card.evaluate(el => el.contains(document.activeElement))).toBe(true);
   await card.getByRole("button", { name: "Resume" }).click();
   await expect(card.getByRole("button", { name: /^Open CFG/ })).toHaveCount(3, { timeout: 30_000 });
+  // In one column the card scrolls away under the page's header, not over it.
+  await page.setViewportSize({ width: 820, height: 500 });
+  await expect(async () => {
+    await card.evaluate(el => {
+      let page = el.parentElement!;
+      while (!/auto|scroll/.test(getComputedStyle(page).overflowY)) page = page.parentElement!;
+      page.scrollTop += el.getBoundingClientRect().top + 60;
+    });
+    expect(await card.evaluate(el => Math.round(el.getBoundingClientRect().top))).toBe(-60);
+  }).toPass({ timeout: 10_000 });
+  await expect(card.getByRole("heading").first()).not.toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Generate", exact: true })).toBeInViewport();
+  await shot(page, "calibration-one-column");
+  await page.setViewportSize({ width: 1400, height: 1000 });
   await card.getByRole("button", { name: "Stop" }).click();
   await expect(card.getByText("Stopped")).toBeVisible({ timeout: 30_000 });
   await card.getByRole("button", { name: "Select", exact: true }).click();

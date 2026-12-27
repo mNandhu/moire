@@ -1,0 +1,143 @@
+npm notice run moire-root@0.1.0 npx
+npm notice run 'jscpd' packages/backend/src packages/frontend/src --min-tokens 60 --reporters consoleFull --ignore **/*.test.*,**/node_modules/**,**/dist/**,**/static/**
+Clone found (tsx):
+ - packages/frontend/src/features/generate/components/fields.tsx [214:36 - 221:4] (7 lines, 117 tokens)
+   packages/frontend/src/features/images/components/SizeFilter.tsx [24:21 - 31:10]
+
+ 214 │ 24 │ ,                                                          
+ 215 │ 25 │     label: p.shape,                                        
+ 216 │ 26 │     detail: `${p.width}×${p.height}`,                      
+ 217 │ 27 │     hint: p.count ? p.count.toLocaleString() : undefined,  
+ 218 │ 28 │     icon: <ShapeIcon width={p.width} height={p.height} />, 
+ 219 │ 29 │     group: SIZE_GROUP[p.orientation],                      
+ 220 │ 30 │     keywords: `${p.width}x${p.height} ${p.orientation}`,   
+ 221 │ 31 │   }                                                        
+
+Clone found (tsx):
+ - packages/frontend/src/pages/OutfitsPage.tsx [96:84 - 109:9] (13 lines, 126 tokens)
+   packages/frontend/src/pages/OutfitsPage.tsx [58:15 - 71:10]
+
+ 96  │ 58 │ >                                                                                                                               
+ 97  │ 59 │         <div className="flex flex-wrap gap-1">                                                                                  
+ 98  │ 60 │           {shown.map((t) => (                                                                                                   
+ 99  │ 61 │             <span key={t.tag} className="rounded-full border border-line bg-raised px-2 py-0.5 text-[11.5px] text-neutral-300"> 
+ 100 │ 62 │               {displayWord(t.tag)}                                                                                              
+ 101 │ 63 │             </span>                                                                                                             
+ 102 │ 64 │           ))}                                                                                                                   
+ 103 │ 65 │           {o.tags.length > shown.length && (                                                                                    
+ 104 │ 66 │             <span className="rounded-full border border-line bg-raised px-2 py-0.5 text-[11.5px] text-neutral-300">             
+ 105 │ 67 │               +{o.tags.length - shown.length}                                                                                   
+ 106 │ 68 │             </span>                                                                                                             
+ 107 │ 69 │           )}                                                                                                                    
+ 108 │ 70 │         </div>                                                                                                                  
+ 109 │ 71 │       </                                                                                                                        
+
+Clone found (tsx):
+ - packages/frontend/src/pages/AllImagesPage.tsx [554:7 - 565:77] (11 lines, 112 tokens)
+   packages/frontend/src/pages/LibrariesPage.tsx [496:7 - 507:26]
+
+ 554 │ 496 │ <AddLibraryDialog                                                                                                                                
+ 555 │ 497 │         open={addOpen}                                                                                                                           
+ 556 │ 498 │         onClose={() => setAddOpen(false)}                                                                                                        
+ 557 │ 499 │         onAdded={({ added, failed }) => {                                                                                                        
+ 558 │ 500 │           push(                                                                                                                                  
+ 559 │ 501 │             `Added ${added} librar${added === 1 ? "y" : "ies"}${failed.length ? ` · ${failed.length} failed` : ""}, scanning in the background`, 
+ 560 │ 502 │             failed.length ? "error" : "success",                                                                                                 
+ 561 │ 503 │           );                                                                                                                                     
+ 562 │ 504 │         }}                                                                                                                                       
+ 563 │ 505 │       />                                                                                                                                         
+ 564 │ 506 │                                                                                                                                                  
+ 565 │ 507 │       {/* Named for where it goes: the gallery the batch was opened from. */                                                                     
+
+Clone found (python):
+ - packages/backend/src/moire/services/generate/generator_discovery.py [289:5 - 296:42] (7 lines, 100 tokens)
+   packages/backend/src/moire/services/generate/generator_discovery.py [134:5 - 141:41]
+
+ 289 │ 134 │ seen: set[str] = set()                      
+ 290 │ 135 │     while is_link(ref):                     
+ 291 │ 136 │         nid = str(ref[0])                   
+ 292 │ 137 │         if nid in seen or nid not in graph: 
+ 293 │ 138 │             return None                     
+ 294 │ 139 │         seen.add(nid)                       
+ 295 │ 140 │         inp = node_inputs(graph, nid)       
+ 296 │ 141 │         if any(k in inp for k in ("width"   
+
+Clone found (python):
+ - packages/backend/src/moire/services/ai/likeness_model.py [92:33 - 116:51] (24 lines, 180 tokens)
+   packages/backend/src/moire/services/ai/outline_model.py [87:32 - 111:49]
+
+ 92  │ 87  │ ,                                                               
+ 93  │ 88  │     )                                                           
+ 94  │ 89  │                                                                 
+ 95  │ 90  │                                                                 
+ 96  │ 91  │ async def cancel_download() -> bool:                            
+ 97  │ 92  │     return await get_download_manager().cancel(                 
+ 98  │ 93  │         model_repo=MODEL, cache_dir=await model_cache_dir()     
+ 99  │ 94  │     )                                                           
+ 100 │ 95  │                                                                 
+ 101 │ 96  │                                                                 
+ 102 │ 97  │ def download_state(cache_dir: str) -> dict[str, Any]:           
+ 103 │ 98  │     return (                                                    
+ 104 │ 99  │         get_download_manager()                                  
+ 105 │ 100 │         .get_state(model_repo=MODEL, cache_dir=cache_dir)       
+ 106 │ 101 │         .as_dict()                                              
+ 107 │ 102 │     )                                                           
+ 108 │ 103 │                                                                 
+ 109 │ 104 │                                                                 
+ 110 │ 105 │ async def status() -> dict[str, Any]:                           
+ 111 │ 106 │     """Switched on, downloaded, and the download's progress.""" 
+ 112 │ 107 │     s = await ai_settings.get_ai_settings()                     
+ 113 │ 108 │     cache_dir = resolved_model_target(s)[1]                     
+ 114 │ 109 │     return {                                                    
+ 115 │ 110 │         "model": MODEL,                                         
+ 116 │ 111 │         "enabled": bool(s.get("character_likeness"              
+
+Clone found (python):
+ - packages/backend/src/moire/services/ai/likeness_model.py [201:67 - 219:64] (18 lines, 118 tokens)
+   packages/backend/src/moire/services/ai/outline_model.py [299:64 - 317:76]
+
+ 201 │ 299 │ , cache_dir)                                                         
+ 202 │ 300 │     finally:                                                         
+ 203 │ 301 │         _keep()                                                      
+ 204 │ 302 │         loop = asyncio.get_running_loop()                            
+ 205 │ 303 │         _idle = loop.call_later(                                     
+ 206 │ 304 │             IDLE_SECONDS, lambda: loop.run_in_executor(None, unload) 
+ 207 │ 305 │         )                                                            
+ 208 │ 306 │                                                                      
+ 209 │ 307 │                                                                      
+ 210 │ 308 │ def _keep() -> None:                                                 
+ 211 │ 309 │     """Call off the unload that waits for the model to sit idle."""  
+ 212 │ 310 │     global _idle                                                     
+ 213 │ 311 │     if _idle is not None:                                            
+ 214 │ 312 │         _idle.cancel()                                               
+ 215 │ 313 │         _idle = None                                                 
+ 216 │ 314 │                                                                      
+ 217 │ 315 │                                                                      
+ 218 │ 316 │ def reset_for_tests() -> None:                                       
+ 219 │ 317 │     """A timer belongs to the event loop that first used it."""      
+
+Clone found (python):
+ - packages/backend/src/moire/services/ai/face_detect.py [56:52 - 69:76] (13 lines, 101 tokens)
+   packages/backend/src/moire/services/ai/outline_model.py [63:72 - 76:78]
+
+ 56 │ 63 │ )                                                                           
+ 57 │ 64 │     ]                                                                       
+ 58 │ 65 │                                                                             
+ 59 │ 66 │                                                                             
+ 60 │ 67 │ async def model_cache_dir() -> str:                                         
+ 61 │ 68 │     return resolved_model_target(await ai_settings.get_ai_settings())[1]    
+ 62 │ 69 │                                                                             
+ 63 │ 70 │                                                                             
+ 64 │ 71 │ def downloaded(cache_dir: str) -> bool:                                     
+ 65 │ 72 │     return all(os.path.exists(f.dst_path) for f in files(cache_dir))        
+ 66 │ 73 │                                                                             
+ 67 │ 74 │                                                                             
+ 68 │ 75 │ async def ready() -> bool:                                                  
+ 69 │ 76 │     """Whether faces are being found: switched on and the model on disk.""" 
+
+Found 7 clones.
+time: 9.585s
+
+💡 Auto-refactor with AI: npx skills add kucherenko/jscpd
+🎩 New: Gangsta Agents — discipline your AI coding → gangsta.page
+💖 Support jscpd project → https://opencollective.com/jscpd

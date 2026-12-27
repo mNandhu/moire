@@ -6,12 +6,14 @@
 import { browserStorage, NEW_THREAD_NAME, newThread, nextThreadId, recipeEdits, UNNAMED, withTurnIds, type Thread } from "../components/conversationState";
 import { isNotFound } from "@/lib/api";
 import { prunedBriefs } from "./brief";
+import { markDraftPrivate, saveDraft } from "./generateDraft";
 import { DEFAULT_FORM, type GenerateForm } from "./generateForm";
 import { copyPictures, dropPictures, sendPicture, sweepPictures, threadPictures } from "./pictures";
 import { recipeKey } from "./threadParts";
 import { holdsPrivate, share, sharingOf } from "./threadShare";
 import {
-  dropOld, dropStored, holdsMessage, readAll, readStored, storedAt, tabPictures, takeMessage, withStored, writeShown, writeStored, writtenElsewhere, type SaveProblem,
+  dropOld, dropStored, holdsMessage, readAll, readStored, storedAt, tabPictures, takeMessage, withStored,
+  readShown, writeShown, writeStored, writtenElsewhere, type SaveProblem,
 } from "./threadStore";
 import { claimTab, noteTab, stillHere, whenAsked } from "./tabs";
 import { NOT_SYNCED, outgoing, reconcile, sent, takeDesk, worthSaving, type Change, type Outgoing, type Sync } from "./threadSync";
@@ -419,10 +421,24 @@ export class ThreadSession {
 
   // The browser's store.
 
+  /** Stores the draft Generate has with the conversation it is of. Always
+   * the two together: a load opens that conversation on that draft, and
+   * another tab's of either would put its recipe in this one's place. */
+  holdDraft = (form: GenerateForm, secret: boolean) => {
+    saveDraft(form);
+    markDraftPrivate(secret);
+    const store = browserStorage();
+    if (store) writeShown(store, this.shown.thread.key!);
+  };
+  /** The same as this tab is left, where another tab's stand now. */
+  leaveDraft = (form: GenerateForm, secret: boolean) => {
+    const store = browserStorage();
+    if (store && readShown(store) !== this.shown.thread.key) this.holdDraft(form, secret);
+  };
+
   save = () => {
     window.clearTimeout(this.saving);
     const store = browserStorage();
-    if (store) writeShown(store, this.shown.thread.key!);
     for (const e of [...this.entries]) if (e.unsaved && !e.thread.stub) this.write(store, e);
     this.publish();
   };

@@ -10,7 +10,7 @@ import { closedBy, editProposals, editRequest, openSuggestion } from "../lib/ope
 import { writtenProposal, type Proposal } from "../components/conversationLocks";
 import { conversationContext, inHistory, NEW_THREAD_NAME, threadName, type Thread, type Turn } from "../components/conversationState";
 import { before, openAt, pendingTurn, reopening, settledBy, withoutReopens, withPending } from "../components/conversationTurns";
-import { activeBranch, briefPayload, foldUpdate, withBranch, type BriefUpdate } from "../lib/brief";
+import { activeBranch, briefPayload, foldUpdate, prunedBriefs, withBranch, type BriefUpdate } from "../lib/brief";
 import { newId } from "../lib/ids";
 import { sentAttachments, type Attachment } from "../lib/pictures";
 import { baselinePrompt, baselineRest, comparisonsPayload, privateOutput, runOf } from "../lib/trials";
@@ -64,6 +64,11 @@ function labelled(t: Pick<Thread, "numbers">, label?: string) {
   if (!n) return undefined;
   return Object.entries(t.numbers ?? {}).find(([, x]) => x === Number(n))?.[0];
 }
+
+/** `t` as it was before turn `replaces`, asked again: its briefs without what
+ * that turn added, which the new answer says again. */
+const asAsked = (t: Thread, replaces?: number): Thread =>
+  replaces == null ? t : prunedBriefs({ ...t, turns: t.turns.filter(x => x.id !== replaces) });
 
 /** The longest a turn is waited for. One turn can be several model calls
  * (lookups, drafts), each bounded on the server; this bounds the lot. */
@@ -121,7 +126,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
     const { locks } = thread;
     // The branch asked on: its brief is sent, and what the answer adds to
     // it goes there, wherever the user is by then.
-    const branch = activeBranch(thread);
+    const branch = activeBranch(asAsked(thread, replaces));
     // The turn whose proposal this is sent over: another may be open by the
     // time it is answered, opened on another device.
     // Asked again, the message is over what it was sent over then.
@@ -225,7 +230,7 @@ export function useConversationAsk({ model, thread, form, board, variants, inclu
         // The app's own message on new Insights says nothing of the user's.
         const seen = (about?.shot ?? viewed.shot)?.image._id;
         const briefed = !auto && noted && t.branches?.some(b => b.id === branch.id) !== false
-          ? withBranch(t, branch.id, b => {
+          ? withBranch(asAsked(t, replaces), branch.id, b => {
             const image = (label?: string) => label ? labelled(t, label) : seen;
             const run = (id: string) => runOf(t.turns, id, liveRun);
             // Undo, too, then takes back only the user's own edit.

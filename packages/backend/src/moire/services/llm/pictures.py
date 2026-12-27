@@ -165,15 +165,12 @@ async def attach(
     library = [x for x in dict.fromkeys(images) if isinstance(x, str)]
 
     async def allowed() -> bool:
-        side = "hosted" if ctx.hosted else "local"
-        return (await memory.get_settings())[f"pixels_{side}"]
+        return memory.shows_pictures(await memory.get_settings(), ctx.hosted)
 
     if not vision:
         raise client.LlmError("The selected model cannot see images.")
     if not await allowed():
-        raise client.LlmError(
-            "Sending images to this provider is off (Settings, LLM, Memory)."
-        )
+        raise client.LlmError(memory.PICTURES_OFF)
     if library and await memory.attachable(library, ctx) != library:
         raise client.CannotAttach(
             "An attached image is no longer here. Remove it, or add it again."

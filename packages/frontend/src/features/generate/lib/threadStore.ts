@@ -313,7 +313,7 @@ export function dropOld(store: Storage, key: string) {
   else store.removeItem(OLD_KEY);
 }
 
-const readShown = (store: Storage) => store.getItem(SHOWN);
+export const readShown = (store: Storage) => store.getItem(SHOWN);
 export function writeShown(store: Storage, key: string) {
   try { if (store.getItem(SHOWN) !== key) store.setItem(SHOWN, key); } catch { /* Opens on the latest instead. */ }
 }

@@ -10,7 +10,7 @@ from ...database.db import checkpoint_wal, sync_conn, sync_tx
 from ...database import schema as t
 from .. import activity
 from ..tags import image_tags, index as tag_index
-from ..generate.image_batch import group_outputs
+from ..generate.image_batch import group_outputs, mark_scanned
 from ..metadata import workflow_identity
 from . import batch_pool
 from . import nesting as library_nesting
@@ -132,6 +132,7 @@ def write_gen_raws(conn, rows: list[dict]) -> None:
     conn.execute(
         _gen_raw_rev_stmt(), [{"b_id": row["_id"], "b_rev": rev} for row in rows]
     )
+    mark_scanned(conn, rows)
 
 
 def gen_raw_values(gen_raw_doc: dict) -> dict:

@@ -1,3 +1,4 @@
+import { inBox } from "./conversationTurns";
 import { expect, it } from "vitest";
 import { DEFAULT_FORM } from "../lib/generateForm";
 import { finishTurn, newThread, reviseTurn, withTurnIds, type Thread } from "./conversationState";
@@ -111,4 +112,13 @@ it("gives a private message and its exclusions back to the box as private", () =
     .toEqual({ private: true, ignoreMemories: ["a", "b"] });
   // Not last: another device added one since, and it stays.
   expect(takeBack({ ...t, turns: [...t.turns, { id: 2, message: "Else", reply: "" }] }, 1).turns?.map(x => x.id)).toEqual([2]);
+});
+
+it("puts a message in the box over what is there, which stays", () => {
+  const a = { library: "lib:a.png" }, b = { library: "lib:b.png" };
+  expect(inBox({ text: "" }, "Make it snow", [a])).toEqual({ text: "Make it snow", staged: [a] });
+  expect(inBox({ text: "and a hat ", staged: [b] }, "Make it snow", [a])).toEqual({ text: "Make it snow\nand a hat", staged: [a, b] });
+  // Pressed twice, or the same image on both: once.
+  expect(inBox({ text: "Make it snow", staged: [a] }, "Make it snow", [a])).toEqual({ text: "Make it snow", staged: [a] });
+  expect(inBox({ text: "typed" }, "Make it snow")).toEqual({ text: "Make it snow\ntyped", staged: undefined });
 });

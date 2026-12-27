@@ -127,7 +127,8 @@ function Live({ id, run, shell, dense, label, nextImage, more, takeStep, continu
 
   return (
     <section ref={card} id={`run-${id}`} tabIndex={-1} onFocus={onFocus} aria-label={experiment ? "Experiment" : "Calibration"} className={shell}>
-      <header className="sticky top-0 z-10 rounded-t-xl bg-surface px-3 pb-1 pt-2.5">
+      {/* In Manual's one column the page scrolls, under a header of its own. */}
+      <header className={cn("top-0 z-10 rounded-t-xl bg-surface px-3 pb-1 pt-2.5", dense ? "lg:sticky" : "sticky")}>
         <div className="[@container_(min-width:28rem)]:flex items-center gap-3">
         <h3 className="min-w-0 flex-1 truncate font-medium leading-5 text-neutral-100">{title}</h3>
         <div className={cn("-mr-2 flex flex-wrap items-center gap-x-1 text-xs [@container_(max-width:21.9rem)]:[&_button[data-act]_svg]:hidden", touch ? "min-h-11 [&_button[aria-haspopup=menu]]:h-11" : "min-h-8")}>

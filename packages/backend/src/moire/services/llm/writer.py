@@ -49,7 +49,9 @@ from .open_suggestion import (
 from .recommend import recommend
 from .creative import alternatives, open_facet, open_request, scene_request
 from .tools import SPECS as TOOL_SPECS, Session
+from ...database.db import async_conn
 from ..characters import attire, look as character_look, pages
+from ..generate.batches import private_image
 from ..library import storage_fs
 from ..metadata.model_names import ckpt_key
 from ..metadata.prompt_parse import without_terms
@@ -252,9 +254,20 @@ async def _reference(
     return parts, prompt
 
 
-async def visual_context(image_id: str, vision: bool) -> list[dict[str, Any]]:
+async def visual_context(
+    cfg: client.LlmConfig, image_id: str, vision: bool
+) -> list[dict[str, Any]]:
+    """The image Describe works from, with its prompt. Raises where it may
+    not go."""
     if not vision:
         raise client.LlmError("The selected model cannot see images.")
+    hosted = client.hosted(cfg.provider)
+    if not memory.shows_pictures(await memory.get_settings(), hosted):
+        raise client.CannotAttach(memory.PICTURES_OFF)
+    if hosted:
+        async with async_conn() as conn:
+            if await private_image(conn, image_id):
+                raise client.CannotAttach(memory.PRIVATE_IMAGE)
     ref = await _reference(image_id, True)
     if not ref or not ref[0]:
         raise client.LlmError(
@@ -339,7 +352,7 @@ async def _one(
             out = client.parse_json(text)
         except client.LlmError:
             out = None
-    if out is None or "prompt" not in out:
+    if out is None or "prompt" not in out or (out["prompt"] is None and not chat):
         follow = [*msgs]
         if text:
             follow.append({"role": "assistant", "content": text})
@@ -353,7 +366,9 @@ async def _one(
             max_tokens=900,
             temperature=temperature,
         )
-    wrote = bool(str(out.get("prompt") or "").strip())
+    if not isinstance(out.get("prompt"), str):  # null: nothing to propose
+        out = {**out, "prompt": ""}
+    wrote = bool(out["prompt"].strip())
     shown = _shown(out, session.found, wrote) if chat else []
     out = await _real_tags(cfg, g, msgs, out, temperature)
     drop = await _identity(session, session.selected)
@@ -809,10 +824,8 @@ async def _turn_memory(
     if attachment and reference_id and not attached:
         if not vision:
             raise client.CannotAttach("The selected model cannot see images.")
-        if not memory.sharing(await memory.get_settings(), ctx.hosted)["pixels"]:
-            raise client.CannotAttach(
-                "Sending images to this provider is off (Settings, LLM, Memory)."
-            )
+        if not memory.shows_pictures(await memory.get_settings(), ctx.hosted):
+            raise client.CannotAttach(memory.PICTURES_OFF)
         raise client.CannotAttach(
             "The attached image is still being scanned. Try again in a moment."
             if allowed
@@ -974,7 +987,7 @@ async def write(
         content.extend(
             visual
             if chat or images
-            else await visual_context(reference_id, cap["vision"])
+            else await visual_context(cfg, reference_id, cap["vision"])
         )
     asked = [f"Request: {text}"]
     if open_suggestion and current:
@@ -2927,7 +2940,7 @@ async def edit(
         )
     if reference_id:
         if not chat:
-            visual = await visual_context(reference_id, vision)
+            visual = await visual_context(cfg, reference_id, vision)
         asked.append(COMPARE)
     messages = _edit_messages(recipe, asked, visual, note, chat)
     # What the message adds to the brief, read beside the answer.

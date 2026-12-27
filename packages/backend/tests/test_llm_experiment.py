@@ -1114,15 +1114,19 @@ async def test_what_start_refuses(kit, ai):
 
 
 @pytest.mark.parametrize("change", ["connection", "sharing"])
-async def test_the_send_guard_rechecks_after_the_image_lookup(kit, ai, monkeypatch, change):
+async def test_the_send_guard_rechecks_after_the_image_lookup(
+    kit, ai, monkeypatch, change
+):
     await ready_to_read(kit, ai)
     cfg = llm.config()
 
     async def attachable(ids, ctx):
         if change == "connection":
-            monkeypatch.setattr(llm, "config", lambda: dataclasses.replace(cfg, model="changed"))
+            monkeypatch.setattr(
+                llm, "config", lambda: dataclasses.replace(cfg, model="changed")
+            )
         else:
-            await memory.put_settings({"paused": True})
+            await memory.put_settings({"pixels_local": False})
         return ids
 
     monkeypatch.setattr(memory, "attachable", attachable)
@@ -1134,11 +1138,15 @@ async def test_the_send_guard_rechecks_after_the_image_lookup(kit, ai, monkeypat
     "rows",
     [
         [],
-        [{"n": 1, "in_first": True, "in_second": True},
-         {"n": 1, "in_first": False, "in_second": True}],
+        [
+            {"n": 1, "in_first": True, "in_second": True},
+            {"n": 1, "in_first": False, "in_second": True},
+        ],
         [{"n": 1, "in_first": 1, "in_second": True}],
-        [{"n": 1, "in_first": True, "in_second": True},
-         {"n": 2, "in_first": True, "in_second": True}],
+        [
+            {"n": 1, "in_first": True, "in_second": True},
+            {"n": 2, "in_first": True, "in_second": True},
+        ],
     ],
 )
 async def test_invalid_keep_answers_wait_for_the_user(kit, ai, monkeypatch, rows):
@@ -1165,7 +1173,11 @@ async def test_remarks_of_unavailable_images_are_not_used(kit, ai, missing):
     s = run["steps"][1]
     assert s["reading"]["remark"] == "thick fog"
     async with async_tx() as conn:
-        edit = sa.delete(t.images) if missing else sa.update(t.images).values(quarantined=True)
+        edit = (
+            sa.delete(t.images)
+            if missing
+            else sa.update(t.images).values(quarantined=True)
+        )
         await conn.execute(edit.where(t.images.c._id == s["image_id"]))
     assert (await kit.run())["steps"][1]["reading"]["remark"] == ""
     ai.asked.clear()
@@ -1177,7 +1189,9 @@ async def test_remarks_of_unavailable_images_are_not_used(kit, ai, missing):
     assert prompts and all(msg.count('"thick fog"') == 1 for msg in prompts)
 
 
-async def test_interrupted_outcome_write_does_not_commit_the_verdict(kit, ai, monkeypatch):
+async def test_interrupted_outcome_write_does_not_commit_the_verdict(
+    kit, ai, monkeypatch
+):
     await memory.put_settings({"trial_history": True})
     await begin(kit, thread="thread-0001")
     await think(kit)

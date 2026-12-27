@@ -66,7 +66,8 @@ _MIGRATIONS: tuple[tuple[str, Callable[[], None] | None, bool], ...] = (
     # step is for outputs without metadata, which reprojection doesn't reach.
     ("batch_groups", _group_outputs, True),
     # A character's LoRA picks, kept by LoRA before they were by base model.
-    ("loras_by_base", _loras_by_base, False),
+    # (A first "loras_by_base" passed over databases of v0.1.0.)
+    ("character_loras_by_base", _loras_by_base, False),
 )
 
 

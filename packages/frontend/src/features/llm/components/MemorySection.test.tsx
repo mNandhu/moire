@@ -129,18 +129,19 @@ it("keeps hosted sharing off at first and sets text and pixels apart", async () 
   show();
   const hostedNotes = await screen.findByRole("switch", { name: "Notes: Hosted" });
   expect(hostedNotes).toHaveAttribute("aria-checked", "false");
-  expect(screen.getByRole("switch", { name: "Example images: Hosted" })).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByRole("switch", { name: "Images: Hosted" })).toHaveAttribute("aria-checked", "false");
   expect(screen.getByRole("switch", { name: "Notes: Your server" })).toHaveAttribute("aria-checked", "true");
   fireEvent.click(hostedNotes);
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(calls[0]).toMatchObject({ method: "PUT", url: "/api/v1/llm/memory/settings", body: { text_hosted: true } });
 });
 
-it("pausing turns the sharing switches off", async () => {
+it("pausing turns what memory shares off, but not the images the user attaches", async () => {
   serve([], { ...SETTINGS, paused: true });
   show();
   expect(await screen.findByRole("switch", { name: "Pause memory" })).toHaveAttribute("aria-checked", "true");
   expect(screen.getByRole("switch", { name: "Notes: Your server" })).toBeDisabled();
+  expect(screen.getByRole("switch", { name: "Images: Your server" })).toBeEnabled();
 });
 
 it("lists what is suggested above the notes, to save or dismiss", async () => {

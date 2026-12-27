@@ -1,9 +1,13 @@
 import asyncio
+from types import SimpleNamespace
 
 import sqlalchemy as sa
 
 from moire.database import db, schema as t
 from moire.services.llm import feedback
+
+#: A server of the user's own.
+OWN = SimpleNamespace(provider="ollama")
 
 
 def test_text_the_prompt_did_not_ask_for_is_unwanted():
@@ -66,7 +70,7 @@ async def test_one_check_per_image_at_a_time(seed, monkeypatch):
         return {"summary": image_id}
 
     monkeypatch.setattr(feedback, "_run", run)
-    monkeypatch.setattr(feedback.client, "config", lambda: object())
+    monkeypatch.setattr(feedback.client, "config", lambda: OWN)
     first = asyncio.create_task(feedback.run("L1:sub/a.png"))
     # The other slash spelling of the same image joins the same check.
     second = asyncio.create_task(feedback.run("L1:sub/a.png".replace("/", "\\")))
@@ -169,7 +173,7 @@ async def test_a_character_is_judged_by_their_look_or_not_at_all(seed, monkeypat
     async def thumbnail(_key):
         return "1", b"webp"
 
-    monkeypatch.setattr(feedback.client, "config", lambda: object())
+    monkeypatch.setattr(feedback.client, "config", lambda: OWN)
     monkeypatch.setattr(feedback.client, "probe", probe)
     monkeypatch.setattr(feedback, "thumbnail_snapshot", thumbnail)
     monkeypatch.setattr(feedback, "fingerprint", lambda _doc, _version=None: "x")
@@ -205,7 +209,7 @@ def _kit(monkeypatch, cast, known, answer):
     async def thumbnail(_key):
         return "1", b"webp"
 
-    monkeypatch.setattr(feedback.client, "config", lambda: object())
+    monkeypatch.setattr(feedback.client, "config", lambda: OWN)
     monkeypatch.setattr(feedback.client, "probe", probe)
     monkeypatch.setattr(feedback, "thumbnail_snapshot", thumbnail)
     monkeypatch.setattr(feedback, "fingerprint", lambda _doc, _version=None: "x")

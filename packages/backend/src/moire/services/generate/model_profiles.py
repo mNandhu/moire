@@ -290,7 +290,9 @@ async def bases() -> tuple[
         used: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         for stem, ckpt, n in await _used_with():
             if stem in unknown and (base := ckpts.get(ckpt) or base_models.guess(ckpt)):
-                used[stem][base] += n
+                # Where it was used says what it works with, not what it
+                # wouldn't: its architecture, never one of its kind.
+                used[stem][base_models.root(base)] += n
         for stem, counts in used.items():
             if base := by_use(counts):
                 loras[stem] = [base]

@@ -81,16 +81,14 @@ it("counts what is typed, on its way and kept for taking back as in use", () => 
 it("says why the model can't be shown an image", () => {
   const own = { picture: A }, library = { library: "lib:a.png" };
   const share = { paused: false, hosted: true, pixels_local: true, pixels_hosted: false };
-  expect(attachmentBlock(undefined, false, { vision: false }, share)).toBeNull();
+  expect(attachmentBlock(undefined, { vision: false }, share)).toBeNull();
   // Not known yet: nothing to say.
-  expect(attachmentBlock([own], false, null, share)).toBeNull();
-  expect(attachmentBlock([own], false, { vision: false }, share)).toBe("vision");
-  expect(attachmentBlock([own], true, { vision: true }, share)).toBe("sharing");
+  expect(attachmentBlock([own], null, share)).toBeNull();
+  expect(attachmentBlock([own], { vision: false }, share)).toBe("vision");
+  expect(attachmentBlock([own], { vision: true }, share)).toBe("sharing");
+  // Paused memory or not: the user picked these.
   const local = { ...share, hosted: false, paused: true };
-  expect(attachmentBlock([own], false, { vision: true }, local)).toBeNull();
-  // A library image goes by memory's rules, but on a private turn as one's own.
-  expect(attachmentBlock([library], false, { vision: true }, local)).toBe("sharing");
-  expect(attachmentBlock([library], true, { vision: true }, local)).toBeNull();
+  expect(attachmentBlock([own, library], { vision: true }, local)).toBeNull();
 });
 
 it("keeps the staged images a run didn't take", () => {

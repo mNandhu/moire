@@ -8,7 +8,7 @@
 
 Point Moiré at the folders your ComfyUI or Automatic1111 output lands in. It reads every image's prompt and settings, tags it with a local AI tagger, works out which characters and outfits are in it, and gives you a fast gallery to sort through thousands of generations. Hook it up to ComfyUI and you can generate straight from your library.
 
-Everything runs on your machine as a single process with an embedded database, and nothing gets uploaded.
+Everything runs on your machine as a single process with an embedded database, and nothing gets uploaded unless you connect it to an LLM or a ComfyUI that runs somewhere else.
 
 <p align="center">
   <a href="https://github.com/mNandhu/moire/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mNandhu/moire/ci.yml?branch=main&label=CI" alt="CI"></a>
@@ -96,7 +96,7 @@ That's the whole app: the API and the UI on one port. To reach it from other dev
 
 The GPU build (Linux and Windows) pulls the CUDA and cuDNN runtime from pip, about 2 GB, and needs only the NVIDIA driver. Tagging is roughly 9x faster than on the CPU.
 
-To use an LLM (image feedback and prompt writing, set up in Settings > LLM), add the `llm` extra: `"moire-gallery[cpu,llm]"` or `"moire-gallery[gpu,llm]"`. A checkout and the Docker image include it.
+To use an LLM (image feedback and prompt writing, set up in Settings > LLM), add the `llm` extra: `"moire-gallery[cpu,llm]"` or `"moire-gallery[gpu,llm]"`. A checkout and the Docker image include it. The images you ask about and your prompts go to the model you connect: a hosted provider such as OpenAI or Anthropic receives them, while a server of your own (Ollama, or any OpenAI-compatible one) keeps them with you.
 
 ### Docker
 

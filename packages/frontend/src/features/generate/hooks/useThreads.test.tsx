@@ -29,7 +29,7 @@ afterEach(async () => {
 function mount(visible = true, form: GenerateForm = DEFAULT_FORM) {
   const client = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-  return renderHook(({ visible, form }) => useThreads(form, visible), { initialProps: { visible, form }, wrapper });
+  return renderHook(({ visible, form }) => useThreads(form, visible, false), { initialProps: { visible, form }, wrapper });
 }
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 

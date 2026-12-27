@@ -3,6 +3,7 @@ apart from the check, and served only for the findings shown. The model itself
 is never loaded here."""
 
 import asyncio
+from types import SimpleNamespace
 import base64
 import io
 
@@ -207,7 +208,9 @@ async def test_a_check_makes_its_outlines_without_waiting(client, traced, monkey
         return {"vision": True, "model": "local"}
 
     monkeypatch.setattr(feedback, "judge", judge)
-    monkeypatch.setattr(feedback.client, "config", lambda: object())
+    monkeypatch.setattr(
+        feedback.client, "config", lambda: SimpleNamespace(provider="custom")
+    )
     monkeypatch.setattr(feedback.client, "probe", probe)
     async with outline_model.busy():  # another picture is being traced
         assert (await feedback.run(ID))["unwanted"][0]["regions"] == [LOGO]
@@ -366,7 +369,9 @@ async def test_a_thumbnail_replaced_during_a_check_leaves_it_outdated(
         return {"unwanted": [{"what": "logo", "boxes": [[0, 0, 100, 200]]}]}
 
     monkeypatch.setattr(feedback, "judge", judge)
-    monkeypatch.setattr(feedback.client, "config", lambda: object())
+    monkeypatch.setattr(
+        feedback.client, "config", lambda: SimpleNamespace(provider="custom")
+    )
 
     async def probe(cfg):
         return {"vision": True, "model": "local"}

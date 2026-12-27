@@ -87,6 +87,12 @@ async def get_settings() -> dict[str, Any]:
     }
 
 
+async def tells_scores(provider: str | None = None) -> bool:
+    """Whether ``provider`` (else the one in use) may be told what the user
+    scored: a hosted one only with taste sharing on."""
+    return not client.hosted(provider) or (await get_settings())["use_taste"]
+
+
 async def put_settings(body: dict[str, Any]) -> dict[str, Any]:
     """Save the settings ``body`` names; the rest keep their saved value."""
     saved = await app_settings.read(ROW) or {}
@@ -100,14 +106,19 @@ async def put_settings(body: dict[str, Any]) -> dict[str, Any]:
 
 
 async def queue(
-    ids: list[str], *, last: str | None = None, all_outputs: bool = False
+    ids: list[str],
+    *,
+    last: str | None = None,
+    all_outputs: bool = False,
+    private: bool = False,
 ) -> None:
     """Called by Generate when a request's images are placed: ``ids`` are
     the request's, ``last`` the batch's last image once its last request
     has ended (else None). With "check every image" or a small Conversation
     batch (``all_outputs``) each request's images are queued; otherwise only
-    the batch's last."""
-    if client.config() is None:
+    the batch's last. A ``private`` batch's stay with the user's own server:
+    none is queued for a hosted provider."""
+    if client.config() is None or (private and client.hosted()):
         return
     settings = await get_settings()
     if not settings["check_generated"]:

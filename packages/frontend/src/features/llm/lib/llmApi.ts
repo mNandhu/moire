@@ -179,6 +179,8 @@ export function useConnectLlm() {
         await qc.invalidateQueries({ queryKey: CONNECTION_KEY });
         // The taste setting is the saved connection's kind's (hosted or not).
         await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+        // The lists other pages kept are the old address's.
+        void qc.invalidateQueries({ queryKey: ["llm", "models", "profile"] });
       }
       const status = await api<LlmStatus>("/api/v1/llm/status?fresh=true");
       qc.setQueryData(["llm", "status"], status);

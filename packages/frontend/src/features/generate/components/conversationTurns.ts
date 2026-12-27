@@ -1,3 +1,4 @@
+import { MAX_ATTACHED, sameAttachment, type Attachment } from "../lib/pictures";
 import { finishTurn, quiet, reviseTurn, turnAt, type Pending, type Thread, type Turn } from "./conversationState";
 
 /** The turn whose proposal is open: the last one, unless another device
@@ -97,6 +98,18 @@ export function withOpenLast(turns: Turn[], id: number | undefined, notes: Turn[
   return [...turns.filter((_, i) => i !== at), ...notes, turns[at]];
 }
 
+/** `message` and its images put in the box, over what is typed and staged
+ * there already, which stays. Pure. */
+export function inBox(t: Pick<Thread, "text" | "staged">, message: string, images?: Attachment[]): Pick<Thread, "text" | "staged"> {
+  const typed = t.text.trim();
+  const all = (t.staged ?? []).filter(a => !images?.some(x => sameAttachment(x, a)));
+  const staged = [...(images ?? []), ...all].slice(0, MAX_ATTACHED);
+  return {
+    text: !typed || message.split("\n").includes(typed) ? message : `${message}\n${typed}`,
+    staged: staged.length ? staged : undefined,
+  };
+}
+
 /** Turn `id` (the last message) taken back to the box with its image, the answer to it
  * dropped. A proposal its message settled opens again as it was, its turn
  * last again but for questions asked since, unless another device applied it
@@ -104,14 +117,14 @@ export function withOpenLast(turns: Turn[], id: number | undefined, notes: Turn[
 export function takeBack(t: Thread, id: number): Partial<Thread> {
   const i = turnAt(t.turns, id);
   if (i < 0) return {};
-  const { message, private: privateTurn, ignoredMemories, attachments: staged } = t.turns[i];
+  const { message, private: privateTurn, ignoredMemories, attachments } = t.turns[i];
   const draftMemory = privateTurn || ignoredMemories?.length || t.draftMemory ? {
     private: privateTurn || t.draftMemory?.private,
     ignoreMemories: [...new Set([...(ignoredMemories ?? []), ...(t.draftMemory?.ignoreMemories ?? [])])].slice(0, 100),
   } : undefined;
   const was = before(t, id);
   return {
-    text: message, staged, ...(draftMemory ? { draftMemory } : {}),
+    ...inBox(t, message, attachments), ...(draftMemory ? { draftMemory } : {}),
     pending: was.pending, turns: was.again ? withOpenLast(was.turns, was.over) : was.turns,
   };
 }

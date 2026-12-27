@@ -24,14 +24,16 @@ type Body = Record<string, unknown> & { conversation?: string };
 
 /** The box on a page of its own, `answer` giving each request's reply (a
  * promise holds it). */
-function mount(initial: Partial<GenerateForm>, answer: (url: string, n: number) => unknown = () => written([]), status: object | null = { configured: true, ok: true, vision: true }, board: BoardLayer[] = []) {
+function mount(initial: Partial<GenerateForm>, answer: (url: string, n: number) => unknown = () => written([]), status: object | null = { configured: true, ok: true, vision: true }, board: BoardLayer[] = [], sharing?: object) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (status) client.setQueryData(["llm", "status"], status);
   client.setQueryData(["llm", "connection"], { profiles: [], in_use: "" });
   client.setQueryData(["llm", "settings"], { check_generated: false, check_all: false, attach_latest: false, use_taste: false });
+  if (sharing) client.setQueryData(["llm", "memory"], { items: [], settings: sharing });
   const asked: { url: string; body: Body }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (!status && url.includes("llm/status")) return new Response(null, { status: 500 });
+    if (sharing && url.endsWith("/llm/memory")) return Response.json({ items: [], settings: sharing });
     if (!/llm\/(write|edit)/.test(url)) return Response.json(/characters/.test(url) ? [] : { profiles: [] });
     asked.push({ url, body: JSON.parse(init!.body as string) });
     const got = await answer(url, asked.length);
@@ -288,6 +290,16 @@ it("opens a remix on Edit with the remixed image as its reference, and Write new
   expect(await screen.findByText("Library at night")).toBeTruthy();
   expect(page.asked[1].body).toMatchObject({ reference_id: "L1:a.png" });
   expect(page.asked[1].body.current).toBeUndefined();
+});
+
+it("leaves the remixed image out where images aren't shared, and sends its prompt", async () => {
+  const page = mount({ prompt: "smile, rain", remix: { image: "L1:a.png", seed: null } }, () => written(known("library", "night")),
+    undefined, [], { paused: false, hosted: true, pixels_local: true, pixels_hosted: false });
+  fireEvent.click(button("Write new"));
+  say("a library at night");
+  expect(await screen.findByText("Library at night")).toBeTruthy();
+  expect(page.asked[0].body).toMatchObject({ current: "smile, rain" });
+  expect(page.asked[0].body.reference_id).toBeUndefined();
 });
 
 it("keeps a draft's suggestions across typing, a mode switch and leaving, and not under another draft", async () => {

@@ -227,18 +227,34 @@ def first_lora(rows: list[LoraRow], candidates: list[LoraUse]) -> LoraRow | None
     )
 
 
+def _own_lora(conn: sa.Connection, tag: str) -> str | None:
+    """The LoRA ``tag`` goes by with none picked (:func:`lora_candidates`),
+    from its images alone: near enough for :func:`move_old_loras`."""
+    it, il = t.image_tags, t.image_loras
+    ids = sa.select(it.c.image_id).where(it.c.base == tag)
+    count = sa.select(il.c.name, sa.func.count()).group_by(il.c.name)
+    here = dict(conn.execute(count.where(il.c.image_id.in_(ids))).all())
+    total = dict(conn.execute(count.where(il.c.name.in_(here))).all())
+    uses = [LoraUse(s, n, total[s], n, n, None) for s, n in here.items()]
+    return next((u.stem for u in lora_candidates(uses, [tag])), None)
+
+
 def move_old_loras(conn: sa.Connection) -> None:
     """The picks of a database from before they were kept by base model: one
-    LoRA with a strength, and others beside it."""
+    LoRA with a strength, or a strength alone for the one it goes by, and (in
+    some) others beside it."""
     e = t.recipe_edits
     had = {r[1] for r in conn.execute(sa.text("PRAGMA table_info(recipe_edits)"))}
-    if not {"lora", "strength", "other_loras"} <= had:
+    if not {"lora", "strength"} <= had:
         return
+    others_too = "other_loras" if "other_loras" in had else "NULL"
     old = sa.text(
-        "SELECT tag, lora, strength, other_loras FROM recipe_edits"
-        " WHERE lora IS NOT NULL AND loras IS NULL"
+        f"SELECT tag, lora, strength, {others_too} FROM recipe_edits"
+        " WHERE (lora IS NOT NULL OR strength IS NOT NULL) AND loras IS NULL"
     )
     for tag, lora, strength, others in conn.execute(old).fetchall():
+        if lora is None and (lora := _own_lora(conn, tag)) is None:
+            continue
         picks: dict[str, dict[str, Any]] = {}
         both = {lora: strength, **(json.loads(others or "null") or {})}
         for stem, n in both.items():

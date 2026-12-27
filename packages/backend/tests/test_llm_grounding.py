@@ -5,8 +5,10 @@ from collections import Counter
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+import sqlalchemy as sa
 
-from moire.services.llm import client, feedback, writer
+from moire.database import db, schema as t
+from moire.services.llm import client, feedback, vocab, writer
 from moire.services.llm.vocab import prompt_pieces
 from moire.services.tags import sensitivity as tag_sensitivity, sensitivity_filter
 
@@ -744,3 +746,27 @@ def test_an_adjective_no_list_has_is_the_tag_the_message_used(text, name, expect
     edit = {"before": "", "after": name}
     got = writer.validated_changes([edit], [], writer._EditGrounding(g, text, []))
     assert got == ([{"before": "", "after": expected}] if expected else [])
+
+
+async def test_a_runs_images_are_none_of_the_users_habits(temp_db, seed):
+    for i in range(4):
+        seed(f"L1:{i}.png", tags=("prompt:cat" if i else "prompt:hat",), score=5)
+    with db.sync_tx() as conn:
+        marks = [{"image_id": f"L1:{i}.png", "at": 2e9} for i in (2, 3)]
+        conn.execute(sa.insert(t.run_images), marks)
+    g = await vocab._build()
+    assert g.liked == g.library == Counter(cat=1, hat=1)
+    assert (g.liked_images, g.all_images) == (2, 2)
+
+
+async def test_an_answer_with_a_null_prompt_is_only_a_reply(monkeypatch):
+    g = Mock()
+    g.status.return_value = {"status": "unknown"}
+    g.boilerplate.return_value = False
+    asked = AsyncMock(return_value={"prompt": "rain"})
+    text = '{"reply": "It is a hat.", "prompt": null}'
+    monkeypatch.setattr(client, "chat_json", asked)
+    monkeypatch.setattr(client, "run_tools", AsyncMock(return_value=([], text, True)))
+    got = await writer._one(Mock(), g, "", "what is this?", 0.7, [], chat=True)
+    assert got["reply"] == "It is a hat." and got["terms"] == []
+    asked.assert_not_called()

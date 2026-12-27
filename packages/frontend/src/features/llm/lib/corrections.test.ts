@@ -55,4 +55,9 @@ it("says whether a tried fix took in an output", () => {
   expect(fixOutcome(up("hat"), ai, null)).toBe(true);
   expect(fixOutcome({ tag: "hat", op: "remove", where: "positive" }, ai, fb)).toBe(false);
   expect(fixOutcome({ tag: "blurry", op: "add", where: "negative" }, ai, fb)).toBe(true);
+  // Out of the negative, or weaker there: it is wanted in the picture.
+  for (const op of ["remove", "weight_down"] as const) {
+    expect(fixOutcome({ tag: "hat", op, where: "negative" }, ai, fb)).toBe(true);
+    expect(fixOutcome({ tag: "umbrella", op, where: "negative" }, ai, fb)).toBe(false);
+  }
 });

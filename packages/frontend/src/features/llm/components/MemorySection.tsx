@@ -27,7 +27,7 @@ type Side = "local" | "hosted";
 const SIDES: readonly [Side, string][] = [["local", "Your server"], ["hosted", "Hosted"]];
 const KINDS = [
   ["text", "Notes", null],
-  ["pixels", "Example images", "The picture itself, sent only when you attach it to a message."],
+  ["pixels", "Images", "Pictures you attach to a message or work from, and your saved examples. Pausing memory only stops the examples."],
 ] as const;
 
 function useSet() {
@@ -80,8 +80,9 @@ function Use({ settings }: { settings: MemorySettings }) {
 function Sharing({ settings }: { settings: MemorySettings }) {
   const { set, pending } = useSet();
   const now: Side = settings.hosted ? "hosted" : "local";
+  const off = (kind: "text" | "pixels") => kind === "text" && settings.paused;
   return (
-    <div role="group" aria-label="What memory may send" className={cn("grid grid-cols-[1fr_auto_auto] items-center gap-x-6 gap-y-2", settings.paused && "opacity-60")}>
+    <div role="group" aria-label="What memory may send" className="grid grid-cols-[1fr_auto_auto] items-center gap-x-6 gap-y-2">
       <span />
       {SIDES.map(([side, label]) => (
         <span key={side} className="flex items-center justify-center gap-1.5 text-xs text-muted">
@@ -91,16 +92,16 @@ function Sharing({ settings }: { settings: MemorySettings }) {
       ))}
       {KINDS.map(([kind, label, why]) => (
         <Fragment key={kind}>
-          <span className="flex min-h-7 items-center gap-1 text-sm text-neutral-100">
+          <span className={cn("flex min-h-7 items-center gap-1 text-sm text-neutral-100", off(kind) && "opacity-60")}>
             {label}
             {why && <About what={label.toLowerCase()}>{why}</About>}
           </span>
           {SIDES.map(([side, sideLabel]) => {
             const key = `${kind}_${side}` as const;
             return (
-              <span key={side} className="flex justify-center">
+              <span key={side} className={cn("flex justify-center", off(kind) && "opacity-60")}>
                 <Switch size="md" aria-label={`${label}: ${sideLabel}`} on={settings[key]}
-                  disabled={pending || settings.paused} onChange={(on) => set({ [key]: on })} />
+                  disabled={pending || off(kind)} onChange={(on) => set({ [key]: on })} />
               </span>
             );
           })}

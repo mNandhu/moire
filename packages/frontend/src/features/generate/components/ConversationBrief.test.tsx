@@ -78,7 +78,7 @@ it("keeps what the user said in the brief through a reload, and drops it with th
   fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
   expect(within(brief()).getByText("film grain")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
-  expect(screen.getByLabelText("Message")).toHaveValue("Keep the grain, please");
+  expect(screen.getByLabelText("Message")).toHaveValue("Keep the grain, please\nAnything to try?");
   expect(within(brief()).queryByText("film grain")).toBeNull();
   expect(within(brief()).getByText("the empty space")).toBeInTheDocument();
   await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].turns).toHaveLength(0));
@@ -94,6 +94,18 @@ it("drops what an answer added when the message is taken back or asked again", a
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("Answer 2");
   expect(within(brief()).queryByText("film grain")).toBeNull();
+});
+
+it("keeps what a message added when its new answer says the same", async () => {
+  let n = 0;
+  const fetch = mount(url => url.endsWith("/edit") ? said(`Answer ${++n}`, { brief: grain }) : undefined);
+  send("Keep the grain");
+  await screen.findByText("Answer 1");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await screen.findByText("Answer 2");
+  expect(within(brief()).getByText("film grain")).toBeInTheDocument();
+  // Asked as it was the first time, before it had added anything.
+  expect(JSON.stringify(bodies(fetch)[1].brief ?? {})).not.toContain("film grain");
 });
 
 it("sends the brief with every request whatever the history leaves out", async () => {

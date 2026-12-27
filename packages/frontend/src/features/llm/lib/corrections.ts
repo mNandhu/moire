@@ -48,12 +48,12 @@ export function applyFixes(form: GenerateForm, fixes: Fix[]): { form: GenerateFo
 
 /** Whether a fix tried in a remix took in one of its outputs. An add or a
  * stronger weight took if the tag is in the picture: the tagger saw it, or
- * the output's LLM check found it. A removal, a weaker weight or a negative
- * tag took if the tagger didn't see it (once unprompted, the LLM isn't asked
- * about it). `null`: nothing says. Pure. */
+ * the output's LLM check found it. A removal or a weaker weight took if the
+ * tagger didn't see it (once unprompted, the LLM isn't asked about it). In
+ * the negative, the other way round. `null`: nothing says. Pure. */
 export function fixOutcome(fix: RemixFix, aiTags: ReadonlySet<string>, fb: Feedback | null | undefined): boolean | null {
   const seen = aiTags.has(fix.tag);
-  const wantThere = fix.where === "positive" && (fix.op === "add" || fix.op === "weight_up");
+  const wantThere = (fix.where === "positive") === (fix.op === "add" || fix.op === "weight_up");
   if (!wantThere) return !seen;
   if (seen || fb?.matched.includes(fix.tag)) return true;
   const verdict = fb?.missed.find((m) => m.tag === fix.tag)?.verdict;

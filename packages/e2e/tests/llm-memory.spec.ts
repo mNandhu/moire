@@ -32,7 +32,7 @@ test("Memory sharing starts off for hosted providers, and each switch and Pause 
   await page.goto("/settings?section=llm#llm-memory");
   await expect(page.getByRole("heading", { name: "Memory", exact: true })).toBeInViewport();
 
-  const all = ["Notes: Your server", "Notes: Hosted", "Example images: Your server", "Example images: Hosted"];
+  const all = ["Notes: Your server", "Notes: Hosted", "Images: Your server", "Images: Hosted"];
   const shows = async (on: boolean[]) => {
     for (const [i, name] of all.entries()) await expect(toggle(page, name)).toHaveAttribute("aria-checked", String(on[i]));
   };
@@ -46,16 +46,17 @@ test("Memory sharing starts off for hosted providers, and each switch and Pause 
   await toggle(page, "Notes: Your server").click();
   await shows([false, true, true, false]);
   await expect.poll(() => withheld(request)).toBe("sharing_off");
-  await toggle(page, "Example images: Hosted").click();
+  await toggle(page, "Images: Hosted").click();
   await shows([false, true, true, true]);
-  await toggle(page, "Example images: Your server").click();
+  await toggle(page, "Images: Your server").click();
   await shows([false, true, false, true]);
   await page.reload();
   await shows([false, true, false, true]);
 
   await toggle(page, "Pause memory").click();
   await expect(toggle(page, "Pause memory")).toHaveAttribute("aria-checked", "true");
-  for (const name of all) await expect(toggle(page, name)).toBeDisabled();
+  // Images attached by hand still go: only what memory adds stops.
+  for (const [i, name] of all.entries()) await (i < 2 ? expect(toggle(page, name)).toBeDisabled() : expect(toggle(page, name)).toBeEnabled());
   await expect.poll(() => withheld(request)).toBe("paused");
   await page.reload();
   await expect(toggle(page, "Pause memory")).toHaveAttribute("aria-checked", "true");
@@ -309,6 +310,13 @@ for (const phone of [false, true]) {
     await page.getByRole("button", { name: "Memory options", exact: true }).click();
     await page.getByRole("menuitem", { name: "Use private turn" }).click();
     await expect(page.getByRole("button", { name: "Memory options (private turn)" })).toBeVisible();
+    // Said in the box, and turned off there.
+    await expect(message).toHaveAttribute("placeholder", "Private message");
+    await page.getByRole("button", { name: "Turn off private", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Memory options", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Memory options", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Use private turn" }).click();
+    await expect(page.getByRole("button", { name: "Turn off private", exact: true })).toBeVisible();
     await message.fill("Describe the current draft");
     await page.getByRole("button", { name: /Memory options/ }).click();
     await page.getByRole("menuitem", { name: "See what gets sent" }).click();

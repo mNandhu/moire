@@ -274,12 +274,15 @@ export const sentAttachments = (all: Attachment[] | undefined, key: string, isPr
     return picture ? { picture } : a;
   }));
 
+/** Whether a picture the user shows the model may go to the provider in use.
+ * Pausing memory has no say in it. */
+export const showsPictures = (sharing: { hosted: boolean; pixels_local: boolean; pixels_hosted: boolean }) =>
+  sharing.hosted ? sharing.pixels_hosted : sharing.pixels_local;
+
 /** Why the model can't be shown `all`, in words for the composer. */
-export function attachmentBlock(all: Attachment[] | undefined, isPrivate: boolean, model: { vision: boolean } | null,
-  sharing?: { paused: boolean; hosted: boolean; pixels_local: boolean; pixels_hosted: boolean }): "vision" | "sharing" | null {
+export function attachmentBlock(all: Attachment[] | undefined, model: { vision: boolean } | null,
+  sharing?: Parameters<typeof showsPictures>[0]): "vision" | "sharing" | null {
   if (!all?.length || !model) return null;
   if (!model.vision) return "vision";
-  if (!sharing) return null;
-  const on = sharing.hosted ? sharing.pixels_hosted : sharing.pixels_local;
-  return on && !(!isPrivate && sharing.paused && all.some(a => "library" in a)) ? null : "sharing";
+  return sharing && !showsPictures(sharing) ? "sharing" : null;
 }

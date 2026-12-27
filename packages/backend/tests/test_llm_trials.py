@@ -1778,3 +1778,22 @@ async def test_verdicts_recheck_each_unnumbered_image_and_filter_their_words(
 )
 def test_a_request_after_a_question_is_a_request(text: str, direct: bool):
     assert writer._direct_edit(text) is direct
+
+
+def test_a_lora_written_in_the_prompt_is_compared_where_the_workflow_reads_it():
+    def snap(prompt, gen):
+        return recipe_diff.from_batch(
+            _inputs(prompt), gen, seed=1, index=0, images=1, generator_id="g"
+        )
+
+    reads = {**GEN, "kind": "custom", "slots": {"lora_text": True}}
+    one, other = "rain, <lora:ink:0.8>", "rain, <lora:ink:0.3>"
+    (change,) = recipe_diff.diff(snap(one, reads), snap(other, reads))
+    assert (change["field"], change["before"], change["after"]) == (
+        "lora",
+        "ink:0.8",
+        "ink:0.3",
+    )
+    # Not read by this one, or its workflow is gone: no claim.
+    assert recipe_diff.diff(snap(one, GEN), snap(other, GEN)) == []
+    assert recipe_diff.diff(snap(one, reads), snap(other, None)) == []

@@ -472,6 +472,37 @@ def test_old_picks_move_to_their_base_models(client):
     }
 
 
+def test_the_picks_of_v0_1_0_move_too(client, seed):
+    seed("L1:a.png", tags=("stark",))
+    with db.sync_tx() as conn:
+        for column in ("lora TEXT", "strength FLOAT"):
+            conn.execute(sa.text(f"ALTER TABLE recipe_edits ADD COLUMN {column}"))
+        conn.execute(
+            sa.insert(t.image_loras).values(
+                image_id="L1:a.png", name="stark_v1", strength=0.8
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO recipe_edits (tag, lora, strength) VALUES"
+                " ('fern', 'fern_il', 0.6), ('frieren', '', NULL),"
+                " ('stark', NULL, 0.5), ('sein', NULL, 0.5), ('eisen', NULL, NULL)"
+            )
+        )
+        recipes.move_old_loras(conn)
+        got = dict(
+            conn.execute(sa.select(t.recipe_edits.c.tag, t.recipe_edits.c.loras)).all()
+        )
+    assert got == {
+        "fern": {"Illustrious": {"lora": "fern_il", "strength": 0.6}},
+        "frieren": {"": {"lora": "", "strength": None}},
+        # A strength alone was for the LoRA they go by; none, nothing to set.
+        "stark": {"": {"lora": "stark_v1", "strength": 0.5}},
+        "sein": None,
+        "eisen": None,
+    }
+
+
 async def test_two_files_of_one_name_are_asked_about_before_any_image(client):
     async with db.async_tx() as conn:
         await conn.execute(

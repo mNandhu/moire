@@ -77,6 +77,10 @@ DEFAULTS = {
 }
 
 
+PRIVATE_IMAGE = "This image is private, so it isn’t sent to a hosted model."
+PICTURES_OFF = "Sending images to this provider is off (Settings, LLM, Memory)."
+
+
 class Invalid(ValueError):
     pass
 
@@ -212,6 +216,12 @@ def sharing(settings: dict[str, Any], hosted: bool | None = None) -> dict[str, b
         "text": on and settings[f"text_{side}"],
         "pixels": on and settings[f"pixels_{side}"],
     }
+
+
+def shows_pictures(settings: dict[str, Any], hosted: bool) -> bool:
+    """Whether a picture the user shows the model may go to this kind of
+    provider. Pause is about memory, so it has no say here. Pure."""
+    return settings["pixels_hosted" if hosted else "pixels_local"]
 
 
 # --- Records ----------------------------------------------------------------
@@ -601,11 +611,12 @@ def render(r: Retrieval) -> str:
 async def attachable(image_ids: list[str], ctx: Context) -> list[str]:
     """Of the images the caller chose to attach (a user's pick, never a
     note's link alone), the ones whose pixels may go to the connection in
-    use: pixel sharing on, not paused or private, and each image still
-    visible. Order kept, duplicates dropped."""
+    use: pixel sharing on (:func:`shows_pictures`), not a private turn, and
+    each image still visible. Order kept, duplicates dropped."""
     if ctx.private or not image_ids:
         return []
-    if not sharing(await get_settings(), ctx.hosted)["pixels"]:
+    hosted = client.hosted() if ctx.hosted is None else ctx.hosted
+    if not shows_pictures(await get_settings(), hosted):
         return []
     want = list(dict.fromkeys(i for i in image_ids if i))
     async with async_conn() as conn:

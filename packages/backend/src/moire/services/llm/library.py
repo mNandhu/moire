@@ -4,7 +4,8 @@ language, a minimum score and an order, with a few lines on each image found.
 
 The feed applies visibility itself: quarantined images and those above the
 sensitivity filter never come back, and a prompt's words over the filter are
-left out of what the model reads.
+left out of what the model reads. What a private turn made is never told of,
+and scores only go where the user's taste may (:func:`.auto.tells_scores`).
 """
 
 from __future__ import annotations
@@ -96,8 +97,11 @@ def outcome(result: dict[str, Any]) -> str:
     images = result.get("images") or []
     if not images:
         return str(result.get("error") or "Nothing matched")
+    found = f"{len(images)} image{'s' if len(images) > 1 else ''}"
+    if "score" not in images[0]:
+        return found
     scores = ", ".join(str(int(im["score"] or 0)) for im in images)
-    return f"{len(images)} image{'s' if len(images) > 1 else ''} · {scores} stars"
+    return f"{found} · {scores} stars"
 
 
 def _filter(args: dict[str, Any]) -> feed.FeedFilter:
@@ -106,6 +110,7 @@ def _filter(args: dict[str, Any]) -> feed.FeedFilter:
         q=str(args.get("query") or "").strip()[:500] or None,
         sort=SORTS.get(str(args.get("sort") or ""), "top"),
         min_score=score if type(score) is int and 0 < score <= 5 else None,
+        no_private=True,
     )
 
 
@@ -130,6 +135,9 @@ async def find_images(args: dict[str, Any]) -> dict[str, Any]:
         return {"error": str(e)}
     if not rows:
         return {"images": [], "note": "Nothing matches; try fewer tags."}
+    from . import auto  # after feedback, which reads the writer's grounding
+
+    scored = await auto.tells_scores()
     ids = [r["_id"] for r in rows]
     async with async_conn() as conn:
         prompts = dict(
@@ -145,14 +153,14 @@ async def find_images(args: dict[str, Any]) -> dict[str, Any]:
         "images": [
             {
                 "id": r["_id"],
-                "score": r.get("score"),
+                **({"score": r.get("score")} if scored else {}),
                 "size": f"{r.get('width')}x{r.get('height')}",
                 "prompt": _prompt(prompts.get(r["_id"])),
             }
             for r in rows
         ]
     }
-    if found := await patterns(f):
+    if scored and (found := await patterns(f)):
         out["patterns"] = found
     return out
 

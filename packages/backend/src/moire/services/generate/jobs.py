@@ -58,6 +58,7 @@ from .image_batch import (
     NOT_RUN,
     NOT_TEST,
     group_outputs,
+    pnginfo_marks,
     image_batch,
     outputs_of,
     regroup,
@@ -567,7 +568,10 @@ class GenerationManager:
             return
         try:
             await llm_auto.queue(
-                ids, last=await llm_auto.batch_last(request_id), all_outputs=every
+                ids,
+                last=await llm_auto.batch_last(request_id),
+                all_outputs=every,
+                private=private,
             )
         except Exception:  # an LLM check never holds up Generate
             log.warning("Couldn't queue LLM checks", exc_info=True)
@@ -782,7 +786,7 @@ class GenerationManager:
             graph = build_prompt(gen["graph"], gen["slots"], values)
         except GraphError as e:
             raise GraphInvalid(str(e)) from e
-        pnginfo = None
+        source = None
         # A graph saved before setup cleaned it may still hold NaN.
         graph = gen_metadata.sanitize_json(graph)
         if gen["kind"] != "builtin":
@@ -793,7 +797,8 @@ class GenerationManager:
                 )
                 fill_defaults(graph, info)
             clear_display_text(graph)
-            pnginfo = family_pnginfo(gen.get("source"))
+            source = gen.get("source")
+        pnginfo = family_pnginfo(source, pnginfo_marks(inputs))
         if not inputs.get("run"):
             return await self._post(req._id, gen, graph, pnginfo)
         async with self.sending:
@@ -1392,12 +1397,13 @@ class GenerationManager:
         """The batch's last image, for "check the last image", when the
         batch ended on a request that made none (cancelled, lost):
         ``_finalize`` only queues for a request that finished."""
-        if (await self._output_context(request_id))[2]:
+        _, _, by_run, private = await self._output_context(request_id)
+        if by_run:
             return
         try:
             last = await llm_auto.batch_last(request_id)
             if last:
-                await llm_auto.queue([], last=last)
+                await llm_auto.queue([], last=last, private=private)
         except Exception:  # an LLM check never holds up Generate
             log.warning("Couldn't queue LLM checks", exc_info=True)
 

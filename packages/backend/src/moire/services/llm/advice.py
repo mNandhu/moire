@@ -938,10 +938,7 @@ async def turn(
             # sharing on, as in the writer's taste note.
             from . import auto
 
-            scores = (
-                not client.hosted(cfg.provider)
-                or (await auto.get_settings())["use_taste"]
-            )
+            scores = await auto.tells_scores(cfg.provider)
             blocks.append(advice_text(listed, text, bool(workflow), scores))
             out.said = comparison(listed, text, scores)
             out.card = card(listed, text)

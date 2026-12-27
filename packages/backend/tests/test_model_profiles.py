@@ -178,7 +178,7 @@ async def test_the_library_says_what_an_unnamed_lora_runs_on(client, seed):
                 for i in range(4)
             ],
         )
-    assert (await model_profiles.bases())[1] == {"rain": ["Illustrious"], "fog": []}
+    assert (await model_profiles.bases())[1] == {"rain": ["SDXL"], "fog": []}
 
 
 async def test_covers_are_the_best_image_of_each(client, seed):

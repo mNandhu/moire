@@ -374,14 +374,18 @@ def clear_display_text(graph: Graph) -> Graph:
     return graph
 
 
-def family_pnginfo(source: dict[str, Any] | None) -> dict[str, Any] | None:
+def family_pnginfo(
+    source: dict[str, Any] | None, marks: dict[str, bool] | None = None
+) -> dict[str, Any] | None:
     """What a prompt adds to its images so they join the family they were set
     up from: a ``moire`` chunk with the family id (the scanner reads it when
     the image has no editor workflow). Not an editor workflow: ComfyUI loads
     that ahead of the prompt, so a partial one would break reopening the
-    image there. None for an upload or an image without a family."""
+    image there. ``marks``: ``image_batch.pnginfo_marks``. None with nothing to
+    say (an upload or an image without a family)."""
     family = (source or {}).get("family")
-    return {"moire": {"family": family}} if family else None
+    said = {**({"family": family} if family else {}), **(marks or {})}
+    return {"moire": said} if said else None
 
 
 _WIDGET_DEFAULTS = {"INT": 0, "FLOAT": 0.0, "STRING": "", "BOOLEAN": False}
@@ -428,11 +432,15 @@ def renders_lora_text(slots: dict[str, Any]) -> bool:
     return bool(not slots.get("lora_model") and slots.get("lora_text"))
 
 
-def render_prompt_text(slots: dict[str, Any], values: dict[str, Any]) -> tuple[str, str]:
+def render_prompt_text(
+    slots: dict[str, Any], values: dict[str, Any]
+) -> tuple[str, str]:
     """The text written into the prompt slots, with any inline LoRAs."""
     positive = values["positive"]
     if (loras := values.get("loras")) and renders_lora_text(slots):
-        positive = ", ".join(x for x in (positive.rstrip(", \n"), lora_tags(loras)) if x)
+        positive = ", ".join(
+            x for x in (positive.rstrip(", \n"), lora_tags(loras)) if x
+        )
     return positive, values.get("negative", "")
 
 

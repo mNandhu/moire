@@ -53,7 +53,7 @@ import { useAddImage } from "../hooks/useAddImage";
 import { attachmentBlock, leftOf, pictureOf, readPicture, sameAttachment, sentAttachments } from "../lib/pictures";
 import { applyProposal, fitting } from "./conversationLocks";
 import { byRecency, finishTurn, newThread, nextThreadId, recipeEdits, restore, selectedChanges, threadLabel, type Thread, type Turn } from "./conversationState";
-import { nextMessage, pendingTurn, takeBack, withOpenLast } from "./conversationTurns";
+import { inBox, nextMessage, pendingTurn, takeBack, withOpenLast } from "./conversationTurns";
 import { ConversationBrief } from "./ConversationBrief";
 import { appliedChanges, imageMadePrivately, madePrivately, privateOutput, randomKey, restoreBaseline } from "../lib/trials";
 import { fetchBaseline, recordTrial } from "../lib/trialsApi";
@@ -104,7 +104,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   const [phoneView, setPhoneView] = useState<"chat" | "recipe">("chat");
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const phoneRecipe = phone && phoneView === "recipe";
-  const { threads, thread, updateThread, switchThread, removeThread, storage, session } = useThreads(form, visible);
+  const { threads, thread, updateThread, switchThread, removeThread, storage, session } = useThreads(form, visible, draftPrivate);
   const { text, locks, turns, pending } = thread;
   const update = (patch: ThreadPatch) => updateThread(thread.id, patch);
   const [error, setError] = useState("");
@@ -170,7 +170,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   const adding = useAddImage({ thread, updateThread, setError, off: !!asking || queuePending || taking || opening });
   const sharing = useMemory().data?.settings;
   const staged = thread.staged;
-  const block = attachmentBlock(staged, privateTurn, model, sharing);
+  const block = attachmentBlock(staged, model, sharing);
   const busy = !!asking || queuePending || taking || opening || saveMemory.isPending;
   // What a wait (the library take) finds when it ends.
   const latest = useRef({ id: thread.id, visible, form, edits: editsTurn });
@@ -737,7 +737,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
   const shown = asking?.thread === thread.id ? asking : null;
   // Saved as on its way, with nothing coming: a reload or a close cut it off.
   const interrupted = !shown && thread.sending;
-  const fix = (message: string) => { update({ text: message.slice(0, 1000) }); input.current?.focus(); };
+  const fix = (message: string) => { update(inBox(thread, message)); input.current?.focus(); };
 
   /** The checkpoints an answer compared. Use sets the recipe's, and that is
    * all: off a private turn, the recipe is private from then on too. */
@@ -957,7 +957,7 @@ export function Conversation({ visible, draftPrivate = false, tellPrivate, board
                       </Button>
                       <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
                         setAttach(undefined);
-                        update({ text: interrupted.message, staged: interrupted.attachments, sending: undefined, draftMemory: {
+                        update({ ...inBox(thread, interrupted.message, interrupted.attachments), sending: undefined, draftMemory: {
                           private: interrupted.private || privateTurn,
                           ignoreMemories: [...new Set([...(interrupted.ignoreMemories ?? []), ...ignoreMemories])].slice(0, 100),
                         } });

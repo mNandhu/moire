@@ -78,6 +78,17 @@ async def test_adding_a_library_inside_takes_its_files_and_their_tags(client, tm
         await client.post(f"/images/{q}/rating", json={"rating": "general"})
     ).status_code == 200
     await client.post("/tags/thumbnail/keeper", json={"image_id": copy})
+    # Generate made it, in a private batch.
+    async with db.async_tx() as conn:
+        for table, values in (
+            (t.generators, {"_id": "g", "name": "g", "kind": "builtin", "graph": {}, "slots": {}}),
+            (t.generation_batches, {"_id": 1, "name": "b", "generator_id": "g", "inputs": {"private": True}, "state": "done", "created_at": 1.0}),
+            (t.generation_requests, {"_id": 1, "batch_id": 1, "idx": 0, "state": "done", "seed": 1}),
+            (t.generation_outputs, {"request_id": 1, "idx": 0, "filename": "b.png", "image_id": copy}),
+            (t.private_images, {"image_id": copy, "at": 9e9}),
+            (t.run_images, {"image_id": copy, "at": 9e9}),
+        ):  # fmt: skip
+            await conn.execute(sa.insert(table).values(**values))
 
     inner = await _add(client, tmp_path / "out" / "inner")
 
@@ -107,6 +118,11 @@ async def test_adding_a_library_inside_takes_its_files_and_their_tags(client, tm
     assert row.rating == "general"
     assert row.rating_manual
     assert pin == mine
+    assert row.gen_group_id == "batch:1"
+    async with db.async_conn() as conn:
+        for table in (t.generation_outputs, t.private_images, t.run_images):
+            got = (await conn.execute(sa.select(table.c.image_id))).scalars().all()
+            assert got == [mine]
 
 
 async def test_removing_the_inner_library_hands_its_folder_back(client, tmp_path):
