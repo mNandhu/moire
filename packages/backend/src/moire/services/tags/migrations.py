@@ -35,12 +35,6 @@ def _fill_shuffle_keys() -> None:
     shuffle.fill_missing()
 
 
-def _fill_llm_seen() -> None:
-    from ..llm import feedback
-
-    feedback.fill_seen()
-
-
 def _group_outputs() -> None:
     from ...database.db import sync_tx
     from ..generate import image_batch
@@ -60,8 +54,6 @@ def _loras_by_base() -> None:
 _MIGRATIONS: tuple[tuple[str, Callable[[], None] | None, bool], ...] = (
     # Images indexed before the shuffle order existed get their random key.
     ("shuffle_keys", _fill_shuffle_keys, False),
-    # LLM checks kept before `drawn:` search existed get their found tags.
-    ("llm_seen", _fill_llm_seen, False),
     # Groups made before they told checkpoints and Queue presses apart. The
     # step is for outputs without metadata, which reprojection doesn't reach.
     ("batch_groups", _group_outputs, True),

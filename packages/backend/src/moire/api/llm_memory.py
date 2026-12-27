@@ -102,11 +102,6 @@ async def clear() -> dict:
     return {"forgotten": await memory.clear()}
 
 
-@router.get("/settings")
-async def get_settings() -> dict:
-    return await _settings()
-
-
 class SettingsBody(BaseModel):
     paused: bool | None = None
     text_local: bool | None = None
@@ -250,14 +245,6 @@ async def update(memory_id: str, body: PatchBody) -> dict:
     try:
         return await memory.update(memory_id, patch, revision)
     except (memory.Invalid, memory.NotFound, memory.Conflict) as e:
-        raise _fail(e) from e
-
-
-@router.get("/{memory_id}/revisions")
-async def revisions(memory_id: str) -> list[dict]:
-    try:
-        return await memory.revisions(memory_id)
-    except memory.NotFound as e:
         raise _fail(e) from e
 
 

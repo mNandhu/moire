@@ -709,15 +709,9 @@ async def observed(without_thread: str | None = None) -> list[dict[str, Any]]:
     )
 
 
-async def delete_thread(key: str) -> dict[str, int]:
-    """Everything kept for a thread: its trials and outcomes."""
-    key = thread_key(key)
-    async with async_tx() as conn:
-        return await delete_thread_tx(conn, key)
-
-
 async def delete_thread_tx(conn, key: str) -> dict[str, int]:
-    """:func:`delete_thread` within the caller's transaction."""
+    """Everything kept for a thread (its trials and outcomes), within the
+    caller's transaction."""
     o = await conn.execute(sa.delete(_O).where(_O.c.thread_key == key))
     tr = await conn.execute(sa.delete(_T).where(_T.c.thread_key == key))
     return {"trials": tr.rowcount or 0, "outcomes": o.rowcount or 0}
@@ -757,14 +751,6 @@ async def clear_pair(
             )
         )
     return {"outcomes": o.rowcount or 0}
-
-
-async def clear() -> dict[str, int]:
-    """Every kept trial and outcome."""
-    async with async_tx() as conn:
-        o = await conn.execute(sa.delete(_O))
-        tr = await conn.execute(sa.delete(_T))
-    return {"trials": tr.rowcount or 0, "outcomes": o.rowcount or 0}
 
 
 # --- At send time -------------------------------------------------------------

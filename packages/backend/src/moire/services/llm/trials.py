@@ -34,7 +34,6 @@ from ..metadata.model_names import ckpt_key
 PREFERENCES = ("first", "second", "both", "neither", "split")
 SIDES = ("first", "second", "both", "neither")
 EFFECTS = ("better", "worse", "unchanged", "mixed")
-ROLES = ("baseline", "trial", "other")
 Level = Literal["change", "recipe", "none", "preference"]
 
 

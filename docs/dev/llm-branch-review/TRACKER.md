@@ -4,7 +4,7 @@ Status of every finding of the 2026-12-26 review (branch at 5cbc91ed). Details p
 
 Legend: `[ ]` open, `[x]` done (commit hash), `[-]` dropped (reason). Tags: kind, severity, size S/M/L, leverage L1-5; *checked* = the coordinator confirmed it in the code or on the screen. Update the line in the same commit as the fix.
 
-Fixes started 2026-12-27: P0 to P5 are done. P6 is next.
+Fixes started 2026-12-27: P0 to P6 are done.
 
 ## Decisions needed first
 
@@ -149,7 +149,7 @@ Small and mechanical. Q2.8, Q2.10, Q2.14 and Q2.21 add to `components/ui`, so do
 
 ## P6. Dead code and docs
 
-- [ ] **Q1.14** Uncalled routes, and a memory revision history nothing shows (dead, low, S, L2)
-- [ ] **Q1.15** A backfill for llm_seen serves only databases that ran earlier commits of this branch (dead, low, S, L2)
-- [ ] **Q1.24** Vocabulary constants defined and never read (dead, low, S, L1)
-- [ ] **R.6** The LLM_* settings are in no .env example, and Docker Compose drops them (drift, low, S, L2)
+- [x] **Q1.14** Uncalled routes, and a memory revision history nothing shows (dead, low, S, L2) Fixed 2026-12-27. `DELETE /generate/runs/findings` stays: `generate-sweep.spec.ts` starts from it, a caller the finding missed.
+- [x] **Q1.15** A backfill for llm_seen serves only databases that ran earlier commits of this branch (dead, low, S, L2) Fixed 2026-12-27.
+- [x] **Q1.24** Vocabulary constants defined and never read (dead, low, S, L1) Fixed 2026-12-27.
+- [x] **R.6** The LLM_* settings are in no .env example, and Docker Compose drops them (drift, low, S, L2) Fixed 2026-12-27.

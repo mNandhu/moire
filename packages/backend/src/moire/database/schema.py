@@ -717,26 +717,6 @@ llm_memories = sa.Table(
     sa.Column("updated_at", sa.Float, nullable=False),
 )
 
-# Earlier revisions of a memory, for its history. Forgetting a memory
-# removes these with it, so nothing it said can come back.
-llm_memory_revisions = sa.Table(
-    "llm_memory_revisions",
-    metadata,
-    sa.Column(
-        "memory_id",
-        sa.Text,
-        sa.ForeignKey("llm_memories._id", ondelete="CASCADE"),
-        primary_key=True,
-    ),
-    sa.Column("revision", sa.Integer, primary_key=True),
-    sa.Column("scope", sa.Text, nullable=False),
-    sa.Column("scope_key", sa.Text, nullable=False),
-    sa.Column("facet", sa.Text, nullable=False),
-    sa.Column("text", sa.Text, nullable=False),
-    sa.Column("image_id", _BINARY, nullable=True),
-    sa.Column("at", sa.Float, nullable=False),
-)
-
 # What the user said in several conversations, offered as a memory
 # (services/llm/patterns.py, M6). `state`: "open" (offered), "dismissed" (kept
 # with its text, so the same isn't offered again) or "spent" (saved or

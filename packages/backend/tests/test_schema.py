@@ -50,7 +50,6 @@ def test_expected_tables_exist():
         "llm_feedback",
         "llm_seen",
         "llm_memories",
-        "llm_memory_revisions",
         "llm_patterns",
         "llm_trials",
         "llm_outcomes",

@@ -1,7 +1,7 @@
 """Conversation trials and comparisons (services/llm/trial_store.py, M3):
 snapshot a trial at queue time, record the user's explicit judgments, list
-what is kept with the observations derived from it, restore a baseline's
-recipe, and delete a thread's evidence. Mounted at ``/llm/trials``.
+what is kept with the observations derived from it, and restore a baseline's
+recipe. Mounted at ``/llm/trials``.
 
 Every write route answers the same whether trial history is on or off;
 ``stored`` says whether anything was kept."""
@@ -139,19 +139,6 @@ async def list_trials(thread: str | None = None) -> dict:
         return await trial_store.list_trials(thread)
     except trial_store.Invalid as e:
         raise _fail(e) from e
-
-
-@router.delete("")
-async def delete_thread(thread: str) -> dict:
-    try:
-        return await trial_store.delete_thread(thread)
-    except trial_store.Invalid as e:
-        raise _fail(e) from e
-
-
-@router.delete("/all")
-async def clear() -> dict:
-    return await trial_store.clear()
 
 
 @router.get("/baseline/{image_id:path}")

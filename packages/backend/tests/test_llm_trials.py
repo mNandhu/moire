@@ -547,8 +547,9 @@ async def test_deleting_a_thread_deletes_its_evidence_only(client, scene, histor
     await _judge(client, scene, "event-0001")
     await _record(client, scene, thread=OTHER)
     await _judge(client, scene, "event-0002", thread=OTHER)
-    resp = await client.delete("/llm/trials", params={"thread": KEY})
-    assert resp.json() == {"trials": 1, "outcomes": 1}
+    async with db.async_tx() as conn:
+        gone = await trial_store.delete_thread_tx(conn, KEY)
+    assert gone == {"trials": 1, "outcomes": 1}
     left = (await client.get("/llm/trials")).json()
     assert len(left["trials"]) == 1 and left["trials"][0]["thread_key"] == OTHER
 
@@ -648,7 +649,7 @@ async def test_a_bad_thread_key_is_refused(client, scene):
         )
     ).status_code == 422
     assert (
-        await client.delete("/llm/trials", params={"thread": "../all"})
+        await client.get("/llm/trials", params={"thread": "../all"})
     ).status_code == 422
 
 

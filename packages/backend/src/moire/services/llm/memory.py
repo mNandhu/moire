@@ -227,7 +227,6 @@ def shows_pictures(settings: dict[str, Any], hosted: bool) -> bool:
 # --- Records ----------------------------------------------------------------
 
 _m = t.llm_memories
-_r = t.llm_memory_revisions
 _COLS = (
     _m.c._id,
     _m.c.kind,
@@ -356,8 +355,8 @@ async def update(
     within: Within | None = None,
 ) -> dict[str, Any]:
     """Edit a memory's text, scope or facet. ``revision``: the one the edit
-    was made on; a newer one raises :class:`Conflict`. The old version is
-    kept in its history; an edit that changes nothing keeps the revision."""
+    was made on; a newer one raises :class:`Conflict`. An edit that
+    changes nothing keeps the revision."""
     async with async_tx() as conn:
         row = (
             await conn.execute(sa.select(*_COLS).where(_m.c._id == memory_id))
@@ -373,17 +372,6 @@ async def update(
         if all(doc[k] == cur[k] for k in doc):
             return cur
         await conn.execute(
-            sa.insert(_r).values(
-                memory_id=memory_id,
-                revision=cur["revision"],
-                **{
-                    k: cur[k]
-                    for k in ("scope", "scope_key", "facet", "text", "image_id")
-                },
-                at=cur["updated_at"],
-            )
-        )
-        await conn.execute(
             sa.update(_m)
             .where(_m.c._id == memory_id)
             .values(**doc, revision=cur["revision"] + 1, updated_at=time.time())
@@ -392,35 +380,15 @@ async def update(
     return await get(memory_id)
 
 
-async def revisions(memory_id: str) -> list[dict[str, Any]]:
-    """Its earlier versions, newest first."""
-    await get(memory_id)
-    async with async_conn() as conn:
-        rows = await conn.execute(
-            sa.select(
-                _r.c.revision,
-                _r.c.scope,
-                _r.c.scope_key,
-                _r.c.facet,
-                _r.c.text,
-                _r.c.at,
-            )
-            .where(_r.c.memory_id == memory_id)
-            .order_by(_r.c.revision.desc())
-        )
-        return [dict(r._mapping) for r in rows]
-
-
 async def forget(memory_id: str) -> None:
-    """Remove a memory and every earlier version of it. What the user said
-    of it in conversations is spent: it can't be offered again from that."""
+    """Remove a memory. What the user said of it in conversations is
+    spent: it can't be offered again from that."""
     try:
         said = await pattern_store.about([(await get(memory_id))["text"]])
     except NotFound:
         said = []
     async with async_tx() as conn:
         await pattern_store.spend_tx(conn, said)
-        await conn.execute(sa.delete(_r).where(_r.c.memory_id == memory_id))
         gone = await conn.execute(sa.delete(_m).where(_m.c._id == memory_id))
     if not gone.rowcount:
         raise NotFound(memory_id)
@@ -434,7 +402,6 @@ async def clear() -> int:
     async with async_tx() as conn:
         await pattern_store.spend_tx(conn, said)
         await pattern_store.clear_tx(conn)
-        await conn.execute(sa.delete(_r))
         gone = await conn.execute(sa.delete(_m))
     _bump()
     return gone.rowcount or 0

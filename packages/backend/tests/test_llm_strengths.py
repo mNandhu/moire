@@ -1,7 +1,6 @@
 """Learning what a checkpoint draws (services/llm/strengths.py) and keeping
 the LLM's checks (services/llm/feedback.py)."""
 
-import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -257,7 +256,7 @@ async def test_target_is_the_pick_the_default_or_the_workflows_own(monkeypatch):
 
 async def test_a_check_keeps_what_it_found_drawn_for_search(seed, monkeypatch):
     """ "There after all" verdicts (not partly, not framing) land in
-    llm_seen; a new check replaces them; the backfill finds them too."""
+    llm_seen; a new check replaces them."""
     monkeypatch.setattr(
         feedback.attire,
         "facet_of",
@@ -286,8 +285,4 @@ async def test_a_check_keeps_what_it_found_drawn_for_search(seed, monkeypatch):
     await feedback._save(
         {**result, "missed": [{"tag": "scarf", "verdict": "tagger_missed"}]}
     )
-    assert await found() == ["scarf"]
-    async with feedback.async_tx() as conn:
-        await conn.execute(feedback.sa.delete(feedback.t.llm_seen))
-    await asyncio.to_thread(feedback.fill_seen)
     assert await found() == ["scarf"]

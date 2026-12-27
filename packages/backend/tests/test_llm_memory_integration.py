@@ -99,7 +99,7 @@ async def test_a_note_is_saved_listed_and_kept_in_sqlite(client):
     assert listed["settings"]["pixels_hosted"] is False
 
 
-async def test_an_edit_keeps_its_history_and_checks_the_revision(client):
+async def test_an_edit_checks_the_revision(client):
     made = await _note(client, "soft light")
     resp = await client.patch(
         f"/llm/memory/{made['id']}", json={"text": "soft window light", "revision": 1}
@@ -118,22 +118,15 @@ async def test_an_edit_keeps_its_history_and_checks_the_revision(client):
         f"/llm/memory/{made['id']}", json={"text": "soft window light"}
     )
     assert same.json()["revision"] == 2
-    history = (await client.get(f"/llm/memory/{made['id']}/revisions")).json()
-    assert [(h["revision"], h["text"]) for h in history] == [(1, "soft light")]
 
 
-async def test_forget_removes_the_memory_and_its_history(client):
+async def test_forget_removes_the_memory(client):
     made = await _note(client, "no lens flare")
     await client.patch(f"/llm/memory/{made['id']}", json={"text": "never lens flare"})
     before = memory.generation()
     assert (await client.delete(f"/llm/memory/{made['id']}")).status_code == 200
     assert memory.generation() > before
     assert (await client.get("/llm/memory")).json()["items"] == []
-    with db.sync_conn() as conn:
-        left = conn.execute(
-            sa.select(sa.func.count()).select_from(t.llm_memory_revisions)
-        ).scalar()
-    assert left == 0
     # Nothing it said comes back in a request.
     got = await _preview(client)
     assert got["notes"] == [] and "lens flare" not in got["text"]

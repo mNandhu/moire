@@ -90,7 +90,7 @@ const LIST_SHOWN = { alone: "lg:flex", recipe: "lg:[@container_(min-width:62.1re
 /** What stands in for the list elsewhere. */
 export const LIST_HIDES = { alone: "lg:hidden", recipe: "lg:[@container_(min-width:62.1rem)]:hidden" };
 /** What only has a use where the list has room. */
-export const LIST_SHOWS = { alone: "hidden lg:inline-flex", recipe: "hidden lg:[@container_(min-width:62.1rem)]:inline-flex" };
+const LIST_SHOWS = { alone: "hidden lg:inline-flex", recipe: "hidden lg:[@container_(min-width:62.1rem)]:inline-flex" };
 type Beside = keyof typeof LIST_HIDES;
 
 /** The conversations beside the one shown, where there is room. `folded`, it

@@ -24,19 +24,6 @@ RUNNING, WAITING, PAUSED, STOPPING, ENDED = (
     "stopping",
     "ended",
 )
-REASONS: dict[str, tuple[str, ...]] = {
-    WAITING: ("approve", "pick", "unsure", "no_vision", "no_sharing"),
-    PAUSED: (
-        "user",
-        "restart",
-        "failures",
-        "stalled",
-        "provider",
-        "comfyui",
-        "outside",
-    ),
-    ENDED: ("finished", "budget", "time", "stopped", "error"),
-}
 
 SWEEP, EXPERIMENT = "sweep", "experiment"
 KINDS = (SWEEP, EXPERIMENT)

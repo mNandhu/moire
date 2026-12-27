@@ -19,6 +19,7 @@ from moire.services.llm import (
     memory,
     strengths as st,
     trials,
+    trial_store,
 )
 from moire.services.tags import sensitivity_filter
 
@@ -647,12 +648,17 @@ async def test_words_over_the_sensitivity_filter_stay_out(client, tried, monkeyp
     assert p.json()["observations"] == []
 
 
-async def test_deleting_the_conversation_or_the_history_removes_them(client, tried):
+async def _forget(thread):
+    async with db.async_tx() as conn:
+        await trial_store.delete_thread_tx(conn, thread)
+
+
+async def test_deleting_the_conversation_removes_them(client, tried):
     _trial("other", "better", thread="thread-third-01")
-    await client.delete("/llm/trials", params={"thread": THERE})
+    await _forget(THERE)
     [o] = (await evidence.retrieve(_ask())).items
     assert o["total"] == 1
-    await client.delete("/llm/trials/all")
+    await _forget("thread-third-01")
     assert (await evidence.retrieve(_ask())).items == []
 
 
@@ -770,7 +776,7 @@ async def test_a_kept_turn_holds_no_trial_evidence(client, tried, cfg):
 
     [o] = await looked_up()
     assert (o["helped"], o["hurt"]) == (1, 1)
-    await client.delete("/llm/trials", params={"thread": THERE})
+    await _forget(THERE)
     assert await looked_up() == []
 
 

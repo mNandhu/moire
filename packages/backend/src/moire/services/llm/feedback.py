@@ -40,7 +40,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 
 from ...database import schema as t
-from ...database.db import async_conn, async_tx, sync_tx
+from ...database.db import async_conn, async_tx
 from ..characters import attire, look as character_look
 from ..generate import recipes
 from ..generate.batches import private_image
@@ -331,20 +331,6 @@ async def _save(result: dict[str, Any]) -> None:
     except IntegrityError:
         # The image went while the model was looking: nothing to keep.
         log.info("Not keeping the check of %s: the image is gone", result["image_id"])
-
-
-def fill_seen() -> None:
-    """``llm_seen`` from the checks kept before it existed (the data
-    migration). Idempotent. Sync: call off the event loop."""
-    with sync_tx() as conn:
-        rows = conn.execute(
-            sa.select(t.llm_feedback.c.image_id, t.llm_feedback.c.result)
-        ).all()
-        values = [
-            {"image_id": i, "tag": x} for i, result in rows for x in drawn(result or {})
-        ]
-        if values:
-            conn.execute(insert(t.llm_seen).values(values).on_conflict_do_nothing())
 
 
 def prompt_text(

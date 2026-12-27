@@ -72,7 +72,7 @@ export function isFacesBusy(s: FaceStatus | undefined | null): boolean {
 }
 
 /** A single failure recorded while an AI Job processed one image. */
-export type AiJobError = { image_id: string; error: string };
+type AiJobError = { image_id: string; error: string };
 
 export type AiJob = {
   id: string;
