@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from moire.services.llm import client, writer
+from moire.services.llm import client, editor, style, turns, vocab, writer
 
 
 @pytest.mark.asyncio
@@ -11,15 +11,15 @@ async def test_reference_in_edit_and_write(monkeypatch):
     monkeypatch.setattr(
         client, "probe", AsyncMock(return_value={"vision": True, "model": "local"})
     )
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=Mock()))
-    monkeypatch.setattr(writer, "_taste", Mock(return_value={}))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=Mock()))
+    monkeypatch.setattr(style, "taste", Mock(return_value={}))
     image = {"type": "image_url", "image_url": {"url": "data:image/webp;base64,AAAA"}}
     monkeypatch.setattr(
-        writer, "_reference", AsyncMock(return_value=([image], "original scene"))
+        turns, "_reference", AsyncMock(return_value=([image], "original scene"))
     )
     chat = AsyncMock(return_value={"changes": [], "swaps": []})
     monkeypatch.setattr(client, "chat_json", chat)
-    await writer.edit(
+    await editor.edit(
         "fix pose",
         "forest",
         ["forest"],
@@ -55,10 +55,10 @@ async def test_refining_a_written_prompt_asks_for_all_of_it_back(monkeypatch):
     monkeypatch.setattr(
         client, "probe", AsyncMock(return_value={"vision": True, "model": "m"})
     )
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=Mock()))
-    monkeypatch.setattr(writer, "visual_context", AsyncMock(return_value=[]))
-    monkeypatch.setattr(writer, "sparks", Mock(return_value=["a pier"]))
-    monkeypatch.setattr(writer, "look_sparks", Mock(return_value=[]))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=Mock()))
+    monkeypatch.setattr(turns, "visual_context", AsyncMock(return_value=[]))
+    monkeypatch.setattr(style, "sparks", Mock(return_value=["a pier"]))
+    monkeypatch.setattr(style, "look_sparks", Mock(return_value=[]))
     one = AsyncMock(return_value={})
     monkeypatch.setattr(writer, "_one", one)
 
@@ -92,10 +92,10 @@ async def test_a_chat_whose_first_draft_was_all_turned_down_gets_no_random_setti
     )
     g = Mock()
     g.boilerplate.return_value = False
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
-    monkeypatch.setattr(writer, "checkpoint_note", AsyncMock(return_value=("", None)))
-    monkeypatch.setattr(writer, "sparks", Mock(return_value=["a pier"]))
-    monkeypatch.setattr(writer, "look_sparks", Mock(return_value=["ponytail"]))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(turns, "checkpoint_note", AsyncMock(return_value=("", None)))
+    monkeypatch.setattr(style, "sparks", Mock(return_value=["a pier"]))
+    monkeypatch.setattr(style, "look_sparks", Mock(return_value=["ponytail"]))
     answer = '{"reply": "Noted.", "title": "", "prompt": ""}'
     run = AsyncMock(side_effect=lambda cfg, msgs, **kw: (msgs, answer, True))
     monkeypatch.setattr(client, "run_tools", run)
@@ -119,11 +119,11 @@ async def test_a_chat_whose_first_draft_was_all_turned_down_gets_no_random_setti
 
 @pytest.mark.asyncio
 async def test_reference_never_silently_downgrades(monkeypatch):
-    monkeypatch.setattr(writer, "_reference", AsyncMock(return_value=([], "scene")))
+    monkeypatch.setattr(turns, "_reference", AsyncMock(return_value=([], "scene")))
     with pytest.raises(client.LlmError):
-        await writer.visual_context(Mock(), "missing", True)
+        await turns.visual_context(Mock(), "missing", True)
     with pytest.raises(client.LlmError):
-        await writer.visual_context(Mock(), "missing", False)
+        await turns.visual_context(Mock(), "missing", False)
 
 
 @pytest.mark.asyncio
@@ -134,7 +134,7 @@ async def test_diagnostic_retry_keeps_reference_and_separates_negative_tags(
     monkeypatch.setattr(client, "probe", AsyncMock(return_value={"vision": True}))
     image = {"type": "image_url", "image_url": {"url": "data:image/webp;base64,AAAA"}}
     monkeypatch.setattr(
-        writer, "_reference", AsyncMock(return_value=([image], "cross_swimsuit"))
+        turns, "_reference", AsyncMock(return_value=([image], "cross_swimsuit"))
     )
     g = Mock()
     g.danbooru.tags = {"criss-cross_halter": (0, 34431), "cross_swimsuit": (0, 42)}
@@ -145,7 +145,7 @@ async def test_diagnostic_retry_keeps_reference_and_separates_negative_tags(
         "tag": t,
         "status": "unknown" if t == "cross_wrapped_swimsuit" else "known",
     }
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     swap = {"before": "cross_swimsuit", "after": "criss-cross_halter"}
     chat = AsyncMock(
         side_effect=[
@@ -160,7 +160,7 @@ async def test_diagnostic_retry_keeps_reference_and_separates_negative_tags(
         ]
     )
     monkeypatch.setattr(client, "chat_json", chat)
-    result = await writer.edit(
+    result = await editor.edit(
         "model doesn't seem to understand cross swimsuit",
         "cross_swimsuit, smile",
         ["cross_swimsuit", "smile"],
@@ -190,12 +190,12 @@ async def test_creative_pose_keeps_scene_and_fills_duplicate_picks(monkeypatch, 
     monkeypatch.setattr(client, "probe", AsyncMock(return_value={"vision": True}))
     image = {"type": "image_url", "image_url": {"url": "data:image/webp;base64,AAAA"}}
     monkeypatch.setattr(
-        writer, "_reference", AsyncMock(return_value=([image], "standing"))
+        turns, "_reference", AsyncMock(return_value=([image], "standing"))
     )
     g = Mock()
     g.status.side_effect = lambda t: {"tag": t, "status": "known"}
     g.boilerplate.return_value = False
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     monkeypatch.setattr(
         creative,
         "place",
@@ -212,7 +212,7 @@ async def test_creative_pose_keeps_scene_and_fills_duplicate_picks(monkeypatch, 
     )
     monkeypatch.setattr(client, "chat_json", chat)
     tags = ["standing", "hand_on_own_hip", "smile", "holding_book", "forest"]
-    result = await writer.edit(
+    result = await editor.edit(
         "This is good, let's change the pose",
         ", ".join(tags),
         tags,
@@ -251,11 +251,11 @@ async def test_the_write_prompt_keeps_what_changes_least_first(monkeypatch):
     monkeypatch.setattr(
         client, "probe", AsyncMock(return_value={"vision": False, "model": "m"})
     )
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=Mock()))
-    monkeypatch.setattr(writer, "_taste", Mock(return_value={}))
-    monkeypatch.setattr(writer, "profile_text", Mock(return_value="TASTE"))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=Mock()))
+    monkeypatch.setattr(style, "taste", Mock(return_value={}))
+    monkeypatch.setattr(style, "profile_text", Mock(return_value="TASTE"))
     monkeypatch.setattr(
-        writer, "checkpoint_note", AsyncMock(return_value=("CHECKPOINT", None))
+        turns, "checkpoint_note", AsyncMock(return_value=("CHECKPOINT", None))
     )
     one = AsyncMock(return_value={})
     monkeypatch.setattr(writer, "_one", one)
@@ -267,7 +267,7 @@ async def test_the_write_prompt_keeps_what_changes_least_first(monkeypatch):
         assert ('"reply"' in system) is chat
         order = [RULE_END, writer._output(chat), "TASTE", "CHECKPOINT"]
         if chat:
-            order.insert(1, writer.CHAT)
+            order.insert(1, turns.CHAT)
         at = [system.index(x) for x in order]
         assert at == sorted(at)
 

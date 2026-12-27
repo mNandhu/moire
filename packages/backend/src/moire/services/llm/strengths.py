@@ -44,12 +44,13 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.db import async_conn
 from ..characters import attire
-from ..generate.image_batch import not_run_image
+from ..generate import batches, generator_discovery, generators_store
+from ..generate.image_marks import not_run_image
 from ..images import visibility
 from ..metadata.model_names import ckpt_key
 from ..tags import categories as tag_categories, index as tag_index, sensitivity_filter
 
-#: Pseudo-trials pulling a checkpoint's rate toward :meth:`Strengths.prior`,
+#: Pseudo-trials pulling a checkpoint's rate toward :meth:`DrawRates.prior`,
 #: so a tag tried twice doesn't read 0% or 100%.
 PRIOR = 10
 #: Trials before a tag is listed as reliable or dropped.
@@ -77,7 +78,7 @@ State = Literal["usually", "sometimes", "rarely", "unknown"]
 
 
 def state(rate: dict[str, Any] | None) -> State:
-    """How often a checkpoint draws a tag, from its :meth:`Strengths.rate`:
+    """How often a checkpoint draws a tag, from its :meth:`DrawRates.rate`:
     the one reading of it, for the profile, the list and the chat. The LLM's
     checks count where there are enough; under :data:`MIN_TRIALS` images it
     is not known. Pure."""
@@ -106,7 +107,7 @@ class Trials:
 
 
 @dataclass
-class Strengths:
+class DrawRates:
     by_ckpt: dict[str, dict[str, Trials]] = field(default_factory=dict)
     tags: dict[str, Trials] = field(default_factory=dict)
     images: dict[str, int] = field(default_factory=dict)
@@ -201,7 +202,7 @@ def profile_text(profile: dict[str, Any], name: str) -> str:
     return "\n".join(lines)
 
 
-async def build() -> Strengths:
+async def build() -> DrawRates:
     """Count every trial in the visible library. Pure SQL plus one pass."""
     vocab = await tag_categories.load()
     taggable = vocab.general | vocab.names
@@ -290,10 +291,10 @@ def from_rows(
     counts: Iterable[tuple[str, int]],
     verdicts: Iterable[tuple[str, dict[str, Any] | None]],
     taggable: Collection[str],
-) -> Strengths:
+) -> DrawRates:
     """The counts from ``(checkpoint, tag, trials, seen)``, images per
     checkpoint, and ``(checkpoint, feedback result)``. Pure."""
-    s = Strengths()
+    s = DrawRates()
     by: dict[str, dict[str, Trials]] = defaultdict(lambda: defaultdict(Trials))
     pooled: dict[str, Trials] = defaultdict(Trials)
     for model, tag, n, seen in rows:
@@ -324,7 +325,7 @@ def from_rows(
     return s
 
 
-async def strengths() -> Strengths:
+async def strengths() -> DrawRates:
     """The counts, as a tag view: rebuilt behind tag writes and past the
     views' TTL while the last one is served, so a new LLM check is folded in
     within a minute or so."""
@@ -341,9 +342,6 @@ async def resolve(
     or the workflow's default."""
     if not workflow:
         return checkpoint, False
-    # Imported here: generate imports this package's auto-check.
-    from ..generate import batches, generator_discovery, generators_store
-
     gen = await generators_store.load_generator(workflow)
     if gen is None:
         return checkpoint, False

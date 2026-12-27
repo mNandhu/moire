@@ -58,8 +58,8 @@ export function CheckpointCompare({ advice, inUse, use }: {
                 <th scope="row" className="py-1.5 text-left font-normal text-muted">Your Scores</th>
                 {sides.map(s => (
                   <td key={s.key} className={cn(CELL, "text-right")}>
-                    {s.scores.count > 0 ? <><MeanScore scores={s.scores} /> <span className="tabular-nums text-faint">({s.scores.count.toLocaleString("en")})</span></>
-                      : <span className="text-faint">none</span>}
+                    {s.scores.mean != null ? <><MeanScore scores={s.scores} /> <span className="tabular-nums text-faint">({s.scores.count.toLocaleString("en")})</span></>
+                      : <span className="tabular-nums text-faint">{s.scores.count > 0 ? `${s.scores.count} scored` : "none"}</span>}
                   </td>
                 ))}
               </tr>

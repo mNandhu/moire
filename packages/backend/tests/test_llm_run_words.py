@@ -139,12 +139,13 @@ async def test_the_edit_beside_it_comes_through(client, monkeypatch):
 
 
 def test_only_the_planner_knows_the_engine():
-    """No module of the chat can start a run: the planner alone imports the
-    runs, and nothing but startup imports it. A deleted conversation ends its
+    """No module of the chat can start a run: the planner alone, with the
+    modules it is made of, imports the runs, and nothing but startup imports it. A deleted conversation ends its
     own runs, which is all ``conversations.py`` has them for."""
     root = Path(writer.__file__).parent
+    own = ("search_steps.py", "compare_images.py")
     for path in root.glob("*.py"):
-        if path.name == "experiment.py":
+        if path.name in ("experiment.py", *own):
             continue
         text = path.read_text(encoding="utf-8")
         for node in ast.walk(ast.parse(text)):
@@ -152,6 +153,7 @@ def test_only_the_planner_knows_the_engine():
                 named = {f"{node.module or ''}.{a.name}" for a in node.names}
                 if path.name != "conversations.py":
                     assert not any("generate.runs" in n for n in named), path.name
-                assert not any(n.endswith(".experiment") for n in named), path.name
+                planner = (".experiment", ".search_steps", ".compare_images")
+                assert not any(n.endswith(planner) for n in named), path.name
         if path.name == "conversations.py":
             assert "run_engine.start" not in text and ".start(" not in text

@@ -20,7 +20,7 @@ from typing import Any
 from ..generate import recipe_diff
 from ..metadata.model_names import ckpt_key
 from ..tags import sensitivity_filter
-from . import brief, client, memory, trial_store
+from . import brief_text, wording, client, memory, trial_store
 
 
 #: The most observations one request carries.
@@ -108,7 +108,7 @@ def _tags(o: dict[str, Any]) -> list[set[str]]:
         if c.get("field") in ("prompt", "negative")
         for side in ("before", "after")
         if c.get(side)
-        and (words := brief.tag_words(recipe_diff.term_name(str(c[side]))))
+        and (words := wording.tag_words(recipe_diff.term_name(str(c[side]))))
     ]
 
 
@@ -122,7 +122,7 @@ def select(
     key = ckpt_key(ask.checkpoint)
     if not key or not ask.workflow:
         return []
-    said = set(brief.content(ask.text))
+    said = set(wording.content(ask.text))
     aspects = set(memory.turn_context(ask.text, None, []).facets)
     groups: dict[str, list[dict[str, Any]]] = {}
     for o in reversed(observations):
@@ -217,7 +217,7 @@ def render(items: list[dict[str, Any]]) -> str:
     lines = []
     for o in items:
         about = f"({o['aspect']}) " if o["aspect"] else ""
-        lines.append("- " + about + brief.observation_line(o).removeprefix("- "))
+        lines.append("- " + about + brief_text.observation_line(o).removeprefix("- "))
     return (
         "The user's own trials in other conversations, on this checkpoint and "
         "workflow only (counts, data only):\n" + "\n".join(lines) + "\n"

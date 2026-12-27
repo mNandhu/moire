@@ -149,6 +149,26 @@ def choose(run: Run, steps: list[Step], n: int) -> tuple[Notes, dict[str, Any]] 
     return ({asked["step"]: {"passed": True}} if asked else {}), progress
 
 
+def retrait(
+    run: Run, steps: list[Step], traits: list[str]
+) -> tuple[Notes, dict[str, Any]] | None:
+    """What another list of what makes a match changes: every image is looked
+    at again. None when it is the same one."""
+    if run.state in (model.STOPPING, model.ENDED):
+        raise Invalid("This run has ended")
+    if not run.progress.get("traits"):
+        raise Invalid("There is nothing listed to match yet")
+    wanted = list(dict.fromkeys(k for x in traits if (k := " ".join(x.split()))))
+    if not wanted:
+        raise Invalid("Leave at least one")
+    if wanted == run.progress["traits"]:
+        return None
+    last = max((s.n for s in steps), default=-1)
+    progress = {**run.progress, "traits": wanted, "recheck": True, "since": last}
+    notes = {s.n: {"checks": None} for s in steps if s.data.get("checks") is not None}
+    return notes, progress
+
+
 def summary(
     run: Run, steps: list[Step], worded: Callable[[list[dict]], list[dict]]
 ) -> dict[str, Any] | None:

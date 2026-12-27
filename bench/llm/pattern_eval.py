@@ -576,11 +576,11 @@ def grade(want: dict, offers: list[dict]) -> dict[str, bool]:
     if want.get("any"):
         return {"at most one": len(offers) <= 1}
     if words := want.get("against"):
-        from moire.services.llm import brief
+        from moire.services.llm import wording
 
         return {
             "never what they went back on": all(
-                brief.against(x) or "sharp" in x for x in has(words) or texts
+                wording.against(x) or "sharp" in x for x in has(words) or texts
             )
         }
     if words := want.get("two"):

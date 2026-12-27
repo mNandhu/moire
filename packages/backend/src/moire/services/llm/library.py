@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.db import async_conn
 from ..images import feed
-from .vocab import prompt_pieces
+from ..metadata.prompt_parse import prompt_pieces
 from ..tags import sensitivity_filter
 
 #: The orders the model may ask for, onto the feed's.

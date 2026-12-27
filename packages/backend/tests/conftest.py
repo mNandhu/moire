@@ -31,6 +31,7 @@ from moire.services.tags import (
     views as tag_views,
 )
 from moire.services.generate import lora_words
+from moire.services.library import watch
 from moire.services.metadata import derive_worker
 
 # Reprojection derives in-thread under test: tests patch `gen_metadata` in
@@ -104,17 +105,15 @@ def plain_writer(monkeypatch):
     """The writer's extra model calls (the clash check) and random settings
     and looks left out, so a test's scripted replies line up with the calls it means.
     ``test_llm_clashes`` calls the real ones."""
-    from moire.services.llm import writer
+    from moire.services.llm import clash, style
 
     async def no_clashes(*_args, **_kwargs):
         return []
 
-    monkeypatch.setattr(writer, "clashes", no_clashes)
+    monkeypatch.setattr(clash, "clashes", no_clashes)
+    monkeypatch.setattr(style, "sparks", lambda *_a, **_k: ["park", "library", "beach"])
     monkeypatch.setattr(
-        writer, "sparks", lambda *_a, **_k: ["park", "library", "beach"]
-    )
-    monkeypatch.setattr(
-        writer, "look_sparks", lambda *_a, **_k: ["white_hair", "ponytail", "coat"]
+        style, "look_sparks", lambda *_a, **_k: ["white_hair", "ponytail", "coat"]
     )
 
 
@@ -125,7 +124,7 @@ def no_outline_model(monkeypatch):
     from moire.services.ai import outline_model
 
     outline_model.reset_for_tests()
-    monkeypatch.setattr(outline_model, "downloaded", lambda cache_dir: False)
+    monkeypatch.setattr(outline_model.model, "downloaded", lambda cache_dir: False)
     yield
     outline_model.reset_for_tests()
 
@@ -135,10 +134,10 @@ def no_likeness_model(monkeypatch):
     """The same for the character likeness model."""
     from moire.services.ai import likeness_model
 
-    likeness_model.reset_for_tests()
-    monkeypatch.setattr(likeness_model, "downloaded", lambda cache_dir: False)
+    likeness_model.model.reset_for_tests()
+    monkeypatch.setattr(likeness_model.model, "downloaded", lambda cache_dir: False)
     yield
-    likeness_model.reset_for_tests()
+    likeness_model.model.reset_for_tests()
 
 
 @pytest.fixture(autouse=True)
@@ -164,6 +163,9 @@ async def temp_db(tmp_path: Path):
     await db.reset_engines()
     shutil.copyfile(_template_db, settings.sqlite_path)
     yield
+    # A folder still watched would write what it finds to the next test's DB.
+    if watch._watches:
+        await asyncio.to_thread(watch.stop_all)
     await db.reset_engines()
     settings.sqlite_path, settings.thumb_root = saved
 
@@ -277,6 +279,6 @@ def _no_brief_capture(request, monkeypatch):
         return
     from unittest.mock import AsyncMock
 
-    from moire.services.llm import brief
+    from moire.services.llm import brief_capture
 
-    monkeypatch.setattr(brief, "capture", AsyncMock(return_value={}))
+    monkeypatch.setattr(brief_capture, "capture", AsyncMock(return_value={}))

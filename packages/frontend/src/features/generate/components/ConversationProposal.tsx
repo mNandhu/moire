@@ -52,7 +52,7 @@ export function ConversationProposal({ pending, locks, selected, form, busy, adv
   return (
     <div className="space-y-2 py-1">
       {/* The server already took out of the reply what didn't survive its
-          checks (writer.py `reconciled`); the chips say what Apply takes. */}
+          checks (replies.py `reconciled`); the chips say what Apply takes. */}
       <ModelSays calls={proposal.calls} reply={proposal.reply || describeSelection(selected)} />
       {advice}
       {stale && <p className="pl-6 text-xs text-amber-200">The recipe changed. This suggestion is out of date.</p>}

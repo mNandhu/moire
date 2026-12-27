@@ -4,7 +4,7 @@ Status of every finding of the 2026-12-26 review (branch at 5cbc91ed). Details p
 
 Legend: `[ ]` open, `[x]` done (commit hash), `[-]` dropped (reason). Tags: kind, severity, size S/M/L, leverage L1-5; *checked* = the coordinator confirmed it in the code or on the screen. Update the line in the same commit as the fix.
 
-Fixes started 2026-12-27: P0 to P3 are done. P4 to P6 are next.
+Fixes started 2026-12-27: P0 to P4 are done. P5 and P6 are next.
 
 ## Decisions needed first
 
@@ -101,24 +101,24 @@ One piece of work: the moves in Q2.1 and Q2.3 are what make Q2.2 and R.3 possibl
 
 Pure moves in their own commits. Q1.2, Q1.3 and Q1.5 touch the same code: one lane.
 
-- [ ] **Q1.2** write() and edit() each assemble a chat turn (memory, advice, pictures, send check, brief capture) on their own (dedupe, med, M, L4)
-- [ ] **Q1.3** writer.py holds four modules; the split pays (split, med, M, L4)
-- [ ] **Q1.5** _Edit.proposal and _Edit.finish are two very long state machines driven by loose flags (simplify, med, M, L3)
-- [ ] **Q1.4** Whether an LLM failure is the server's is decided four ways, two of them by matching message text (dedupe, med, S, L4)
-- [ ] **Q1.8** Models tiles count images the sensitivity filter hides; the model's own page does not (drift, med, S, L3)
-- [ ] **Q1.6** The three optional ONNX models are three copies of one module, and api/ai.py three copies of its routes (dedupe, med, M, L3)
-- [ ] **Q1.7** experiment.py is a judge, a change model, a search and a run planner in one file (split, med, M, L3)
-- [ ] **Q1.10** The Models page and the checkpoint list disagree on when a mean Score is shown (drift, low, S, L3)
-- [ ] **Q1.12** A change of a prompt is applied three ways (dedupe, low, S, L3)
-- [ ] **Q1.16** How words are matched between a message and a tag is written three times (dedupe, low, S, L2)
-- [ ] **Q1.19** A prompt's terms and weights are read by four normalisers (dedupe, low, S, L2)
-- [ ] **Q1.21** results.py groups and counts trials again, not as trials.observations does (dedupe, low, M, L2)
-- [ ] **Q1.11** prompt_edit rebuilds prompt_parse's piece cleaning from a dozen of its private names (boundary, low, M, L3)
-- [ ] **Q1.13** brief.py is five modules in one (split, low, M, L3)
-- [ ] **Q1.17** generate.jobs calls into llm.auto, closing a seven-module import cycle (boundary, low, S, L2)
-- [ ] **Q1.23** jobs.py mixes the connection, output recording, the run-step send protocol and batch actions (split, low, M, L2)
-- [ ] **Q1.18** runs/engine.py mixes the tick loop with every user action and pure recipe helpers (split, low, M, L2)
-- [ ] **Q1.22** weights.Strength and strengths.Strengths are unrelated things with one name (naming, low, S, L2)
+- [x] **Q1.2** write() and edit() each assemble a chat turn (memory, advice, pictures, send check, brief capture) on their own (dedupe, med, M, L4) Fixed 2026-12-27.
+- [x] **Q1.3** writer.py holds four modules; the split pays (split, med, M, L4) Fixed 2026-12-27.
+- [x] **Q1.5** _Edit.proposal and _Edit.finish are two very long state machines driven by loose flags (simplify, med, M, L3) Fixed 2026-12-27.
+- [x] **Q1.4** Whether an LLM failure is the server's is decided four ways, two of them by matching message text (dedupe, med, S, L4) Fixed 2026-12-27.
+- [x] **Q1.8** Models tiles count images the sensitivity filter hides; the model's own page does not (drift, med, S, L3) Fixed 2026-12-27.
+- [x] **Q1.6** The three optional ONNX models are three copies of one module, and api/ai.py three copies of its routes (dedupe, med, M, L3) Fixed 2026-12-27.
+- [x] **Q1.7** experiment.py is a judge, a change model, a search and a run planner in one file (split, med, M, L3) Fixed 2026-12-27.
+- [x] **Q1.10** The Models page and the checkpoint list disagree on when a mean Score is shown (drift, low, S, L3) Fixed 2026-12-27.
+- [x] **Q1.12** A change of a prompt is applied three ways (dedupe, low, S, L3) Fixed 2026-12-27.
+- [x] **Q1.16** How words are matched between a message and a tag is written three times (dedupe, low, S, L2) Fixed 2026-12-27.
+- [x] **Q1.19** A prompt's terms and weights are read by four normalisers (dedupe, low, S, L2) Fixed 2026-12-27. No fold-case flag: the parser lowercases already.
+- [x] **Q1.21** results.py groups and counts trials again, not as trials.observations does (dedupe, low, M, L2) Fixed 2026-12-27.
+- [x] **Q1.11** prompt_edit rebuilds prompt_parse's piece cleaning from a dozen of its private names (boundary, low, M, L3) Fixed 2026-12-27.
+- [x] **Q1.13** brief.py is five modules in one (split, low, M, L3) Fixed 2026-12-27.
+- [x] **Q1.17** generate.jobs calls into llm.auto, closing a seven-module import cycle (boundary, low, S, L2) Fixed 2026-12-27.
+- [x] **Q1.23** jobs.py mixes the connection, output recording, the run-step send protocol and batch actions (split, low, M, L2) Fixed 2026-12-27.
+- [x] **Q1.18** runs/engine.py mixes the tick loop with every user action and pure recipe helpers (split, low, M, L2) Fixed 2026-12-27.
+- [x] **Q1.22** weights.Strength and strengths.Strengths are unrelated things with one name (naming, low, S, L2) Fixed 2026-12-27.
 
 ## P5. Shared frontend parts
 

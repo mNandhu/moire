@@ -10,7 +10,8 @@ from ...database.db import checkpoint_wal, sync_conn, sync_tx
 from ...database import schema as t
 from .. import activity
 from ..tags import image_tags, index as tag_index
-from ..generate.image_batch import group_outputs, mark_scanned
+from ..generate.image_batch import group_outputs
+from ..generate.image_marks import mark_scanned
 from ..metadata import workflow_identity
 from . import batch_pool
 from . import nesting as library_nesting

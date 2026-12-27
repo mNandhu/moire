@@ -6,19 +6,28 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from moire.services.llm import client, writer
+from moire.services.llm import (
+    client,
+    changes,
+    clash,
+    editor,
+    style,
+    turns,
+    vocab,
+    writer,
+)
 
-REAL_CLASHES = writer.clashes
-REAL_SPARKS = writer.sparks
-REAL_LOOKS = writer.look_sparks
+REAL_CLASHES = clash.clashes
+REAL_SPARKS = style.sparks
+REAL_LOOKS = style.look_sparks
 
 
 @pytest.fixture
 def real(monkeypatch):
-    monkeypatch.setattr(writer, "clashes", REAL_CLASHES)
-    monkeypatch.setattr(writer, "sparks", REAL_SPARKS)
-    monkeypatch.setattr(writer, "look_sparks", REAL_LOOKS)
-    monkeypatch.setattr(writer, "_pools", {})
+    monkeypatch.setattr(clash, "clashes", REAL_CLASHES)
+    monkeypatch.setattr(style, "sparks", REAL_SPARKS)
+    monkeypatch.setattr(style, "look_sparks", REAL_LOOKS)
+    monkeypatch.setattr(style, "_pools", {})
 
 
 @pytest.mark.asyncio
@@ -32,9 +41,7 @@ async def test_a_contradiction_drops_the_side_that_does_not_fit(monkeypatch, rea
     )
     monkeypatch.setattr(client, "chat_json", chat)
     tags = ["1girl", "black_dress", "swimsuit", "beach"]
-    assert await writer.clashes(Mock(), tags, "put her in a swimsuit") == [
-        "black_dress"
-    ]
+    assert await clash.clashes(Mock(), tags, "put her in a swimsuit") == ["black_dress"]
     assert chat.await_count == 1
     # The tags come first, the intent after them, for the removal only.
     content = chat.await_args.args[1][1]["content"]
@@ -55,12 +62,12 @@ async def test_no_contradiction_removes_nothing_and_a_failure_is_none(
         return_value={"picture": "A beach.", "conflicts": [], "remove": ["beach"]}
     )
     monkeypatch.setattr(client, "chat_json", chat)
-    assert await writer.clashes(Mock(), ["1girl", "beach"], "beach") == []
+    assert await clash.clashes(Mock(), ["1girl", "beach"], "beach") == []
 
     monkeypatch.setattr(
         client, "chat_json", AsyncMock(side_effect=client.LlmError("down"))
     )
-    assert await writer.clashes(Mock(), ["1girl", "beach"], "beach") == []
+    assert await clash.clashes(Mock(), ["1girl", "beach"], "beach") == []
 
 
 @pytest.mark.asyncio
@@ -73,7 +80,7 @@ async def test_a_reply_that_would_empty_the_prompt_is_ignored(monkeypatch, real)
         }
     )
     monkeypatch.setattr(client, "chat_json", chat)
-    assert await writer.clashes(Mock(), ["day", "night"], "") == []
+    assert await clash.clashes(Mock(), ["day", "night"], "") == []
 
 
 @pytest.mark.asyncio
@@ -86,7 +93,7 @@ async def test_a_tag_named_another_way_still_matches(monkeypatch, real):
         }
     )
     monkeypatch.setattr(client, "chat_json", chat)
-    assert await writer.clashes(Mock(), ["black_dress", "swimsuit"], "") == [
+    assert await clash.clashes(Mock(), ["black_dress", "swimsuit"], "") == [
         "black_dress"
     ]
 
@@ -121,7 +128,7 @@ async def test_a_write_drops_what_clashes_and_says_so(monkeypatch, prompt):
         seen["tags"], seen["intent"] = tags, intent
         return ["black_dress"]
 
-    monkeypatch.setattr(writer, "clashes", clashes)
+    monkeypatch.setattr(clash, "clashes", clashes)
     out = await writer._one(
         Mock(), _grounding(), "", [], 0.7, [], chat=True, intent="a swimsuit"
     )
@@ -135,8 +142,8 @@ async def test_a_write_drops_what_clashes_and_says_so(monkeypatch, prompt):
 
 def _edit_setup(monkeypatch, answer):
     monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=_grounding()))
-    monkeypatch.setattr(writer, "checkpoint_note", AsyncMock(return_value=("", None)))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=_grounding()))
+    monkeypatch.setattr(turns, "checkpoint_note", AsyncMock(return_value=("", None)))
     monkeypatch.setattr(client, "chat_json", AsyncMock(return_value=answer))
     seen = {}
 
@@ -144,7 +151,7 @@ def _edit_setup(monkeypatch, answer):
         seen["tags"], seen["intent"] = tags, intent
         return ["black_dress"]
 
-    monkeypatch.setattr(writer, "clashes", clashes)
+    monkeypatch.setattr(clash, "clashes", clashes)
     return seen
 
 
@@ -153,7 +160,7 @@ async def test_an_edit_removes_what_clashes_with_the_request(monkeypatch):
     add = {"before": "", "after": "swimsuit"}
     seen = _edit_setup(monkeypatch, {"changes": [add], "negative_add": []})
     tags = ["1girl", "black_dress", "beach"]
-    result = await writer.edit(
+    result = await editor.edit(
         "put her in a swimsuit", ", ".join(tags), tags, "", 1, []
     )
     assert seen == {
@@ -177,7 +184,7 @@ async def test_an_edit_removes_what_clashes_with_the_request(monkeypatch):
 async def test_an_edit_that_adds_nothing_is_never_checked(monkeypatch, answer):
     seen = _edit_setup(monkeypatch, answer)
     tags = ["1girl", "black_dress", "beach"]
-    await writer.edit("what is this?", ", ".join(tags), tags, "", 1, [])
+    await editor.edit("what is this?", ", ".join(tags), tags, "", 1, [])
     assert seen == {}
 
 
@@ -215,28 +222,28 @@ def test_sparks_are_common_places_only(monkeypatch, real):
         "aqua_hair": (0, 90000),
     }
     facet = Mock(side_effect=lambda t: "look" if t == "aqua_hair" else "scene")
-    monkeypatch.setattr(writer.attire, "facet_of", facet)
-    assert sorted(writer.sparks(g, 5)) == ["library", "park"]
+    monkeypatch.setattr(changes.attire, "facet_of", facet)
+    assert sorted(style.sparks(g, 5)) == ["library", "park"]
     # Built once per list: the same list is not read again.
     reads = facet.call_count
-    writer.sparks(g, 5)
+    style.sparks(g, 5)
     assert facet.call_count == reads
     # A reloaded list is.
     g2 = Mock()
     g2.danbooru.tags = {"beach": (0, 90000)}
-    assert writer.sparks(g2, 5) == ["beach"]
+    assert style.sparks(g2, 5) == ["beach"]
 
 
 def test_sparks_leave_out_what_the_levels_hide_now(monkeypatch, real):
     g = Mock()
     g.danbooru.tags = {"park": (0, 90000), "library": (0, 40000)}
-    monkeypatch.setattr(writer.attire, "facet_of", lambda t: "scene")
-    assert sorted(writer.sparks(g, 5)) == ["library", "park"]
+    monkeypatch.setattr(changes.attire, "facet_of", lambda t: "scene")
+    assert sorted(style.sparks(g, 5)) == ["library", "park"]
     # A library's own level, set after the pool was built.
     monkeypatch.setattr(
-        writer.tag_sensitivity, "level_of", lambda t: 2 if t == "park" else 0
+        style.tag_sensitivity, "level_of", lambda t: 2 if t == "park" else 0
     )
-    assert writer.sparks(g, 5) == ["library"]
+    assert style.sparks(g, 5) == ["library"]
 
 
 def test_a_look_is_one_hair_colour_hairstyle_and_outfit(monkeypatch, real):
@@ -251,9 +258,9 @@ def test_a_look_is_one_hair_colour_hairstyle_and_outfit(monkeypatch, real):
     }
     looks = {"silver_hair", "very_long_hair", "ponytail", "rare_hair"}
     monkeypatch.setattr(
-        writer.attire, "facet_of", lambda t: "look" if t in looks else "outfit"
+        changes.attire, "facet_of", lambda t: "look" if t in looks else "outfit"
     )
-    assert writer.look_sparks(g) == ["silver_hair", "ponytail", "sundress"]
+    assert style.look_sparks(g) == ["silver_hair", "ponytail", "sundress"]
 
 
 @pytest.mark.asyncio
@@ -262,8 +269,8 @@ async def test_a_fresh_write_gets_a_look_only_without_a_character(monkeypatch):
     monkeypatch.setattr(
         client, "probe", AsyncMock(return_value={"vision": False, "model": "m"})
     )
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=_grounding()))
-    monkeypatch.setattr(writer, "_taste", Mock(return_value={}))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=_grounding()))
+    monkeypatch.setattr(style, "taste", Mock(return_value={}))
     one = AsyncMock(return_value={})
     monkeypatch.setattr(writer, "_one", one)
 
@@ -284,10 +291,10 @@ async def test_an_open_edit_is_offered_settings_and_a_specific_one_is_not(
     monkeypatch,
 ):
     monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=_grounding()))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=_grounding()))
     chat = AsyncMock(return_value={"changes": [], "reason": "Nothing to do."})
     monkeypatch.setattr(client, "chat_json", chat)
-    await writer.edit("something different please", "smile", ["smile"], "", 1, [])
+    await editor.edit("something different please", "smile", ["smile"], "", 1, [])
     assert "park, library, beach" in chat.call_args.args[1][1]["content"]
-    await writer.edit("remove the smile", "smile", ["smile"], "", 1, [])
+    await editor.edit("remove the smile", "smile", ["smile"], "", 1, [])
     assert "park" not in chat.call_args.args[1][1]["content"]

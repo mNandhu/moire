@@ -26,7 +26,7 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.db import sync_conn, sync_tx
 from .. import activity
-from ..generate.image_batch import move_marks
+from ..generate.image_batch import move_image
 from ..images import delete as image_delete
 from ..tags import image_tags, covers as tag_covers
 
@@ -286,7 +286,7 @@ def _adopt_plan(
                     tags, extra = _merged(inner, copy)
                     image_tags.rewrite_tags_sync(conn, inner._id, tags, extra)
                     tag_covers.repoint_pins_sync(conn, outer_id, inner._id)
-                    move_marks(conn, outer_id, inner._id)
+                    move_image(conn, outer_id, inner._id)
                 elif inner_id.split(":", 1)[0] not in settled or os.path.exists(file):
                     # Not indexed there yet (or it failed to): keep the copy,
                     # tags and all, until it is. A copy of a deleted file goes.

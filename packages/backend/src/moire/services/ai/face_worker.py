@@ -15,7 +15,6 @@ from typing import Any
 
 from .. import activity
 from . import face_detect
-from .tagger_download import activity_item
 
 logger = logging.getLogger("moire.faces")
 
@@ -46,7 +45,7 @@ class FaceWorker:
         """Find faces in these images in the background, skipping ones already
         looked at. Does nothing while detection is off or not downloaded."""
         ids = [i for i in dict.fromkeys(image_ids) if i and i not in self._pending]
-        if not ids or not await face_detect.ready():
+        if not ids or not await face_detect.model.ready():
             return
         fresh = await face_detect.unchecked(ids)
         if not self._pending:
@@ -66,7 +65,7 @@ class FaceWorker:
         await asyncio.sleep(IDLE_UNLOAD_S)
         if self._pending or (self._task is not None and not self._task.done()):
             return
-        await asyncio.to_thread(face_detect.unload)
+        await asyncio.to_thread(face_detect.model.unload)
 
     async def _drain(self) -> None:
         # Images looked at but not stored yet: still pending (the progress
@@ -76,7 +75,7 @@ class FaceWorker:
         held: set[str] = set()
         rows: list[dict] = []
         try:
-            cache_dir = await face_detect.model_cache_dir()
+            cache_dir = await face_detect.model.cache_dir()
             while True:
                 image_id = next((i for i in self._pending if i not in held), None)
                 if image_id is None or len(held) >= _STORE_BATCH:
@@ -118,7 +117,7 @@ class FaceWorker:
     async def queue_avatars(self) -> None:
         """Every current avatar, so they are cropped before anyone opens a
         character. A no-op unless detection is on and downloaded."""
-        if not await face_detect.ready():
+        if not await face_detect.model.ready():
             return
         from ..characters import pages as characters  # imports this module
 
@@ -171,12 +170,7 @@ def reset_for_tests() -> None:
 def activity_items(cache_dir: str) -> list[dict[str, Any]]:
     """The face model's download and the detection pass, as activity-list
     items (``api/activity``); only those running."""
-    items: list[dict[str, Any]] = []
-    download = activity_item(
-        "face-download", "face_download", face_detect.download_state(cache_dir)
-    )
-    if download:
-        items.append(download)
+    items = face_detect.model.activity_items(cache_dir)
     done, total = get_face_worker().progress()
     if total:
         items.append({"key": "faces", "kind": "faces", "done": done, "total": total})

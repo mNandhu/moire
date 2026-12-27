@@ -2,7 +2,7 @@ import gc
 import weakref
 
 from moire.core import memory
-from moire.services.ai import face_detect, tagger
+from moire.services.ai import face_detect, tagger, optional_model
 
 
 def _reset(monkeypatch, value):
@@ -59,12 +59,12 @@ def test_tagger_unload_drops_the_session_and_trims(monkeypatch):
 
 def test_face_unload_drops_the_session_and_trims(monkeypatch):
     trimmed = []
-    monkeypatch.setattr(face_detect.memory, "trim", lambda: trimmed.append(1))
+    monkeypatch.setattr(optional_model.memory, "trim", lambda: trimmed.append(1))
     sess = _Session()
     ref = weakref.ref(sess)
-    monkeypatch.setattr(face_detect, "_session", ("m", sess, 0.5))
+    monkeypatch.setattr(face_detect.model, "_loaded", ("m", (sess, 0.5)))
     del sess
-    face_detect.unload()
+    face_detect.model.unload()
     gc.collect()
-    assert ref() is None and face_detect._session is None
+    assert ref() is None and face_detect.model._loaded is None
     assert trimmed == [1]

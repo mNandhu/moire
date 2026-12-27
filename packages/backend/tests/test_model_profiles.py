@@ -192,6 +192,19 @@ async def test_covers_are_the_best_image_of_each(client, seed):
     assert "b.png" in got["hazel"]["thumb_url"]
 
 
+async def test_an_image_the_sensitivity_filter_hides_counts_for_no_model(
+    client, seed, monkeypatch
+):
+    from moire.services.tags import index as tag_index, sensitivity_filter
+
+    seed("L1:a.png", gen={"model": "hazel"}, rating="general", mtime=1)
+    seed("L1:b.png", gen={"model": "hazel"}, rating="questionable", mtime=2)
+    monkeypatch.setattr(sensitivity_filter, "_max", 0)
+    tag_index.invalidate()
+    got = (await client.get("/generate/comfyui/covers")).json()["checkpoints"]
+    assert got["hazel"]["images"] == 1 and "a.png" in got["hazel"]["thumb_url"]
+
+
 async def test_a_cover_is_upright_while_there_is_one(client, seed):
     wide, tall = {"width": 1600, "height": 900}, {"width": 900, "height": 1600}
     seed("L1:a.png", gen={"model": "x/Hazel.safetensors"}, score=5, mtime=2, **wide)

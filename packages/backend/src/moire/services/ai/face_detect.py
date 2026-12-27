@@ -17,24 +17,21 @@ from __future__ import annotations
 
 import asyncio
 import json
-import gc
 import logging
 import os
-import threading
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 import sqlalchemy as sa
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from ...core import memory
 from ...database.db import async_conn, async_tx
 from ...database import schema as t
-from . import settings as ai_settings
 from ..library import storage_fs
 from ..tags.image_tags import find_image
-from .tagger import resolved_model_target
-from .tagger_download import RemoteFile, get_download_manager, hf_url
+from .optional_model import OptionalModel, open_session
+from .tagger_download import ModelDownloadState, RemoteFile, hf_url
 
 logger = logging.getLogger("moire.faces")
 
@@ -57,60 +54,38 @@ def files(cache_dir: str) -> list[RemoteFile]:
     ]
 
 
-async def model_cache_dir() -> str:
-    return resolved_model_target(await ai_settings.get_ai_settings())[1]
+def _load(files: list[RemoteFile]) -> tuple[Any, float]:
+    """Its session and the confidence a face starts at."""
+    onnx, threshold = files
+    with open(threshold.dst_path, encoding="utf-8") as f:
+        return open_session(onnx), float(json.load(f)["threshold"])
 
 
-def downloaded(cache_dir: str) -> bool:
-    return all(os.path.exists(f.dst_path) for f in files(cache_dir))
+class _FaceModel(OptionalModel):
+    async def start_download(
+        self, on_done: Callable[[], None] | None = None
+    ) -> ModelDownloadState:
+        """Once it is on disk every avatar is queued (``face_worker``)."""
+        from .face_worker import get_face_worker  # imports this module
+
+        on_done = on_done or get_face_worker().start_avatars
+        st = await super().start_download(on_done)
+        if st.status == "done":
+            # Already on disk: no download ran to say so.
+            on_done()
+        return st
+
+    async def status(self) -> dict[str, Any]:
+        """And how many images wait. Only reads: avatars are queued by
+        ``face_worker``."""
+        from .face_worker import get_face_worker  # imports this module
+
+        return {**await super().status(), "pending": get_face_worker().pending}
 
 
-async def ready() -> bool:
-    """Whether faces are being found: switched on and the model on disk."""
-    s = await ai_settings.get_ai_settings()
-    return bool(s.get("face_detect")) and downloaded(await model_cache_dir())
-
-
-async def start_download():
-    """Fetch the model in the background; once it is on disk every avatar is
-    queued (``face_worker``)."""
-    from .face_worker import get_face_worker  # imports this module
-
-    folder = await model_cache_dir()
-    st = await get_download_manager().start(
-        model_repo=MODEL,
-        cache_dir=folder,
-        files=files(folder),
-        kind="face_download",
-        on_done=get_face_worker().start_avatars,
-    )
-    if st.status == "done":
-        # Already on disk: no download ran to say so.
-        get_face_worker().start_avatars()
-    return st
-
-
-async def cancel_download() -> bool:
-    return await get_download_manager().cancel(
-        model_repo=MODEL, cache_dir=await model_cache_dir()
-    )
-
-
-async def status() -> dict[str, Any]:
-    """Switched on, downloaded, the download's progress and how many images
-    wait. Only reads: avatars are queued by ``face_worker``."""
-    from .face_worker import get_face_worker  # imports this module
-
-    s = await ai_settings.get_ai_settings()
-    cache_dir = resolved_model_target(s)[1]
-    dl = get_download_manager().get_state(model_repo=MODEL, cache_dir=cache_dir)
-    return {
-        "model": MODEL,
-        "enabled": bool(s.get("face_detect")),
-        "downloaded": downloaded(cache_dir),
-        "download": dl.as_dict(),
-        "pending": get_face_worker().pending,
-    }
+model = _FaceModel(
+    MODEL, kind="face_download", setting="face_detect", files=files, load=_load
+)
 
 
 # --- Inference (pure parts first) ---------------------------------------------
@@ -162,57 +137,12 @@ def pick(faces: list[tuple[float, float, float, float, float]]):
     )
 
 
-_session_lock = threading.Lock()
-_session: tuple[str, Any, float] | None = None
-
-
-# A few intra-op threads run this small model as fast as all of them, and
-# ORT's workers spin-wait between ops by default: with every core spinning it
-# took ~12 cores for the same 41 ms per image and starved the scan and tagger.
-_THREADS = 4
-
-
-def _session_options(ort):
-    opts = ort.SessionOptions()
-    opts.intra_op_num_threads = min(_THREADS, os.cpu_count() or 1)
-    opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
-    opts.add_session_config_entry("session.inter_op.allow_spinning", "0")
-    return opts
-
-
-def _load(cache_dir: str):
-    global _session
-    model, threshold = files(cache_dir)
-    with _session_lock:
-        if _session is None or _session[0] != model.dst_path:
-            import onnxruntime as ort
-
-            sess = ort.InferenceSession(
-                model.dst_path,
-                sess_options=_session_options(ort),
-                providers=["CPUExecutionProvider"],
-            )
-            with open(threshold.dst_path, encoding="utf-8") as f:
-                thr = float(json.load(f)["threshold"])
-            _session = (model.dst_path, sess, thr)
-        return _session[1], _session[2]
-
-
-def unload() -> None:
-    """Drop the detector's session and give its host memory back."""
-    global _session
-    with _session_lock:
-        _session = None
-    gc.collect()
-    memory.trim()
-
-
 def detect(image_path: str, cache_dir: str):
     """The avatar face in an image file, ``(cx, cy, w, h, conf)`` fractions,
     or ``None``. Blocking: run it in a thread."""
     from PIL import Image
 
-    sess, threshold = _load(cache_dir)
+    sess, threshold = model.loaded(cache_dir)
     with Image.open(image_path) as img:
         img = img.convert("RGB")
         w, h = img.size
@@ -270,7 +200,7 @@ async def face_of(image_id: str) -> dict[str, Any] | None:
         return None
     image_id = shape["_id"]
     await detect_now(image_id)
-    face = (await faces_for([image_id])).get(image_id) if await ready() else None
+    face = (await faces_for([image_id])).get(image_id) if await model.ready() else None
     w, h = shape["width"], shape["height"]
     return {"face": list(face) if face else None, "aspect": w / h if w and h else None}
 
@@ -293,8 +223,8 @@ async def unchecked(image_ids: list[str]) -> list[str]:
 async def detect_now(image_id: str) -> None:
     """Look at one image before answering (a newly pinned avatar). Never
     fails the caller: a failure is logged and stored as no face."""
-    if await ready() and await unchecked([image_id]):
-        await detect_and_store(image_id, await model_cache_dir())
+    if await model.ready() and await unchecked([image_id]):
+        await detect_and_store(image_id, await model.cache_dir())
 
 
 async def detect_and_store(image_id: str, cache_dir: str) -> None:
@@ -364,12 +294,3 @@ async def store(rows: list[dict[str, Any]]) -> None:
             ),
             rows,
         )
-
-
-def download_state(cache_dir: str) -> dict[str, Any]:
-    """The face model's download, for the model cache at ``cache_dir``."""
-    return (
-        get_download_manager()
-        .get_state(model_repo=MODEL, cache_dir=cache_dir)
-        .as_dict()
-    )

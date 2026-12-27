@@ -8,7 +8,7 @@ import numpy as np
 
 import pytest
 
-from moire.services.ai import face_detect, face_worker
+from moire.services.ai import face_detect, face_worker, optional_model
 from moire.services.tags import categories as tag_categories
 
 
@@ -67,7 +67,7 @@ async def test_avatars_get_their_face_in_the_background(
         looked.append(path)
         return (0.5, 0.2, 0.25, 0.18, 0.9)
 
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(face_detect, "detect", fake_detect)
     monkeypatch.setattr(
         face_detect.storage_fs, "thumb_path", lambda key: Path(tmp_path / key)
@@ -89,7 +89,7 @@ async def test_the_worker_stores_faces_a_batch_at_a_time(
     ids = [f"L1:{n}" for n in range(11)]
     for i in ids:
         seed(i, thumb_key=f"k/{i}")
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(face_detect, "detect", lambda *a: (0.4, 0.3, 0.2, 0.2, 0.9))
     monkeypatch.setattr(
         face_detect.storage_fs, "thumb_path", lambda key: Path(tmp_path / key)
@@ -118,7 +118,7 @@ async def test_a_failed_face_store_leaves_the_batch_unchecked(
     ids = ["L1:a", "L1:b"]
     for i in ids:
         seed(i, thumb_key=f"k/{i}")
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(face_detect, "detect", lambda *a: None)
     monkeypatch.setattr(
         face_detect.storage_fs, "thumb_path", lambda key: Path(tmp_path / key)
@@ -154,13 +154,13 @@ async def test_nothing_runs_until_switched_on_and_downloaded(client, seed, monke
         face_detect, "detect", lambda *a: (_ for _ in ()).throw(AssertionError)
     )
     # The real model may be cached on this machine: pin "not downloaded".
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: False)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: False)
     await client.get("/tags/characters")  # not downloaded: nothing queued
     assert not face_worker.get_face_worker()._pending
     status = (await client.get("/ai/faces")).json()
     assert (status["enabled"], status["downloaded"]) == (True, False)
 
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     saved = await client.post("/ai/settings", json={"face_detect": False})
     assert saved.json()["face_detect"] is False
     await client.get("/tags/characters")
@@ -173,7 +173,7 @@ async def test_pinning_an_avatar_finds_its_face_at_once(
     monkeypatch.setattr(tag_categories, "load", _chars("frieren", furina="g"))
     seed("L1:a", tags=("frieren",), thumb_key="k/a")
     seed("L1:b", tags=("frieren",), thumb_key="k/b", width=1, height=1)
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(face_detect, "detect", lambda *a: (0.4, 0.3, 0.2, 0.2, 0.9))
     monkeypatch.setattr(
         face_detect.storage_fs, "thumb_path", lambda key: Path(tmp_path / key)
@@ -186,7 +186,7 @@ async def test_pinning_an_avatar_finds_its_face_at_once(
 async def test_reading_the_face_status_queues_nothing(client, seed, monkeypatch):
     monkeypatch.setattr(tag_categories, "load", _chars("frieren"))
     seed("L1:a", tags=("frieren",), thumb_key="k/a")
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     status = (await client.get("/ai/faces")).json()
     assert status["downloaded"] is True and status["pending"] == 0
     assert not face_worker.get_face_worker()._pending
@@ -197,7 +197,7 @@ async def test_switching_detection_on_queues_every_avatar(
 ):
     monkeypatch.setattr(tag_categories, "load", _chars("frieren"))
     seed("L1:a", tags=("frieren",), thumb_key="k/a")
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(face_detect, "detect", lambda *a: (0.4, 0.3, 0.2, 0.2, 0.9))
     monkeypatch.setattr(
         face_detect.storage_fs, "thumb_path", lambda key: Path(tmp_path / key)
@@ -213,7 +213,7 @@ async def test_a_finished_download_queues_every_avatar(
 ):
     monkeypatch.setattr(tag_categories, "load", _chars("frieren"))
     seed("L1:a", tags=("frieren",), thumb_key="k/a")
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(face_detect, "detect", lambda *a: (0.4, 0.3, 0.2, 0.2, 0.9))
     monkeypatch.setattr(
         face_detect.storage_fs, "thumb_path", lambda key: Path(tmp_path / key)
@@ -223,12 +223,12 @@ async def test_a_finished_download_queues_every_avatar(
     async def fake_start(**kw):
         started.update(kw)
         kw["on_done"]()  # as the download task does once complete
-        return face_detect.get_download_manager().get_state(
+        return optional_model.get_download_manager().get_state(
             model_repo=kw["model_repo"], cache_dir=kw["cache_dir"]
         )
 
-    monkeypatch.setattr(face_detect.get_download_manager(), "start", fake_start)
-    await face_detect.start_download()
+    monkeypatch.setattr(optional_model.get_download_manager(), "start", fake_start)
+    await face_detect.model.start_download()
     await face_worker.get_face_worker().idle()
     assert started["kind"] == "face_download"
     assert await face_detect.faces_for(["L1:a"]) == {"L1:a": (0.4, 0.3, 0.2, 0.2)}
@@ -253,7 +253,7 @@ async def test_the_model_arriving_queues_every_avatar(
     monkeypatch.setattr(tag_categories, "load", _chars("frieren", "himmel"))
     seed("L1:a", tags=("frieren",), thumb_key="k/a")
     seed("L1:b", tags=("himmel",), thumb_key="k/b")
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(face_detect, "detect", lambda *a: (0.5, 0.3, 0.2, 0.2, 0.9))
     monkeypatch.setattr(
         face_detect.storage_fs, "thumb_path", lambda key: Path(tmp_path / key)
@@ -268,7 +268,7 @@ async def test_switching_off_stops_the_crops_already_found(
 ):
     monkeypatch.setattr(tag_categories, "load", _chars("frieren"))
     seed("L1:a", tags=("frieren",), thumb_key="k/a")
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(face_detect, "detect", lambda *a: (0.5, 0.3, 0.2, 0.2, 0.9))
     monkeypatch.setattr(
         face_detect.storage_fs, "thumb_path", lambda key: Path(tmp_path / key)
@@ -289,7 +289,7 @@ async def test_a_changed_file_is_looked_at_again(client, seed, monkeypatch, tmp_
     monkeypatch.setattr(tag_categories, "load", _chars("frieren"))
     seed("L1:a", tags=("frieren",), thumb_key="k/a", mtime=100)
     found = iter([(0.5, 0.3, 0.2, 0.2, 0.9), (0.2, 0.6, 0.1, 0.1, 0.9)])
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(face_detect, "detect", lambda *a: next(found))
     monkeypatch.setattr(
         face_detect.storage_fs, "thumb_path", lambda key: Path(tmp_path / key)
@@ -317,7 +317,7 @@ async def test_a_failing_image_is_tried_once(client, seed, monkeypatch, tmp_path
         calls.append(1)
         raise OSError("truncated")
 
-    monkeypatch.setattr(face_detect, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(face_detect.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(face_detect, "detect", broken)
     monkeypatch.setattr(
         face_detect.storage_fs, "thumb_path", lambda key: Path(tmp_path / key)
@@ -333,7 +333,7 @@ async def test_a_failing_image_is_tried_once(client, seed, monkeypatch, tmp_path
 def test_session_options_cap_threads_and_disable_spinning():
     import onnxruntime as ort
 
-    opts = face_detect._session_options(ort)
+    opts = optional_model.session_options(ort)
     assert 1 <= opts.intra_op_num_threads <= 4
     assert opts.get_session_config_entry("session.intra_op.allow_spinning") == "0"
     assert opts.get_session_config_entry("session.inter_op.allow_spinning") == "0"

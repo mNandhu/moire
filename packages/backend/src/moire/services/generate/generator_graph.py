@@ -381,7 +381,7 @@ def family_pnginfo(
     up from: a ``moire`` chunk with the family id (the scanner reads it when
     the image has no editor workflow). Not an editor workflow: ComfyUI loads
     that ahead of the prompt, so a partial one would break reopening the
-    image there. ``marks``: ``image_batch.pnginfo_marks``. None with nothing to
+    image there. ``marks``: ``image_marks.pnginfo_marks``. None with nothing to
     say (an upload or an image without a family)."""
     family = (source or {}).get("family")
     said = {**({"family": family} if family else {}), **(marks or {})}

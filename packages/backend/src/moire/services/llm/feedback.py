@@ -53,7 +53,8 @@ from ..tags.kinds import is_prompt
 from ..tags.names import canonical_name
 from . import client, memory, outlines
 from .strengths import UNJUDGED
-from .vocab import grounding, prompt_pieces
+from ..metadata.prompt_parse import prompt_pieces
+from .vocab import grounding
 
 log = logging.getLogger(__name__)
 

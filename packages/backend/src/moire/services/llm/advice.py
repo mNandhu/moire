@@ -43,11 +43,12 @@ from ...database.db import async_conn
 from ..generate import comfy_models
 from ..generate.image_batch import NOT_RUN, NOT_TEST
 from ..images import visibility
+from ..images.scores import average
 from ..metadata.model_names import ckpt_key, model_stem
 from ..tags import categories as tag_categories, sensitivity_filter
 from . import client, evidence, strengths as strengths_mod
-from .strengths import GAP, MIN_TRIALS, Strengths, state
-from .vocab import prompt_pieces
+from .strengths import GAP, MIN_TRIALS, DrawRates, state
+from ..metadata.prompt_parse import prompt_pieces
 
 log = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ Verdict = Literal["better", "differs", "same", "unknown"]
 
 
 def tag_rows(
-    s: Strengths, checkpoint: str, tags: Iterable[str]
+    s: DrawRates, checkpoint: str, tags: Iterable[str]
 ) -> list[dict[str, Any]]:
     """What ``checkpoint`` does with each of ``tags``: ``{tag, state, rate, n,
     seen, unsure, tagger, checked}``. ``rate`` is the one shown, with the LLM's
@@ -144,7 +145,7 @@ def compare(
 
 
 def advise(
-    s: Strengths,
+    s: DrawRates,
     tags: Collection[str],
     current: str | None,
     candidates: Iterable[str],
@@ -221,10 +222,9 @@ async def _images() -> dict[str, dict[str, Any]]:
 
 def _scores(stars: list[int]) -> dict[str, Any]:
     n = sum(stars)
-    mean = sum((i + 1) * c for i, c in enumerate(stars)) / n if n else None
     return {
         "count": n,
-        "mean": None if mean is None else round(mean, 2),
+        "mean": average(n, sum((i + 1) * c for i, c in enumerate(stars))),
         "stars": stars,
     }
 
@@ -607,9 +607,11 @@ def _facts(r: dict[str, Any], locally: bool, scored: bool = True) -> str:
             f"{r['images']} images",
             *(
                 [
-                    f"Scores: mean {sc['mean']} of 5 over {sc['count']} scored images"
-                    if sc["count"]
-                    else "no Scores"
+                    "no Scores"
+                    if not sc["count"]
+                    else f"Scores: {sc['count']} scored images, too few for a mean"
+                    if sc["mean"] is None
+                    else f"Scores: mean {sc['mean']} of 5 over {sc['count']} scored images"
                 ]
                 if scored
                 else []
@@ -744,7 +746,7 @@ def comparison(listed: dict[str, Any], text: str = "", scores: bool = True) -> s
         if any(m["state"] != "unknown" for m in here["tags"]):
             return ""
         said = f"{here['name']} has too few images to tell how it draws this prompt."
-        if scores and here["scores"]["count"]:
+        if scores and here["scores"]["mean"] is not None:
             s = here["scores"]
             said += f" Your mean Score for it: {s['mean']:g} over {s['count']}."
         return said
@@ -773,7 +775,7 @@ def comparison(listed: dict[str, Any], text: str = "", scores: bool = True) -> s
         said.append("The counts don't settle which suits the prompt.")
     else:
         return ""
-    rated = [r for r in (here, other) if r["scores"]["count"]]
+    rated = [r for r in (here, other) if r["scores"]["mean"] is not None]
     if scores and rated:
         means = [
             f"{r['scores']['mean']:g} over {r['scores']['count']} for {r['name']}"

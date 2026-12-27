@@ -20,7 +20,7 @@ from moire.services.llm import (
     memory,
     trial_store,
     vocab,
-    writer,
+    clash,
 )
 from moire.services.tags import categories
 from tests.runs_kit import BODY, announced, batches
@@ -455,7 +455,7 @@ async def test_a_kept_change_passes_every_check_again(kit, ai, monkeypatch):
         read.append(tags)
         return ["rain"] if "rain" in tags else []
 
-    monkeypatch.setattr(writer, "clashes", clashes)
+    monkeypatch.setattr(clash, "clashes", clashes)
     assert changes(await think(kit))[-1] == ["Prompt +lantern"]
     # Read as one picture with the prompt as it is now.
     assert [x[-2:] for x in read] == [["mist", "rain"], ["mist", "lantern"]]
@@ -934,7 +934,10 @@ async def test_the_model_out_of_reach(kit, ai):
     await think(kit)
     await made(kit)
     # Not while reading either: what was made is read later.
-    ai.closer = [llm.LlmError("503: busy", plain="The LLM server had a problem"), "new"]
+    ai.closer = [
+        llm.LlmError("503: busy", plain="The LLM server had a problem", status=503),
+        "new",
+    ]
     ai._pairs = 1
     run = await think(kit)
     assert (run["reason"], run["images"]["used"]) == ("provider", 2)
@@ -1236,7 +1239,7 @@ async def test_what_clashes_with_a_change_is_no_change_of_its_own(kit, ai, monke
     async def clashes(_cfg, tags, *_a, **_k):
         return ["fog"] if "rain" in tags else []
 
-    monkeypatch.setattr(writer, "clashes", clashes)
+    monkeypatch.setattr(clash, "clashes", clashes)
     ai.edits = [{"changes": [swap(after="rain"), swap(after="mist")]}, {}]
     ai.closer = ["old"]
     await begin(kit, goal=OPEN)

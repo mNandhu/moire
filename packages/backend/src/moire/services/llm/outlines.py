@@ -39,7 +39,7 @@ async def of_check(result: dict[str, Any]) -> dict[str, Any]:
     mask}``, with a null mask where there is no clean outline. Only the
     regions ``result`` still has: hand it the check as shown, and what the
     sensitivity filter hides has no outline either."""
-    if not await outline_model.ready():
+    if not await outline_model.model.ready():
         return NOT_READY
     boxes = boxes_of(result)
     if not boxes:
@@ -49,7 +49,7 @@ async def of_check(result: dict[str, Any]) -> dict[str, Any]:
         async with outline_model.busy():
             # While this one waited, another look may have traced them, or the
             # switch gone off.
-            if not await outline_model.ready():
+            if not await outline_model.model.ready():
                 return NOT_READY
             known = await _kept(result)
             todo = [b for b in boxes if tuple(b) not in known]

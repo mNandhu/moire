@@ -1,6 +1,15 @@
 from unittest.mock import Mock
 
-from moire.services.llm.writer import validated_changes
+from moire.services.llm import (
+    changes,
+    edit_loop,
+    edit_prompts,
+    editor,
+    replies,
+    style,
+    vocab,
+)
+from moire.services.llm.changes import validated_changes
 
 
 def test_edit_only_accepts_unambiguous_grounded_changes():
@@ -31,7 +40,7 @@ def test_edit_only_accepts_unambiguous_grounded_changes():
 
 
 def test_swap_resolves_library_name_without_reordering_other_slots():
-    from moire.services.llm.writer import resolve_cast
+    from moire.services.llm.changes import resolve_cast
 
     rows = [{"tag": "hestia_(danmachi)", "aliases": []}]
     original = ["other", "nahida_(genshin_impact)"]
@@ -46,7 +55,7 @@ def test_cast_changes_add_remove_and_add_a_second():
     import pytest
 
     from moire.services.llm import client
-    from moire.services.llm.writer import resolve_cast
+    from moire.services.llm.changes import resolve_cast
 
     rows = [
         {"tag": "alice_(series)", "aliases": [], "name": "Alice"},
@@ -145,16 +154,15 @@ def test_recommendations_use_distinct_library_ids_and_preserve_other_slots(monke
 def _setup(monkeypatch, chat):
     from unittest.mock import AsyncMock
 
-    from moire.services.llm import client, writer
+    from moire.services.llm import client, vocab
 
     monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
     g = Mock()
     g.danbooru.tags = {}
     g.boilerplate.return_value = False
     g.status.side_effect = lambda t: {"tag": t, "status": "known"}
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     monkeypatch.setattr(client, "chat_json", chat)
-    return writer
 
 
 def test_validated_changes_takes_a_list_only():
@@ -172,8 +180,8 @@ async def test_an_answer_with_null_changes_still_proposes(monkeypatch):
     chat = AsyncMock(
         return_value={"changes": None, "negative_add": ["rain"], "reason": "No rain."}
     )
-    writer = _setup(monkeypatch, chat)
-    out = await writer.edit("no rain", "hat", ["hat"], "", 1, [])
+    _setup(monkeypatch, chat)
+    out = await editor.edit("no rain", "hat", ["hat"], "", 1, [])
     (v,) = out["variants"]
     assert v["changes"] == [] and v["negative"] == [{"before": "", "after": "rain"}]
 
@@ -182,18 +190,18 @@ async def test_a_recommendation_asks_once_then_fans_out_otherwise(monkeypatch):
     from unittest.mock import AsyncMock
 
     chat = AsyncMock(return_value={"changes": [], "recommend_slot": 1})
-    writer = _setup(monkeypatch, chat)
+    _setup(monkeypatch, chat)
     picks = [{"changes": [], "characters": [c], "reason": ""} for c in "abc"]
     rec = AsyncMock(return_value=picks)
-    monkeypatch.setattr(writer, "recommend", rec)
-    out = await writer.edit("pick someone", "hat", ["hat"], "", 3, [])
+    monkeypatch.setattr(editor, "recommend", rec)
+    out = await editor.edit("pick someone", "hat", ["hat"], "", 3, [])
     assert chat.await_count == 1 and len(out["variants"]) == 3
     assert rec.await_args.args[5] == 3
 
     add = {"before": "", "after": "rain"}
     chat = AsyncMock(return_value={"changes": [add], "negative_add": []})
     _setup(monkeypatch, chat)
-    out = await writer.edit("add rain", "hat", ["hat"], "", 3, [])
+    out = await editor.edit("add rain", "hat", ["hat"], "", 3, [])
     assert chat.await_count == 3 and len(out["variants"]) == 3
 
 
@@ -206,8 +214,8 @@ async def test_a_failed_first_proposal_still_fans_out(monkeypatch):
     chat = AsyncMock(
         side_effect=[client.LlmError("boom"), {"changes": [add]}, {"changes": [add]}]
     )
-    writer = _setup(monkeypatch, chat)
-    out = await writer.edit("add rain", "hat", ["hat"], "", 3, [])
+    _setup(monkeypatch, chat)
+    out = await editor.edit("add rain", "hat", ["hat"], "", 3, [])
     assert len(out["variants"]) == 2
 
 
@@ -217,19 +225,19 @@ async def test_an_open_edit_in_a_chat_says_what_it_changed(monkeypatch):
     from moire.services.llm import creative
 
     chat = AsyncMock(return_value={"picks": ["sitting"]})
-    writer = _setup(monkeypatch, chat)
+    _setup(monkeypatch, chat)
     monkeypatch.setattr(
         creative,
         "place",
         lambda t, *_: {"section": "pose" if t == "standing" else "other"},
     )
-    out = await writer.edit(
+    out = await editor.edit(
         "different pose", "standing, hat", ["standing", "hat"], "", 1, [], chat=True
     )
     (v,) = out["variants"]
     assert v["changes"][0] == {"before": "standing", "after": "sitting"}
     assert v["reply"] == "A different pose: sitting, hands on lap."
-    out = await writer.edit(
+    out = await editor.edit(
         "different pose", "standing, hat", ["standing", "hat"], "", 1, []
     )
     assert "reply" not in out["variants"][0]
@@ -241,13 +249,13 @@ async def test_an_open_background_edit_gets_settings_in_its_menu(monkeypatch):
     from moire.services.llm import creative
 
     chat = AsyncMock(return_value={"picks": ["park"]})
-    writer = _setup(monkeypatch, chat)
+    _setup(monkeypatch, chat)
     monkeypatch.setattr(
         creative,
         "place",
         lambda t, *_: {"section": "background" if t == "forest" else "other"},
     )
-    out = await writer.edit(
+    out = await editor.edit(
         "change the background", "forest, hat", ["forest", "hat"], "", 1, []
     )
     assert (
@@ -267,14 +275,14 @@ async def test_unknown_tag_with_no_options_keeps_what_landed_first(monkeypatch):
         ]
     }
     chat = AsyncMock(return_value=first)
-    writer = _setup(monkeypatch, chat)
-    writer_g = await writer.grounding()
+    _setup(monkeypatch, chat)
+    writer_g = await vocab.grounding()
     writer_g.status.side_effect = lambda t: {
         "tag": t,
         "status": "unknown" if t == "invented" else "known",
     }
-    monkeypatch.setattr(writer, "tag_options", Mock(return_value=""))
-    out = await writer.edit("wrap the gift", "gift", ["gift"], "", 1, [])
+    monkeypatch.setattr(edit_loop, "tag_options", Mock(return_value=""))
+    out = await editor.edit("wrap the gift", "gift", ["gift"], "", 1, [])
     assert out["variants"][0]["changes"] == [{"before": "gift", "after": ""}]
     chat.assert_awaited_once()
 
@@ -283,13 +291,13 @@ async def test_an_edit_is_told_what_the_prompt_leaves_unsaid(monkeypatch):
     from unittest.mock import AsyncMock
 
     chat = AsyncMock(return_value={"changes": [], "negative_add": [], "reply": "ok"})
-    writer = _setup(monkeypatch, chat)
-    g = await writer.grounding()
+    _setup(monkeypatch, chat)
+    g = await vocab.grounding()
     parts = {"1girl": "subject", "outdoors": "background", "full_body": "framing"}
     g.section.side_effect = lambda t: parts.get(t, "other")
-    monkeypatch.setattr(writer, "sparks", lambda _g: ["library"])
+    monkeypatch.setattr(style, "sparks", lambda _g: ["library"])
 
-    await writer.edit(
+    await editor.edit(
         "build it out",
         "1girl, outdoors",
         ["1girl", "outdoors"],
@@ -305,7 +313,7 @@ async def test_an_edit_is_told_what_the_prompt_leaves_unsaid(monkeypatch):
     assert "library" not in said  # it has a setting: no setting ideas
 
     chat.reset_mock()
-    await writer.edit("build it out", "1girl", ["1girl"], "", 1, [], chat=True)
+    await editor.edit("build it out", "1girl", ["1girl"], "", 1, [], chat=True)
     said = chat.await_args_list[0].args[1][1]["content"]
     assert "pose & action, framing, background, lighting" in said
     assert "library" in said
@@ -320,12 +328,12 @@ async def test_a_refinement_of_an_open_suggestion_skips_the_facet_shortcut(
     from moire.services.llm.open_suggestion import OpenSuggestion
 
     chat = AsyncMock(return_value={"changes": [], "reply": "Sitting, then."})
-    writer = _setup(monkeypatch, chat)
+    _setup(monkeypatch, chat)
     shortcut = AsyncMock(return_value=[{"changes": [], "characters": []}])
-    monkeypatch.setattr(writer, "alternatives", shortcut)
+    monkeypatch.setattr(editor, "alternatives", shortcut)
     monkeypatch.setattr(creative, "place", lambda t, *_: {"section": "other"})
-    monkeypatch.setattr(writer, "sparks", lambda _g: ["library"])
-    await writer.edit(
+    monkeypatch.setattr(style, "sparks", lambda _g: ["library"])
+    await editor.edit(
         "another pose",
         "hat",
         ["hat"],
@@ -341,7 +349,7 @@ async def test_a_refinement_of_an_open_suggestion_skips_the_facet_shortcut(
     assert chat.await_args.kwargs["name"] == "edit_prompt"
     # A pose refinement gets no setting ideas.
     assert "library" not in chat.await_args.args[1][1]["content"]
-    await writer.edit("another pose", "hat", ["hat"], "", 1, [], chat=True)
+    await editor.edit("another pose", "hat", ["hat"], "", 1, [], chat=True)
     shortcut.assert_awaited_once()
 
 
@@ -351,22 +359,22 @@ async def test_setting_ideas_only_when_the_request_asks_for_scene_content(
     from unittest.mock import AsyncMock
 
     chat = AsyncMock(return_value={"changes": [], "reply": "ok"})
-    writer = _setup(monkeypatch, chat)
-    g = await writer.grounding()
+    _setup(monkeypatch, chat)
+    g = await vocab.grounding()
     g.section.side_effect = lambda t: "other"
-    monkeypatch.setattr(writer, "sparks", lambda _g: ["library"])
+    monkeypatch.setattr(style, "sparks", lambda _g: ["library"])
 
-    await writer.edit(
+    await editor.edit(
         "why did the eyes turn red?", "1girl", ["1girl"], "", 1, [], chat=True
     )
     said = chat.await_args_list[0].args[1][1]["content"]
     assert "background" in said  # the missing parts are still said
-    assert "library" not in said and writer.BUILD not in said
+    assert "library" not in said and edit_prompts.BUILD not in said
 
     chat.reset_mock()
-    await writer.edit("put her somewhere", "1girl", ["1girl"], "", 1, [], chat=True)
+    await editor.edit("put her somewhere", "1girl", ["1girl"], "", 1, [], chat=True)
     said = chat.await_args_list[0].args[1][1]["content"]
-    assert "library" in said and writer.BUILD in said
+    assert "library" in said and edit_prompts.BUILD in said
 
 
 async def test_fewer_options_than_asked_say_so(monkeypatch):
@@ -382,14 +390,14 @@ async def test_fewer_options_than_asked_say_so(monkeypatch):
             client.LlmError("boom"),
         ]
     )
-    writer = _setup(monkeypatch, chat)
-    out = await writer.edit("add rain", "hat", ["hat"], "", 3, [], chat=True)
+    _setup(monkeypatch, chat)
+    out = await editor.edit("add rain", "hat", ["hat"], "", 3, [], chat=True)
     assert len(out["variants"]) == 1 and out["failed"] == 2
     assert out["variants"][0]["calls"][-1]["did"] == "Only 1 of 3 options came back"
 
     chat = AsyncMock(return_value={"changes": [add]})
     _setup(monkeypatch, chat)
-    out = await writer.edit("add rain", "hat", ["hat"], "", 2, [])
+    out = await editor.edit("add rain", "hat", ["hat"], "", 2, [])
     assert "failed" not in out and len(out["variants"]) == 2
 
 
@@ -399,10 +407,10 @@ async def test_a_cast_change_adds_a_character_to_an_empty_cast(monkeypatch):
     chat = AsyncMock(
         return_value={"changes": [], "cast_changes": [{"slot": 0, "name": "Alice"}]}
     )
-    writer = _setup(monkeypatch, chat)
+    _setup(monkeypatch, chat)
     rows = [{"tag": "alice_(series)", "aliases": [], "name": "Alice"}]
-    monkeypatch.setattr(writer.pages, "listing", AsyncMock(return_value=rows))
-    out = await writer.edit("add alice", "hat", ["hat"], "", 1, [])
+    monkeypatch.setattr(edit_loop.pages, "listing", AsyncMock(return_value=rows))
+    out = await editor.edit("add alice", "hat", ["hat"], "", 1, [])
     assert out["variants"][0]["characters"] == ["alice_(series)"]
     assert chat.await_count == 1  # an answer about the cast looks no tag up
 
@@ -420,14 +428,14 @@ async def test_unknown_tag_repair_keeps_valid_edits_and_obeys_brief(monkeypatch)
             {"choices": [1]},
         ]
     )
-    writer = _setup(monkeypatch, chat)
-    g = await writer.grounding()
+    _setup(monkeypatch, chat)
+    g = await vocab.grounding()
     g.status.side_effect = lambda t: {
         "tag": t,
         "status": "unknown" if t == "candid" else "known",
     }
-    monkeypatch.setattr(writer, "tag_options", Mock(return_value=""))
-    run = writer._Edit(
+    monkeypatch.setattr(edit_loop, "tag_options", Mock(return_value=""))
+    run = edit_loop.Edit(
         cfg=Mock(),
         g=g,
         text="Remove the hat and try a candid pose.",
@@ -468,14 +476,14 @@ async def test_unknown_negative_tag_repair_can_decline(monkeypatch):
             {"choices": [0]},
         ]
     )
-    writer = _setup(monkeypatch, chat)
-    g = await writer.grounding()
+    _setup(monkeypatch, chat)
+    g = await vocab.grounding()
     g.status.side_effect = lambda t: {
         "tag": t,
         "status": "unknown" if t == "candid" else "known",
     }
-    monkeypatch.setattr(writer, "tag_options", Mock(return_value=""))
-    run = writer._Edit(
+    monkeypatch.setattr(edit_loop, "tag_options", Mock(return_value=""))
+    run = edit_loop.Edit(
         cfg=Mock(),
         g=g,
         text="Exclude candid poses.",
@@ -508,11 +516,11 @@ async def test_brief_exception_reply_does_not_claim_unproposed_people(monkeypatc
             "reason": "The figures are now visible.",
         }
     )
-    writer = _setup(monkeypatch, chat)
+    _setup(monkeypatch, chat)
     request = "Just for this one, add people in the background."
-    run = writer._Edit(
+    run = edit_loop.Edit(
         cfg=Mock(),
-        g=await writer.grounding(),
+        g=await vocab.grounding(),
         text=request,
         tags=["empty_street"],
         characters=[],
@@ -535,15 +543,15 @@ async def test_brief_exception_reply_does_not_claim_unproposed_people(monkeypatc
 
 
 def test_recovery_of_a_people_tag_keeps_the_subject(monkeypatch):
-    from moire.services.llm import writer
+    from moire.services.llm import edit_loop
 
     g = Mock()
     g.boilerplate.return_value = False
     g.status.side_effect = lambda tag: {"tag": tag, "status": "known"}
     monkeypatch.setattr(
-        writer, "tag_options", Mock(return_value="blurry_background (9999)")
+        edit_loop, "tag_options", Mock(return_value="blurry_background (9999)")
     )
-    assert writer._recovery_options(g, "blurry_people_in_background") == [
+    assert changes.recovery_options(g, "blurry_people_in_background") == [
         "people",
         "crowd",
     ]
@@ -559,13 +567,13 @@ async def test_read_only_reference_keeps_description_and_skips_recovery(monkeypa
             "reply": "I see a red umbrella. I've excluded candid poses.",
         }
     )
-    writer = _setup(monkeypatch, chat)
-    g = await writer.grounding()
+    _setup(monkeypatch, chat)
+    g = await vocab.grounding()
     g.status.side_effect = lambda t: {
         "tag": t,
         "status": "unknown" if t == "candid" else "known",
     }
-    run = writer._Edit(
+    run = edit_loop.Edit(
         cfg=Mock(),
         g=g,
         text="What do you see? Don't change anything yet.",
@@ -585,22 +593,21 @@ async def test_read_only_reference_keeps_description_and_skips_recovery(monkeypa
 
 
 def test_a_reply_from_the_edits_alone_reads_as_a_sentence():
-    from moire.services.llm import writer
 
     def edit(before, after):
         return {"before": before, "after": after}
 
-    assert writer.suggested([], []) == ""
+    assert replies.suggested([], []) == ""
     assert (
-        writer.suggested(
+        replies.suggested(
             [edit("", "fog"), edit("", "dim_lighting"), edit("street", "")],
             [edit("", "warm_colors")],
         )
         == "I'd add fog and dim lighting, and take out street, and keep out warm colors."
     )
-    assert writer.suggested([edit("day", "night")], []) == "I'd swap day for night."
+    assert replies.suggested([edit("day", "night")], []) == "I'd swap day for night."
     many = [edit("", x) for x in ("a", "b", "c", "d", "e", "f")]
-    assert writer.suggested(many, []) == "I'd add a, b, c and 3 more."
+    assert replies.suggested(many, []) == "I'd add a, b, c and 3 more."
 
 
 def test_a_source_named_with_spaces_is_the_tag_in_the_prompt():

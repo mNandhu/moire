@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from moire.services.llm import client, library, writer
+from moire.services.llm import client, library, edit_loop, editor, vocab
 
 
 @pytest.mark.asyncio
@@ -43,7 +43,7 @@ async def test_an_edit_can_look_in_the_library_and_show_what_it_found(monkeypatc
     monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
     g = Mock()
     g.danbooru.tags = {}
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     found = {"images": [{"id": "L1:a.png", "score": 5, "size": "1x1", "prompt": "hat"}]}
     monkeypatch.setattr(library, "find_images", AsyncMock(return_value=found))
     ask = AsyncMock(
@@ -57,7 +57,7 @@ async def test_an_edit_can_look_in_the_library_and_show_what_it_found(monkeypatc
         ]
     )
     monkeypatch.setattr(client, "chat_json", ask)
-    out = await writer.edit("show me my best", "hat", ["hat"], "", 1, [], chat=True)
+    out = await editor.edit("show me my best", "hat", ["hat"], "", 1, [], chat=True)
     (v,) = out["variants"]
     assert v["reply"] == "Here is your best one."
     assert v["images"] == ["L1:a.png"] and v["changes"] == []
@@ -215,7 +215,7 @@ async def test_a_character_put_in_the_tag_lookup_searches_the_library(monkeypatc
     monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
     g = Mock()
     g.danbooru.tags = {}
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     found = {"images": [{"id": "L1:a.png", "score": 5, "size": "1x1", "prompt": "hat"}]}
     search = AsyncMock(return_value=found)
     monkeypatch.setattr(library, "find_images", search)
@@ -235,7 +235,7 @@ async def test_a_character_put_in_the_tag_lookup_searches_the_library(monkeypatc
         ]
     )
     monkeypatch.setattr(client, "chat_json", ask)
-    out = await writer.edit(
+    out = await editor.edit(
         "what scores best for her", "hat", ["hat"], "", 1, [], chat=True
     )
     (v,) = out["variants"]
@@ -255,7 +255,7 @@ def _edit_with(monkeypatch, answers, results):
     g.tagger = set()
     g.boilerplate.return_value = False
     g.status.side_effect = lambda t: {"tag": t, "status": "known"}
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     search = AsyncMock(side_effect=results)
     monkeypatch.setattr(library, "find_images", search)
     ask = AsyncMock(side_effect=answers)
@@ -292,8 +292,8 @@ async def test_a_library_search_then_a_tag_lookup_keep_the_whole_round(monkeypat
         ],
         [found],
     )
-    monkeypatch.setattr(writer, "tag_options", Mock(return_value="swimsuit (9000)"))
-    out = await writer.edit(
+    monkeypatch.setattr(edit_loop, "tag_options", Mock(return_value="swimsuit (9000)"))
+    out = await editor.edit(
         "find my best beach pictures and fix the swimsuit tags to match",
         "hat",
         ["hat"],
@@ -335,7 +335,7 @@ async def test_a_failed_search_is_retried_and_a_repeat_is_not_run(monkeypatch):
         ],
         [{"error": "Unclosed bracket"}, found],
     )
-    out = await writer.edit("my hat pictures", "hat", ["hat"], "", 1, [], chat=True)
+    out = await editor.edit("my hat pictures", "hat", ["hat"], "", 1, [], chat=True)
     (v,) = out["variants"]
     assert [c.args[0] for c in search.await_args_list] == [bad, good]
     follow = [c.args[1][-1]["content"] for c in ask.call_args_list[1:]]
@@ -348,14 +348,14 @@ async def test_a_failed_search_is_retried_and_a_repeat_is_not_run(monkeypatch):
 async def test_the_tool_rounds_are_bounded(monkeypatch):
     answers = [
         {"reply": "", "changes": [], "find_images": {"query": f"q{i}", "sort": "best"}}
-        for i in range(writer.ROUNDS + 1)
+        for i in range(edit_loop.ROUNDS + 1)
     ]
     ask, search = _edit_with(
-        monkeypatch, answers, [{"images": [], "note": "none"}] * writer.ROUNDS
+        monkeypatch, answers, [{"images": [], "note": "none"}] * edit_loop.ROUNDS
     )
-    await writer.edit("keep looking", "hat", ["hat"], "", 1, [], chat=True)
-    assert search.await_count == writer.ROUNDS
-    assert ask.await_count == writer.ROUNDS + 1
+    await editor.edit("keep looking", "hat", ["hat"], "", 1, [], chat=True)
+    assert search.await_count == edit_loop.ROUNDS
+    assert ask.await_count == edit_loop.ROUNDS + 1
     assert "No more searches" in ask.call_args.args[1][-1]["content"]
 
 

@@ -22,7 +22,7 @@ function Row({ name, folder, base, inUse, row, loading }: { name: string; folder
         </span>
         {row ? (
           <span className="flex items-center gap-1 truncate text-2xs tabular-nums text-faint">
-            {row.scores.count > 0 && <><MeanScore scores={row.scores} /><span aria-hidden>·</span></>}
+            {row.scores.mean != null && <><MeanScore scores={row.scores} /><span aria-hidden>·</span></>}
             <span className="truncate">{imagesText(row.images)}{base && ` · ${base}`}{folder && ` · ${folder}`}</span>
           </span>
         ) : loading ? <span className="flex h-3.5 items-center"><span className="h-1.5 w-20 rounded-full bg-white/[0.06]" /></span>

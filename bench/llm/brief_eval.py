@@ -1,6 +1,6 @@
 """Does the Conversation's working brief hold up against a real model?
 
-Runs the app's own chat paths (``writer.write`` and ``writer.edit``, chat on,
+Runs the app's own chat paths (``writer.write`` and ``editor.edit``, chat on,
 the app's temperatures: one variant, so edits at 0.2 and writes at 0.7)
 against synthetic fixtures, several reps each, and grades every answer
 twice: the model's **raw** output (its capture call and its last edit
@@ -34,7 +34,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import dataclasses
-import inspect
 import io
 import json
 import shutil
@@ -79,13 +78,13 @@ from moire.services.generate import recipe_diff  # noqa: E402
 from moire.services.library import storage_fs  # noqa: E402
 from moire.services.llm import (  # noqa: E402
     advice as advice_mod,
-    brief as brief_mod,
+    brief_capture, brief_text, brief as brief_mod,
     client,
     memory,
     trials as trials_mod,
-    writer,
+    editor, writer,
 )
-from moire.services.llm.vocab import prompt_pieces  # noqa: E402
+from moire.services.metadata.prompt_parse import prompt_pieces  # noqa: E402
 from moire.services.tags import (  # noqa: E402
     categories as tag_categories,
     image_tags,
@@ -99,7 +98,7 @@ CUR: dict = {}
 
 # ---- what the model said, beside what the app made of it -------------------
 
-_grounded = brief_mod.grounded
+_grounded = brief_capture.grounded
 
 
 def _grounded_logged(raw, message, brief=None):
@@ -109,7 +108,7 @@ def _grounded_logged(raw, message, brief=None):
     return out
 
 
-brief_mod.grounded = _grounded_logged
+brief_capture.grounded = _grounded_logged
 _chat_json = client.chat_json
 
 
@@ -168,7 +167,7 @@ async def _run_tools_logged(cfg, msgs, **kw):
 
 
 client.run_tools = _run_tools_logged
-_alternatives = writer.alternatives
+_alternatives = editor.alternatives
 
 
 async def _alternatives_logged(*a, **k):
@@ -176,7 +175,7 @@ async def _alternatives_logged(*a, **k):
     return await _alternatives(*a, **k)
 
 
-writer.alternatives = _alternatives_logged
+editor.alternatives = _alternatives_logged
 
 # ---- fixtures ---------------------------------------------------------------
 
@@ -964,7 +963,7 @@ async def advice_call(name: str, args: dict) -> dict:
     advice_mod.turn, tag_categories.load = noted, vocab
     advice_mod.RECOMMEND = case["recommend"]
     try:
-        ask = writer.write if case["write"] else writer.edit
+        ask = writer.write if case["write"] else editor.edit
         res = await ask(
             **args,
             checkpoint=case["current"],
@@ -1062,8 +1061,6 @@ for _name, _case in refine_cases.CASES.items():
 
 # ---- M4: tag weights ----------------------------------------------------------
 
-#: Source from before weights were edits takes no workflow.
-WEIGHS = "workflow" in inspect.signature(writer.edit).parameters
 
 
 def w_case(case: weight_cases.Case, chat: bool):
@@ -1075,8 +1072,7 @@ def w_case(case: weight_cases.Case, chat: bool):
         args |= dict(
             capture=False, conversation=conv("", prompt=case.prompt, insights=False)
         )
-    if WEIGHS:
-        args |= dict(workflow=case.workflow, negative=", ".join(NEG))
+    args |= dict(workflow=case.workflow, negative=", ".join(NEG))
     return kind, args
 
 
@@ -1158,7 +1154,7 @@ async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
     CUR = {"case": name, "rep": rep, "kind": kind, "path": kind}
     if name in M3_PROMPTS:
         CUR["baseline_prompt"], CUR["current"] = M3_PROMPTS[name]
-        CUR["comparisons"] = brief_mod.render_comparisons(args.get("brief"))
+        CUR["comparisons"] = brief_text.render_comparisons(args.get("brief"))
     if name in REFINES:
         CUR["refine"] = REFINES[name].spec()
         texts = REFINES[name].texts
@@ -1181,7 +1177,7 @@ async def run_case(name: str, kind: str, args: dict, rep: int) -> dict:
             res = await advice_call(name, args)
         else:
             res = await (
-                writer.write(**args) if kind == "write" else writer.edit(**args)
+                writer.write(**args) if kind == "write" else editor.edit(**args)
             )
         if fixture:
             saved, expected, expected_tag = fixture

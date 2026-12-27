@@ -23,7 +23,7 @@ from typing import Any
 
 from ...database.db import async_tx
 from ..tags import sensitivity_filter
-from . import brief, client, memory, pattern_store
+from . import wording, client, memory, pattern_store
 from .pattern_store import Ref, Said
 
 log = logging.getLogger(__name__)
@@ -214,7 +214,7 @@ class Pattern:
 
 #: Words a note may add to the user's own.
 _OWN = frozenset(
-    brief.content(
+    wording.content(
         "prefer prefers always usually default use include add leave out over than "
         "when image images picture pictures should have rather"
     )
@@ -267,15 +267,15 @@ def worded(note: Any, own: list[Said]) -> str:
     their side of it, else the user's latest words for it."""
     note = " ".join(str(note or "").split())[: memory.MAX_TEXT]
     note = re.sub(r",? please\b", "", note, flags=re.I).strip()
-    said = {w for s in own for w in brief.content(s.words)}
-    words = set(brief.content(note))
+    said = {w for s in own for w in wording.content(s.words)}
+    words = set(wording.content(note))
     lean = sum(s.lean for s in own)
     if words & said and words <= said | _OWN:
-        if not lean or brief.against(note) == (lean < 0):
+        if not lean or wording.against(note) == (lean < 0):
             return note[0].upper() + note[1:]
     last = next((s for s in reversed(own) if s.lean), own[-1])
     text = last.text
-    if (last.lean < 0 or last.kind == "off") and not brief.against(text):
+    if (last.lean < 0 or last.kind == "off") and not wording.against(text):
         text = f"Avoid {text}"
     return text[0].upper() + text[1:]
 
@@ -322,7 +322,7 @@ def _side(p: Pattern, note: str) -> int:
     lean = sum(s.lean for s in p.said)
     if not pattern_store.similar(note, p.text):
         return 0
-    return 1 if not lean or brief.against(note) == (lean < 0) else -1
+    return 1 if not lean or wording.against(note) == (lean < 0) else -1
 
 
 def placed(p: Pattern, known: Known, raw: Any = None) -> Pattern | None:
@@ -370,7 +370,7 @@ def _bounded(said: list[Said], first: str | None) -> list[Said]:
 def _related(one: Said, other: Said) -> bool:
     """Whether two statements may be about one thing: a word in common, or
     an aspect. Only decides whether a look is worth it."""
-    if set(brief.content(one.words)) & set(brief.content(other.words)):
+    if set(wording.content(one.words)) & set(wording.content(other.words)):
         return True
     facets = [set(memory.turn_context(s.words, None, []).facets) for s in (one, other)]
     return bool(facets[0] & facets[1])

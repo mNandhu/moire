@@ -14,9 +14,10 @@ from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from . import brief as brief_mod
-from .open_suggestion import Draft, OpenSuggestion, weighed
-from .vocab import prompt_pieces
+from . import wording, brief as brief_mod
+from .open_suggestion import Draft, OpenSuggestion
+from ..generate.prompt_edit import weighed
+from ..metadata.prompt_parse import prompt_pieces
 from ..tags.names import canonical_name, display_tag
 
 #: One step up or down, and how far steps go; a number the user names may go
@@ -202,7 +203,7 @@ class Weighed:
 
 
 @dataclass(frozen=True)
-class Strength:
+class WeightAsk:
     """One message about strength, over the prompt it is sent with."""
 
     text: str
@@ -221,7 +222,7 @@ class Strength:
     #: "dominates" for up.
     leans: dict[str, str] = field(default_factory=dict)
 
-    def on(self, draft: Draft) -> Strength:
+    def on(self, draft: Draft) -> WeightAsk:
         """The same message over the user's own ``draft``."""
         return replace(
             self,
@@ -532,10 +533,10 @@ def about(
     layers: str,
     locks: tuple[str, ...] = (),
     open: OpenSuggestion | None = None,
-) -> Strength | None:
+) -> WeightAsk | None:
     """The message ``text`` as one about how strongly a tag comes out, when it
     reads as one: it says so of a tag there, or of what was just spoken of."""
-    asked = Strength(text, current, tags, negative, negative_tags, layers, locks)
+    asked = WeightAsk(text, current, tags, negative, negative_tags, layers, locks)
     have = {side: list(asked.weights(side)) for side in SIDES}
     have["negative"] += [t for t in negative_tags if t not in have["negative"]]
     # What the open suggestion only just added and is too much goes: that is
@@ -550,16 +551,16 @@ def about(
     leans: dict[str, set[str | None]] = {}
     strength = False
     for clause in re.split(r"[.!?;](?:\s|$)|\n|\bbut\b", text):
-        words = set(brief_mod.content(clause))
+        words = set(wording.content(clause))
         cue = _CUE.search(clause)
-        near = {w for m in _MORE.finditer(clause) for w in brief_mod.content(m[1])}
+        near = {w for m in _MORE.finditer(clause) for w in wording.content(m[1])}
         strength = strength or bool(_STRENGTH.search(clause))
         if not (cue or near):
             continue
         for side in SIDES:
             whole, part = [], []
             for tag in have[side]:
-                mine = brief_mod.tag_words(tag)
+                mine = wording.tag_words(tag)
                 hit = words if cue else near
                 if tag in fresh and cue and cue[0].lower() == "too much":
                     continue

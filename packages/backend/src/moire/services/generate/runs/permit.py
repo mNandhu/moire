@@ -9,11 +9,10 @@ this: it leaves out what one side doesn't record.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection
 from typing import Any
 
-from ...metadata.prompt_parse import parse_prompt
+from ...metadata.prompt_parse import prompt_pieces
 from ...tags.names import canonical_name
 from ..inputs import characters_of
 from . import model
@@ -185,32 +184,19 @@ def _sweep(
 
 # --- An experiment ------------------------------------------------------------
 
+#: A name, its kind and its weight.
 _Piece = tuple[str, str, float]
 
 
-def _pieces(text: str | None) -> list[_Piece]:
-    """A prompt's pieces in order: kind, name and weight."""
-    return [
-        (
-            p.kind,
-            canonical_name(p.text).lower()
-            if p.kind == "tag"
-            else re.sub(r"\s+", " ", p.text.strip().lower()),
-            p.weight("comfyui"),
-        )
-        for p in parse_prompt(text or "", "comfyui")
-    ]
-
-
 def _terms(pieces: list[_Piece]) -> dict[str, float]:
-    return {name: w for kind, name, w in pieces if kind in ("tag", "prose")}
+    return {name: w for name, kind, w in pieces if kind in ("tag", "prose")}
 
 
 def _edits(before: str | None, after: str | None) -> list[tuple[str, str, bool]]:
     """What changed between two prompts, as ``(kind, name, weighted)`` with
     kind ``add``, ``remove`` or ``weigh``. Raises when anything else did: a
     network, the order, a piece said twice."""
-    was, now = _pieces(before), _pieces(after)
+    was, now = prompt_pieces(before, True), prompt_pieces(after, True)
     a, b = _terms(was), _terms(now)
     edits = [
         *(("remove", n, a[n] != 1) for n in a if n not in b),
@@ -220,7 +206,7 @@ def _edits(before: str | None, after: str | None) -> list[tuple[str, str, bool]]
     touched = {n for _, n, _ in edits}
 
     def rest(pieces: list[_Piece]) -> list[_Piece]:
-        return [p for p in pieces if p[0] == "network" or p[1] not in touched]
+        return [p for p in pieces if p[1] == "network" or p[0] not in touched]
 
     if rest(was) != rest(now):
         raise Unfit("More of the prompt changed than its tags")

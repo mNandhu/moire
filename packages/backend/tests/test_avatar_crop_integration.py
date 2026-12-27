@@ -21,7 +21,7 @@ def character(monkeypatch):
         return False
 
     monkeypatch.setattr(tag_categories, "load", vocab)
-    monkeypatch.setattr(face_detect, "ready", not_ready)
+    monkeypatch.setattr(face_detect.model, "ready", not_ready)
 
 
 async def _page(client):

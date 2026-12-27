@@ -15,7 +15,7 @@ from PIL import Image
 from moire.database import db
 from moire.database import schema as t
 from moire.services import activity
-from moire.services.ai import outline_model, tagger_download
+from moire.services.ai import outline_model, tagger_download, optional_model
 from moire.services.ai.settings import clean_settings_patch
 from moire.services.library import storage_fs
 from moire.services.llm import feedback, outlines
@@ -57,7 +57,7 @@ def traced(seed, monkeypatch):
         asked.append(boxes)
         return [None if b == LOGO else SHAPE for b in boxes]
 
-    monkeypatch.setattr(outline_model, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(outline_model.model, "downloaded", lambda cache_dir: True)
     monkeypatch.setattr(outline_model, "trace", trace)
     return asked
 
@@ -133,10 +133,10 @@ async def test_a_filter_turned_on_while_tracing_counts(client, traced, monkeypat
 
 async def test_without_the_model_nothing_is_kept(client, traced, monkeypatch):
     await _keep(_check())
-    monkeypatch.setattr(outline_model, "downloaded", lambda cache_dir: False)
+    monkeypatch.setattr(outline_model.model, "downloaded", lambda cache_dir: False)
     assert await _get(client) == {"ready": False, "outlines": []}
     assert not traced and not _rows()
-    monkeypatch.setattr(outline_model, "downloaded", lambda cache_dir: True)
+    monkeypatch.setattr(outline_model.model, "downloaded", lambda cache_dir: True)
     assert (await _get(client))["ready"]
 
 
@@ -229,9 +229,9 @@ async def test_deleting_the_image_deletes_its_outlines(client, traced):
 async def test_the_model_is_dropped_once_idle(traced, monkeypatch):
     dropped = asyncio.Event()
     loop = asyncio.get_running_loop()
-    monkeypatch.setattr(outline_model, "IDLE_SECONDS", 0.01)
+    monkeypatch.setattr(outline_model.model, "idle_seconds", 0.01)
     monkeypatch.setattr(
-        outline_model, "unload", lambda: loop.call_soon_threadsafe(dropped.set)
+        outline_model.model, "unload", lambda: loop.call_soon_threadsafe(dropped.set)
     )
     await outline_model.trace_image("x", [LAKE])
     await asyncio.wait_for(dropped.wait(), 5)
@@ -239,7 +239,7 @@ async def test_the_model_is_dropped_once_idle(traced, monkeypatch):
 
 async def test_status_and_download(client, monkeypatch, tmp_path):
     manager = tagger_download.ModelDownloadManager()
-    monkeypatch.setattr(outline_model, "get_download_manager", lambda: manager)
+    monkeypatch.setattr(optional_model, "get_download_manager", lambda: manager)
     going = asyncio.Event()
 
     async def fetch(st):
@@ -253,17 +253,14 @@ async def test_status_and_download(client, monkeypatch, tmp_path):
     async def cache():
         return str(tmp_path)
 
-    monkeypatch.setattr(outline_model, "model_cache_dir", cache)
-    monkeypatch.setattr(
-        outline_model, "resolved_model_target", lambda s: ("", str(tmp_path))
-    )
+    monkeypatch.setattr(outline_model.model, "cache_dir", cache)
     status = (await client.get("/ai/outlines")).json()
     assert (status["enabled"], status["downloaded"]) == (True, False)
     before = activity.ended().get("outline_download", 0)
     started = (await client.post("/ai/outlines/download")).json()
     assert started["download"]["status"] == "downloading"
     await asyncio.sleep(0)
-    items = outline_model.activity_items(str(tmp_path))
+    items = outline_model.model.activity_items(str(tmp_path))
     assert items == [
         {
             "key": "outline-download",
@@ -277,7 +274,7 @@ async def test_status_and_download(client, monkeypatch, tmp_path):
     with pytest.raises(asyncio.CancelledError):
         await manager.wait(model_repo=outline_model.MODEL, cache_dir=str(tmp_path))
     assert activity.ended()["outline_download"] == before + 1
-    assert outline_model.activity_items(str(tmp_path)) == []
+    assert outline_model.model.activity_items(str(tmp_path)) == []
 
 
 def test_the_setting_is_a_switch():
@@ -348,7 +345,7 @@ def test_trace_asks_for_each_box_and_drops_the_unsure(monkeypatch, tmp_path):
             sure = 0.95 if len(boxes) == 1 else 0.85
             return masks, np.array([[0.1, 0.2, sure, 0.3]]), None
 
-    monkeypatch.setattr(outline_model, "_load", lambda c: (Encoder(), Decoder()))
+    monkeypatch.setattr(outline_model.model, "loaded", lambda c: (Encoder(), Decoder()))
     first, second = outline_model.trace(str(path), [[0.25, 0.25, 0.5, 0.5], LAKE], "")
     assert boxes[0] == [[[192, 256], [384, 512]]]
     assert np.allclose(first["bounds"], [0.25, 0.25, 0.5, 0.5], atol=0.01)

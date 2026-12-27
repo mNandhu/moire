@@ -13,9 +13,8 @@ import sqlalchemy as sa
 
 from moire.database import schema as t
 from moire.database.db import async_conn, async_tx
-from moire.services.generate import jobs as generation_jobs
 from moire.services.generate.jobs import get_generation_manager
-from moire.services.generate.runs import engine as run_engine, model, store
+from moire.services.generate.runs import engine as run_engine, model, sending, store
 from moire.services.generate.runs.engine import get_run_engine
 from tests.runs_kit import BODY, OUT, announced, batches
 
@@ -231,13 +230,13 @@ async def test_stop_between_the_queue_and_comfyui(kit, monkeypatch):
     await kit.start()
     await get_run_engine().tick()
     m = get_generation_manager()
-    real = m._claim
+    real = m.steps.claim
 
     async def late(*args):
         await store.move("run-00001", ("running",), "stopping")
         return await real(*args)
 
-    monkeypatch.setattr(m, "_claim", late)
+    monkeypatch.setattr(m.steps, "claim", late)
     await m.tick()
     assert len(kit.fake.order) == 1
     await get_run_engine().tick()
@@ -461,7 +460,7 @@ async def test_restart_between_the_send_and_its_answer(kit, monkeypatch):
 
 async def test_restart_before_the_send_leaves_it_unresolved(kit, monkeypatch):
     """Marked as sent, never sent: counted, and not made again unasked."""
-    monkeypatch.setattr(generation_jobs, "UNSURE_SECONDS", 0)
+    monkeypatch.setattr(sending, "UNSURE_SECONDS", 0)
     await kit.start()
     await get_run_engine().tick()
     m = get_generation_manager()
@@ -477,9 +476,9 @@ async def test_restart_before_the_send_leaves_it_unresolved(kit, monkeypatch):
         await kit.turn()
     run = await kit.run()
     assert (run["steps"][0]["state"], run["images"]["used"]) == ("failed", 1)
-    assert run["steps"][0]["error"] == generation_jobs.UNRESOLVED
+    assert run["steps"][0]["error"] == sending.UNRESOLVED
     assert (run["state"], run["reason"]) == ("paused", "comfyui")
-    assert run["detail"] == generation_jobs.UNRESOLVED
+    assert run["detail"] == sending.UNRESOLVED
 
 
 async def test_restart_with_the_image_made_but_not_in_the_library(kit):

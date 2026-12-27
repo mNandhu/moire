@@ -10,11 +10,12 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..generate import recipe_diff
+from ..generate import prompt_edit, recipe_diff
+from ..generate.prompt_edit import weighed
 from ..tags.names import canonical_name, display_tag
-from . import brief as brief_mod
-from .open_suggestion import Change, merged, weighed, weights_of
-from .vocab import prompt_pieces
+from . import wording, brief as brief_mod
+from .open_suggestion import Change, merged, weights_of
+from ..metadata.prompt_parse import prompt_pieces
 
 Pair = dict[str, str]
 
@@ -191,7 +192,7 @@ def rest_of(message: str, m: re.Match[str]) -> str:
                 clause or "",
                 flags=re.I,
             ).strip(" ,.;:!)")
-            if not text or not brief_mod.content(text) or _EXCEPT.match(clause):
+            if not text or not wording.content(text) or _EXCEPT.match(clause):
                 continue
             if _REMARK.search(text) and not _ASKS_MORE.search(text):
                 continue
@@ -271,17 +272,17 @@ class Way:
 
         for name in now:
             if name in old:
-                if said.asked(name, brief_mod.AGAINST) is not True:
+                if said.asked(name, wording.AGAINST) is not True:
                     continue
             if locked(name):
                 out.locked.append(name)
             elif name in fixed:
                 out.left.append(name)
-            elif not held(name, brief_mod.TOUCH, False):
+            elif not held(name, wording.TOUCH, False):
                 out.changes.append({"before": name, "after": ""})
         for name, weights in old.items():
             was = now.get(name)
-            if said.asked(name, brief_mod.AGAINST) is True:
+            if said.asked(name, wording.AGAINST) is True:
                 continue
             if locked(name):
                 if sorted(was or []) != sorted(weights):
@@ -293,7 +294,7 @@ class Way:
             elif sorted(was) != sorted(weights):
                 if name in fixed:
                     out.left.append(name)
-                elif said.asked(name, brief_mod.TOUCH) is None:
+                elif said.asked(name, wording.TOUCH) is None:
                     out.changes.append(
                         {"before": _copies(name, was), "after": _copies(name, weights)}
                     )
@@ -322,15 +323,7 @@ class Way:
     @property
     def text(self) -> str:
         """The text with the edits made, for what else is asked of it."""
-        gone = {n for c in self.changes for n, _, _ in prompt_pieces(c["before"])}
-        tags, prose = _pieces(self.current)
-        return ", ".join(
-            [
-                *(_copies(n, w) for n, w in tags.items() if n not in gone),
-                *(p for p in prose if p not in gone),
-                *(c["after"] for c in self.changes if c["after"]),
-            ]
-        )
+        return prompt_edit.apply_changes(self.current, self.changes)
 
     def with_edits(self, edits: list[Pair], text: str | None = None) -> list[Pair]:
         """These followed by ``edits`` of the text they give, as changes of
@@ -481,14 +474,14 @@ def restore(
         cast = [
             c
             for c in brief.baseline_characters
-            if said.asked(c, brief_mod.AGAINST) is not True
+            if said.asked(c, wording.AGAINST) is not True
             and (c in was or not draft.locked(c))
         ]
         cast += [
             c
             for c in was
             if c not in cast
-            and (draft.locked(c) or said.asked(c, brief_mod.TOUCH) is False)
+            and (draft.locked(c) or said.asked(c, wording.TOUCH) is False)
         ]
     return Restore(
         label=" ".join(brief.baseline.split()),
@@ -499,7 +492,7 @@ def restore(
         rest=rest_of(message, m),
         compared=bool(brief.comparisons),
         locked=whole,
-        bare=not brief_mod.content(message[: m.start()] + " " + message[m.end() :]),
+        bare=not wording.content(message[: m.start()] + " " + message[m.end() :]),
     )
 
 
@@ -551,9 +544,9 @@ def of_aspect(tag: str, aspect: str, section: Callable[[str], str]) -> bool:
     if key in _ASPECTS:
         parts, words = _ASPECTS[key]
         return section(name) in parts or bool(words.search(name))
-    words = brief_mod.tag_words(key)
+    words = wording.tag_words(key)
     part = section(name)
-    return part.lower() == key or bool(words & (brief_mod.tag_words(name) | {part}))
+    return part.lower() == key or bool(words & (wording.tag_words(name) | {part}))
 
 
 @dataclass

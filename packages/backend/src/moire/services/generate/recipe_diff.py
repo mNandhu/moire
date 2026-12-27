@@ -18,7 +18,7 @@ from typing import Any
 
 from ..metadata import gen_metadata
 from ..metadata.model_names import model_stem
-from ..metadata.prompt_parse import parse_prompt
+from ..metadata.prompt_parse import prompt_pieces
 from .generator_graph import SAMPLING, slot_value
 
 #: The most prompt terms a snapshot keeps per side: past it, the rest are
@@ -67,18 +67,8 @@ def terms(text: str | None) -> list[str]:
     with its weight when not 1 (``fog:1.1``). Networks (``<lora:...>``) are
     compared as LoRAs, not here."""
     out: dict[str, str] = {}
-    for p in parse_prompt(text or "", "comfyui"):
-        if p.kind not in ("tag", "prose"):
-            continue
-        name = (
-            re.sub(r"\s+", "_", p.text.strip().lower())
-            if p.kind == "tag"
-            else p.text.strip().lower()
-        )
-        if not name or name in out:
-            continue
-        w = p.weight("comfyui")
-        out[name] = name if w == 1 else f"{name}:{_num(w)}"
+    for name, _, w in prompt_pieces(text):
+        out.setdefault(name, name if w == 1 else f"{name}:{_num(w)}")
     return list(out.values())
 
 

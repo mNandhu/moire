@@ -8,8 +8,19 @@ import pytest
 import sqlalchemy as sa
 
 from moire.database import db, schema as t
-from moire.services.llm import client, feedback, vocab, writer
-from moire.services.llm.vocab import prompt_pieces
+from moire.services.llm import (
+    changes as edit_changes,
+    client,
+    feedback,
+    clash,
+    edit_loop,
+    editor,
+    style,
+    turns,
+    vocab,
+    writer,
+)
+from moire.services.metadata.prompt_parse import prompt_pieces
 from moire.services.tags import sensitivity as tag_sensitivity, sensitivity_filter
 
 # A neutral stand-in for a tag above the filter.
@@ -96,12 +107,12 @@ async def test_a_weighted_hidden_tag_is_hidden_and_weights_kept(monkeypatch, fil
 
 async def _written(monkeypatch, prompt, intent, layers, picked=("miko",)):
     look = AsyncMock(return_value={"identity": [], "gender": "girl"})
-    monkeypatch.setattr(writer.Session, "look", look)
+    monkeypatch.setattr(edit_loop.Session, "look", look)
     monkeypatch.setattr(
         client, "run_tools", AsyncMock(return_value=([], '{"x": 1}', False))
     )
     monkeypatch.setattr(client, "parse_json", Mock(return_value={"prompt": prompt}))
-    monkeypatch.setattr(writer, "clashes", AsyncMock(return_value=[]))
+    monkeypatch.setattr(clash, "clashes", AsyncMock(return_value=[]))
     monkeypatch.setattr(writer, "one_person", lambda p, *_: p)
     out = await writer._one(
         Mock(), _grounding(), "", [], 0.7, [*picked], intent=intent, layers=layers
@@ -128,8 +139,8 @@ async def test_a_prompt_is_written_knowing_the_look_and_outfit(monkeypatch):
     monkeypatch.setattr(
         client, "probe", AsyncMock(return_value={"vision": False, "model": "m"})
     )
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=Mock()))
-    monkeypatch.setattr(writer, "sparks", Mock(return_value=[]))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=Mock()))
+    monkeypatch.setattr(style, "sparks", Mock(return_value=[]))
     one = AsyncMock(return_value={})
     monkeypatch.setattr(writer, "_one", one)
     layers = "Miko: miko, ahoge\nMiko outfit (Beach): sun_hat"
@@ -140,7 +151,7 @@ async def test_a_prompt_is_written_knowing_the_look_and_outfit(monkeypatch):
 @pytest.mark.asyncio
 async def test_an_edit_reads_a_weighted_addition(monkeypatch):
     g = _grounding()
-    got = writer.validated_changes(
+    got = edit_changes.validated_changes(
         [{"before": "smile", "after": "(grin:1.1), \\(sparkles\\)"}], ["smile"], g
     )
     assert got == [
@@ -157,9 +168,9 @@ async def test_one_failed_variant_keeps_the_others():
     async def bad():
         raise client.LlmError("boom")
 
-    assert await writer._some([ok(), bad(), ok()]) == [{"title": "a"}, {"title": "a"}]
+    assert await turns.some_of([ok(), bad(), ok()]) == [{"title": "a"}, {"title": "a"}]
     with pytest.raises(client.LlmError):
-        await writer._some([bad()])
+        await turns.some_of([bad()])
 
 
 def test_a_served_check_leaves_out_what_the_filter_hides(filter_on):
@@ -232,15 +243,15 @@ async def test_the_edit_looks_up_whole_words_only(monkeypatch):
     g = _grounding()
     g.status.side_effect = lambda t: {"tag": t, "status": "unknown"}
     g.danbooru.tags = {}
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     monkeypatch.setattr(
         client, "chat_json", AsyncMock(return_value={"changes": [], "reason": "x"})
     )
     looked = Mock(return_value="")
-    monkeypatch.setattr(writer, "tag_options", looked)
-    await writer.edit("make that smaller", "hat", ["hat"], "", 1, [])
+    monkeypatch.setattr(edit_loop, "tag_options", looked)
+    await editor.edit("make that smaller", "hat", ["hat"], "", 1, [])
     looked.assert_not_called()
-    await writer.edit("make the hat smaller", "hat", ["hat"], "", 1, [])
+    await editor.edit("make the hat smaller", "hat", ["hat"], "", 1, [])
     assert looked.call_args.args[1] == ["hat"]
 
 
@@ -279,7 +290,7 @@ def test_a_library_spelling_gives_way_to_the_plural_tag():
 
 def test_a_subject_tag_is_never_replaced_by_another_kind():
     g = _grounding()
-    got = writer.validated_changes(
+    got = edit_changes.validated_changes(
         [
             {"before": "1girl", "after": "raincoat"},
             {"before": "red_dress", "after": "blue_dress"},
@@ -307,7 +318,7 @@ def test_a_subject_tag_is_never_replaced_by_another_kind():
     ],
 )
 def test_a_count_of_people_only_gives_way_to_another(tags, before, after, swapped):
-    got = writer.validated_changes(
+    got = edit_changes.validated_changes(
         [{"before": before, "after": after}], tags, _grounding()
     )
     assert got == [{"before": before if swapped else "", "after": after}]
@@ -316,7 +327,7 @@ def test_a_count_of_people_only_gives_way_to_another(tags, before, after, swappe
 @pytest.mark.parametrize("backwards", [False, True])
 def test_the_last_person_stays_in_any_order_of_the_edits(backwards):
     changes = [{"before": "1girl", "after": "solo"}, {"before": "1boy", "after": ""}]
-    got = writer.validated_changes(
+    got = edit_changes.validated_changes(
         changes[::-1] if backwards else changes, ["1girl", "1boy"], _grounding()
     )
     assert {"before": "", "after": "solo"} in got
@@ -325,7 +336,7 @@ def test_the_last_person_stays_in_any_order_of_the_edits(backwards):
 
 def test_the_lookup_reads_plural_words_as_singular():
     g = _real_grounding({"hair_ribbon": (0, 5000), "smile": (0, 9000)})
-    assert "hair_ribbon" in writer.tag_options(g, ["ribbons_in_her_hair"])
+    assert "hair_ribbon" in edit_changes.tag_options(g, ["ribbons_in_her_hair"])
 
 
 @pytest.mark.asyncio
@@ -338,7 +349,7 @@ async def test_an_invented_tag_is_looked_up_and_what_landed_kept(monkeypatch):
         "status": "known" if t in real else "unknown",
     }
     g.danbooru.tags = {}
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     first = {
         "changes": [
             {"before": "gift", "after": ""},
@@ -349,8 +360,8 @@ async def test_an_invented_tag_is_looked_up_and_what_landed_kept(monkeypatch):
     second = {"choices": [1]}
     monkeypatch.setattr(client, "chat_json", AsyncMock(side_effect=[first, second]))
     looked = Mock(return_value="rope (9000)")
-    monkeypatch.setattr(writer, "tag_options", looked)
-    out = await writer.edit(
+    monkeypatch.setattr(edit_changes, "tag_options", looked)
+    out = await editor.edit(
         "wrap her in rope", "gift, smile", ["gift", "smile"], "", 1, []
     )
     assert looked.call_args.args[1] == ["rope_wrapped_body"]
@@ -488,12 +499,12 @@ async def test_a_chat_question_is_answered_without_a_lookup(monkeypatch):
     g = _grounding()
     g.status.side_effect = lambda t: {"tag": t, "status": "unknown"}
     g.danbooru.tags = {}
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     ask = AsyncMock(return_value={"reply": "Try a softer light.", "changes": []})
     monkeypatch.setattr(client, "chat_json", ask)
     looked = Mock(return_value="")
-    monkeypatch.setattr(writer, "tag_options", looked)
-    out = await writer.edit(
+    monkeypatch.setattr(edit_loop, "tag_options", looked)
+    out = await editor.edit(
         "how can we improve the hat?", "hat", ["hat"], "", 1, [], chat=True
     )
     looked.assert_not_called()
@@ -503,7 +514,7 @@ async def test_a_chat_question_is_answered_without_a_lookup(monkeypatch):
     assert v["reply"] == "Try a softer light."
     assert v["changes"] == [] and v["reason"] == ""
     # Outside a chat the same empty answer is a cue to look closer.
-    await writer.edit("how can we improve the hat?", "hat", ["hat"], "", 1, [])
+    await editor.edit("how can we improve the hat?", "hat", ["hat"], "", 1, [])
     looked.assert_called_once()
 
 
@@ -513,8 +524,8 @@ async def test_a_chat_write_says_something_back(monkeypatch):
     monkeypatch.setattr(
         client, "probe", AsyncMock(return_value={"vision": False, "model": "m"})
     )
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=_grounding()))
-    monkeypatch.setattr(writer, "_taste", Mock(return_value={}))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=_grounding()))
+    monkeypatch.setattr(style, "taste", Mock(return_value={}))
     run = AsyncMock(
         return_value=(
             [],
@@ -535,7 +546,7 @@ async def test_a_character_pick_keeps_the_answer_to_the_rest(monkeypatch):
     monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
     g = _grounding()
     g.danbooru.tags = {}
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     monkeypatch.setattr(
         client,
         "chat_json",
@@ -548,13 +559,13 @@ async def test_a_character_pick_keeps_the_answer_to_the_rest(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        writer,
+        editor,
         "recommend",
         AsyncMock(
             return_value=[{"changes": [], "characters": ["x"], "reason": "Fits."}]
         ),
     )
-    out = await writer.edit(
+    out = await editor.edit(
         "pick someone. why both?", "hat", ["hat"], "", 1, [], chat=True
     )
     (v,) = out["variants"]
@@ -602,11 +613,11 @@ def test_taste_sorts_liked_tags_by_facet_inside_the_filter(monkeypatch, filter_o
     g.library = Counter({**{t: 30 for t in liked}, "1girl": 900})
     g.liked_images, g.all_images = 40, 1000
     facets = {"rooftop": "scene", "ponytail": "look", "close_thing": "pose"}
-    monkeypatch.setattr(writer.attire, "facet_of", lambda t: facets.get(t))
+    monkeypatch.setattr(edit_changes.attire, "facet_of", lambda t: facets.get(t))
     levels = {"close_thing": 2, HIDDEN: 3}
     monkeypatch.setattr(tag_sensitivity, "level_of", lambda t: levels.get(t, 0))
     monkeypatch.setattr(sensitivity_filter, "_max", 2)
-    taste = writer._taste(g)
+    taste = style.taste(g)
     assert taste == {
         "shot": ["rooftop"],
         "subject": ["ponytail"],
@@ -618,7 +629,7 @@ def test_taste_sorts_liked_tags_by_facet_inside_the_filter(monkeypatch, filter_o
 
 @pytest.mark.asyncio
 async def test_rejected_edits_cannot_claim_success():
-    edit = writer._Edit(
+    edit = edit_loop.Edit(
         cfg=None,
         g=_grounding(),
         text="Add rain",
@@ -647,8 +658,8 @@ async def test_chat_followup_repairs_empty_edit_once(monkeypatch, retry_succeeds
     g = _grounding()
     g.danbooru.tags = {}
     monkeypatch.setattr(client, "config", Mock(return_value=Mock()))
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
-    monkeypatch.setattr(writer, "clashes", AsyncMock(return_value=[]))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(clash, "clashes", AsyncMock(return_value=[]))
     empty = {"reply": "I added the hat.", "changes": []}
     changes = [{"before": "", "after": t} for t in ("hat", "scarf")]
     ask = AsyncMock(
@@ -658,7 +669,7 @@ async def test_chat_followup_repairs_empty_edit_once(monkeypatch, retry_succeeds
     history = (
         "User: Let's add hat and scarf\nAssistant: A hat would work.\nNow: portrait"
     )
-    out = await writer.edit(
+    out = await editor.edit(
         "add the tags",
         "portrait",
         ["portrait"],
@@ -690,7 +701,7 @@ def test_edit_diagnostics_distinguish_duplicate_unknown_and_alias():
     }[t]
     trace = []
     changes = [{"before": "", "after": t} for t in ("rain", "invented", "hats")]
-    assert writer.validated_changes(changes, ["rain"], g, trace) == [
+    assert edit_changes.validated_changes(changes, ["rain"], g, trace) == [
         {"before": "", "after": "hat"}
     ]
     assert "already present" in trace[0]
@@ -719,7 +730,9 @@ def test_prompt_edits_only_resolve_qualified_character_aliases_in_context(
     g.danbooru.tags = {tag: (4, 300)}
     g.library = {}
     edit = {"before": "", "after": name}
-    got = writer.validated_changes([edit], [], writer._EditGrounding(g, text, cast))
+    got = edit_changes.validated_changes(
+        [edit], [], edit_changes.EditGrounding(g, text, cast)
+    )
     assert got == ([{"before": "", "after": tag}] if allowed else [])
 
 
@@ -744,7 +757,9 @@ def test_an_adjective_no_list_has_is_the_tag_the_message_used(text, name, expect
     }
     g.characters, g.library, g.danbooru.tags = set(), {}, {}
     edit = {"before": "", "after": name}
-    got = writer.validated_changes([edit], [], writer._EditGrounding(g, text, []))
+    got = edit_changes.validated_changes(
+        [edit], [], edit_changes.EditGrounding(g, text, [])
+    )
     assert got == ([{"before": "", "after": expected}] if expected else [])
 
 

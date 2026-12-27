@@ -7,9 +7,9 @@ import pytest
 import sqlalchemy as sa
 
 from moire.database import db, schema as t
-from moire.services.generate import batches, image_batch
+from moire.services.generate import batches, image_marks
 from moire.services.library import scanner
-from moire.services.llm import auto, client as llm, feedback, library, memory, writer
+from moire.services.llm import auto, client as llm, feedback, library, memory, turns
 from tests.test_generate_integration import OUT, comfy, make_ready, scanned, tick  # noqa: F401
 
 HOSTED = llm.LlmConfig(provider="openai", model="m", api_key="k")
@@ -64,19 +64,19 @@ async def test_a_hosted_model_gets_scores_only_with_taste_sharing_on(
 async def test_describe_shows_an_image_only_where_images_may_go(
     temp_db, seed, monkeypatch
 ):
-    monkeypatch.setattr(writer, "_reference", AsyncMock(return_value=(["img"], "p")))
+    monkeypatch.setattr(turns, "_reference", AsyncMock(return_value=(["img"], "p")))
     seed("L1:a.png")
     with pytest.raises(llm.CannotAttach, match="is off"):
-        await writer.visual_context(HOSTED, "L1:a.png", True)
+        await turns.visual_context(HOSTED, "L1:a.png", True)
     # Pause is about memory, not a picture the user works from.
     await memory.put_settings({"paused": True})
-    assert (await writer.visual_context(OWN, "L1:a.png", True))[0] == "img"
+    assert (await turns.visual_context(OWN, "L1:a.png", True))[0] == "img"
     await memory.put_settings({"pixels_hosted": True})
-    assert (await writer.visual_context(HOSTED, "L1:a.png", True))[0] == "img"
+    assert (await turns.visual_context(HOSTED, "L1:a.png", True))[0] == "img"
     mark("L1:a.png")
     with pytest.raises(llm.CannotAttach, match="private"):
-        await writer.visual_context(HOSTED, "L1:a.png", True)
-    assert await writer.visual_context(OWN, "L1:a.png", True)
+        await turns.visual_context(HOSTED, "L1:a.png", True)
+    assert await turns.visual_context(OWN, "L1:a.png", True)
 
 
 async def test_a_private_image_is_never_checked_by_a_hosted_model(
@@ -147,7 +147,7 @@ def test_only_a_marked_file_is_marked(temp_db):
         {"_id": "L1:d", "raw": {}},
     ]
     with db.sync_tx() as conn:
-        image_batch.mark_scanned(conn, raws)
+        image_marks.mark_scanned(conn, raws)
         runs = conn.execute(sa.select(t.run_images.c.image_id)).scalars().all()
         own = conn.execute(sa.select(t.private_images.c.image_id)).scalars().all()
     assert runs == ["L1:a"] and own == []

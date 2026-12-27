@@ -42,8 +42,7 @@ def distinct(
 async def view() -> dict[str, dict[str, dict[str, Any]]]:
     """``checkpoints`` by :func:`ckpt_key`, ``loras`` and ``embeddings`` by
     stem, ``workflows`` (those of Generate) by id: ``name`` as most images
-    spell it, ``images`` (those not in quarantine) and the cover's
-    ``thumb_url``, None when the sensitivity filter leaves none."""
+    spell it, ``images`` (those a view shows) and the cover's ``thumb_url``."""
     made = made_by()
     kinds: list[tuple[str, sa.ColumnElement, sa.FromClause, Callable[[str], str]]] = [
         ("checkpoints", _I.gen_model, t.images, ckpt_key),
@@ -69,7 +68,7 @@ async def view() -> dict[str, dict[str, dict[str, Any]]]:
             for n, images in await conn.execute(
                 sa.select(name, sa.func.count(sa.distinct(_I._id)))
                 .select_from(source)
-                .where(name.is_not(None), image_visibility.not_quarantined())
+                .where(name.is_not(None), image_visibility.visible())
                 .group_by(name)
                 .order_by(sa.func.count(sa.distinct(_I._id)).desc(), name)
             ):

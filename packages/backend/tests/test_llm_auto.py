@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 from moire.database import db, schema as t
 from moire.services.llm import auto, client as llm_client, feedback
-from moire.services.generate import comfy_settings
+from moire.services.generate import comfy_settings, finished
 from moire.services.tags import sensitivity_filter
 from tests.test_generate_integration import OUT, comfy, make_ready, scanned, tick  # noqa: F401
 
@@ -23,6 +23,9 @@ def quiet(monkeypatch, temp_db):
     monkeypatch.setattr(auto, "_stopped", False)
     monkeypatch.setattr(auto, "_task", None)
     monkeypatch.setattr(auto, "POLL_SECONDS", 0)
+    finished.listen(auto.generated)
+    yield
+    finished.listen(None)
 
 
 def rows() -> dict[str, SimpleNamespace]:
@@ -153,13 +156,15 @@ class _Status(Exception):
         (llm_client._fail(_Status(429)), True),
         (llm_client.LlmUnreachable("No server"), True),
         (httpx.ConnectError("refused"), True),
+        # The SDK's own, as the model list raises it.
+        (llm_client._fail(ConnectionError("Connection error.")), True),
         (llm_client._fail(_Status(400)), False),
         (llm_client.LlmError("The model can't see images"), False),
         (llm_client.NotSetUp(), False),
     ],
 )
 def test_only_a_server_failure_is_asked_again(error, again):
-    assert auto.transient(error) is again
+    assert llm_client.transient(error) is again
 
 
 async def test_a_busy_server_is_asked_again_later(quiet, monkeypatch):
@@ -325,16 +330,16 @@ async def test_a_check_by_hand_clears_an_old_failure(client, monkeypatch, quiet)
 
 
 async def test_write_and_edit_routes(client, monkeypatch):
-    from moire.services.llm import writer
+    from moire.services.llm import editor, writer
 
     write = AsyncMock(return_value={"variants": []})
     edit = AsyncMock(return_value={"variants": []})
     monkeypatch.setattr(writer, "write", write)
-    monkeypatch.setattr(writer, "edit", edit)
+    monkeypatch.setattr(editor, "edit", edit)
     monkeypatch.setattr(llm_client, "hosted", lambda provider=None: False)
     r = await client.post("/llm/write", json={"text": "a garden", "variants": 2})
     assert r.status_code == 200, r.text
-    assert write.call_args.args == ("a garden",)
+    assert write.call_args.kwargs["text"] == "a garden"
     assert write.call_args.kwargs["variants"] == 2
     # Taste as Settings says, for a local connection: on.
     assert write.call_args.kwargs["use_taste"] is True
@@ -410,7 +415,7 @@ async def test_a_batch_cancelled_at_its_tail_checks_its_last_made_image(
 async def test_an_edit_streams_its_lookups_as_they_happen(client, monkeypatch):
     import json
 
-    from moire.services.llm import progress, writer
+    from moire.services.llm import progress, editor
 
     async def edit(**kwargs):
         did = "Searched your library · hat"
@@ -424,7 +429,7 @@ async def test_an_edit_streams_its_lookups_as_they_happen(client, monkeypatch):
             pass
         return {"variants": [{"changes": []}]}
 
-    monkeypatch.setattr(writer, "edit", edit)
+    monkeypatch.setattr(editor, "edit", edit)
     body = {
         "text": "my best",
         "current": "hat",
@@ -450,7 +455,36 @@ async def test_an_edit_streams_its_lookups_as_they_happen(client, monkeypatch):
     async def failing(**kwargs):
         raise llm_client.LlmError("The reply ran past its token limit")
 
-    monkeypatch.setattr(writer, "edit", failing)
+    monkeypatch.setattr(editor, "edit", failing)
     r = await client.post("/llm/edit", json=body)
     (last,) = [json.loads(x) for x in r.text.splitlines()]
     assert last["status"] == 502 and "token limit" in last["error"]
+
+
+async def test_startup_has_generate_say_what_it_made(temp_db, monkeypatch):
+    queued = []
+
+    async def queue(ids, **kw):
+        queued.append((ids, kw["last"], kw["all_outputs"], kw["private"]))
+
+    async def last(request_id):
+        return f"last of {request_id}"
+
+    monkeypatch.setattr(auto, "queue", queue)
+    monkeypatch.setattr(auto, "batch_last", last)
+    small, big = auto.EVERY_OUTPUT_MAX, auto.EVERY_OUTPUT_MAX + 1
+    await auto.start()
+    try:
+        await finished.tell(finished.Finished(1, ["a"], False, True, small))
+        await finished.tell(finished.Finished(2, ["b"], True, True, big))
+        await finished.tell(finished.Finished(3, ["c"], False, False, 1))
+        await finished.tell(finished.Finished(4, None, False, True, small))
+    finally:
+        finished.listen(None)
+        await auto.stop()
+    assert queued == [
+        (["a"], "last of 1", True, False),
+        (["b"], "last of 2", False, True),
+        (["c"], "last of 3", False, False),
+        ([], "last of 4", False, False),
+    ]

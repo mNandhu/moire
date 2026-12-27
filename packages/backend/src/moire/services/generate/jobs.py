@@ -30,6 +30,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from dataclasses import dataclass
 import httpx
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -58,11 +59,12 @@ from .image_batch import (
     NOT_RUN,
     NOT_TEST,
     group_outputs,
-    pnginfo_marks,
     image_batch,
     outputs_of,
     regroup,
 )
+from .image_marks import mark, pnginfo_marks
+from .finished import Finished, tell
 from .errors import (
     GraphInvalid,
     Invalid,
@@ -80,7 +82,7 @@ from .inputs import (
 from .outputs import fetch_missing, place_outputs
 from .recipe_diff import graph_hash
 from .runs import store as run_store
-from ..llm import auto as llm_auto
+from .runs.sending import Held, StepSender
 from ..tags import index as tag_index
 from .states import (
     CLEARED,
@@ -119,13 +121,16 @@ async def _outputs(conn: AsyncConnection, *where: sa.ColumnElement[bool]) -> set
     return set((await conn.execute(outputs_of(*where))).scalars())
 
 
-class _Held(Exception):
-    """The step wasn't sent: its run may not send it now (``store.may_send``)."""
+@dataclass(frozen=True)
+class _Made:
+    """What a request's batch says of its images."""
 
-
-#: How long a step ComfyUI never answered for is looked for there.
-UNSURE_SECONDS = 30
-UNRESOLVED = "ComfyUI never answered, so this image may or may not have been made"
+    #: The node that loads its checkpoint.
+    loader: str | None
+    conversation: bool
+    count: int
+    by_run: bool
+    private: bool
 
 
 class GenerationManager:
@@ -153,13 +158,9 @@ class GenerationManager:
         # Reading what the installed model files say of themselves.
         self._files_task: asyncio.Task | None = None
         self._wake = asyncio.Event()
-        self._tick_lock = asyncio.Lock()
-        # Held while a run's step is marked as sent and posted, and by what
-        # stops the run: neither comes in the middle of the other. Never
-        # taken with a transaction open.
-        self.sending = asyncio.Lock()
-        # When a step ComfyUI never answered for was first not found there.
-        self._unsure: dict[str, float] = {}
+        self.tick_lock = asyncio.Lock()
+        #: The steps of runs, which are sent in a way of their own.
+        self.steps = StepSender(self)
         self._models_loaded = False
         # Poll cadence (s) with requests in flight / idle; tests shorten it.
         self.interval = 1.0
@@ -218,7 +219,7 @@ class GenerationManager:
         try:
             await self.client.system_stats()
         except (ComfyUnreachable, ComfyError) as e:
-            self._down(str(e))
+            self.down(str(e))
             return False
         self._up()
         if refresh_models or not self._models_loaded:
@@ -246,7 +247,7 @@ class GenerationManager:
         self.connected = True
         self.error = None
 
-    def _down(self, error: str) -> None:
+    def down(self, error: str) -> None:
         if self.connected:
             log.info("ComfyUI unreachable: %s", error)
         self.connected = False
@@ -338,7 +339,7 @@ class GenerationManager:
         request of idle batches, then settle the Generator test gate (it
         follows the library, so it settles even with ComfyUI down). Returns
         whether anything is in flight."""
-        async with self._tick_lock:
+        async with self.tick_lock:
             try:
                 return await self._step()
             finally:
@@ -363,7 +364,7 @@ class GenerationManager:
         try:
             running, pending = await self.client.queue()
         except (ComfyUnreachable, ComfyError) as e:
-            self._down(str(e))
+            self.down(str(e))
             return await self._has_unfinished()
         self._up()
         self.queue_remaining = len(running) + len(pending)
@@ -402,7 +403,7 @@ class GenerationManager:
             pid = row.prompt_id
             if row.queued_at is None:
                 # Known by its name from the next pass on.
-                await self._look_for(row._id, pid)
+                await self.steps.look_for(row._id, pid)
                 continue
             if pid in running:
                 # The websocket's execution_start sets the start time; a
@@ -410,16 +411,16 @@ class GenerationManager:
                 # with no elapsed time, so the poll sets it too.
                 self.started.setdefault(pid, time.time())
                 if row.state != "running":
-                    await self._set_state(row._id, "running")
+                    await self.set_state(row._id, "running")
                 continue
             if pid in pending:
                 continue
             entry = await self.client.history(pid)
             if entry is None:
-                await self._set_state(row._id, "lost", finished=True)
+                await self.set_state(row._id, "lost", finished=True)
                 self.progress.pop(pid, None)
                 self.started.pop(pid, None)
-                await self._check_batch_last(row._id)
+                await self._tell(row._id, await self._made(row._id), None)
                 continue
             await self._finalize(row._id, pid, entry)
         # Start times of prompts that are neither ours nor still in ComfyUI
@@ -427,28 +428,9 @@ class GenerationManager:
         keep = running | pending | {row.prompt_id for row in rows}
         for pid in [p for p in self.started if p not in keep]:
             del self.started[pid]
-        await self._close_finished_batches()
+        await self.close_finished_batches()
 
-    async def _look_for(self, request_id: int, pid: str) -> str | None:
-        """What ComfyUI calls a step it never answered for: ``pid``, or a name
-        of its own (kept then). None while it isn't there. It isn't sent
-        again: after :data:`UNSURE_SECONDS` it is left as lost."""
-        assert self.client is not None
-        found = await self.client.find(pid)
-        if found is not None:
-            self._unsure.pop(pid, None)
-            await self._set_state(
-                request_id, "queued", prompt_id=found, queued_at=time.time()
-            )
-            return found
-        now = time.monotonic()
-        if now - self._unsure.setdefault(pid, now) >= UNSURE_SECONDS:
-            del self._unsure[pid]
-            error = {"type": "unresolved", "message": UNRESOLVED}
-            await self._set_state(request_id, "lost", finished=True, error=error)
-        return None
-
-    async def _set_state(
+    async def set_state(
         self, request_id: int, state: str, *, finished: bool = False, **extra: Any
     ) -> None:
         values: dict[str, Any] = {"state": state, **extra}
@@ -475,7 +457,8 @@ class GenerationManager:
                 await fetch_missing(self.client, lib, fetch)
             except OSError:
                 log.warning("Couldn't save an output", exc_info=True)
-        node, every, by_run, private = await self._output_context(request_id)
+        made = await self._made(request_id)
+        by_run = made.by_run
         marked = indexed = False
         async with async_tx() as conn:
             had = await _outputs(conn, t.generation_requests.c._id == request_id)
@@ -502,27 +485,9 @@ class GenerationManager:
                 # when they are.
                 grouped = await conn.execute(group_outputs(ids))
                 indexed = grouped.rowcount > 0
-                # A plain batch's image at a path a run's had isn't a run's.
-                marks = t.run_images
-                unmarked = await conn.execute(
-                    sa.delete(marks).where(marks.c.image_id.in_(ids))
-                )
-                marked = bool(by_run or unmarked.rowcount)
-                if by_run:
-                    now = time.time()
-                    await conn.execute(
-                        sa.insert(marks),
-                        [{"image_id": i, "at": now} for i in dict.fromkeys(ids)],
-                    )
-                # The same for a private batch's.
-                secret = t.private_images
-                await conn.execute(sa.delete(secret).where(secret.c.image_id.in_(ids)))
-                if private:
-                    now = time.time()
-                    await conn.execute(
-                        sa.insert(secret),
-                        [{"image_id": i, "at": now} for i in dict.fromkeys(ids)],
-                    )
+                # Another image may have been at its path.
+                marked = await mark(conn, t.run_images, ids, by_run)
+                await mark(conn, t.private_images, ids, made.private)
             if dropped := had.difference(ids):
                 await conn.execute(regroup(dropped))
                 indexed = True
@@ -550,7 +515,7 @@ class GenerationManager:
                     t.generation_run_loads.c.request_id == request_id
                 )
             )
-            cold = model_loaded(entry, node)
+            cold = model_loaded(entry, made.loader)
             if cold is not None:
                 await conn.execute(
                     sa.insert(t.generation_run_loads).values(
@@ -564,30 +529,20 @@ class GenerationManager:
         generation_estimate.forget()
         self.progress.pop(prompt_id, None)
         self.started.pop(prompt_id, None)
-        if by_run:  # a run reads its images itself, if at all
-            return
-        try:
-            await llm_auto.queue(
-                ids,
-                last=await llm_auto.batch_last(request_id),
-                all_outputs=every,
-                private=private,
+        await self._tell(request_id, made, ids)
+
+    async def _tell(self, request_id: int, made: _Made, ids: list[str] | None) -> None:
+        if not made.by_run:  # a run reads its images itself, if at all
+            await tell(
+                Finished(request_id, ids, made.private, made.conversation, made.count)
             )
-        except Exception:  # an LLM check never holds up Generate
-            log.warning("Couldn't queue LLM checks", exc_info=True)
 
     def running_for(self, prompt_id: str | None) -> float | None:
         """Seconds since ComfyUI started ``prompt_id``; None until it has."""
         at = self.started.get(prompt_id) if prompt_id else None
         return max(0.0, time.time() - at) if at is not None else None
 
-    async def _output_context(
-        self, request_id: int
-    ) -> tuple[str | None, bool, bool, bool]:
-        """Checkpoint loader node, whether every output gets an LLM check (a
-        Conversation batch of at most ``llm_auto.EVERY_OUTPUT_MAX`` images; a
-        bigger one is left to the user's own setting), whether a run queued
-        it, and whether its batch is private."""
+    async def _made(self, request_id: int) -> _Made:
         async with async_conn() as conn:
             row = (
                 await conn.execute(
@@ -615,15 +570,15 @@ class GenerationManager:
         gen_id = row[0] if row else None
         gen = await load_generator(gen_id) if gen_id else None
         slot = (gen or {}).get("slots", {}).get("checkpoint")
-        every = bool(row and row[1]) and int(row[2] or 0) <= llm_auto.EVERY_OUTPUT_MAX
-        return (
-            str(slot[0]) if slot else None,
-            every,
-            bool(row and row[3]),
-            bool(row and row[4]),
+        return _Made(
+            loader=str(slot[0]) if slot else None,
+            conversation=bool(row and row[1]),
+            count=int(row[2] or 0) if row else 0,
+            by_run=bool(row and row[3]),
+            private=bool(row and row[4]),
         )
 
-    async def _close_finished_batches(self) -> None:
+    async def close_finished_batches(self) -> None:
         b, r = t.generation_batches, t.generation_requests
         open_ = (
             sa.select(r.c._id)
@@ -723,10 +678,10 @@ class GenerationManager:
         except Rejected as e:
             # That one fails; the next tick goes on with the same batch.
             await self._fail_request(row.batch_id, row.idx, e)
-        except _Held:
+        except Held:
             pass
         except (ComfyUnreachable, ComfyError) as e:
-            self._down(str(e))
+            self.down(str(e))
 
     async def _fail_request(self, batch_id: int, idx: int, e: Rejected) -> None:
         first = e.node_errors[0] if e.node_errors else {}
@@ -754,12 +709,12 @@ class GenerationManager:
 
     async def _submit(self, batch_id: int, idx: int) -> str:
         """Build and send one request. Raises Rejected (ComfyRejected or
-        GraphInvalid) / ComfyUnreachable, or _Held for a step of a run that
+        GraphInvalid) / ComfyUnreachable, or Held for a step of a run that
         doesn't run any more.
 
         A run's step is marked as sent, under a prompt id of ours, before it
         is: a crash or a lost answer then leaves one to look for in ComfyUI
-        (:meth:`_look_for`), never one sent twice."""
+        (:meth:`.StepSender.look_for`), never one sent twice."""
         assert self.client is not None
         b, r = t.generation_batches, t.generation_requests
         async with async_conn() as conn:
@@ -801,9 +756,9 @@ class GenerationManager:
         pnginfo = family_pnginfo(source, pnginfo_marks(inputs))
         if not inputs.get("run"):
             return await self._post(req._id, gen, graph, pnginfo)
-        async with self.sending:
+        async with self.steps.lock:
             ours = str(uuid.uuid4())
-            await self._claim(req._id, ours, inputs["run"], gen)
+            await self.steps.claim(req._id, ours, inputs["run"], gen)
             return await self._post(req._id, gen, graph, pnginfo, ours)
 
     async def _post(
@@ -826,7 +781,7 @@ class GenerationManager:
                 e.__cause__, (httpx.ConnectError, httpx.ConnectTimeout)
             ):
                 # Never got there: it waits again.
-                await self._unclaim(request_id)
+                await self.steps.unclaim(request_id)
             raise
         async with async_tx() as conn:
             await conn.execute(
@@ -840,30 +795,6 @@ class GenerationManager:
                 )
             )
         return pid
-
-    async def _claim(
-        self, request_id: int, prompt_id: str, run: dict[str, Any], gen: dict[str, Any]
-    ) -> None:
-        """Mark a run's request as sent. Raises :class:`_Held` when its run
-        may not send it, on the workflow ``gen`` as it is about to go."""
-        r = t.generation_requests
-        async with async_tx() as conn:
-            done = await conn.execute(
-                sa.update(r)
-                .where(r.c._id == request_id, r.c.state == "pending")
-                .values(state="queued", prompt_id=prompt_id, queued_at=None)
-            )
-            if not done.rowcount or not await run_store.may_send(conn, run, gen):
-                raise _Held
-
-    async def _unclaim(self, request_id: int) -> None:
-        r = t.generation_requests
-        async with async_tx() as conn:
-            await conn.execute(
-                sa.update(r)
-                .where(r.c._id == request_id)
-                .values(state="pending", prompt_id=None, queued_at=None)
-            )
 
     # -- actions ---------------------------------------------------------------
 
@@ -908,7 +839,7 @@ class GenerationManager:
             raise Invalid("Run the workflow's test first")
 
         plan = build_batch_inputs(body, gen, s, test=test, seeds=seeds)
-        async with self._tick_lock:
+        async with self.tick_lock:
             batch_id = await self._insert_and_submit(
                 gen, plan, (body.get("name") or "").strip()
             )
@@ -925,7 +856,7 @@ class GenerationManager:
         """Insert the batch of a run's step, ``reserve`` counting it in the
         same transaction (what it raises undoes both). The loop sends it."""
         await self._require_connection()
-        async with self._tick_lock:
+        async with self.tick_lock:
             batch_id = await self._insert_and_submit(gen, plan, name, reserve)
         self._wake.set()
         return batch_id
@@ -937,7 +868,7 @@ class GenerationManager:
         given: str,
         reserve: Callable[[AsyncConnection, int], Awaitable[None]] | None = None,
     ) -> int:
-        """Caller holds ``_tick_lock``, so the loop can't see the new pending
+        """Caller holds ``tick_lock``, so the loop can't see the new pending
         rows (and submit them too) or a stale queue snapshot (and call the new
         prompt lost). With ``reserve`` (a run's step) nothing is sent here."""
         b, r = t.generation_batches, t.generation_requests
@@ -989,11 +920,11 @@ class GenerationManager:
         try:
             pid = await self._submit(batch_id, 0)
         except Rejected:
-            await self._delete_batch(batch_id)
+            await self.delete_batch(batch_id)
             raise
         except (ComfyUnreachable, ComfyError) as e:
-            await self._delete_batch(batch_id)
-            self._down(str(e))
+            await self.delete_batch(batch_id)
+            self.down(str(e))
             raise Unavailable(str(e)) from e
         if inputs.get("test"):
             return batch_id
@@ -1012,7 +943,7 @@ class GenerationManager:
             await self.client.delete_queued([pid])
         except (ComfyUnreachable, ComfyError) as e:
             # Still in ComfyUI's queue: it runs once out of turn.
-            self._down(str(e))
+            self.down(str(e))
             return
         try:
             running, _ = await self.client.queue()
@@ -1021,7 +952,7 @@ class GenerationManager:
         except (ComfyUnreachable, ComfyError) as e:
             # Can't tell whether it ran first. Left as sent: at worst it's
             # called lost (and can be retried), never made twice.
-            self._down(str(e))
+            self.down(str(e))
             return
         r = t.generation_requests
         async with async_tx() as conn:
@@ -1031,84 +962,7 @@ class GenerationManager:
                 .values(state="pending", prompt_id=None, queued_at=None)
             )
 
-    async def _step_request(self, batch_id: int, run_id: str, n: int) -> Any:
-        """The unfinished request of a run's step. Matched by the run and step
-        its batch names, since a deleted batch's id can come back."""
-        r, b = t.generation_requests, t.generation_batches
-        async with async_conn() as conn:
-            return (
-                await conn.execute(
-                    sa.select(r.c._id, r.c.batch_id, r.c.prompt_id, r.c.queued_at)
-                    .select_from(r.join(b, b.c._id == r.c.batch_id))
-                    .where(
-                        b.c._id == batch_id,
-                        sa.func.json_extract(b.c.inputs, "$.run.id") == run_id,
-                        sa.func.json_extract(b.c.inputs, "$.run.step") == n,
-                        r.c.state.in_(UNFINISHED),
-                    )
-                )
-            ).first()
-
-    async def withdraw(self, batch_id: int, run_id: str, n: int) -> bool:
-        """Take back a run's step that wasn't sent yet, with its batch;
-        whether it was."""
-        async with self._tick_lock:
-            req = await self._step_request(batch_id, run_id, n)
-            if req is None or req.prompt_id is not None:
-                return False
-            await self._delete_batch(batch_id)
-            return True
-
-    async def halt(self, batch_id: int, run_id: str, n: int) -> None:
-        """Stop a run's step, as far as ComfyUI confirms it: one never sent
-        goes with its batch; one waiting there is taken out of its queue; one
-        it runs is interrupted, and ends through its history. Unlike
-        :meth:`cancel`, a request is only called cancelled once ComfyUI no
-        longer has it. Can be asked again until it has ended; raises nothing
-        when ComfyUI can't be reached."""
-        async with self._tick_lock:
-            req = await self._step_request(batch_id, run_id, n)
-            if req is not None:
-                await self._halt(req)
-
-    async def _halt(self, req: Any) -> bool:
-        """:meth:`halt` for one request, ``_tick_lock`` held; False when
-        ComfyUI couldn't be asked, doesn't know of it (yet), or kept it queued."""
-        pid = req.prompt_id
-        if pid is None:
-            await self._delete_batch(req.batch_id)
-            return True
-        if self.client is None:
-            return False
-        try:
-            if req.queued_at is None:
-                pid = await self._look_for(req._id, pid)
-                if pid is None:
-                    return False
-            running, pending = await self.client.queue()
-            if pid in pending:
-                await self.client.delete_queued([pid])
-                running, pending = await self.client.queue()
-            if pid in running:
-                # Accepted: it takes a moment to stop, and its history ends it.
-                await self.client.interrupt(pid)
-                return True
-            if pid in pending:
-                return False
-            if await self.client.history(pid) is not None:
-                return True
-        except (ComfyUnreachable, ComfyError) as e:
-            self._down(str(e))
-            return False
-        await self._set_state(req._id, "cancelled", finished=True)
-        await self._close_finished_batches()
-        return True
-
-    async def _refuse_run(self, batch_id: int) -> None:
-        async with async_conn() as conn:
-            await run_store.refuse_going(conn, batch_id)
-
-    async def _delete_batch(self, batch_id: int) -> None:
+    async def delete_batch(self, batch_id: int) -> None:
         async with async_tx() as conn:
             had = await _outputs(conn, t.generation_requests.c.batch_id == batch_id)
             await conn.execute(
@@ -1173,16 +1027,16 @@ class GenerationManager:
     async def retry(
         self, batch_id: int, request_id: int, *, single: bool = False
     ) -> None:
-        async with self._tick_lock:
-            await self._refuse_run(batch_id)
+        async with self.tick_lock:
+            await self.steps.refuse(batch_id)
             await self._retry(batch_id, request_id, single=single)
         self._wake.set()
 
     async def retry_failed(self, batch_id: int) -> None:
         """Retry every failed or lost request of a batch, whole."""
         r = t.generation_requests
-        async with self._tick_lock:
-            await self._refuse_run(batch_id)
+        async with self.tick_lock:
+            await self.steps.refuse(batch_id)
             async with async_conn() as conn:
                 ids = (
                     (
@@ -1207,8 +1061,8 @@ class GenerationManager:
         r, o = t.generation_requests, t.generation_outputs
         made = sa.select(o.c.request_id).where(o.c.request_id == r.c._id).exists()
         failed = sa.and_(r.c.state.in_((*FAILED, "done")), ~made)
-        async with self._tick_lock:
-            await self._refuse_run(batch_id)
+        async with self.tick_lock:
+            await self.steps.refuse(batch_id)
             async with async_tx() as conn:
                 await conn.execute(
                     sa.update(r)
@@ -1223,7 +1077,7 @@ class GenerationManager:
                     )
                 ).first()
             if left is None:
-                await self._delete_batch(batch_id)
+                await self.delete_batch(batch_id)
         return left is None
 
     async def _retry(self, batch_id: int, request_id: int, *, single: bool) -> None:
@@ -1304,19 +1158,19 @@ class GenerationManager:
         """Cancel a batch's unfinished requests, or just one of them. A whole
         batch cancelled before any of it ran leaves nothing to keep, so it is
         deleted; returns whether it was. A going run's is only cancelled once
-        ComfyUI confirms it (:meth:`halt`); raises Unavailable when it can't
+        ComfyUI confirms it (:meth:`.StepSender.halt`); raises Unavailable when it can't
         be asked."""
-        async with self._tick_lock:
+        async with self.tick_lock:
             async with async_conn() as conn:
                 step = await run_store.going_step(conn, batch_id)
             if step is not None:
-                req = await self._step_request(batch_id, *step)
+                req = await self.steps.request(batch_id, *step)
                 if req is None or request_id not in (None, req._id):
                     return False
                 if req.prompt_id is None and request_id is not None:
-                    await self._set_state(req._id, "cancelled", finished=True)
-                    await self._close_finished_batches()
-                elif not await self._halt(req):
+                    await self.set_state(req._id, "cancelled", finished=True)
+                    await self.close_finished_batches()
+                elif not await self.steps.halt_request(req):
                     raise Unavailable(
                         "ComfyUI hasn't confirmed the cancellation. The job is still in the queue. Try again in a moment."
                         if self.connected
@@ -1327,7 +1181,7 @@ class GenerationManager:
             await self._cancel(batch_id, request_id)
             gone = request_id is None and not await self._ever_ran(batch_id)
             if gone:
-                await self._delete_batch(batch_id)
+                await self.delete_batch(batch_id)
         self._wake.set()
         return gone
 
@@ -1386,26 +1240,13 @@ class GenerationManager:
                         if pid in now_running:
                             await self.client.interrupt(pid)
             except (ComfyUnreachable, ComfyError) as e:
-                self._down(str(e))
+                self.down(str(e))
         # A running request ends through /history and _finalize; one that
-        # never ran ends here, so the batch's last image is queued now.
+        # never ran ends here, so who listens hears of it now.
         if rows and not running:
-            await self._check_batch_last(rows[0]._id)
-        await self._close_finished_batches()
-
-    async def _check_batch_last(self, request_id: int) -> None:
-        """The batch's last image, for "check the last image", when the
-        batch ended on a request that made none (cancelled, lost):
-        ``_finalize`` only queues for a request that finished."""
-        _, _, by_run, private = await self._output_context(request_id)
-        if by_run:
-            return
-        try:
-            last = await llm_auto.batch_last(request_id)
-            if last:
-                await llm_auto.queue([], last=last, private=private)
-        except Exception:  # an LLM check never holds up Generate
-            log.warning("Couldn't queue LLM checks", exc_info=True)
+            first = rows[0]._id
+            await self._tell(first, await self._made(first), None)
+        await self.close_finished_batches()
 
 
 _manager: GenerationManager | None = None

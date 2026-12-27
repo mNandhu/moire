@@ -12,15 +12,21 @@ import sqlalchemy as sa
 
 from moire.database import db, schema as t
 from moire.services.generate import recipe_diff
+from moire.services.metadata.prompt_parse import prompt_pieces
 from moire.services.llm.open_suggestion import OpenSuggestion
 from moire.services.llm import (
     baseline,
+    brief_capture,
+    brief_text,
     brief as brief_mod,
     client as llm_client,
     results,
     trial_store,
     trials,
-    writer,
+    editor,
+    replies,
+    turns,
+    vocab,
 )
 
 KEY = "thread-key-0001"
@@ -882,10 +888,10 @@ async def test_comparisons_reach_the_model_and_hidden_images_drop(
     g.boilerplate.return_value = False
     g.status.side_effect = lambda x: {"tag": x, "status": "known"}
     g.section.return_value = "other"
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
-    monkeypatch.setattr(writer, "checkpoint_note", AsyncMock(return_value=("", None)))
-    monkeypatch.setattr(writer, "open_facet", lambda _t: None)
-    monkeypatch.setattr(writer, "missing_parts", lambda *_: [])
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(turns, "checkpoint_note", AsyncMock(return_value=("", None)))
+    monkeypatch.setattr(editor, "open_facet", lambda _t: None)
+    monkeypatch.setattr(editor, "missing_parts", lambda *_: [])
     chat = AsyncMock(return_value={"find_images": {}, "reply": "Sure.", "changes": []})
     monkeypatch.setattr(llm_client, "chat_json", chat)
     await history(True)
@@ -932,8 +938,8 @@ async def test_comparisons_reach_the_model_and_hidden_images_drop(
 
 def test_the_block_drops_old_comparisons_whole():
     many = [_comparison(note="n" * 280, trial=f"t{i}") for i in range(8)]
-    out = brief_mod.render_comparisons(brief_mod.Brief(comparisons=many))
-    assert len(out) <= brief_mod.MAX_COMPARISON_CHARS
+    out = brief_text.render_comparisons(brief_mod.Brief(comparisons=many))
+    assert len(out) <= brief_text.MAX_COMPARISON_CHARS
     lines = [x for x in out.splitlines() if x.startswith("- #")]
     assert lines and all(
         "evidence: one change, same seed and output: a lead to check, not a rule" in x
@@ -943,7 +949,7 @@ def test_the_block_drops_old_comparisons_whole():
 
 def test_a_long_line_loses_its_changes_never_its_caveat():
     many = [{"field": "prompt", "after": f"tag_{i}_" + "x" * 60} for i in range(40)]
-    out = brief_mod.render_comparisons(
+    out = brief_text.render_comparisons(
         brief_mod.Brief(
             comparisons=[
                 _comparison(
@@ -961,7 +967,7 @@ def test_a_long_line_loses_its_changes_never_its_caveat():
 def test_the_baseline_prompt_goes_whole_outside_the_budget():
     prompt = ", ".join(f"tag_{i}" for i in range(400))
     assert len(prompt) > 2000
-    out = brief_mod.render_comparisons(
+    out = brief_text.render_comparisons(
         brief_mod.Brief(
             baseline="#1", baseline_prompt=prompt, comparisons=[_comparison()]
         )
@@ -1003,7 +1009,7 @@ async def test_the_send_time_check_covers_the_baseline_prompt(seed, monkeypatch)
         b(comparisons=[two], images={"#1": "L1:a.png", "#2": "L1:a.png"})
     )
     assert [c.after for c in got.comparisons[0].changes] == ["(withheld)", "7"]
-    assert "2 changes at once" in brief_mod.render_comparisons(got)
+    assert "2 changes at once" in brief_text.render_comparisons(got)
 
 
 @pytest.mark.parametrize(
@@ -1036,7 +1042,9 @@ async def test_the_send_time_check_covers_the_baseline_prompt(seed, monkeypatch)
     ],
 )
 def test_each_comparison_says_what_it_can_teach(kw, want):
-    out = brief_mod.render_comparisons(brief_mod.Brief(comparisons=[_comparison(**kw)]))
+    out = brief_text.render_comparisons(
+        brief_mod.Brief(comparisons=[_comparison(**kw)])
+    )
     assert want in out
 
 
@@ -1052,13 +1060,13 @@ def test_the_latest_observations_go_clipped_with_their_counts():
             trial="t9", second="#9", changes=[{"field": "prompt", "after": "tag_0"}]
         )
     )
-    out = brief_mod.render_comparisons(brief_mod.Brief(comparisons=comparisons))
+    out = brief_text.render_comparisons(brief_mod.Brief(comparisons=comparisons))
     seen = out.split("Trial results so far")[1].splitlines()[1:]
     assert [x.split(":")[0] for x in seen] == [
         f"- Prompt +tag_{i}" for i in (3, 4, 5, 0)
     ]
     long = [{"field": "prompt", "after": f"{i}" + "x" * 190} for i in range(6)]
-    wide = brief_mod.render_comparisons(
+    wide = brief_text.render_comparisons(
         brief_mod.Brief(
             comparisons=[
                 _comparison(level="recipe", changes=long, checkpoint="m" * 200)
@@ -1160,7 +1168,7 @@ def _back(
     **draft,
 ):
     b = brief_mod.Brief(baseline="#1", baseline_prompt=base, **draft.pop("brief", {}))
-    names = [n for n, k, _ in writer.prompt_pieces(current) if k == "tag"]
+    names = [n for n, k, _ in prompt_pieces(current) if k == "tag"]
     names = names if tags is None else tags
     return baseline.restore(
         b, text, baseline.Draft(current, names, locks=locks, **draft)
@@ -1238,7 +1246,7 @@ def test_the_way_back_is_worked_out_from_both_prompts():
 def test_the_way_back_is_exact(current, base, changes):
     got = _back(current, base=base).prompt
     assert [(c["before"], c["after"]) for c in got.changes] == changes
-    assert sorted(writer.prompt_pieces(got.text)) == sorted(writer.prompt_pieces(base))
+    assert sorted(prompt_pieces(got.text)) == sorted(prompt_pieces(base))
 
 
 def test_the_negative_and_the_characters_come_back_too():
@@ -1298,16 +1306,16 @@ def test_what_else_the_message_asks(message, rest):
 
 
 def _edit_setup(monkeypatch, *answers):
-    """writer.edit with the model's ``answers``, one per edit call."""
+    """editor.edit with the model's ``answers``, one per edit call."""
     monkeypatch.setattr(llm_client, "config", Mock(return_value=Mock()))
     g = Mock()
     g.danbooru.tags = {}
     g.boilerplate.return_value = False
     g.status.side_effect = lambda x: {"tag": x, "status": "known"}
     g.section.return_value = "other"
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
-    monkeypatch.setattr(writer, "checkpoint_note", AsyncMock(return_value=("", None)))
-    monkeypatch.setattr(writer, "missing_parts", lambda *_: [])
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(turns, "checkpoint_note", AsyncMock(return_value=("", None)))
+    monkeypatch.setattr(editor, "missing_parts", lambda *_: [])
     left = [{"find_images": {}, "changes": [], **a} for a in answers]
 
     async def chat(cfg, msgs, **kw):
@@ -1323,7 +1331,7 @@ def _edit_setup(monkeypatch, *answers):
 
 
 async def _go_back(text="Go back to the baseline.", brief=None, **kw):
-    out = await writer.edit(
+    out = await editor.edit(
         text,
         "rain, neon_lights",
         ["rain", "neon_lights"],
@@ -1351,7 +1359,7 @@ async def test_going_back_needs_no_model_and_is_never_only_claimed(monkeypatch):
 async def test_a_bare_way_back_calls_no_model_at_all(monkeypatch):
     _edit_setup(monkeypatch)
     capture = AsyncMock(return_value={})
-    monkeypatch.setattr(brief_mod, "capture", capture)
+    monkeypatch.setattr(brief_capture, "capture", capture)
     await _go_back()
     assert not capture.called
     await _go_back("Go back to the baseline but keep the rain.")
@@ -1374,7 +1382,7 @@ async def test_going_back_over_an_open_suggestion_starts_from_the_draft(monkeypa
     )
 
     async def ask(text, brief, current="rain, fog"):
-        out = await writer.edit(
+        out = await editor.edit(
             text,
             current,
             ["rain", "fog"],
@@ -1437,7 +1445,7 @@ def _split(**aspects):
 def _mixed(
     brief, text="Mix the two.", current="1girl, neon_lights, wide_shot, rain", **kw
 ):
-    names = [n for n, _, _ in writer.prompt_pieces(current)]
+    names = [n for n, _, _ in prompt_pieces(current)]
     lit = {"soft_light": "lighting", "neon_lights": "lighting"}
     return baseline.mix(
         brief, text, baseline.Draft(current, names, **kw), lambda t: lit.get(t, "other")
@@ -1670,7 +1678,7 @@ async def test_a_false_claim_beside_a_question_is_corrected(monkeypatch):
 
 
 def test_the_capture_keeps_no_pointer_and_no_verdict_on_several():
-    got = brief_mod.grounded(
+    got = brief_capture.grounded(
         {
             "keep": [
                 {"text": "baseline", "said": "Go back to the baseline"},
@@ -1693,13 +1701,15 @@ def test_the_capture_keeps_no_pointer_and_no_verdict_on_several():
         "they look too posed",
         "both eyes are off",
     ):
-        got = brief_mod.grounded({"verdict": {"verdict": "off", "said": said}}, said)
+        got = brief_capture.grounded(
+            {"verdict": {"verdict": "off", "said": said}}, said
+        )
         assert got["verdict"] == {"verdict": "off", "said": said}
 
 
 def test_an_unchanged_trial_points_to_a_cleaner_one():
     def block(**kw):
-        return brief_mod.render_comparisons(
+        return brief_text.render_comparisons(
             brief_mod.Brief(comparisons=[_comparison(effect="unchanged", **kw)])
         )
 
@@ -1796,8 +1806,8 @@ async def test_verdicts_recheck_each_unnumbered_image_and_filter_their_words(
     got = await trial_store.checked(brief)
     assert len(got.verdicts) == 1
     assert got.verdicts[0].image_id is None
-    assert "an earlier image is off (reason not given)" in brief_mod.render(got)
-    assert "hidden words" not in brief_mod.render(got)
+    assert "an earlier image is off (reason not given)" in brief_text.render(got)
+    assert "hidden words" not in brief_text.render(got)
 
 
 @pytest.mark.parametrize(
@@ -1811,7 +1821,7 @@ async def test_verdicts_recheck_each_unnumbered_image_and_filter_their_words(
     ],
 )
 def test_a_request_after_a_question_is_a_request(text: str, direct: bool):
-    assert writer._direct_edit(text) is direct
+    assert replies.direct_edit(text) is direct
 
 
 def test_a_lora_written_in_the_prompt_is_compared_where_the_workflow_reads_it():

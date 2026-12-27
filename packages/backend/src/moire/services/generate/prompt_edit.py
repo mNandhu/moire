@@ -59,109 +59,15 @@ class _Placed:
 # --- Reading ------------------------------------------------------------------
 
 
-def _chars(text: str, raw: pp.RawPiece) -> tuple[str, list[int], list[int]]:
-    """A piece's characters with its escapes resolved, and where each came
-    from. A backslash the scan dropped belongs to the character it borders."""
-    start, end = raw.span
-    if text[start:end] == raw.text and "\\" not in raw.text:
-        whole = raw.text
-        starts, ends = list(range(start, end)), list(range(start + 1, end + 1))
-    elif text[start:end] == raw.text:
-        # An emoticon or an embedding's path: whole, backslashes and all.
-        return raw.text, list(range(start, end)), list(range(start + 1, end + 1))
-    else:
-        out: list[str] = []
-        starts, ends = [], []
-        i = start
-        while i < end:
-            if text[i] == "\\":
-                if i + 1 < len(text) and text[i + 1] in "()":
-                    out.append(text[i + 1])
-                    starts.append(i)
-                    ends.append(i + 2)
-                    i += 2
-                    continue
-                if ends:
-                    ends[-1] = i + 1
-                i += 1
-                continue
-            out.append(text[i])
-            starts.append(i)
-            ends.append(i + 1)
-            i += 1
-        whole = "".join(out)
-    if starts:
-        j = starts[0]
-        first = j
-        while j > 0 and (text[j - 1] == "\\" or text[j - 1] in " \t\r\f\v"):
-            j -= 1
-            if text[j] == "\\":
-                first = j
-        starts[0] = first
-        j = ends[-1]
-        while (
-            j < len(text)
-            and text[j] == "\\"
-            and text[j + 1 : j + 2]
-            not in (
-                "(",
-                ")",
-                ",",
-            )
-        ):
-            j += 1
-        ends[-1] = j
-    return whole, starts, ends
-
-
-def _read(text: str, raw: pp.RawPiece) -> Term | None:
-    """A scanned piece as a term (``prompt_parse._clean`` with offsets)."""
-    chars, starts, ends = _chars(text, raw)
-    lo, hi = 0, len(chars)
-    while lo < hi and chars[lo].isspace():
-        lo += 1
-    while hi > lo and chars[hi - 1].isspace():
-        hi -= 1
-    first, last = lo, hi
-
-    def read() -> str:
-        s = re.sub(r"\s+", " ", chars[lo:hi]).strip().lower()
-        s = re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", s))
-        return pp._NEG_MARKER.sub("", s)
-
-    name = re.sub(r"\s+", " ", chars[lo:hi]).lower()
-    if not (name.startswith("<") or name in pp._EMOTICONS):
-        lead = re.match(r"(?:and|or)\s+", chars[lo:hi], re.I) or re.match(
-            r"negative\s+prompt\s*:\s*", chars[lo:hi], re.I
-        )
-        if lead:
-            lo += lead.end()
-        if not pp._SETTINGS_KEY.match(read()):
-            tail = pp._WEIGHT_TAIL if raw.in_group else pp._DECIMAL_WEIGHT_TAIL
-            if m := tail.search(chars[lo:hi]):
-                hi = lo + m.start()
-                # Inside a group the weight is the group's, not this piece's.
-                if raw.in_group:
-                    last = hi
-            while lo < hi and chars[lo] in pp._EDGE_PUNCT:
-                lo += 1
-            while hi > lo and chars[hi - 1] in pp._EDGE_PUNCT:
-                hi -= 1
-        name = read() if lo < hi else ""
-    if not name:
-        return None
-    piece = pp.Piece(name, pp.classify(name, raw.text), raw.groups)
-    at = (starts[first], ends[last - 1], starts[lo], ends[hi - 1])
-    named = text[at[2] : at[3]] if piece.kind == "network" else canonical_name(name)
-    return Term(named, piece.kind, piece.weight("comfyui"), *at)
-
-
 def _placed(text: str) -> list[_Placed]:
-    read = [
-        (term, raw.groups)
-        for raw in pp._scan(text, comfy=True)
-        if (term := _read(text, raw)) is not None
-    ]
+    read = []
+    for p in pp.placed_pieces(text):
+        piece = p.piece
+        at = (p.start, p.end, p.name_start, p.name_end)
+        network = piece.kind == "network"
+        name = text[at[2] : at[3]] if network else canonical_name(piece.text)
+        term = Term(name, piece.kind, piece.weight("comfyui"), *at)
+        read.append((term, piece.groups))
     members: dict[int, int] = {}
     for _, groups in read:
         for g in groups:
@@ -197,11 +103,11 @@ def terms(text: str) -> list[Term]:
 def _run_after(text: str, i: int) -> int:
     """Where the run of separators after ``i`` ends."""
     while i < len(text):
-        if text[i].isspace() or text[i] in pp._SEPARATORS:
+        if text[i].isspace() or text[i] in pp.SEPARATORS:
             i += 1
         elif text.startswith("\\,", i):
             i += 2
-        elif n := pp._keyword_at(text, i):
+        elif n := pp.keyword_at(text, i):
             i += n
         else:
             break
@@ -211,7 +117,7 @@ def _run_after(text: str, i: int) -> int:
 def _run_before(text: str, i: int) -> int:
     """Where the run of separators before ``i`` starts."""
     while i > 0:
-        if text[i - 1].isspace() or text[i - 1] in pp._SEPARATORS:
+        if text[i - 1].isspace() or text[i - 1] in pp.SEPARATORS:
             i -= 1
             if text[i] == "," and i > 0 and text[i - 1] == "\\":
                 i -= 1
@@ -220,7 +126,7 @@ def _run_before(text: str, i: int) -> int:
             (
                 len(k)
                 for k in ("BREAK", "AND")
-                if i >= len(k) and pp._keyword_at(text, i - len(k)) == len(k)
+                if i >= len(k) and pp.keyword_at(text, i - len(k)) == len(k)
             ),
             0,
         )
@@ -247,11 +153,11 @@ def _cut(text: str, s: int, e: int) -> str:
     terms the weaker of the runs on its sides, at an edge the inner one."""
     b, a = _run_before(text, s), _run_after(text, e)
     before, after = text[b:s], text[e:a]
-    first = b == 0 or (text[b - 1] in pp._OPEN and text[b - 2 : b - 1] != "\\")
+    first = b == 0 or (text[b - 1] in pp.OPEN and text[b - 2 : b - 1] != "\\")
     last = (
         a == len(text)
-        or text[a] in pp._CLOSE
-        or (text[a] == ":" and bool(pp._WEIGHT_AHEAD.match(text, a + 1)))
+        or text[a] in pp.CLOSE
+        or (text[a] == ":" and bool(pp.WEIGHT_AHEAD.match(text, a + 1)))
     )
     lead = len(before) - len(before.lstrip())
     trail = len(after) - len(after.rstrip())
@@ -330,7 +236,18 @@ def remove(text: str, gone: Callable[[Term], bool]) -> str:
 
 # --- Changes ------------------------------------------------------------------
 
+#: A side written with a weight, ``(fog:1.2)``.
 _WEIGHTED = re.compile(r"\(.+:-?\d*\.?\d+\)", re.ASCII)
+
+
+def says_weight(side: str) -> bool:
+    """Whether a change's side is written with a weight."""
+    return bool(_WEIGHTED.fullmatch(side))
+
+
+def weighed(name: str, weight: float) -> str:
+    """A change's side: the tag ``name`` at ``weight``."""
+    return name if weight == 1 else f"({escape_parens(name)}:{weight:g})"
 
 
 def word(name: str) -> str:
@@ -352,7 +269,7 @@ def _piece(name: str, weight: float, grouped: bool = False) -> str:
 
 def weighted(side: str) -> tuple[str, float] | None:
     """A change's side that carries a weight, read as the prompt would be."""
-    if not _WEIGHTED.fullmatch(side):
+    if not says_weight(side):
         return None
     found = terms(side)
     if len(found) != 1 or found[0].kind != "tag":

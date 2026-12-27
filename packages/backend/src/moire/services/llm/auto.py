@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import time
 from typing import Any
 
@@ -23,6 +22,8 @@ from ...database import schema as t
 from ...database.db import async_conn, async_tx
 from .. import app_settings
 from ..ai import settings as ai_settings
+from ..generate import finished
+from ..generate.finished import Finished
 from ..generate.states import UNFINISHED
 from ..images import visibility as image_visibility
 from ..library import storage_fs
@@ -105,6 +106,20 @@ async def put_settings(body: dict[str, Any]) -> dict[str, Any]:
     return await get_settings()
 
 
+async def generated(done: Finished) -> None:
+    """A request of Generate's has ended (:mod:`..generate.finished`). Every
+    image of a small Conversation batch is checked; a bigger one is left to
+    the user's own setting, and one that ended without running leaves only its
+    batch's last image to check."""
+    small = done.conversation and done.count <= EVERY_OUTPUT_MAX
+    await queue(
+        done.images or [],
+        last=await batch_last(done.request_id),
+        all_outputs=small and done.images is not None,
+        private=done.private,
+    )
+
+
 async def queue(
     ids: list[str],
     *,
@@ -112,7 +127,7 @@ async def queue(
     all_outputs: bool = False,
     private: bool = False,
 ) -> None:
-    """Called by Generate when a request's images are placed: ``ids`` are
+    """A request's images are placed: ``ids`` are
     the request's, ``last`` the batch's last image once its last request
     has ended (else None). With "check every image" or a small Conversation
     batch (``all_outputs``) each request's images are queued; otherwise only
@@ -256,21 +271,6 @@ async def _backoff(image_id: str, tries: int, until: float, e: Exception) -> Non
         )
 
 
-_BUSY = re.compile(r"^(429|5\d\d):")
-
-
-def transient(e: BaseException) -> bool:
-    """A failure of the server, not of this check: worth asking again."""
-    if isinstance(e, (client.LlmUnreachable, httpx.HTTPError)):
-        return True
-    if isinstance(e, client.NotSetUp):
-        return False
-    if isinstance(e, client.LlmError) and _BUSY.match(str(e)):
-        return True
-    status = client._status(e.__cause__) if e.__cause__ else None
-    return status is not None and (status == 429 or status >= 500)
-
-
 async def _ready(image_id: str, thumb_at: float | None) -> str:
     """Whether the image can be checked: "ready"; "wait" (no thumbnail
     yet); "tags" (a thumbnail, its AI tags still to come: ``thumb_at`` is
@@ -323,7 +323,7 @@ async def _step(row: Any) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            if transient(e):
+            if client.transient(e):
                 log.info("LLM check of %s waits: %s", image_id, e)
                 await _backoff(image_id, row.tries, row.until, e)
                 return
@@ -394,9 +394,10 @@ async def _work() -> None:
 
 
 async def start() -> None:
-    """At startup: what was waiting gets a fresh deadline and the worker
-    starts."""
+    """At startup: Generate's images are heard of from now on, what was
+    waiting gets a fresh deadline and the worker starts."""
     global _stopped
+    finished.listen(generated)
     _stopped = False
     now = time.time()
     async with async_tx() as conn:

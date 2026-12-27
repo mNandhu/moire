@@ -92,18 +92,18 @@ describe("quarantining a batch's cover", () => {
     expect(v.ids()).toEqual(["a1", "b1"]);
     await quarantine("a1");
     await quarantine("b1");
-    expect(v.ids()).toEqual(["a2", "b2"]);
+    await waitFor(() => expect(v.ids()).toEqual(["a2", "b2"]));
     const before = reads;
     await v.more();
     await quarantine("a2");
-    expect(v.ids().slice(0, 2)).toEqual(["a3", "b2"]);
+    await waitFor(() => expect(v.ids().slice(0, 2)).toEqual(["a3", "b2"]));
     await v.toTheEnd();
-    expect(v.ids()).toEqual(["a3", "b2", "c1", "d1", "e1", "f1"]);
+    await waitFor(() => expect(v.ids()).toEqual(["a3", "b2", "c1", "d1", "e1", "f1"]));
     // The pages after, and no other: nothing was read over to say so.
     expect(reads - before).toBe(4);
     // The last of a batch goes from every page it was read onto.
     await quarantine("a3");
-    expect(v.ids()).toEqual(["b2", "c1", "d1", "e1", "f1"]);
+    await waitFor(() => expect(v.ids()).toEqual(["b2", "c1", "d1", "e1", "f1"]));
   });
 
   it("is in the server's order on a later visit, also once paged on", async () => {

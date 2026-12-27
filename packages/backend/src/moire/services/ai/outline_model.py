@@ -16,20 +16,15 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import gc
 import io
 import logging
 import os
-import threading
 from typing import Any
 
 import numpy as np
 
-from ...core import memory
-from . import settings as ai_settings
-from .face_detect import _session_options
-from .tagger import resolved_model_target
-from .tagger_download import RemoteFile, activity_item, get_download_manager, hf_url
+from .optional_model import OptionalModel
+from .tagger_download import RemoteFile, hf_url
 
 logger = logging.getLogger("moire.outlines")
 
@@ -64,62 +59,13 @@ def files(cache_dir: str) -> list[RemoteFile]:
     ]
 
 
-async def model_cache_dir() -> str:
-    return resolved_model_target(await ai_settings.get_ai_settings())[1]
-
-
-def downloaded(cache_dir: str) -> bool:
-    return all(os.path.exists(f.dst_path) for f in files(cache_dir))
-
-
-async def ready() -> bool:
-    """Whether outlines are being made: switched on and the model on disk."""
-    s = await ai_settings.get_ai_settings()
-    return bool(s.get("insight_outlines")) and downloaded(await model_cache_dir())
-
-
-async def start_download():
-    folder = await model_cache_dir()
-    return await get_download_manager().start(
-        model_repo=MODEL,
-        cache_dir=folder,
-        files=files(folder),
-        kind="outline_download",
-    )
-
-
-async def cancel_download() -> bool:
-    return await get_download_manager().cancel(
-        model_repo=MODEL, cache_dir=await model_cache_dir()
-    )
-
-
-def download_state(cache_dir: str) -> dict[str, Any]:
-    return (
-        get_download_manager()
-        .get_state(model_repo=MODEL, cache_dir=cache_dir)
-        .as_dict()
-    )
-
-
-async def status() -> dict[str, Any]:
-    """Switched on, downloaded, and the download's progress."""
-    s = await ai_settings.get_ai_settings()
-    cache_dir = resolved_model_target(s)[1]
-    return {
-        "model": MODEL,
-        "enabled": bool(s.get("insight_outlines")),
-        "downloaded": downloaded(cache_dir),
-        "download": download_state(cache_dir),
-    }
-
-
-def activity_items(cache_dir: str) -> list[dict[str, Any]]:
-    """The model's download as an activity-list item, while it runs."""
-    item = activity_item(
-        "outline-download", "outline_download", download_state(cache_dir)
-    )
-    return [item] if item else []
+model = OptionalModel(
+    MODEL,
+    kind="outline_download",
+    setting="insight_outlines",
+    files=files,
+    idle_seconds=IDLE_SECONDS,
+)
 
 
 # --- Inference (pure parts first) ---------------------------------------------
@@ -198,40 +144,6 @@ def silhouette(alpha: np.ndarray) -> dict[str, Any] | None:
     }
 
 
-_session_lock = threading.Lock()
-_sessions: tuple[str, Any, Any] | None = None
-
-
-def _load(cache_dir: str):
-    global _sessions
-    encoder, decoder = files(cache_dir)
-    with _session_lock:
-        if _sessions is None or _sessions[0] != encoder.dst_path:
-            import onnxruntime as ort
-
-            enc, dec = (
-                ort.InferenceSession(
-                    f.dst_path,
-                    sess_options=_session_options(ort),
-                    providers=["CPUExecutionProvider"],
-                )
-                for f in (encoder, decoder)
-            )
-            _sessions = (encoder.dst_path, enc, dec)
-        return _sessions[1], _sessions[2]
-
-
-def unload() -> None:
-    """Drop the model's sessions and give their host memory back."""
-    global _sessions
-    with _session_lock:
-        if _sessions is None:
-            return
-        _sessions = None
-    gc.collect()
-    memory.trim()
-
-
 def trace(
     image_path: str | bytes, boxes: list[Box], cache_dir: str
 ) -> list[dict[str, Any] | None]:
@@ -240,7 +152,7 @@ def trace(
     Blocking: run it in a thread."""
     from PIL import Image
 
-    enc, dec = _load(cache_dir)
+    enc, dec = model.loaded(cache_dir)
     with Image.open(
         io.BytesIO(image_path) if isinstance(image_path, bytes) else image_path
     ) as img:
@@ -279,7 +191,6 @@ def trace(
 # --- One picture at a time ------------------------------------------------------
 
 _busy = asyncio.Lock()
-_idle: asyncio.TimerHandle | None = None
 
 
 def busy() -> asyncio.Lock:
@@ -290,32 +201,14 @@ def busy() -> asyncio.Lock:
 async def trace_image(
     image_path: str | bytes, boxes: list[Box]
 ) -> list[dict[str, Any] | None]:
-    """:func:`trace` off the event loop, under :func:`busy`; the model is
-    dropped once idle."""
-    global _idle
-    cache_dir = await model_cache_dir()
-    _keep()
-    try:
+    """:func:`trace` off the event loop, under :func:`busy`."""
+    cache_dir = await model.cache_dir()
+    with model.in_use():
         return await asyncio.to_thread(trace, image_path, boxes, cache_dir)
-    finally:
-        _keep()
-        loop = asyncio.get_running_loop()
-        _idle = loop.call_later(
-            IDLE_SECONDS, lambda: loop.run_in_executor(None, unload)
-        )
-
-
-def _keep() -> None:
-    """Call off the unload that waits for the model to sit idle."""
-    global _idle
-    if _idle is not None:
-        _idle.cancel()
-        _idle = None
 
 
 def reset_for_tests() -> None:
-    """A lock and a timer belong to the event loop that first used them."""
-    global _busy, _sessions
-    _keep()
+    """A lock belongs to the event loop that first used it."""
+    global _busy
     _busy = asyncio.Lock()
-    _sessions = None
+    model.reset_for_tests()

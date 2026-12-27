@@ -22,10 +22,9 @@ import sqlalchemy as sa
 
 from ...database import schema as t
 from ...database.db import async_conn
-from ..generate.image_batch import not_run_image
+from ..generate.image_marks import not_run_image
 from ..generate.prompt_board import place
 from ..images import visibility as image_visibility
-from ..metadata.prompt_parse import parse_prompt
 from ..tags import (
     canon,
     categories as tag_categories,
@@ -93,23 +92,6 @@ class Grounding:
             if hit and hit[0] == 0 and hit[1] >= MIN_POSTS:
                 return tag + end
         return None
-
-
-def prompt_pieces(text: str) -> list[tuple[str, str, float]]:
-    """``(name, kind, weight)`` for each piece of prompt text an LLM wrote,
-    read the way Generate reads its own prompts (ComfyUI's escapes):
-    ``(red_dress:1.2)`` is red_dress at 1.2 and ``hu_tao_\\(genshin_impact\\)``
-    keeps its qualifier. Kind is ``tag`` or ``prose``; lora tokens and
-    leaked settings are left out. Pure."""
-    return [
-        (
-            canonical_name(p.text) if p.kind == "tag" else p.text,
-            p.kind,
-            p.weight("comfyui"),
-        )
-        for p in parse_prompt(text, "comfyui")
-        if p.kind in ("tag", "prose") and p.text
-    ]
 
 
 def _norm(s: str) -> str:

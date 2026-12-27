@@ -30,7 +30,7 @@ from . import (
     shapes as image_shapes,
     visibility as image_visibility,
 )
-from ..generate.image_batch import not_private_image
+from ..generate.image_marks import not_private_image
 from ..tags import index as tag_index, kinds as tag_kinds
 from ..tags import sensitivity as tag_sensitivity
 from ..metadata import workflow_family

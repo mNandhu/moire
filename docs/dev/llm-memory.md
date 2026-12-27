@@ -547,7 +547,7 @@ So "closer" can be wrong when nothing much changed. `experiment.COMPARE` is the 
 An experiment can be given up to four images to go towards: those with the
 message being typed, else the last ones sent (never a private turn's). It then
 runs by itself towards them instead of asking after two misses
-(`services/llm/matching.py`, `_Match` and `_approach` in `experiment.py`).
+(`services/llm/matching.py`, `Match` in `search_steps.py`, `_approach` in `experiment.py`).
 
 - **What makes a match** is listed once, from the references and the goal: 6 to
   8 visible traits, one thing each, the most telling first. The list is kept in

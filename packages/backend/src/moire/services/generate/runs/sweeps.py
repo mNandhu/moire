@@ -269,6 +269,40 @@ def upcoming(run: Run) -> dict[str, Any] | None:
     return next((s for s in run.plan["stages"] if s["setting"] not in begun), None)
 
 
+def following(
+    run: Run, steps: list[Step], picked: int, then: str
+) -> dict[str, Any] | None:
+    """The stage after the last one's pick: ``then`` is the ``next`` setting,
+    ``closer`` values, or ``finish`` for none."""
+    if then == "finish":
+        return None
+    if run.state == model.ENDED:
+        raise Invalid("This run has ended")
+    if model.used(steps) >= run.max_images:
+        raise Invalid("Its images are used up")
+    if then == "next":
+        plan_stage = upcoming(run)
+        if plan_stage is None:
+            raise Invalid("There is no other setting")
+        return begin(plan_stage, picked)
+    if then != "closer":
+        raise Invalid("Unknown answer")
+    values = closer(run, steps, picked)
+    if not values:
+        raise Invalid("There are no closer values to try")
+    index = len(run.progress["stages"]) - 1
+    last = run.progress["stages"][index]
+    return {
+        "setting": last["setting"],
+        "start": tried(run, steps, index)[picked],
+        "values": values,
+        "base": picked,
+        "pick": None,
+        "closer": True,
+        "of": last["of"] if last["closer"] else index,
+    }
+
+
 class SweepPlanner:
     async def approve(self, asked: model.Asked) -> model.Approved:
         stages = await checked(

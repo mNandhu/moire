@@ -24,6 +24,7 @@ from ..services.llm import (
     progress,
     strengths,
     trial_store,
+    editor,
     writer,
 )
 from ..services.llm.open_suggestion import OpenSuggestion
@@ -290,7 +291,9 @@ def _prompt_length(text: str | None, refines: bool) -> None:
         raise ValueError("The prompt is longer than 4,000 characters")
 
 
-class WriteBody(BaseModel):
+class MessageBody(BaseModel):
+    """A message to the assistant, however it is answered."""
+
     #: The answer as a stream: lookups as they happen, then the result.
     stream: bool = False
     chat: bool = False
@@ -309,16 +312,8 @@ class WriteBody(BaseModel):
         default_factory=list, max_length=pictures.MAX_ATTACHED
     )
     text: str = Field(min_length=1, max_length=1000)
-    current: str | None = Field(default=None, max_length=8000)
-    #: ``current`` is the last prompt written, still open: this refines it.
-    open_suggestion: bool = False
-    variants: int = Field(default=1, ge=1, le=4)
-    #: None: as Settings says for the connection in use.
-    use_taste: bool | None = None
     #: Characters already in Generate's Character layer.
     characters: list[str] = Field(default_factory=list, max_length=8)
-    #: What they bring, their look and outfit: "Name: tag, tag" lines.
-    layers: str = Field(default="", max_length=16000)
     #: The draft's checkpoint, else its Generator (whose default it runs).
     checkpoint: str | None = Field(default=None, max_length=400)
     workflow: str | None = Field(default=None, max_length=200)
@@ -327,13 +322,40 @@ class WriteBody(BaseModel):
     thread: str = Field(default="", max_length=100)
     checkpoint_locked: bool = False
 
+
+#: Those the routes answer from themselves, or resolve first.
+_RESOLVED = {"stream", "attachments", "reference_id", "brief", "checkpoint"}
+
+
+async def _sent(body: MessageBody, images: dict) -> dict:
+    """The message as the writer takes it, with its ``images``
+    (:func:`_attached`)."""
+    said = {k: getattr(body, k) for k in MessageBody.model_fields if k not in _RESOLVED}
+    return {
+        **said,
+        **images,
+        "brief": await trial_store.checked(body.brief),
+        "checkpoint": await _target(body.checkpoint, body.workflow),
+    }
+
+
+class WriteBody(MessageBody):
+    current: str | None = Field(default=None, max_length=8000)
+    #: ``current`` is the last prompt written, still open: this refines it.
+    open_suggestion: bool = False
+    variants: int = Field(default=1, ge=1, le=4)
+    #: None: as Settings says for the connection in use.
+    use_taste: bool | None = None
+    #: What the characters bring, their look and outfit: "Name: tag, tag" lines.
+    layers: str = Field(default="", max_length=16000)
+
     @model_validator(mode="after")
     def _own_length(self) -> WriteBody:
         _prompt_length(self.current, self.open_suggestion)
         return self
 
 
-async def _attached(body: WriteBody | EditBody) -> dict:
+async def _attached(body: MessageBody) -> dict:
     """The request's images as the writer takes them, checked before anything
     is answered. A library image alone in a chat is a reference like the
     output being viewed, only never left out."""
@@ -371,65 +393,30 @@ async def write(body: WriteBody) -> dict | StreamingResponse:
 
 
 async def _write(body: WriteBody, images: dict) -> dict:
+    taste = body.use_taste
+    if taste is None:
+        taste = (await auto.get_settings())["use_taste"]
     return await writer.write(
-        body.text,
+        **await _sent(body, images),
         current=body.current,
-        conversation=body.conversation,
-        chat=body.chat,
         variants=body.variants,
-        use_taste=(
-            (await auto.get_settings())["use_taste"]
-            if body.use_taste is None
-            else body.use_taste
-        ),
-        **images,
-        characters=body.characters,
+        use_taste=taste,
         layers=body.layers,
-        checkpoint=await _target(body.checkpoint, body.workflow),
-        workflow=body.workflow,
-        thread=body.thread,
-        checkpoint_locked=body.checkpoint_locked,
-        brief=await trial_store.checked(body.brief),
-        capture=body.capture,
-        private=body.private,
-        ignore_memories=body.ignore_memories,
         open_suggestion=body.open_suggestion,
     )
 
 
-class EditBody(BaseModel):
-    stream: bool = False
-    chat: bool = False
-    conversation: str = Field(default="", max_length=16000)
-    brief: brief_mod.Brief | None = None
-    capture: bool = True
-    private: bool = False
-    ignore_memories: tuple[str, ...] = Field(default=(), max_length=100)
+class EditBody(MessageBody):
+    #: As long as a prompt may be, and what an open suggestion adds to one.
+    current: str = Field(max_length=8000)
+    tags: list[str] = Field(max_length=2000)
     negative_tags: list[str] = Field(default_factory=list, max_length=2000)
     #: The user's own negative prompt; ``negative_tags`` has a preset's too.
     negative: str = Field(default="", max_length=16000)
     #: What the user locked: a section ("Prompt") or a tag ("tag:blue eyes").
     locks: tuple[str, ...] = Field(default=(), max_length=1000)
-    reference_id: str | None = None
-    #: What the user added to the message, in order, in place of
-    #: ``reference_id``: when one can't be shown, that is said and nothing
-    #: is sent.
-    attachments: list[Attached] = Field(
-        default_factory=list, max_length=pictures.MAX_ATTACHED
-    )
-    text: str = Field(min_length=1, max_length=1000)
-    #: As long as a prompt may be, and what an open suggestion adds to one.
-    current: str = Field(max_length=8000)
-    characters: list[str] = Field(default_factory=list, max_length=8)
-    tags: list[str] = Field(max_length=2000)
     layers: str = Field(max_length=16000)
     variants: int = Field(default=1, ge=1, le=3)
-    checkpoint: str | None = Field(default=None, max_length=400)
-    workflow: str | None = Field(default=None, max_length=200)
-    #: The conversation's key and whether its checkpoint is locked: what
-    #: the turn may read of other conversations and propose (advice.turn).
-    thread: str = Field(default="", max_length=100)
-    checkpoint_locked: bool = False
     #: The last suggestion, still open, that this message is sent over: the
     #: prompt fields here are then as it would make them.
     open_suggestion: OpenSuggestion | None = None
@@ -452,8 +439,14 @@ async def edit(body: EditBody) -> dict | StreamingResponse:
 
 
 async def _edit(body: EditBody, images: dict) -> dict:
-    args = body.model_dump(exclude={"stream", "brief", "attachments"}) | images
-    args["open_suggestion"] = body.open_suggestion
-    args["brief"] = await trial_store.checked(body.brief)
-    args["checkpoint"] = await _target(body.checkpoint, body.workflow)
-    return await writer.edit(**args)
+    return await editor.edit(
+        **await _sent(body, images),
+        current=body.current,
+        tags=body.tags,
+        layers=body.layers,
+        variants=body.variants,
+        negative_tags=body.negative_tags,
+        negative=body.negative,
+        locks=body.locks,
+        open_suggestion=body.open_suggestion,
+    )

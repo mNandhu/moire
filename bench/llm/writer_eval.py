@@ -4,7 +4,7 @@ A/B on services/llm/writer.py ``write``: the same requests with and without
 the checkpoint (so with and without its strengths note in the system
 prompt), several runs each. Per written prompt:
 
-- ``render``: mean learned rate (``Strengths.rate``) over the terms the
+- ``render``: mean learned rate (``DrawRates.rate``) over the terms the
   checkpoint has data for: how likely the tagger is to find them drawn.
 - ``reliable`` / ``dropped``: share of terms on the profile's lists.
 - ``grounded``: share of terms Moiré knows (not ``unknown``).
@@ -88,7 +88,7 @@ REQUESTS: list[tuple[str, list[set[str]]]] = [
 
 
 def score(
-    result: dict, s: strengths.Strengths, ckpt: str, must: list[set[str]]
+    result: dict, s: strengths.DrawRates, ckpt: str, must: list[set[str]]
 ) -> dict:
     v = result["variants"][0]
     terms = [t for t in v["terms"]]

@@ -8,7 +8,16 @@ import pytest
 from moire.services.generate import builtin_generator, compose, prompt_weights
 from moire.services.generate.generator_graph import build_prompt
 from moire.services.generate import recipe_diff
-from moire.services.llm import brief as brief_mod, client, weights, writer
+from moire.services.metadata.prompt_parse import prompt_pieces
+from moire.services.llm import (
+    brief as brief_mod,
+    client,
+    weights,
+    clash,
+    editor,
+    turns,
+    vocab,
+)
 from moire.services.llm.open_suggestion import Change, Draft, OpenSuggestion
 
 READS = {"prompt": None, "negative": None}
@@ -18,10 +27,10 @@ def strength(text="the fog is barely there", current="tree, fog", **kw):
     """What a message about strength is over: ``current``, and ``negative``."""
     tags = kw.pop("tags", None)
     if tags is None:
-        tags = [n for n, _, _ in writer.prompt_pieces(current)]
+        tags = [n for n, _, _ in prompt_pieces(current)]
     negative = kw.pop("negative", "")
     preset = kw.pop("preset", [])
-    names = [n for n, _, _ in writer.prompt_pieces(negative)]
+    names = [n for n, _, _ in prompt_pieces(negative)]
     s = weights.about(
         text, current, tags, negative, [*preset, *names],
         kw.pop("layers", ""), kw.pop("locks", ()), kw.pop("open", None),
@@ -286,13 +295,13 @@ def test_what_a_suggestion_just_added_and_is_too_much_is_no_weight():
 
 
 def _setup(monkeypatch, *answers, why=None):
-    vocab = Mock(library={}, characters=set(), danbooru=Mock(tags={}))
-    vocab.status.side_effect = lambda tag: {"tag": tag, "status": "known"}
-    vocab.section.return_value = "other"
-    vocab.boilerplate.return_value = False
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=vocab))
-    monkeypatch.setattr(writer, "checkpoint_note", AsyncMock(return_value=("", None)))
-    monkeypatch.setattr(writer, "clashes", AsyncMock(return_value=[]))
+    g = Mock(library={}, characters=set(), danbooru=Mock(tags={}))
+    g.status.side_effect = lambda tag: {"tag": tag, "status": "known"}
+    g.section.return_value = "other"
+    g.boilerplate.return_value = False
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(turns, "checkpoint_note", AsyncMock(return_value=("", None)))
+    monkeypatch.setattr(clash, "clashes", AsyncMock(return_value=[]))
     monkeypatch.setattr(client, "config", lambda: Mock(provider="custom"))
     monkeypatch.setattr(client, "hosted", lambda provider: False)
     monkeypatch.setattr(
@@ -306,10 +315,10 @@ def _setup(monkeypatch, *answers, why=None):
 async def _send(text, current="tree, fog", **kw):
     args = dict(
         text=text, current=current, layers="", variants=1, characters=[], chat=True,
-        tags=[n for n, _, _ in writer.prompt_pieces(current)], capture=False,
+        tags=[n for n, _, _ in prompt_pieces(current)], capture=False,
         private=True,
     )  # fmt: skip
-    return (await writer.edit(**args | kw))["variants"]
+    return (await editor.edit(**args | kw))["variants"]
 
 
 async def test_an_answer_with_only_a_weight_is_an_edit(monkeypatch):

@@ -180,7 +180,7 @@ async def test_only_the_status_check_gives_a_busy_server_one_try(monkeypatch):
 
     async def chat_json(*a, **k):
         tries.append(llm._one_try.get())
-        raise llm.LlmError("503: loading")
+        raise llm.LlmError("503: loading", status=503)
 
     monkeypatch.setattr(llm, "model_id", AsyncMock(return_value="m"))
     monkeypatch.setattr(
@@ -200,7 +200,9 @@ async def test_the_status_keeps_what_a_failing_server_said(client, monkeypatch):
 
     cfg = llm.LlmConfig("openai_compatible", "m", "http://h/v1", "", "")
     monkeypatch.setattr(route.client, "config", lambda: cfg)
-    said = llm.LlmError("500: no such template", plain="The LLM server had a problem")
+    said = llm.LlmError(
+        "500: no such template", plain="The LLM server had a problem", status=500
+    )
     monkeypatch.setattr(route.client, "probe", AsyncMock(side_effect=said))
     r = await client.get("/llm/status")
     assert r.json()["error"] == "500: no such template"
@@ -398,7 +400,9 @@ async def test_a_busy_server_is_no_verdict_on_vision(monkeypatch):
         llm, "chat_model", lambda *a, **k: SimpleNamespace(profile=None)
     )
     monkeypatch.setattr(
-        llm, "chat_json", AsyncMock(side_effect=llm.LlmError("503: loading"))
+        llm,
+        "chat_json",
+        AsyncMock(side_effect=llm.LlmError("503: loading", status=503)),
     )
     cfg = llm.LlmConfig("openai_compatible", "busy", "http://h/v1", "", "")
     with pytest.raises(llm.LlmError):

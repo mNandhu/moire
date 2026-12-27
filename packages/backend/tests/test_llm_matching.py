@@ -17,7 +17,14 @@ from moire.database.db import sync_tx
 from moire.services.generate.inputs import replay_body
 from moire.services.generate.runs import permit, store
 from moire.services.library import storage_fs
-from moire.services.llm import client as llm, experiment, matching, memory, pictures
+from moire.services.llm import (
+    client as llm,
+    search_steps,
+    experiment,
+    matching,
+    memory,
+    pictures,
+)
 from tests.runs_kit import BODY, CKPT, batches
 from tests.test_llm_experiment import Model, ai, made, swap, think  # noqa: F401
 
@@ -241,7 +248,7 @@ async def test_when_tags_stop_helping_the_rest_is_tried_and_then_it_pauses(kit, 
     await begin(kit, allowed=["prompt", "settings", "seed"], max_images=30)
     for _ in range(10):
         run = await step(kit)
-    assert did(run) == ["draft", "draft", *experiment.LEVERS]
+    assert did(run) == ["draft", "draft", *search_steps.LEVERS]
     seeds = [b["inputs"]["seed"]["value"] for b in await batches()]
     assert len({seeds[6], seeds[10], 100}) == 3 and seeds.count(100) == 9
     assert run["steps"][5]["data"]["value"] != run["steps"][9]["data"]["value"]

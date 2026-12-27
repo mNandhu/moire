@@ -15,7 +15,7 @@ from PIL import Image
 
 from moire.core.config import settings
 from moire.services.library import storage_fs
-from moire.services.llm import client as llm, memory, pictures, writer
+from moire.services.llm import client as llm, memory, pictures, clash, edit_prompts
 
 KEY = "thread-key-0001"
 URL = f"/llm/conversations/{KEY}"
@@ -223,7 +223,7 @@ def seen(monkeypatch):
     )
     monkeypatch.setattr(llm, "config", lambda: cfg)
     monkeypatch.setattr(llm, "probe", AsyncMock(return_value=dict(PROBE)))
-    monkeypatch.setattr(writer, "clashes", AsyncMock(return_value=[]))
+    monkeypatch.setattr(clash, "clashes", AsyncMock(return_value=[]))
     sent: list = []
 
     async def chat_json(_cfg, messages, **_):
@@ -270,7 +270,7 @@ async def test_the_model_sees_it_and_the_server_keeps_nothing(
     r = await client.post(f"/llm/{route}", json=body(route, data, private=private))
     assert r.status_code == 200, r.text
     assert shown(seen[0]) == [data]
-    assert pictures.NOTE in str(seen[0]) and writer.COMPARE not in str(seen[0])
+    assert pictures.NOTE in str(seen[0]) and edit_prompts.COMPARE not in str(seen[0])
     assert files() == []
 
 

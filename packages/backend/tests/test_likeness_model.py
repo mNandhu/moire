@@ -13,7 +13,7 @@ import pytest
 from PIL import Image
 
 from moire.services import activity
-from moire.services.ai import likeness_model, tagger_download
+from moire.services.ai import likeness_model, tagger_download, optional_model
 from moire.services.ai.settings import clean_settings_patch
 from moire.services.llm import matching
 
@@ -47,9 +47,9 @@ def model(monkeypatch):
         return np.abs(x[:, None] - x[None]).mean(2)
 
     monkeypatch.setattr(
-        likeness_model, "_load", lambda c: (Session(features), Session(metric))
+        likeness_model.model, "loaded", lambda c: (Session(features), Session(metric))
     )
-    monkeypatch.setattr(likeness_model, "downloaded", lambda c: True)
+    monkeypatch.setattr(likeness_model.model, "downloaded", lambda c: True)
 
 
 def test_an_image_is_measured_against_every_reference(model):
@@ -74,7 +74,7 @@ async def test_it_breaks_a_tie_only_for_a_character_it_knows(client, monkeypatch
         return await matching.nearer([b""], b"", b"")
 
     assert await says(0.1, 0.05) is None  # not downloaded
-    monkeypatch.setattr(likeness_model, "downloaded", lambda c: True)
+    monkeypatch.setattr(likeness_model.model, "downloaded", lambda c: True)
     assert await says(0.1, 0.05) == 1
     assert await says(0.05, 0.3) == -1
     assert await says(0.1, 0.095) == 0
@@ -86,9 +86,9 @@ async def test_it_breaks_a_tie_only_for_a_character_it_knows(client, monkeypatch
 
 async def test_it_is_dropped_once_idle(client, model, monkeypatch):
     dropped, loop = asyncio.Event(), asyncio.get_running_loop()
-    monkeypatch.setattr(likeness_model, "IDLE_SECONDS", 0.01)
+    monkeypatch.setattr(likeness_model.model, "idle_seconds", 0.01)
     monkeypatch.setattr(
-        likeness_model, "unload", lambda: loop.call_soon_threadsafe(dropped.set)
+        likeness_model.model, "unload", lambda: loop.call_soon_threadsafe(dropped.set)
     )
     await likeness_model.distances([picture("red")], [picture("blue")])
     await asyncio.wait_for(dropped.wait(), 5)
@@ -96,7 +96,7 @@ async def test_it_is_dropped_once_idle(client, model, monkeypatch):
 
 async def test_status_and_download(client, monkeypatch, tmp_path):
     manager = tagger_download.ModelDownloadManager()
-    monkeypatch.setattr(likeness_model, "get_download_manager", lambda: manager)
+    monkeypatch.setattr(optional_model, "get_download_manager", lambda: manager)
     going = asyncio.Event()
 
     async def fetch(st):
@@ -110,17 +110,14 @@ async def test_status_and_download(client, monkeypatch, tmp_path):
     async def cache():
         return str(tmp_path)
 
-    monkeypatch.setattr(likeness_model, "model_cache_dir", cache)
-    monkeypatch.setattr(
-        likeness_model, "resolved_model_target", lambda s: ("", str(tmp_path))
-    )
+    monkeypatch.setattr(likeness_model.model, "cache_dir", cache)
     status = (await client.get("/ai/likeness")).json()
     assert (status["enabled"], status["downloaded"]) == (True, False)
     before = activity.ended().get("likeness_download", 0)
     started = (await client.post("/ai/likeness/download")).json()
     assert started["download"]["status"] == "downloading"
     await asyncio.sleep(0)
-    (item,) = likeness_model.activity_items(str(tmp_path))
+    (item,) = likeness_model.model.activity_items(str(tmp_path))
     assert (item["kind"], item["done"], item["total"]) == ("likeness_download", 5, 10)
     assert (await client.post("/ai/likeness/download-cancel")).json()["ok"] is True
     with pytest.raises(asyncio.CancelledError):

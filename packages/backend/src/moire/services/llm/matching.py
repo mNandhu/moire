@@ -30,6 +30,7 @@ from ..ai.tagger import (
 from ..ai.tagger_download import get_download_manager
 from ..generate.errors import Invalid
 from ..library import storage_fs
+from ..metadata.prompt_parse import prompt_pieces
 from ..tags import sensitivity_filter
 from . import client, pictures, vocab
 
@@ -512,7 +513,7 @@ async def draft(
                 if rows == ["anime_screencap"]:
                     rows.append("anime_coloring")
             for row in rows if isinstance(rows, list) else []:
-                for said, kind, _ in vocab.prompt_pieces(str(row)):
+                for said, kind, _ in prompt_pieces(str(row)):
                     found = g.status(said)
                     if key in (*CHOICES, "details", "avoid") and kind == "tag":
                         # Kept as said: these words are the point.
@@ -583,7 +584,7 @@ async def nearer(references: list[bytes], old: bytes, new: bytes) -> int | None:
     close. None without the model, or when it sees the references' character
     in neither: it knows characters, and says nothing of a lamp."""
     try:
-        if not await likeness_model.ready():
+        if not await likeness_model.model.ready():
             return None
         before, after = await likeness_model.distances(references, [old, new])
     except Exception:

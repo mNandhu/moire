@@ -7,7 +7,23 @@ import pydantic
 import pytest
 
 from moire.api import llm as llm_api
-from moire.services.llm import brief, client, writer
+from moire.services.llm import (
+    brief_capture,
+    brief_text,
+    brief,
+    client,
+    changes,
+    clash,
+    creative,
+    edit_loop,
+    edit_prompts,
+    editor,
+    replies,
+    style,
+    turns,
+    vocab,
+    writer,
+)
 
 
 def _brief(**kw) -> brief.Brief:
@@ -15,12 +31,12 @@ def _brief(**kw) -> brief.Brief:
 
 
 def test_an_empty_brief_renders_nothing():
-    assert brief.render(None) == ""
-    assert brief.render(_brief()) == ""
+    assert brief_text.render(None) == ""
+    assert brief_text.render(_brief()) == ""
 
 
 def test_a_verdict_without_a_reason_says_so():
-    text = brief.render(
+    text = brief_text.render(
         _brief(
             feel="quiet, rainy, a little lonely",
             keep=[{"text": "film grain", "why": "it feels like an old photo"}],
@@ -42,8 +58,8 @@ def test_a_verdict_without_a_reason_says_so():
 
 
 def test_the_gist_beside_the_request_carries_the_latest_criticism():
-    assert brief.steer(None) == "" and brief.steer(_brief()) == ""
-    line = brief.steer(
+    assert brief_text.steer(None) == "" and brief_text.steer(_brief()) == ""
+    line = brief_text.steer(
         _brief(
             feel="quiet and rainy",
             avoid=[{"text": "lens flare"}],
@@ -60,13 +76,13 @@ def test_the_gist_beside_the_request_carries_the_latest_criticism():
     assert '#3 is off, in their words: "the birds look pasted on"' in line
     assert "#4 is mixed (reason not given)" in line
     assert "#1" not in line and "#2" not in line
-    only = brief.steer(_brief(verdicts=[{"image": "#5", "verdict": "off"}]))
+    only = brief_text.steer(_brief(verdicts=[{"image": "#5", "verdict": "off"}]))
     assert "#5 is off (reason not given)" in only
 
 
 def test_a_long_brief_stays_in_bounds_and_keeps_every_line():
     many = [{"text": "x" * 190, "why": "y" * 190} for _ in range(brief.MAX_ITEMS)]
-    text = brief.render(
+    text = brief_text.render(
         _brief(
             feel="f" * 300,
             keep=many,
@@ -113,7 +129,7 @@ MESSAGE = (
 
 
 def test_only_additions_quoting_the_user_are_kept():
-    got = brief.grounded(
+    got = brief_capture.grounded(
         {
             "keep": [
                 {"text": "film grain", "said": "keep the grain"},
@@ -151,18 +167,20 @@ def test_only_additions_quoting_the_user_are_kept():
 
 
 def test_nothing_quoted_adds_nothing():
-    assert brief.grounded(None, MESSAGE) == {}
+    assert brief_capture.grounded(None, MESSAGE) == {}
     # Words the message doesn't have.
-    assert brief.grounded({"keep": "violin music"}, MESSAGE) == {}
-    assert brief.grounded({"keep": [{"text": "a", "said": "an"}]}, MESSAGE) == {}
+    assert brief_capture.grounded({"keep": "violin music"}, MESSAGE) == {}
     assert (
-        brief.grounded(
+        brief_capture.grounded({"keep": [{"text": "a", "said": "an"}]}, MESSAGE) == {}
+    )
+    assert (
+        brief_capture.grounded(
             {"verdict": {"verdict": "bad", "said": "something feels off"}}, MESSAGE
         )
         == {}
     )
     # An image only as the conversation names one.
-    v = brief.grounded(
+    v = brief_capture.grounded(
         {
             "verdict": {
                 "verdict": "off",
@@ -181,7 +199,7 @@ def test_an_addition_over_the_sensitivity_filter_is_dropped(monkeypatch):
     monkeypatch.setattr(
         sensitivity_filter, "text_allowed", lambda t: "grain" not in (t or "")
     )
-    got = brief.grounded(
+    got = brief_capture.grounded(
         {
             "keep": [{"text": "film grain", "said": "keep the grain"}],
             "avoid": [{"text": "glossy", "said": "lose the glossy lighting"}],
@@ -193,13 +211,13 @@ def test_an_addition_over_the_sensitivity_filter_is_dropped(monkeypatch):
 
 def test_the_brief_goes_between_the_history_and_the_current_state():
     conversation = "User: a rainy street\nAssistant: Here.\nNow:\nLocked: Prompt"
-    out = brief.with_brief(conversation, "Working brief (x):\nKeep: grain")
+    out = brief_text.with_brief(conversation, "Working brief (x):\nKeep: grain")
     assert (
         out.index("Assistant: Here.") < out.index("Working brief") < out.index("Now:")
     )
     assert out.endswith("Now:\nLocked: Prompt")
-    assert brief.with_brief("", "B") == "B"
-    assert brief.with_brief(conversation, "") == conversation
+    assert brief_text.with_brief("", "B") == "B"
+    assert brief_text.with_brief(conversation, "") == conversation
 
 
 def _edit_setup(monkeypatch, answer, captured=None):
@@ -210,10 +228,10 @@ def _edit_setup(monkeypatch, answer, captured=None):
     g.boilerplate.return_value = False
     g.status.side_effect = lambda t: {"tag": t, "status": "known"}
     g.section.return_value = "other"
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
-    monkeypatch.setattr(writer, "checkpoint_note", AsyncMock(return_value=("", None)))
-    monkeypatch.setattr(writer, "open_facet", lambda _t: None)
-    monkeypatch.setattr(writer, "missing_parts", lambda *_: [])
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(turns, "checkpoint_note", AsyncMock(return_value=("", None)))
+    monkeypatch.setattr(editor, "open_facet", lambda _t: None)
+    monkeypatch.setattr(editor, "missing_parts", lambda *_: [])
     chat = AsyncMock(
         side_effect=lambda cfg, msgs, **kw: (
             dict(captured) if kw.get("name") == "brief_capture" else answer
@@ -240,7 +258,7 @@ async def test_a_chat_edit_reads_the_brief_after_the_history(monkeypatch):
     rejected = _brief(
         verdicts=[{"image": "#4", "verdict": "off"}], keep=[{"text": "film grain"}]
     )
-    await writer.edit(
+    await editor.edit(
         "make it calmer",
         "rain, street",
         ["rain", "street"],
@@ -252,7 +270,7 @@ async def test_a_chat_edit_reads_the_brief_after_the_history(monkeypatch):
         brief=rejected,
     )
     system, user = _asked(chat)
-    assert brief.INSTRUCTIONS in system["content"]
+    assert brief_text.INSTRUCTIONS in system["content"]
     text = user["content"]
     # History, then the brief, then the current state and the recipe.
     assert (
@@ -276,7 +294,7 @@ async def test_a_changed_brief_keeps_the_start_of_the_request(monkeypatch):
         _brief(keep=[{"text": "grain"}]),
         _brief(keep=[{"text": "grain"}], avoid=[{"text": "gloss"}]),
     ):
-        await writer.edit(
+        await editor.edit(
             "calmer",
             "rain",
             ["rain"],
@@ -296,12 +314,12 @@ async def test_a_changed_brief_keeps_the_start_of_the_request(monkeypatch):
 
 async def test_a_background_edit_gets_no_brief(monkeypatch):
     chat = _edit_setup(monkeypatch, {"changes": []})
-    await writer.edit(
+    await editor.edit(
         "calmer", "rain", ["rain"], "", 1, [], brief=_brief(keep=[{"text": "grain"}])
     )
     system, user = _asked(chat)
     assert "Working brief" not in user["content"]
-    assert brief.INSTRUCTIONS not in system["content"]
+    assert brief_text.INSTRUCTIONS not in system["content"]
 
 
 async def test_a_chat_edit_returns_what_the_user_said_for_the_brief(monkeypatch):
@@ -324,7 +342,7 @@ async def test_a_chat_edit_returns_what_the_user_said_for_the_brief(monkeypatch)
             },
         },
     )
-    out = await writer.edit(MESSAGE, "rain", ["rain"], "", 1, [], chat=True)
+    out = await editor.edit(MESSAGE, "rain", ["rain"], "", 1, [], chat=True)
     (v,) = out["variants"]
     assert v["brief"] == {
         "keep": [{"text": "film grain", "said": "keep the grain"}],
@@ -338,7 +356,7 @@ async def test_a_chat_edit_returns_what_the_user_said_for_the_brief(monkeypatch)
     # Read by a call of its own: the edit's answer has no field for it.
     (capture,) = [c for c in chat.call_args_list if c.kwargs["name"] == "brief_capture"]
     assert MESSAGE in capture.args[1][1]["content"]
-    assert "brief_update" not in str(writer.CHAT_EDIT_SCHEMA)
+    assert "brief_update" not in str(edit_prompts.CHAT_EDIT_SCHEMA)
 
 
 async def test_a_chat_write_carries_the_brief_and_returns_its_update(monkeypatch):
@@ -348,10 +366,10 @@ async def test_a_chat_write_carries_the_brief_and_returns_its_update(monkeypatch
     )
     g = Mock()
     g.boilerplate.return_value = False
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
-    monkeypatch.setattr(writer, "checkpoint_note", AsyncMock(return_value=("", None)))
-    monkeypatch.setattr(writer, "sparks", lambda _g: [])
-    monkeypatch.setattr(writer, "look_sparks", lambda _g: [])
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(turns, "checkpoint_note", AsyncMock(return_value=("", None)))
+    monkeypatch.setattr(style, "sparks", lambda _g: [])
+    monkeypatch.setattr(style, "look_sparks", lambda _g: [])
     # A thread's first message goes this way: its answer comes as free text
     # after the tool rounds, so the brief is read by its own call.
     answer = '{"reply": "Noted.", "title": "", "prompt": ""}'
@@ -373,7 +391,7 @@ async def test_a_chat_write_carries_the_brief_and_returns_its_update(monkeypatch
         brief=_brief(feel="quiet and lonely"),
     )
     msgs = run.call_args.args[1]
-    assert brief.INSTRUCTIONS in msgs[0]["content"]
+    assert brief_text.INSTRUCTIONS in msgs[0]["content"]
     text = msgs[1]["content"][0]["text"]
     assert (
         text.index("Here is a draft.")
@@ -393,7 +411,7 @@ ASKED = "I want it dreamy. Keep the haze and the soft focus, drop the lens flare
 
 
 def test_entries_come_from_the_users_words():
-    got = brief.grounded(
+    got = brief_capture.grounded(
         {
             # One string for two entries, as a small model writes them.
             "keep": "haze, soft focus",
@@ -416,7 +434,7 @@ def test_entries_come_from_the_users_words():
 
 def test_a_take_back_names_an_entry_of_the_brief():
     b = _brief(avoid=[{"text": "lanterns"}])
-    got = brief.grounded(
+    got = brief_capture.grounded(
         {
             "drop": [
                 {"text": "lanterns", "said": "bring the lanterns back"},
@@ -433,7 +451,7 @@ async def test_a_failed_capture_adds_nothing(monkeypatch):
     monkeypatch.setattr(
         client, "chat_json", AsyncMock(side_effect=client.LlmError("x"))
     )
-    assert await brief.capture(Mock(), ASKED, None) == {}
+    assert await brief_capture.capture(Mock(), ASKED, None) == {}
 
 
 def test_edits_are_held_to_the_keep_and_avoid_lists():
@@ -486,7 +504,7 @@ async def test_an_edit_against_the_brief_is_left_out_and_the_reply_agrees(monkey
         # Said in this very message: it holds this answer too.
         captured={"avoid": [{"text": "lens flare", "said": "lose the lens flare"}]},
     )
-    out = await writer.edit(
+    out = await editor.edit(
         "lose the lens flare and make it warmer",
         "rain",
         ["rain"],
@@ -506,7 +524,7 @@ async def test_an_edit_against_the_brief_is_left_out_and_the_reply_agrees(monkey
 def test_the_reply_agrees_with_the_edits_that_survived():
     held = {"dark_alley": "not a tag the app knows"}
     assert (
-        writer.reconciled(
+        replies.reconciled(
             "I swapped in a dark alley. The rain stays heavy.",
             ["dark_alley"],
             [],
@@ -516,29 +534,29 @@ def test_the_reply_agrees_with_the_edits_that_survived():
         == "The rain stays heavy. Left out: dark alley (not a tag the app knows)."
     )
     # A claim with nothing behind it.
-    assert writer.reconciled("I've added a few people walking by.", [], [], [], {}) == (
-        "Nothing was changed."
-    )
+    assert replies.reconciled(
+        "I've added a few people walking by.", [], [], [], {}
+    ) == ("Nothing was changed.")
     # A claim about something other than what the edit does.
     lantern = [{"before": "", "after": "lantern"}]
     assert (
-        writer.reconciled(
+        replies.reconciled(
             "I've added people walking by. A light source helps.", [], lantern, [], {}
         )
         == "A light source helps."
     )
-    assert writer.reconciled("I've added a lantern.", [], lantern, [], {}) == (
+    assert replies.reconciled("I've added a lantern.", [], lantern, [], {}) == (
         "I've added a lantern."
     )
     # Nothing left to say: what survived speaks for itself.
-    assert writer.reconciled("I've added people.", [], lantern, [], {}) == (
+    assert replies.reconciled("I've added people.", [], lantern, [], {}) == (
         "Here is what I'd change."
     )
 
 
 def test_a_later_round_edits_what_an_earlier_one_only_proposed():
     tags = ["rain", "street"]
-    earlier = writer._pending(
+    earlier = changes.pending_tags(
         [
             {"before": "", "after": "glowing_paper_lanterns"},
             {"before": "rain", "after": ""},
@@ -547,16 +565,15 @@ def test_a_later_round_edits_what_an_earlier_one_only_proposed():
     )
     assert earlier == {"glowing_paper_lanterns"}
     out = {"changes": [{"before": "glowing_paper_lanterns", "after": "paper_lantern"}]}
-    assert writer._rebased(out, earlier, tags) == {"glowing_paper_lanterns"}
+    assert changes.rebase(out, earlier, tags) == {"glowing_paper_lanterns"}
     assert out["changes"] == [{"before": "", "after": "paper_lantern"}]
     # A tag the prompt has is edited as before.
     out = {"changes": [{"before": "rain", "after": "heavy_rain"}]}
-    assert writer._rebased(out, earlier, tags) == set()
+    assert changes.rebase(out, earlier, tags) == set()
     assert out["changes"][0]["before"] == "rain"
 
 
 async def test_the_facet_shortcut_leaves_out_what_the_brief_avoids(monkeypatch):
-    from moire.services.llm import creative
 
     g = Mock()
     g.boilerplate.return_value = False
@@ -595,9 +612,9 @@ async def test_a_shortcut_with_every_option_held_falls_through(monkeypatch):
             "changes": [{"before": "", "after": "lantern"}],
         },
     )
-    monkeypatch.setattr(writer, "open_facet", lambda _t: "lighting")
+    monkeypatch.setattr(editor, "open_facet", lambda _t: "lighting")
     monkeypatch.setattr(
-        writer,
+        editor,
         "alternatives",
         AsyncMock(
             return_value=[
@@ -610,7 +627,7 @@ async def test_a_shortcut_with_every_option_held_falls_through(monkeypatch):
             ]
         ),
     )
-    out = await writer.edit(
+    out = await editor.edit(
         "change the lighting",
         "rain",
         ["rain"],
@@ -622,7 +639,7 @@ async def test_a_shortcut_with_every_option_held_falls_through(monkeypatch):
     )
     (v,) = out["variants"]
     assert v["changes"] == [{"before": "", "after": "lantern"}]
-    assert writer.alternatives.call_args.args[-1].avoid == ["lens flare"]
+    assert editor.alternatives.call_args.args[-1].avoid == ["lens flare"]
     # The brief's gist sits beside the request.
     (_, user) = _asked(chat)
     assert "The working brief in short" in user["content"]
@@ -659,7 +676,7 @@ def test_a_written_draft_is_held_to_the_brief():
 
 
 def test_the_users_words_outlast_a_cut_history():
-    text = brief.render(
+    text = brief_text.render(
         _brief(
             verdicts=[
                 {
@@ -683,7 +700,7 @@ def test_the_users_words_outlast_a_cut_history():
 def test_what_the_brief_had_and_words_leaning_the_other_way_add_nothing():
     b = _brief(avoid=[{"text": "paper lanterns"}], keep=[{"text": "haze"}])
     message = "Actually, bring back a few paper lanterns. Keep the soft focus."
-    got = brief.grounded(
+    got = brief_capture.grounded(
         {
             # Copied back from the brief it was shown.
             "keep": [
@@ -711,7 +728,7 @@ def test_what_the_brief_had_and_words_leaning_the_other_way_add_nothing():
 
 def test_a_question_is_no_verdict_and_a_stated_reason_is_kept():
     asked = "Does #2 match what I'm after? #5 is off because the hands look stiff."
-    assert "verdict" not in brief.grounded(
+    assert "verdict" not in brief_capture.grounded(
         {
             "verdict": {
                 "verdict": "mixed",
@@ -721,7 +738,7 @@ def test_a_question_is_no_verdict_and_a_stated_reason_is_kept():
         },
         asked,
     )
-    got = brief.grounded(
+    got = brief_capture.grounded(
         {
             "verdict": {
                 "verdict": "off",
@@ -733,7 +750,7 @@ def test_a_question_is_no_verdict_and_a_stated_reason_is_kept():
     )
     assert got["verdict"]["why"] == "the hands look stiff"
     # No "because", no reason.
-    got = brief.grounded(
+    got = brief_capture.grounded(
         {
             "verdict": {
                 "verdict": "off",
@@ -750,7 +767,7 @@ def test_a_reply_keeps_what_it_said_of_surviving_edits_only():
     lantern = [{"before": "", "after": "paper_lantern"}]
     # A claim naming a dropped tag goes even beside a surviving one.
     assert (
-        writer.reconciled(
+        replies.reconciled(
             "I've added distant figures and a paper lantern. It stays quiet.",
             ["distant_figures"],
             lantern,
@@ -761,7 +778,7 @@ def test_a_reply_keeps_what_it_said_of_surviving_edits_only():
     )
     # A dropped compound whose gist survived needs no note.
     assert (
-        writer.reconciled(
+        replies.reconciled(
             "I've added glowing paper lanterns.",
             ["glowing_paper_lanterns"],
             lantern,
@@ -771,7 +788,7 @@ def test_a_reply_keeps_what_it_said_of_surviving_edits_only():
         == "I've added glowing paper lanterns."
     )
     # No reply stays no reply.
-    assert writer.reconciled("", [], lantern, [], {}) == ""
+    assert replies.reconciled("", [], lantern, [], {}) == ""
 
 
 async def test_a_claim_about_an_alias_that_landed_stays(monkeypatch):
@@ -784,8 +801,8 @@ async def test_a_claim_about_an_alias_that_landed_stays(monkeypatch):
         if t in alias
         else {"tag": t, "status": "known"}
     )
-    monkeypatch.setattr(writer, "clashes", AsyncMock(return_value=[]))
-    run = writer._Edit(
+    monkeypatch.setattr(clash, "clashes", AsyncMock(return_value=[]))
+    run = edit_loop.Edit(
         cfg=None,
         g=g,
         text="more atmosphere",
@@ -813,7 +830,7 @@ async def test_a_claim_about_an_alias_that_landed_stays(monkeypatch):
 def test_a_reply_whose_edits_all_failed_says_so_first():
     none = "None of the suggested edits could be applied to this recipe."
     # However it words its claim, only its question stays.
-    assert writer.reconciled(
+    assert replies.reconciled(
         "This should bring in the lanterns you wanted. Want them brighter?",
         ["dim_paper_lantern_row"],
         [],
@@ -826,7 +843,7 @@ def test_a_reply_whose_edits_all_failed_says_so_first():
         "Left out: dim paper lantern row (not a tag the app knows)."
     )
     # What it saw in the image stays; what the edit would have done goes.
-    assert writer.reconciled(
+    assert replies.reconciled(
         "The image reads like a flat graphic. It lacks the birds you asked for. "
         "This would make it painterly.",
         ["poster_style"],
@@ -845,7 +862,7 @@ async def test_the_apps_own_message_is_not_read_for_the_brief(monkeypatch):
     chat = _edit_setup(
         monkeypatch, {"find_images": {}, "reply": "Looks close.", "changes": []}
     )
-    out = await writer.edit(
+    out = await editor.edit(
         "A new batch just came in; how did it turn out?",
         "rain",
         ["rain"],
@@ -867,14 +884,14 @@ async def test_chat_edits_without_capture_still_keep_the_brief(
     changes = [{"before": "rim_lighting", "after": ""}, {"before": "", "after": "fog"}]
     chat = _edit_setup(monkeypatch, {"reply": "Try fog.", "changes": changes})
     monkeypatch.setattr(
-        writer, "_turn_memory", AsyncMock(return_value=(None, None, [], "", None))
+        turns, "turn_memory", AsyncMock(return_value=(None, None, [], "", None))
     )
-    monkeypatch.setattr(writer, "clashes", AsyncMock(return_value=[]))
-    monkeypatch.setattr(writer, "open_facet", lambda _t: facet)
+    monkeypatch.setattr(clash, "clashes", AsyncMock(return_value=[]))
+    monkeypatch.setattr(editor, "open_facet", lambda _t: facet)
     monkeypatch.setattr(
-        writer, "alternatives", AsyncMock(return_value=[{"changes": changes}])
+        editor, "alternatives", AsyncMock(return_value=[{"changes": changes}])
     )
-    answer = await writer.edit(
+    answer = await editor.edit(
         "Another version",
         "rim_lighting",
         ["rim_lighting"],

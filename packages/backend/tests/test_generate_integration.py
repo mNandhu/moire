@@ -1295,29 +1295,35 @@ async def test_a_save_while_settling_keeps_the_generator_unready(
     assert (await load_generator("builtin"))["ready"] is False
 
 
-async def test_conversation_checks_every_output_only_of_a_small_batch(
-    client, comfy, seed
+@pytest.mark.parametrize("conversation", [True, False])
+async def test_who_listens_hears_of_what_a_request_made(
+    client, comfy, seed, conversation
 ):
-    from moire.services.llm import auto as llm_auto
+    from moire.services.generate import finished
 
     await make_ready(client, comfy, seed)
+    heard = []
 
-    async def queued(count: int, conversation: bool) -> int:
+    async def listener(done):
+        heard.append(done)
+        raise RuntimeError("never holds up Generate")
+
+    finished.listen(listener)
+    try:
         r = await client.post(
             "/generate/batches",
             json={
                 "positive": [{"kind": "text", "role": "prompt", "text": "garden"}],
                 "negative": [],
                 "composer": {"conversation": conversation},
-                "count": count,
+                "count": 2,
             },
         )
         assert r.status_code == 200, r.text
-        return r.json()["requests"][0]["_id"]
-
-    m = get_generation_manager()
-    limit = llm_auto.EVERY_OUTPUT_MAX
-    assert (await m._output_context(await queued(4, True)))[1] is True
-    assert (await m._output_context(await queued(limit, True)))[1] is True
-    assert (await m._output_context(await queued(limit + 1, True)))[1] is False
-    assert (await m._output_context(await queued(4, False)))[1] is False
+        scanned(seed, comfy.finish(comfy.order[-1], images=1))
+        await tick()
+    finally:
+        finished.listen(None)
+    (done,) = heard
+    assert len(done.images) == 1 and done.images[0].startswith(f"{OUT}:")
+    assert (done.conversation, done.count, done.private) == (conversation, 2, False)

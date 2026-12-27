@@ -36,7 +36,7 @@ export function CheckpointProfile({ row, workflow, under, children }: {
         <p className="mt-0.5 flex flex-wrap gap-x-1 tabular-nums text-faint">
           {!under && imagesText(row.images)}
           {!under && row.scores.count > 0 && <span aria-hidden>·</span>}
-          {row.scores.count > 0 && <span><MeanScore scores={row.scores} /> from {row.scores.count.toLocaleString("en")} scored</span>}
+          {row.scores.count > 0 && <span>{row.scores.mean != null && <><MeanScore scores={row.scores} /> from </>}{row.scores.count.toLocaleString("en")} scored</span>}
         </p>
       )}
       {children}

@@ -19,7 +19,8 @@ from .generator_discovery import fixed_values
 from .generator_graph import sampling_defaults, slot_value
 from .states import FAILED, HIDDEN, UNFINISHED
 from .generators_store import load_generator
-from .image_batch import NOT_TEST, RUN_IMAGE_SLACK, image_batch
+from .image_batch import NOT_TEST, image_batch
+from .image_marks import is_marked
 
 if TYPE_CHECKING:
     from .jobs import GenerationManager
@@ -228,18 +229,7 @@ async def private_image(conn, image_id: str) -> bool:
     batch = await batch_of_image(conn, image_id)
     if batch is not None:
         return made_privately(batch["inputs"])
-    m = t.private_images.c
-    row = (
-        await conn.execute(
-            sa.select(m.image_id)
-            .select_from(t.private_images.outerjoin(_i, _i.c._id == m.image_id))
-            .where(
-                m.image_id == image_id,
-                sa.func.coalesce(_i.c.mtime, 0) <= m.at + RUN_IMAGE_SLACK,
-            )
-        )
-    ).first()
-    return row is not None
+    return await is_marked(conn, t.private_images, image_id)
 
 
 async def batch_of_image(conn, image_id: str) -> dict[str, Any] | None:

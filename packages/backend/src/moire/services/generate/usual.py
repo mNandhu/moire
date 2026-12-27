@@ -21,7 +21,8 @@ from ...database.schema import SORT_RECENT
 from ...database.db import async_conn
 from ..images import visibility
 from ..metadata.model_names import ckpt_key
-from .image_batch import NOT_RUN, not_private_image, not_run_image
+from .image_batch import NOT_RUN
+from .image_marks import not_private_image, not_run_image
 
 #: Newest batches and library images looked at.
 BATCHES = 300

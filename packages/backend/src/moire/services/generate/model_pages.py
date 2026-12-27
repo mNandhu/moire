@@ -17,8 +17,8 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.db import async_conn
 from ..characters import pages as character_pages
-from ..characters.pages import SCORED_ENOUGH
 from ..images import visibility
+from ..images.scores import average
 from ..metadata import workflow_family
 from ..metadata.model_names import ckpt_key, model_stem
 from ..tags import (
@@ -27,7 +27,8 @@ from ..tags import (
     index as tag_index,
     sensitivity_filter,
 )
-from .image_batch import made_by, not_run_image
+from .image_batch import made_by
+from .image_marks import not_run_image
 
 #: A ``workflow`` is one of Generate's, a ``family`` one found in the images.
 Kind = Literal["checkpoint", "lora", "embedding", "workflow", "family"]
@@ -80,10 +81,7 @@ def distinctive(
 
 
 def _scored(count: int, total: float | None) -> dict[str, Any]:
-    return {
-        "count": count,
-        "average": round((total or 0) / count, 2) if count >= SCORED_ENOUGH else None,
-    }
+    return {"count": count, "average": average(count, total)}
 
 
 async def _by_tag(conn, ids=None) -> dict[str, int]:

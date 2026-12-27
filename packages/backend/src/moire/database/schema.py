@@ -941,7 +941,7 @@ run_images = sa.Table(
     metadata,
     sa.Column("image_id", _BINARY, primary_key=True),
     # When it was made: a file much newer than that at the same path is
-    # another image (image_batch.not_run_image).
+    # another image (image_marks.not_run_image).
     sa.Column("at", sa.Float, nullable=False, server_default="0"),
 )
 

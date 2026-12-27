@@ -244,7 +244,7 @@ async def delete(key: str) -> dict[str, int]:
     key = thread_key(key)
     engine = run_engine.get_run_engine()
     # A step of its run on its way to ComfyUI gets there first, to be stopped.
-    async with engine.manager.sending, async_tx() as conn:
+    async with engine.manager.steps.lock, async_tx() as conn:
         now = time.time()
         ins = sqlite_insert(_C).values(_id=key, deleted_at=now)
         await conn.execute(

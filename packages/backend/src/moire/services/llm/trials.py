@@ -134,9 +134,20 @@ def _signature(changes: list[dict[str, Any]]) -> tuple:
     )
 
 
-def _trial_effect(effects: list[str]) -> str:
-    uniq = set(effects)
-    return effects[0] if len(uniq) == 1 else "mixed"
+def same_try(o: dict[str, Any]) -> tuple:
+    """What makes two trials tries of one thing: checkpoint (each version its
+    own, and an unknown one never another's), workflow, aspect and changes."""
+    return (
+        ckpt_key(o.get("checkpoint")) or ("unknown", o.get("trial") or o.get("at")),
+        o.get("workflow"),
+        o.get("aspect") or "",
+        _signature(o.get("changes") or []),
+    )
+
+
+def trial_effect(effects: list[str]) -> str:
+    """What the outputs of one trial say together."""
+    return effects[0] if len(set(effects)) == 1 else "mixed"
 
 
 def observations(outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -151,9 +162,7 @@ def observations(outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     A trial counts once: for each pair only its latest judgment on each
     branch (one branch's never replaces another's), and
     siblings of one batch together (mixed when they disagree). Trials group
-    by checkpoint (:func:`ckpt_key`: each version is its own),
-    workflow, aspect, level and changes (an unknown checkpoint never merges
-    with another). "Better" supports, "worse"
+    by what they tried (:func:`same_try`) and level. "Better" supports, "worse"
     contradicts, unchanged and mixed count only in the total. Preference
     is counted apart and never implies an effect. The group judged last
     comes last. Pure."""
@@ -171,18 +180,11 @@ def observations(outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         effects = [o["effect"] for o in outs if o.get("effect") in EFFECTS]
         prefs = [o.get("preferred") for o in outs if o.get("preferred") is not None]
         head = outs[-1]
-        ckpt = head.get("checkpoint")
-        key = (
-            ckpt_key(ckpt) or ("unknown", trial),
-            head.get("workflow"),
-            head.get("aspect") or "",
-            head["level"],
-            _signature(head.get("changes") or []),
-        )
+        key = (*same_try(head), head["level"])
         g = groups.setdefault(
             key,
             {
-                "checkpoint": ckpt,
+                "checkpoint": head.get("checkpoint"),
                 "workflow": head.get("workflow"),
                 "aspect": head.get("aspect") or None,
                 "level": head["level"],
@@ -200,7 +202,7 @@ def observations(outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         images = {tuple(sorted((str(o["first"]), str(o["second"])))) for o in outs}
         entry = {
             "trial": trial,
-            "effect": _trial_effect(effects) if effects else None,
+            "effect": trial_effect(effects) if effects else None,
             "outputs": len(images),
             "reasons": list(
                 dict.fromkeys(r for o in outs for r in o.get("reasons") or [])

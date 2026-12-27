@@ -31,14 +31,14 @@ from .. import comfy_settings
 from ..batches import batch_of_image, private_image
 from ..builtin_generator import BUILTIN_ID
 from ..errors import Invalid, Unavailable
-from ..generator_graph import SAMPLING, seeds_for, slot_value
+from ..generator_graph import seeds_for
 from ..generators_store import load_generator
-from ..inputs import BatchPlan, build_batch_inputs, characters_of, replay_body
+from ..inputs import BatchPlan, replay_body
 from ..jobs import GenerationManager, get_generation_manager
 from ..limits import SEED_MAX
-from ..recipe_diff import diff, from_batch, graph_hash
+from ..recipe_diff import graph_hash
 from ..states import UNFINISHED
-from . import calibration, experiments, model, permit, store, sweeps, views
+from . import calibration, experiments, model, permit, recipe, store, sweeps, views
 from .model import Run, Step
 from .single import one_image
 
@@ -215,12 +215,12 @@ class RunEngine:
             return self.interval
         if run.state in (model.PAUSED, model.WAITING):
             # What ComfyUI has is let finish; what it hasn't isn't sent.
-            await self.manager.withdraw(step.batch_id, run.id, step.n)
+            await self.manager.steps.withdraw(step.batch_id, run.id, step.n)
             if await self._settle(run, step) is None:
                 return await self._pass(run)
             return self.interval
         if self._due(HALT_EVERY, run.id, "halt", step.n):
-            await self.manager.halt(step.batch_id, run.id, step.n)
+            await self.manager.steps.halt(step.batch_id, run.id, step.n)
             if await self._settle(run, step) is None:
                 return await self._pass(run)
         if run.state == model.STOPPING and run.deleted_at is None:
@@ -249,9 +249,9 @@ class RunEngine:
             gen = await load_generator(run.baseline["generator_id"])
             if store.fits(run, gen):
                 return False
-            why = _unfit(gen)
+            why = recipe.unfit(gen)
         assert step.batch_id is not None
-        if not await self.manager.withdraw(step.batch_id, run.id, step.n):
+        if not await self.manager.steps.withdraw(step.batch_id, run.id, step.n):
             return False
         now = time.time()
         await store.settle(run.id, step, state="cancelled", images=0, settled_at=now)
@@ -494,7 +494,7 @@ class RunEngine:
             if saved is None:
                 return
             run = saved
-            if any(s.state == "skipped" and _same(s, step) for s in steps):
+            if any(s.state == "skipped" and recipe.same_change(s, step) for s in steps):
                 await self._to(
                     run, model.PAUSED, "stalled", "It proposed what you skipped"
                 )
@@ -512,10 +512,10 @@ class RunEngine:
         against what was approved. Raises :class:`permit.Refused`."""
         gen = await load_generator(run.baseline["generator_id"])
         if gen is None or not store.fits(run, gen):
-            raise permit.Refused(_unfit(gen))
+            raise permit.Refused(recipe.unfit(gen))
         try:
             seed = step.data.get("seed", run.baseline["seed"])
-            plan = one_plan(gen, body, seed, (run.id, step.n))
+            plan = recipe.one_plan(gen, body, seed, (run.id, step.n))
         except Invalid as e:
             raise permit.Refused(str(e)) from e
         inputs = plan.inputs
@@ -524,14 +524,20 @@ class RunEngine:
             raise permit.Refused("It builds on a step that isn't there")
         draft = step.data.get("lever") == "draft"
         permit.check(run, parent.inputs if parent else None, inputs, draft)
-        base = _snapshot(run, gen, run.baseline["inputs"])
-        mine = _snapshot(run, gen, inputs)
+        base = recipe.snapshot(run, gen, run.baseline["inputs"])
+        mine = recipe.snapshot(run, gen, inputs)
         step = replace(
             step,
             inputs=inputs,
             recipe=calibration.effective(gen, inputs),
-            changes=_changes(base, mine, _said(steps, step)),
-            change=_changes(_snapshot(run, gen, parent.inputs), mine, _said([], step))
+            changes=recipe.changes_between(
+                base, mine, recipe.said_changes(steps, step)
+            ),
+            change=recipe.changes_between(
+                recipe.snapshot(run, gen, parent.inputs),
+                mine,
+                recipe.said_changes([], step),
+            )
             if parent
             else [],
         )
@@ -717,19 +723,20 @@ class RunEngine:
                 private = await private_image(conn, image)
             if private:
                 raise Invalid("An image from a private turn can't start a run")
-        alone = source is not None and await _alone(image, source)
+        alone = source is not None and await recipe.alone(image, source)
         seed = fixed % SEED_MAX if fixed is not None else None
         if seed is None:
             seed = source["seed"] if source and alone else seeds_for(1)[0]
-        inputs = one_plan(gen, body, seed).inputs
+        inputs = recipe.one_plan(gen, body, seed).inputs
         first = None
         if (
             source is not None
             and alone
             and source["seed"] == seed
             and source["generator_id"] == gen["_id"]
-            and not await _edited_since(gen, source["id"])
-            and _recipe(gen, source["inputs"]) == _recipe(gen, inputs)
+            and not await recipe.edited_since(gen, source["id"])
+            and recipe.told_comfyui(gen, source["inputs"])
+            == recipe.told_comfyui(gen, inputs)
         ):
             first = await self._first(image, inputs, calibration.effective(gen, inputs))
         return {
@@ -785,7 +792,7 @@ class RunEngine:
 
     async def pause(self, run_id: str) -> dict[str, Any]:
         run = await store.get(run_id)
-        async with self.manager.sending:
+        async with self.manager.steps.lock:
             paused = await store.move(run_id, (model.RUNNING,), model.PAUSED, "user")
         if not paused:
             run = await store.get(run_id)
@@ -808,7 +815,7 @@ class RunEngine:
 
     async def stop_run(self, run_id: str) -> dict[str, Any]:
         await store.get(run_id)
-        async with self.manager.sending:
+        async with self.manager.steps.lock:
             await store.move(
                 run_id, (model.RUNNING, model.WAITING, model.PAUSED), model.STOPPING
             )
@@ -938,30 +945,17 @@ class RunEngine:
         are looked at again on the new list, and what was held or waited for
         on the old one goes."""
         run, steps = await self._experiment(run_id)
-        if run.state in (model.STOPPING, model.ENDED):
-            raise Invalid("This run has ended")
-        if not run.progress.get("traits"):
-            raise Invalid("There is nothing listed to match yet")
         if was is not None and was != views.traits(run):
             raise Invalid("These were changed meanwhile. Look at them again.")
-        wanted = list(dict.fromkeys(k for x in traits if (k := " ".join(x.split()))))
-        if not wanted:
-            raise Invalid("Leave at least one")
-        if wanted == run.progress["traits"]:
+        changed = experiments.retrait(run, steps, traits)
+        if changed is None:
             return await self.view(run_id)
-        progress = {
-            **run.progress, "traits": wanted, "recheck": True,
-            "since": max((s.n for s in steps), default=-1),
-        }  # fmt: skip
 
         async def withdraw(conn: Any) -> None:
             await store.withdraw(conn, run.id)
 
         to = model.RUNNING if run.state == model.WAITING else run.state
-        notes = {
-            s.n: {"checks": None} for s in steps if s.data.get("checks") is not None
-        }
-        await self._changed(run, notes, progress, to, also=withdraw)
+        await self._changed(run, *changed, to, also=withdraw)
         return await self._after(run_id)
 
     async def pick(
@@ -993,34 +987,8 @@ class RunEngine:
         if shown["state"] != "done":
             raise Invalid("That image can't be seen any more")
 
+        following = sweeps.following(run, steps, chosen, then)
         picked = [*stages[:-1], {**stages[-1], "pick": chosen}]
-        if then == "finish":
-            following = None
-        elif run.state == model.ENDED:
-            raise Invalid("This run has ended")
-        elif model.used(steps) >= run.max_images:
-            raise Invalid("Its images are used up")
-        elif then == "next":
-            plan_stage = sweeps.upcoming(run)
-            if plan_stage is None:
-                raise Invalid("There is no other setting")
-            following = sweeps.begin(plan_stage, chosen)
-        elif then == "closer":
-            values = sweeps.closer(run, steps, chosen)
-            if not values:
-                raise Invalid("There are no closer values to try")
-            last = stages[-1]
-            following = {
-                "setting": last["setting"],
-                "start": choices[chosen],
-                "values": values,
-                "base": chosen,
-                "pick": None,
-                "closer": True,
-                "of": last["of"] if last["closer"] else stage,
-            }
-        else:
-            raise Invalid("Unknown answer")
         progress = {"stages": [*picked, *([following] if following else [])]}
         # The baseline alone, every other value having failed, tells nothing.
         found = (
@@ -1043,125 +1011,10 @@ class RunEngine:
         return await self._after(run_id)
 
 
-# --- Recipes ------------------------------------------------------------------
-
-
-def one_plan(
-    gen: dict[str, Any],
-    body: dict[str, Any],
-    seed: int,
-    stamp: tuple[str, int] | None = None,
-) -> BatchPlan:
-    """A queue body as one image with the run's seed."""
-    return build_batch_inputs(
-        {
-            **body,
-            "count": 1,
-            "per_request": 1 if gen["slots"].get("batch_size") else None,
-            "seed": {"mode": "fixed", "value": seed},
-        },
-        gen,
-        {},
-        run={"id": stamp[0], "step": stamp[1]} if stamp else None,
-    )
-
-
-def _unfit(gen: dict[str, Any] | None) -> str:
-    return "Its workflow was deleted" if gen is None else "Its workflow was edited"
-
-
-def _snapshot(run: Run, gen: dict[str, Any], inputs: dict[str, Any]) -> dict[str, Any]:
-    return from_batch(
-        inputs,
-        gen,
-        seed=(inputs.get("seed") or {}).get("value", run.baseline["seed"]),
-        index=0,
-        images=1,
-        generator_id=run.baseline["generator_id"],
-    )
-
-
-def _said(steps: list[Step], step: Step) -> list[dict[str, Any]]:
-    """The changes the planner named for ``step`` and the ones it builds on,
-    in order: a swap is one change, not a removal and an addition."""
-    parent = experiments.step_of(steps, step.parent) if step.parent else None
-    before = _said(steps, parent) if parent else []
-    return [*before, *(step.data.get("proposed") or [])]
-
-
-def _changes(
-    base: dict[str, Any], mine: dict[str, Any], said: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    found = diff(base, mine, said) if said else diff(base, mine)
-    return [{k: v for k, v in c.items() if k != "by"} for c in found]
-
-
-def _same(a: Step, b: Step) -> bool:
-    """The same change, whichever step it was made to. A new seed has none
-    to tell it by."""
-    return bool(a.change) and a.change == b.change
-
-
 def _name(run: Run, step: Step) -> str:
     what = "Calibration" if run.kind == model.SWEEP else "Experiment"
     label = step.data.get("label") or ("baseline" if step.parent is None else "")
     return f"{what}, {label or f'step {step.n}'}"
-
-
-def _recipe(gen: dict[str, Any], inputs: dict[str, Any]) -> dict[str, Any]:
-    """All that ComfyUI is told of a recipe but its seed, what it leaves to
-    the workflow filled in."""
-    graph, slots = gen["graph"], gen["slots"]
-    sampling = inputs.get("sampling") or {}
-    given = {
-        **{k: inputs.get(k) for k in ("checkpoint", "width", "height")},
-        **{k: sampling.get(k) for k in SAMPLING},
-    }
-    return {
-        "positive": inputs.get("positive_text"),
-        "negative": inputs.get("negative_text"),
-        "loras": [
-            *(c["lora"] for c in characters_of(inputs) if c.get("lora")),
-            *(inputs.get("loras") or []),
-        ],
-        **{
-            k: slot_value(graph, slots.get(k)) if v is None else v
-            for k, v in given.items()
-        },
-    }
-
-
-async def _alone(image: str | None, source: dict[str, Any]) -> bool:
-    """``image`` is the one image of the request it came from."""
-    r, o = t.generation_requests, t.generation_outputs
-    if source["index"] != 0 or (source["images"] or 1) != 1:
-        return False
-    newest = (
-        sa.select(r.c._id)
-        .join(o, o.c.request_id == r.c._id)
-        .where(o.c.image_id == image, r.c.batch_id == source["id"])
-        .order_by(r.c._id.desc())
-        .limit(1)
-        .scalar_subquery()
-    )
-    async with async_conn() as conn:
-        made = await conn.execute(
-            sa.select(sa.func.count()).where(o.c.request_id == newest)
-        )
-        return made.scalar() == 1
-
-
-async def _edited_since(gen: dict[str, Any], batch_id: int) -> bool:
-    """A user's workflow changed after the batch ran (Moiré's own only
-    changes with the app)."""
-    if gen["kind"] == "builtin":
-        return False
-    b = t.generation_batches
-    async with async_conn() as conn:
-        at = (
-            await conn.execute(sa.select(b.c.created_at).where(b.c._id == batch_id))
-        ).scalar()
-    return at is None or (gen.get("updated_at") or 0) > at
 
 
 _engine: RunEngine | None = None

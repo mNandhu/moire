@@ -9,8 +9,9 @@ import re
 
 from ..generate import recipe_diff
 from ..tags.names import canonical_name, display_tag
-from . import brief as brief_mod
+from . import brief as brief_mod, trials, wording
 from .brief import Comparison, TrialChange
+from .brief_text import comparison_outcomes
 
 _THIS = (
     r"(?:(?:(?:it|that|this|the|both|these|those|our|my) )?(?:\w+ )?"
@@ -235,24 +236,20 @@ def _clean(c: Comparison) -> bool:
     return c.level == "change"
 
 
-def _key(c: Comparison) -> tuple:
-    """What makes two trials tries of the same thing: as
-    trials.observations groups them, but for the evidence's level."""
-    changes = sorted((x.field, x.before or "", x.after or "") for x in c.changes)
-    return (c.checkpoint, c.workflow, c.aspect or "", *changes)
-
-
 def _per_trial(cs: list[Comparison]) -> list[Comparison]:
     """``cs`` with the outputs of one batch as one trial: its latest
-    judgment, mixed when they disagree."""
-    out: dict[object, Comparison] = {}
+    judgment, with what they say together."""
+    out: dict[object, list[Comparison]] = {}
     for i, c in enumerate(cs):
         key = c.trial if c.trial and _is_trial(c) else i
-        before = out.pop(key, None)
-        if before and before.effect and before.effect != c.effect:
-            c = c.model_copy(update={"effect": "mixed" if c.effect else before.effect})
-        out[key] = c
-    return list(out.values())
+        # Where the latest one stood.
+        out[key] = [*out.pop(key, []), c]
+    return [
+        judged[-1].model_copy(update={"effect": trials.trial_effect(effects)})
+        if (effects := [c.effect for c in judged if c.effect])
+        else judged[-1]
+        for judged in out.values()
+    ]
 
 
 def _again(tries: list[Comparison]) -> str:
@@ -287,8 +284,9 @@ def _again(tries: list[Comparison]) -> str:
 def several(cs: list[Comparison]) -> str:
     """What ``cs`` show together, oldest first. Pure."""
     lines, groups = [], {}
-    for c in cs:
-        groups.setdefault(_key(c) if len(c.changes) == 1 else id(c), []).append(c)
+    for c, outcome in zip(cs, comparison_outcomes(cs)):
+        key = trials.same_try(outcome) if len(c.changes) == 1 else id(c)
+        groups.setdefault(key, []).append(c)
     single = False
     for tries in groups.values():
         c = tries[-1]
@@ -372,12 +370,12 @@ def said(brief: brief_mod.Brief | None, message: str, conversation: str = "") ->
         cs = both or cs
         if not cs or not labels <= {x for c in cs for x in (c.first, c.second)}:
             return ""
-    words = set(brief_mod.content(asked))
+    words = set(wording.content(asked))
     named = [
         c
         for c in cs
         if any(
-            (w := brief_mod.tag_words(canonical_name(recipe_diff.term_name(x))))
+            (w := wording.tag_words(canonical_name(recipe_diff.term_name(x))))
             and w <= words
             for ch in c.changes
             for x in (ch.before, ch.after)

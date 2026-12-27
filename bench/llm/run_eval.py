@@ -69,8 +69,8 @@ from moire.services.generate import comfy_settings  # noqa: E402
 from moire.services.generate.jobs import get_generation_manager  # noqa: E402
 from moire.services.generate.runs.engine import get_run_engine  # noqa: E402
 from moire.services.library import storage_fs  # noqa: E402
-from moire.services.llm import client, experiment, writer  # noqa: E402
-from moire.services.llm.vocab import prompt_pieces  # noqa: E402
+from moire.services.llm import client, experiment, editor  # noqa: E402
+from moire.services.metadata.prompt_parse import prompt_pieces  # noqa: E402
 from moire.services.tags import (  # noqa: E402
     categories as tag_categories,
     sensitivity as tag_sensitivity,
@@ -255,7 +255,7 @@ async def ask(name: str) -> dict:
     text, where, wants = ASKS[name]
     runs, batches = await _count(t.runs), await _count(t.generation_batches)
     tags = [n for n, _, _ in prompt_pieces(PROMPT)]
-    out = await writer.edit(
+    out = await editor.edit(
         text, PROMPT, tags, "", 1, [], chat=True, capture=False, workflow="builtin"
     )
     (v,) = out["variants"]

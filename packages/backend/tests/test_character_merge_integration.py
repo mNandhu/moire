@@ -32,7 +32,7 @@ def two_characters(monkeypatch):
     # The character list queues avatars for the face detector, which would
     # run where the model is downloaded (the cache dir isn't the test's own)
     # and outlive the test's event loop.
-    monkeypatch.setattr(face_detect, "ready", not_ready)
+    monkeypatch.setattr(face_detect.model, "ready", not_ready)
 
 
 def _raw(image_id, prompt):

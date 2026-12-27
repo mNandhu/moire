@@ -440,19 +440,19 @@ async def test_chat_sends_only_fresh_eligible_memory(
 ):
     from unittest.mock import AsyncMock, Mock
 
-    from moire.services.llm import writer
+    from moire.services.llm import editor, turns, vocab, writer
 
     monkeypatch.setattr(llm_client, "config", lambda: Mock(provider="openai"))
     monkeypatch.setattr(
         llm_client, "probe", AsyncMock(return_value={"vision": False, "model": "fake"})
     )
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=Mock()))
-    monkeypatch.setattr(writer, "checkpoint_note", AsyncMock(return_value=("", None)))
-    monkeypatch.setattr(writer, "missing_parts", lambda *args: [])
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=Mock()))
+    monkeypatch.setattr(turns, "checkpoint_note", AsyncMock(return_value=("", None)))
+    monkeypatch.setattr(editor, "missing_parts", lambda *args: [])
     draft = AsyncMock(return_value={"reply": "Draft"})
     edits = AsyncMock(return_value={"variants": [{"reply": "Edit"}]})
     monkeypatch.setattr(writer, "_one", draft)
-    monkeypatch.setattr(writer, "_edit_answer", edits)
+    monkeypatch.setattr(editor, "_edit_answer", edits)
     saved = await _note(
         client, "prefer muted amber", scope="character", scope_key="Ada_Lovelace"
     )
@@ -492,19 +492,19 @@ async def test_pending_provider_round_rechecks_memory_and_reference(
 ):
     from unittest.mock import AsyncMock
 
-    from moire.services.llm import writer
+    from moire.services.llm import turns
 
     seed("L1:chosen.png")
     seed("L1:unselected.png")
     cfg = llm_client.LlmConfig(provider="openai_compatible", model="fake")
     monkeypatch.setattr(llm_client, "config", lambda: cfg)
     read = AsyncMock(return_value=([{"type": "image", "base64": "fake"}], "prompt"))
-    monkeypatch.setattr(writer, "_reference", read)
+    monkeypatch.setattr(turns, "_reference", read)
     await _note(client, "prefer normal light")
     await client.post(
         "/llm/memory/example", json={"image_id": "L1:unselected.png", "facet": "light"}
     )
-    _, attached, pixels, block, recheck = await writer._turn_memory(
+    _, attached, pixels, block, recheck = await turns.turn_memory(
         cfg, "lighting", None, [], False, (), "L1:chosen.png", True
     )
     assert attached == "L1:chosen.png" and len(pixels) == 1

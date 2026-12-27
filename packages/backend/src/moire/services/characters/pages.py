@@ -34,6 +34,7 @@ from ..tags import (
 )
 from ..tags.names import canonical_name
 from ..images import visibility as image_visibility
+from ..images.scores import average
 
 
 def _hair_eyes(bases) -> list[str]:
@@ -567,7 +568,7 @@ async def _avatars(image_ids: list[str | None]) -> dict[str, dict]:
             )
         ).fetchall()
     # Switched off: no crops, even from faces already found.
-    faces = await face_detect.faces_for(ids) if await face_detect.ready() else {}
+    faces = await face_detect.faces_for(ids) if await face_detect.model.ready() else {}
     await face_worker.get_face_worker().queue([i for i in ids if i not in faces])
     return {
         r._id: {
@@ -595,8 +596,6 @@ async def _meta(conn, keys: list[str]) -> dict[str, dict]:
 
 
 _BEST = 12
-# Average scores show only once this many of the images are scored.
-SCORED_ENOUGH = 5
 
 
 async def page(base: str) -> dict | None:
@@ -657,7 +656,7 @@ async def _page_core(
         ).fetchall()
         scored = (
             await conn.execute(
-                sa.select(sa.func.count(), sa.func.avg(im.c.score)).where(
+                sa.select(sa.func.count(), sa.func.sum(im.c.score)).where(
                     im.c._id.in_(ids), im.c.score > 0
                 )
             )
@@ -667,7 +666,7 @@ async def _page_core(
                 sa.select(
                     t.image_loras.c.name,
                     sa.func.count(),
-                    sa.func.avg(im.c.score),
+                    sa.func.sum(im.c.score),
                 )
                 .select_from(
                     t.image_loras.join(im, im.c._id == t.image_loras.c.image_id)
@@ -688,10 +687,10 @@ async def _page_core(
             await conn.execute(sa.select(im.c.blurhash).where(im.c._id == cover))
         ).scalar()
 
-    lora_avg = {name: (cnt, avg) for name, cnt, avg in lora_scores}
+    lora_total = {name: (cnt, total) for name, cnt, total in lora_scores}
     for lora in detail["loras"]:
-        cnt, avg = lora_avg.get(lora["name"], (0, None))
-        lora["score"] = round(avg, 2) if cnt >= SCORED_ENOUGH else None
+        cnt, total = lora_total.get(lora["name"], (0, None))
+        lora["score"] = average(cnt, total)
     shared: dict[str, set[str]] = {}
     for image_id, other in others:
         shared.setdefault(key_of[other], set()).add(image_id)
@@ -714,10 +713,7 @@ async def _page_core(
         "cover_blurhash": cover_hash,
         "with": with_others[:12],
         "best": [{"image_id": r._id, "score": r.score} for r in best],
-        "scored": {
-            "count": scored[0],
-            "average": round(scored[1], 2) if scored[0] >= SCORED_ENOUGH else None,
-        },
+        "scored": {"count": scored[0], "average": average(*scored)},
         "ratings": {r: c for r, c in ratings},
     }
     return core, crowded

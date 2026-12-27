@@ -46,7 +46,8 @@ from moire.database.db import async_conn, ensure_schema  # noqa: E402
 from moire.services.characters import attire, look as character_look, pages  # noqa: E402
 from moire.services.generate import recipes  # noqa: E402
 from moire.services.llm import client, feedback  # noqa: E402
-from moire.services.llm.vocab import grounding, prompt_pieces  # noqa: E402
+from moire.services.llm.vocab import grounding  # noqa: E402
+from moire.services.metadata.prompt_parse import prompt_pieces  # noqa: E402
 from moire.services.tags.names import canonical_name  # noqa: E402
 
 

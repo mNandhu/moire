@@ -39,11 +39,11 @@ from dataclasses import dataclass, field
 from typing import Callable
 from functools import lru_cache
 
-from ..tags.names import KAOMOJIS
+from ..tags.names import KAOMOJIS, canonical_name
 
-_SEPARATORS = {",", "\n", "|"}
-_OPEN = {"(": ")", "[": "]", "{": "}"}
-_CLOSE = {")", "]", "}"}
+SEPARATORS = {",", "\n", "|"}
+OPEN = {"(": ")", "[": "]", "{": "}"}
+CLOSE = {")", "]", "}"}
 
 # A ``:weight`` suffix (``tag:1.2``) or a weight-only fragment (``:1.2``).
 _WEIGHT_TAIL = re.compile(r"\s*:\s*-?\d*\.?\d+\s*$")
@@ -104,7 +104,7 @@ _QUALIFIER = re.compile(r"\([^()]*\)")
 # What follows a weight colon: a number, then a group close, comma or the end.
 # Matched in place at the colon + 1 (leading space allowed), never on a slice
 # of the rest, so a check costs the match, not a copy of the prompt.
-_WEIGHT_AHEAD = re.compile(r"\s*-?\d*\.?\d+\s*(?:[)\]},]|$)")
+WEIGHT_AHEAD = re.compile(r"\s*-?\d*\.?\d+\s*(?:[)\]},]|$)")
 
 
 # A ``:weight`` written last in a ``(...)`` group, which weighs the whole group.
@@ -112,7 +112,7 @@ _GROUP_WEIGHT = re.compile(r":\s*(-?\d*\.?\d+)\s*$")
 
 
 @dataclass(eq=False)
-class _Group:
+class Group:
     """An emphasis group as scanned. Filled in as the scan goes: its weight
     and whether it closed are only known at its closer."""
 
@@ -140,7 +140,7 @@ class _Group:
 WEIGHT_SOURCES = ("comfyui", "a1111")
 
 
-def _comfyui_weight(groups: tuple[_Group, ...]) -> float:
+def _comfyui_weight(groups: tuple[Group, ...]) -> float:
     w = 1.0
     for g in groups:  # outermost first
         if g.kind == "(" and g.closed:
@@ -148,7 +148,7 @@ def _comfyui_weight(groups: tuple[_Group, ...]) -> float:
     return w
 
 
-def _a1111_weight(groups: tuple[_Group, ...]) -> float:
+def _a1111_weight(groups: tuple[Group, ...]) -> float:
     w = 1.0
     for g in groups:
         if g.kind == "(":
@@ -164,7 +164,7 @@ class Piece:
     kind: str  # "tag" | "prose" | "noise" | "network"
     # The emphasis groups around it, outermost first. Not part of equality:
     # two pieces reading the same text are the same piece.
-    groups: tuple[_Group, ...] = field(default=(), compare=False, repr=False)
+    groups: tuple[Group, ...] = field(default=(), compare=False, repr=False)
     # Where it sits in the text: ``text[start:end]`` from its first to its
     # last character as written (a weight inside its group included).
     span: tuple[int, int] = field(default=(0, 0), compare=False, repr=False)
@@ -192,13 +192,13 @@ def _qualifier_end(text: str, i: int) -> int | None:
             if not inner.strip() or ":" in inner or len(inner.split()) > 6:
                 return None
             return j + 1
-        if ch in _SEPARATORS or ch in _OPEN or ch in _CLOSE or ch == "\\":
+        if ch in SEPARATORS or ch in OPEN or ch in CLOSE or ch == "\\":
             return None
         j += 1
     return None
 
 
-def _keyword_at(text: str, i: int) -> int:
+def keyword_at(text: str, i: int) -> int:
     """Length of a ``BREAK`` / ``AND`` keyword standing alone at ``i``, else 0."""
     for kw in ("BREAK", "AND"):
         j = i + len(kw)
@@ -221,10 +221,10 @@ def _emoticon_at(text: str, i: int) -> int:
         j = i + length
         if (
             j == n
-            or text[j] in _SEPARATORS
-            or text[j] in _CLOSE
+            or text[j] in SEPARATORS
+            or text[j] in CLOSE
             or text[j].isspace()
-            or (text[j] == ":" and _WEIGHT_AHEAD.match(text, j + 1))
+            or (text[j] == ":" and WEIGHT_AHEAD.match(text, j + 1))
         ):
             return length
     return 0
@@ -258,21 +258,21 @@ def _skip_at(text: str, i: int) -> int:
     keyword or an escaped comma (a tag never holds a comma), else 0."""
     if text.startswith("\\,", i):
         return 2
-    return _keyword_at(text, i)
+    return keyword_at(text, i)
 
 
 def _is_edit_colon(text: str, i: int) -> bool:
     """Whether the ``:`` at ``i``, inside ``[...]``, is A1111 prompt editing
     (``[from:to:0.5]``) rather than a weight: the two sides are separate
     pieces. Inside ``(...)`` a colon is text (``(artist:name)``) or a weight."""
-    return not _WEIGHT_AHEAD.match(text, i + 1)
+    return not WEIGHT_AHEAD.match(text, i + 1)
 
 
 @dataclass(frozen=True)
 class RawPiece:
     text: str
     # The enclosing groups, outermost first (empty outside any group).
-    groups: tuple[_Group, ...]
+    groups: tuple[Group, ...]
     # ``text[start:end]`` of the source: first to last character written.
     span: tuple[int, int] = (0, 0)
 
@@ -287,7 +287,7 @@ class RawPiece:
         return bool(self.groups)
 
 
-def _close(text: str, g: _Group, i: int) -> None:
+def _close(text: str, g: Group, i: int) -> None:
     """Mark ``g`` closed by the closer at ``i`` and read its weight: only a
     ``(...)`` carries one, written last (``(a, b:1.2)``). A ``:n`` closing a
     ``[...]`` is A1111 prompt editing. A last member that is an emoticon
@@ -313,7 +313,7 @@ def _scan(text: str, comfy: bool = False) -> list[RawPiece]:
     # so the scan stays linear in the prompt length).
     has_text = False
     # Open groups, innermost last.
-    stack: list[_Group] = []
+    stack: list[Group] = []
     # Source span of `buf`'s text: its first and past its last non-space
     # character (-1 while it holds none).
     buf_from = buf_to = -1
@@ -373,7 +373,7 @@ def _scan(text: str, comfy: bool = False) -> list[RawPiece]:
             took(i, i + 2)
             i += 2
             continue
-        if ch in _SEPARATORS:
+        if ch in SEPARATORS:
             if ch == "|" and stack and stack[-1].kind == "[":
                 # ``[a|b]``: A1111 alternation, not emphasis.
                 stack[-1].edit = True
@@ -390,12 +390,12 @@ def _scan(text: str, comfy: bool = False) -> list[RawPiece]:
                 took(i, end)
                 i = end
                 continue
-        if ch in _OPEN:
+        if ch in OPEN:
             flush()
-            stack.append(_Group(ch, i))
+            stack.append(Group(ch, i))
             i += 1
             continue
-        if ch in _CLOSE:
+        if ch in CLOSE:
             # Closes a group, or is a stray: a boundary either way.
             flush()
             if stack:
@@ -418,22 +418,63 @@ def _scan(text: str, comfy: bool = False) -> list[RawPiece]:
     return pieces
 
 
-def _clean(raw: str, in_group: bool) -> str:
-    s = re.sub(r"\s+", " ", raw).strip().lower()
+class _Trace:
+    """Where the characters of a piece being cleaned sit in it."""
+
+    def __init__(self, raw: str) -> None:
+        #: The index in the raw piece of each character left.
+        self.at = list(range(len(raw)))
+        #: Where the weight written after it begins, if one is.
+        self.weight: int | None = None
+
+    def lowered(self, s: str) -> None:
+        """``s`` is about to be lowercased; one letter may become two."""
+        self.at = [i for i, c in zip(self.at, s) for _ in c.lower()]
+
+    def cut(self, pattern: re.Pattern[str], s: str, by: str) -> None:
+        """``pattern`` is about to become ``by``, of one character or none."""
+        out, end = [], 0
+        for m in pattern.finditer(s):
+            out += self.at[end : m.start()] + self.at[m.start() : m.start() + len(by)]
+            end = m.end()
+        self.at = out + self.at[end:]
+
+
+_SPACE = re.compile(r"\s+")
+_ENDS = re.compile(r"^\s+|\s+\Z")
+_EDGES = re.compile(rf"^[{re.escape(_EDGE_PUNCT)}]+|[{re.escape(_EDGE_PUNCT)}]+\Z")
+_AFTER_OPEN = re.compile(r"(?<=\()\s+")
+_BEFORE_CLOSE = re.compile(r"\s+(?=\))")
+
+
+def _clean(raw: str, in_group: bool, trace: _Trace | None = None) -> str:
+    """The name in a raw piece, and in ``trace`` where it was."""
+
+    def cut(pattern: re.Pattern[str], s: str, by: str = "") -> str:
+        if trace:
+            trace.cut(pattern, s, by)
+        return pattern.sub(by, s)
+
+    s = cut(_ENDS, cut(_SPACE, raw, " "))
+    if trace:
+        trace.lowered(s)
+    s = s.lower()
     if s.startswith("<") or s in _EMOTICONS:
         return s
     # "(denpa onna to seishun otoko )" and "(... otoko)" are one qualifier.
-    s = re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", s))
-    s = _LEAD_JOINER.sub("", s)
-    s = _NEG_MARKER.sub("", s)
+    s = cut(_AFTER_OPEN, cut(_BEFORE_CLOSE, s))
+    s = cut(_LEAD_JOINER, s)
+    s = cut(_NEG_MARKER, s)
     if _SETTINGS_KEY.match(s):
         # "steps: 20" is a setting, not a tag weighted 20; classify drops it.
         return s
     # Inside a group ``:n`` is a weight. Outside, only a decimal one is
     # (``smile:1.05``, written without brackets); ``16:9`` and ``12:00`` are
     # text.
-    s = (_WEIGHT_TAIL if in_group else _DECIMAL_WEIGHT_TAIL).sub("", s)
-    return s.strip(_EDGE_PUNCT)
+    tail = _WEIGHT_TAIL if in_group else _DECIMAL_WEIGHT_TAIL
+    if trace and (m := tail.search(s)):
+        trace.weight = trace.at[m.start()]
+    return cut(_EDGES, cut(tail, s))
 
 
 def is_prose(text: str) -> bool:
@@ -491,6 +532,113 @@ def _parse_cached(text: str, comfy: bool) -> tuple[Piece, ...]:
         if s or raw.text.strip():
             out.append(Piece(s, classify(s, raw.text), raw.groups, raw.span))
     return tuple(out)
+
+
+def prompt_pieces(
+    text: str | None, every: bool = False
+) -> list[tuple[str, str, float]]:
+    """``(name, kind, weight)`` for each tag and sentence of a prompt of
+    Generate's own (ComfyUI's escapes), as they are compared everywhere:
+    ``(red dress:1.2)`` is ``red_dress`` at 1.2 and
+    ``hu_tao_\\(genshin_impact\\)`` keeps its qualifier. ``every``: with the
+    lora tokens and leaked settings. Pure."""
+    return [
+        (
+            canonical_name(p.text) if p.kind == "tag" else p.text,
+            p.kind,
+            p.weight("comfyui"),
+        )
+        for p in parse_prompt(text, "comfyui")
+        if every or (p.kind in ("tag", "prose") and p.text)
+    ]
+
+
+@dataclass(frozen=True)
+class PlacedPiece:
+    """A piece and where it is written: ``start`` to ``end`` in the text, a
+    weight of its own included, and ``name_start`` to ``name_end`` its name."""
+
+    piece: Piece
+    start: int
+    end: int
+    name_start: int
+    name_end: int
+
+
+def placed_pieces(text: str) -> list[PlacedPiece]:
+    """The pieces of a ComfyUI prompt that have a name, with their places: for
+    editing the text around them (``generate/prompt_edit.py``)."""
+    out = []
+    for raw in _scan(text, comfy=True):
+        chars, starts, ends = _sources(text, raw)
+        trace = _Trace(chars)
+        name = _clean(chars, raw.in_group, trace)
+        if not name:
+            continue
+        first = len(chars) - len(chars.lstrip())
+        last = len(chars.rstrip())
+        # Inside a group the weight is the group's, not this piece's.
+        if raw.in_group and trace.weight is not None:
+            last = trace.weight
+        piece = Piece(name, classify(name, raw.text), raw.groups, raw.span)
+        at = (starts[first], ends[last - 1], starts[trace.at[0]], ends[trace.at[-1]])
+        out.append(PlacedPiece(piece, *at))
+    return out
+
+
+def _sources(text: str, raw: RawPiece) -> tuple[str, list[int], list[int]]:
+    """A piece's characters with its escapes resolved, and where each came
+    from. A backslash the scan dropped belongs to the character it borders."""
+    start, end = raw.span
+    if text[start:end] == raw.text and "\\" not in raw.text:
+        whole = raw.text
+        starts, ends = list(range(start, end)), list(range(start + 1, end + 1))
+    elif text[start:end] == raw.text:
+        # An emoticon or an embedding's path: whole, backslashes and all.
+        return raw.text, list(range(start, end)), list(range(start + 1, end + 1))
+    else:
+        out: list[str] = []
+        starts, ends = [], []
+        i = start
+        while i < end:
+            if text[i] == "\\":
+                if i + 1 < len(text) and text[i + 1] in "()":
+                    out.append(text[i + 1])
+                    starts.append(i)
+                    ends.append(i + 2)
+                    i += 2
+                    continue
+                if ends:
+                    ends[-1] = i + 1
+                i += 1
+                continue
+            out.append(text[i])
+            starts.append(i)
+            ends.append(i + 1)
+            i += 1
+        whole = "".join(out)
+    if starts:
+        j = starts[0]
+        first = j
+        while j > 0 and (text[j - 1] == "\\" or text[j - 1] in " \t\r\f\v"):
+            j -= 1
+            if text[j] == "\\":
+                first = j
+        starts[0] = first
+        j = ends[-1]
+        while (
+            j < len(text)
+            and text[j] == "\\"
+            and text[j + 1 : j + 2]
+            not in (
+                "(",
+                ")",
+                ",",
+            )
+        ):
+            j += 1
+        ends[-1] = j
+    return whole, starts, ends
 
 
 def _top_level_pieces(text: str) -> list[tuple[str, str]]:

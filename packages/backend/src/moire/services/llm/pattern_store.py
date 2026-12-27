@@ -24,7 +24,7 @@ from ...database import schema as t
 from ...database.db import async_conn
 from ..images import visibility
 from ..tags import sensitivity_filter
-from . import brief
+from . import wording
 
 _C, _P, _R = t.conversations, t.conversation_parts, t.llm_patterns
 
@@ -82,14 +82,14 @@ class Said:
         """1 for what it names, -1 against it, 0 when the words alone don't
         say (an image that is off for its grain may want more or less)."""
         if self.kind == "keep":
-            return -1 if brief.against(self.text) else 1
+            return -1 if wording.against(self.text) else 1
         if self.kind in ("feel", "works"):
             # "soft, not glossy" is for one and against the other.
-            return 0 if brief.against(self.text) else 1
+            return 0 if wording.against(self.text) else 1
         if self.kind == "avoid":
             return -1
         if self.kind == "change":
-            return -1 if brief.against(self.quote or self.text) else 1
+            return -1 if wording.against(self.quote or self.text) else 1
         return 0
 
 
@@ -159,7 +159,7 @@ def _said(key: str, part: str, data: Any, **about: Any) -> Said | None:
             return None
         text, why = _flat(data.get("text"), 200), _flat(data.get("why"), 200)
         quote = _flat(data.get("said"), 300)
-    if not brief.content(text):
+    if not wording.content(text):
         return None
     own = _own(key, part, data)
     return Said(key, part, kind, text, quote, why, own=own, **about)
@@ -172,7 +172,7 @@ def distinct(said: Iterable[Said]) -> list[Said]:
     groups: list[list[Said]] = []
     seen: dict[Any, list[Said]] = {}
     for s in sorted(said, key=lambda s: (-s.at, s.key, s.part)):
-        same = (s.key, s.lean, tuple(sorted(set(brief.content(s.text)))))
+        same = (s.key, s.lean, tuple(sorted(set(wording.content(s.text)))))
         copied = s.ref[1:]
         group = seen.get(copied) or seen.get(same)
         if group is None:
@@ -254,13 +254,13 @@ async def read(hidden: bool = False) -> list[Said]:
 def similar(a: str, b: str) -> bool:
     """Whether two texts name the same thing by their words: all of the
     shorter one's are in the other. Pure."""
-    one, two = set(brief.content(a)), set(brief.content(b))
+    one, two = set(wording.content(a)), set(wording.content(b))
     return bool(one and two) and (one <= two or two <= one)
 
 
 async def about(texts: list[str]) -> list[Ref]:
     """The statements that name what ``texts`` do, those hidden now too."""
-    texts = [x for x in texts if brief.content(x)]
+    texts = [x for x in texts if wording.content(x)]
     if not texts:
         return []
     every = await read(hidden=True)

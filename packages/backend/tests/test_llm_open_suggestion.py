@@ -8,14 +8,14 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from moire.api import llm as llm_api
-from moire.services.llm import client, writer
+from moire.services.llm import wording, client, clash, edit_loop, editor, vocab
 from moire.services.llm.open_suggestion import (
     Change,
     OpenSuggestion,
     merged,
     weights_of,
 )
-from moire.services.llm.vocab import prompt_pieces
+from moire.services.metadata.prompt_parse import prompt_pieces
 
 LIGHT = {"day", "sunset", "night"}
 
@@ -232,16 +232,16 @@ def _setup(monkeypatch, *answers):
     g.boilerplate.return_value = False
     g.status.side_effect = lambda t: {"tag": t, "status": "known"}
     g.section.side_effect = section
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=g))
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=g))
     monkeypatch.setattr(client, "chat_json", chat)
-    monkeypatch.setattr(writer, "clashes", AsyncMock(return_value=[]))
+    monkeypatch.setattr(clash, "clashes", AsyncMock(return_value=[]))
     return chat
 
 
 async def _send(text: str, open: OpenSuggestion, **kw):
     tags = ["tree", "scarf", "sunset"]
     kw = {"characters": [], "chat": True, "capture": False} | kw
-    out = await writer.edit(
+    out = await editor.edit(
         text, ", ".join(tags), tags, "", 1, open_suggestion=open, **kw
     )
     return out["variants"][0]
@@ -264,7 +264,7 @@ async def test_the_suggestion_is_sent_as_data_and_comes_back_whole(monkeypatch, 
 
 async def test_without_an_open_suggestion_nothing_is_said_of_one(monkeypatch):
     ask = _setup(monkeypatch, {"changes": [{"before": "", "after": "lantern"}]})
-    await writer.edit(
+    await editor.edit(
         "a lantern", "tree", ["tree"], "", 1, [], chat=True, capture=False
     )
     system, user = (m["content"] for m in ask.await_args_list[0].args[1][:2])
@@ -302,7 +302,7 @@ async def test_a_removed_tag_returned_as_itself_comes_back(monkeypatch):
     assert [(c["before"], c["after"]) for c in v["changes"]] == OPEN[:2]
 
 
-REAL_CLASHES = writer.clashes
+REAL_CLASHES = clash.clashes
 
 
 @pytest.mark.parametrize(
@@ -328,7 +328,7 @@ async def test_the_clash_check_only_drops_what_the_edit_replaces(
         {"start_over": False, "changes": [{"before": "", "after": add}]},
         {"picture": "", "conflicts": conflicts, "remove": remove},
     )
-    monkeypatch.setattr(writer, "clashes", REAL_CLASHES)
+    monkeypatch.setattr(clash, "clashes", REAL_CLASHES)
     v = await _send(f"add {add}", suggestion(*OPEN))
     assert [(c["before"], c["after"]) for c in v["changes"]] == left
 
@@ -379,7 +379,7 @@ async def test_negatives_of_it_stay_until_the_tag_is_asked_for(monkeypatch):
 
 async def test_the_route_hands_the_suggestion_over(monkeypatch):
     edit = AsyncMock(return_value={"variants": []})
-    monkeypatch.setattr(llm_api.writer, "edit", edit)
+    monkeypatch.setattr(llm_api.editor, "edit", edit)
     monkeypatch.setattr(llm_api, "_target", AsyncMock(return_value=None))
 
     body = llm_api.EditBody(
@@ -432,7 +432,7 @@ async def test_starting_over_is_from_the_users_own_recipe(monkeypatch):
         },
     )
     rows = [{"tag": "cat", "aliases": [], "name": "cat"}]
-    monkeypatch.setattr(writer.pages, "listing", AsyncMock(return_value=rows))
+    monkeypatch.setattr(edit_loop.pages, "listing", AsyncMock(return_value=rows))
     open = suggestion(*OPEN, draft=DRAFT | dict(characters=["ann"]))
     open.on += suggestion(("", "fog"), field="Negative").on
     open.on += suggestion(("ann", "bea"), ("", "dan"), field="Characters").on
@@ -471,4 +471,4 @@ def test_only_a_request_with_a_suggestion_may_be_longer_than_a_prompt():
     ],
 )
 def test_a_contradiction_names_a_tag_in_any_form(said, tag, named):
-    assert writer._named_in(said, tag) is named
+    assert wording.named_in(said, tag) is named

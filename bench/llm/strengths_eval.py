@@ -11,8 +11,8 @@ sees the tag, scored by log loss (lower is better):
 - ``global``: one rate for every tag.
 - ``tag``: the tag's rate over every checkpoint (all training halves).
 - ``ckpt_raw``: the checkpoint's own rate, add-one smoothed.
-- ``app``: the app's estimate (``Strengths.rate``: the checkpoint's rate
-  shrunk toward ``Strengths.prior``).
+- ``app``: the app's estimate (``DrawRates.rate``: the checkpoint's rate
+  shrunk toward ``DrawRates.prior``).
 
 - ``picked``: the grid's validation winner, for comparison with ``app``.
 
@@ -122,7 +122,7 @@ def spearman(a: list[float], b: list[float]) -> float | None:
     return round(cov / (va * vb), 3) if va and vb else None
 
 
-def fit(obs, ids: set, taggable) -> st.Strengths:
+def fit(obs, ids: set, taggable) -> st.DrawRates:
     agg, hits, counts = Counter(), Counter(), Counter()
     for iid, _, model, tag, seen in obs:
         if iid in ids:
@@ -135,7 +135,7 @@ def fit(obs, ids: set, taggable) -> st.Strengths:
     return st.from_rows(rows, counts.items(), [], taggable)
 
 
-def variant(s: st.Strengths, ck: str, tag: str, m: int, mix: float) -> float:
+def variant(s: st.DrawRates, ck: str, tag: str, m: int, mix: float) -> float:
     p0 = s.pooled(tag) * (1 - mix) + 0.5 * mix
     tr = s.by_ckpt.get(ck, {}).get(tag)
     return ((tr.seen if tr else 0) + m * p0) / ((tr.n if tr else 0) + m)

@@ -9,15 +9,15 @@ together, as one suggestion for the user's own draft.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from ..tags.names import canonical_name, escape_parens
-from .vocab import prompt_pieces
+from ..generate.prompt_edit import says_weight, weighed
+from ..tags.names import canonical_name
+from ..metadata.prompt_parse import prompt_pieces
 
 Pair = dict[str, str]
 
@@ -56,11 +56,6 @@ def _name(side: str) -> str:
     return pieces[0][0] if len(pieces) == 1 else canonical_name(side)
 
 
-#: A side written with a weight, ``(fog:1.2)``: as the browser tells one
-#: (``promptChanges.weighted``).
-_WEIGHTED = re.compile(r"\(.+:-?\d*\.?\d+\)")
-
-
 def weights_of(prompt: str) -> dict[str, float]:
     """``tag -> weight`` for each tag of a prompt, 1 included."""
     out: dict[str, float] = {}
@@ -68,10 +63,6 @@ def weights_of(prompt: str) -> dict[str, float]:
         if kind == "tag":
             out.setdefault(name, round(weight, 3))
     return out
-
-
-def weighed(name: str, weight: float) -> str:
-    return name if weight == 1 else f"({escape_parens(name)}:{weight:g})"
 
 
 class Draft(BaseModel):
@@ -222,7 +213,7 @@ _SIDES = ("before", "after")
 
 def _said(pair: Pair, side: str) -> float | None:
     """The weight a change has its ``side`` at, None when it says none."""
-    if not pair[side] or not any(_WEIGHTED.fullmatch(pair[k]) for k in _SIDES):
+    if not pair[side] or not any(says_weight(pair[k]) for k in _SIDES):
         return None
     return next(iter(weights_of(pair[side]).values()), None)
 
@@ -297,7 +288,7 @@ def merged(
 
     for edit in edits:
         before, after = (_name(edit[k]) if edit[k] else None for k in _SIDES)
-        weighted = any(_WEIGHTED.fullmatch(edit[k]) for k in _SIDES)
+        weighted = any(says_weight(edit[k]) for k in _SIDES)
         # What the edit says of the weight; else a swap keeps the tag's.
         weight = weights_of(edit["after"]).get(after or "", 1) if weighted else None
         at = _said(edit, "before")

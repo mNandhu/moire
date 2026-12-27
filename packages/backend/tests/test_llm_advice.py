@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from moire.database import db, schema as t
 from moire.services.llm import (
     advice,
-    brief as brief_mod,
+    brief_text,
     client as llm_client,
     evidence,
     memory,
@@ -27,7 +27,7 @@ PROMPT = "1girl, fog, rain, masterpiece"
 
 
 def _s(**rates):
-    """Strengths from ``checkpoint={tag: (images, seen)}``."""
+    """``DrawRates`` from ``checkpoint={tag: (images, seen)}``."""
     rows = [
         (ck, tag, n, k) for ck, tags in rates.items() for tag, (n, k) in tags.items()
     ]
@@ -217,6 +217,18 @@ async def _list(client, **kw):
     assert r.status_code == 200, r.text
     got = r.json()
     return got, {c["key"]: c for c in got["checkpoints"]}
+
+
+async def test_a_few_scores_make_no_mean(client, library):
+    async with db.async_tx() as conn:
+        await conn.execute(
+            sa.update(t.images).where(t.images.c._id == "OUT:weak0.png").values(score=0)
+        )
+    got, rows = await _list(client)
+    scores = rows["weak"]["scores"]
+    assert (scores["count"], scores["mean"]) == (4, None)
+    said = advice._facts(rows["weak"], True)
+    assert "4 scored images, too few for a mean" in said and "None" not in said
 
 
 async def test_the_list_gives_each_signal_apart(client, library):
@@ -820,17 +832,17 @@ async def test_beside_the_memory_it_reaches_the_model_on_both_paths(
 ):
     from unittest.mock import Mock
 
-    from moire.services.llm import writer
+    from moire.services.llm import editor, vocab, writer
 
     monkeypatch.setattr(
         llm_client, "probe", AsyncMock(return_value={"vision": False, "model": "fake"})
     )
-    monkeypatch.setattr(writer, "grounding", AsyncMock(return_value=Mock()))
-    monkeypatch.setattr(writer, "missing_parts", lambda *args: [])
+    monkeypatch.setattr(vocab, "grounding", AsyncMock(return_value=Mock()))
+    monkeypatch.setattr(editor, "missing_parts", lambda *args: [])
     draft = AsyncMock(return_value={"reply": "Draft"})
     edits = AsyncMock(return_value={"variants": [{"reply": "Edit"}]})
     monkeypatch.setattr(writer, "_one", draft)
-    monkeypatch.setattr(writer, "_edit_answer", edits)
+    monkeypatch.setattr(editor, "_edit_answer", edits)
     kw = dict(
         chat=True,
         capture=False,
@@ -842,7 +854,7 @@ async def test_beside_the_memory_it_reaches_the_model_on_both_paths(
         result = await writer.write("More fog", use_taste=False, **kw)
         sent = str(draft.call_args.args[3])
     else:
-        result = await writer.edit("More fog", "fog", ["fog"], "", 1, [], **kw)
+        result = await editor.edit("More fog", "fog", ["fog"], "", 1, [], **kw)
         sent = str(edits.call_args.args[-2])
     assert "helped in 1 of 2, made it worse in 1" in sent
     [used] = result["used_memories"]
@@ -900,4 +912,4 @@ async def test_the_preview_lists_them_too(client, tried):
 
 def test_a_brief_line_keeps_both_counts():
     [o] = trials.observations(_obs("fog", "better", "worse"))
-    assert "helped in 1 of 2, made it worse in 1" in brief_mod.observation_line(o)
+    assert "helped in 1 of 2, made it worse in 1" in brief_text.observation_line(o)

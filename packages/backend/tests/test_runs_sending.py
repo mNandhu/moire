@@ -15,7 +15,7 @@ from moire.database.db import async_conn, async_tx
 from moire.services.generate import jobs as generation_jobs
 from moire.services.generate.generators_store import load_generator
 from moire.services.generate.jobs import get_generation_manager
-from moire.services.generate.runs import engine as run_engine, single, store
+from moire.services.generate.runs import engine as run_engine, sending, single, store
 from moire.services.generate.runs.engine import get_run_engine
 from moire.services.tags import index as tag_index
 from tests.runs_kit import BODY, OUT, batches
@@ -322,7 +322,7 @@ async def test_an_older_comfyui_is_asked_for_our_mark(kit, monkeypatch, when):
 async def test_a_proxy_that_hides_one_way_leaves_another(
     kit, monkeypatch, proxy, finished
 ):
-    monkeypatch.setattr(generation_jobs, "UNSURE_SECONDS", 0)
+    monkeypatch.setattr(sending, "UNSURE_SECONDS", 0)
     await reserved(kit)
     await _cut_after(kit, monkeypatch)
     pid, sent = kit.fake.order[-1], len(kit.fake.order)
@@ -389,13 +389,13 @@ async def test_one_never_found_is_left_unresolved_and_not_sent_again(
     assert await kit.states() == ["queued"]
     await kit.turn()
     assert await kit.states() == ["queued"]  # it can still turn up
-    monkeypatch.setattr(generation_jobs, "UNSURE_SECONDS", 0)
+    monkeypatch.setattr(sending, "UNSURE_SECONDS", 0)
     await kit.turn()
     await kit.turn()
     await kit.turn()
     run = await kit.run()
     assert (run["state"], run["reason"]) == ("paused", "comfyui")
-    assert run["detail"] == generation_jobs.UNRESOLVED
+    assert run["detail"] == sending.UNRESOLVED
     assert (run["steps"][0]["state"], run["images"]["used"]) == ("failed", 1)
     assert len(run["steps"]) == 1 and len(kit.fake.order) == 1
 
@@ -404,7 +404,7 @@ async def test_one_never_found_is_left_unresolved_and_not_sent_again(
 
 
 async def _marked() -> set[str]:
-    from moire.services.generate.image_batch import not_run_image
+    from moire.services.generate.image_marks import not_run_image
 
     im = t.images.c
     async with async_conn() as conn:

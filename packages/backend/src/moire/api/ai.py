@@ -24,6 +24,7 @@ from ..services.ai.settings import (
 )
 from ..services.ai import estimate as ai_estimate
 from ..services.ai.jobs import get_ai_job_manager
+from ..services.ai.optional_model import OptionalModel
 from ..services.ai.tagger import (
     TagParams,
     decode_image,
@@ -68,12 +69,12 @@ async def ai_get_settings():
 
 @router.post("/settings")
 async def ai_set_settings(patch: SettingsPatch):
-    before = await face_detect.model_cache_dir()
+    before = await face_detect.model.cache_dir()
     s = await update_ai_settings(patch.model_dump(exclude_none=True))
     # Face detection just switched on, or now looks in a folder that may
     # hold the model: crop the avatars (a no-op unless it is ready).
     if s.get("face_detect") and (
-        patch.face_detect or await face_detect.model_cache_dir() != before
+        patch.face_detect or await face_detect.model.cache_dir() != before
     ):
         get_face_worker().start_avatars()
     return s
@@ -140,13 +141,6 @@ async def ai_model_download_cancel():
     }
 
 
-@router.get("/faces")
-async def faces_status():
-    """The face detector (character avatars): switched on, downloaded, the
-    download's progress, and how many images wait to be looked at."""
-    return await face_detect.status()
-
-
 @router.get("/faces/image/{image_id:path}")
 async def image_face(image_id: str):
     """The face in one image, found now if it hasn't been looked at, and the
@@ -158,54 +152,28 @@ async def image_face(image_id: str):
     return found
 
 
-@router.post("/faces/download")
-async def faces_download():
-    await face_detect.start_download()
-    return await face_detect.status()
+def _optional_model_routes(path: str, model: OptionalModel) -> None:
+    """``path``: switched on, downloaded and the download's progress, with
+    what starts and stops the download."""
+
+    @router.get(path)
+    async def model_status():
+        return await model.status()
+
+    @router.post(f"{path}/download")
+    async def model_download():
+        await model.start_download()
+        return await model.status()
+
+    @router.post(f"{path}/download-cancel")
+    async def model_download_cancel():
+        ok = await model.cancel_download()
+        return {"ok": ok, **(await model.status())}
 
 
-@router.post("/faces/download-cancel")
-async def faces_download_cancel():
-    ok = await face_detect.cancel_download()
-    return {"ok": ok, **(await face_detect.status())}
-
-
-@router.get("/outlines")
-async def outlines_status():
-    """The outline model (AI insights): switched on, downloaded, and the
-    download's progress."""
-    return await outline_model.status()
-
-
-@router.post("/outlines/download")
-async def outlines_download():
-    await outline_model.start_download()
-    return await outline_model.status()
-
-
-@router.post("/outlines/download-cancel")
-async def outlines_download_cancel():
-    ok = await outline_model.cancel_download()
-    return {"ok": ok, **(await outline_model.status())}
-
-
-@router.get("/likeness")
-async def likeness_status():
-    """The character likeness model (experiments towards an image): switched
-    on, downloaded, and the download's progress."""
-    return await likeness_model.status()
-
-
-@router.post("/likeness/download")
-async def likeness_download():
-    await likeness_model.start_download()
-    return await likeness_model.status()
-
-
-@router.post("/likeness/download-cancel")
-async def likeness_download_cancel():
-    ok = await likeness_model.cancel_download()
-    return {"ok": ok, **(await likeness_model.status())}
+_optional_model_routes("/faces", face_detect.model)
+_optional_model_routes("/outlines", outline_model.model)
+_optional_model_routes("/likeness", likeness_model.model)
 
 
 @router.post("/model/unload")

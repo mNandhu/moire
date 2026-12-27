@@ -72,8 +72,8 @@ async def background_activity():
     items.extend(job.activity_item() for job in get_ai_job_manager().active_jobs())
     cache_dir = resolved_model_target(settings)[1]
     items.extend(face_worker.activity_items(cache_dir))
-    items.extend(outline_model.activity_items(cache_dir))
-    items.extend(likeness_model.activity_items(cache_dir))
+    items.extend(outline_model.model.activity_items(cache_dir))
+    items.extend(likeness_model.model.activity_items(cache_dir))
 
     manager = get_generation_manager()
     gen = manager.status()

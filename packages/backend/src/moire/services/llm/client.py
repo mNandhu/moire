@@ -55,11 +55,20 @@ log = logging.getLogger(__name__)
 
 class LlmError(RuntimeError):
     """``plain``: the words for the person, when ``str`` holds a provider's
-    own text (kept for the log and for telling a busy server apart)."""
+    own text (kept for the log). ``status``: the HTTP status it answered
+    with, if it was one. ``silent``: no answer came at all, in time or ever."""
 
-    def __init__(self, *args: object, plain: str | None = None) -> None:
+    def __init__(
+        self,
+        *args: object,
+        plain: str | None = None,
+        status: int | None = None,
+        silent: bool = False,
+    ) -> None:
         super().__init__(*args)
         self.plain = plain
+        self.status = status
+        self.silent = silent
 
 
 class NotSetUp(LlmError):
@@ -509,7 +518,7 @@ def chat_model(cfg: LlmConfig, model: str, *, temperature: float, max_tokens: in
         m = _build(cfg, model, temp, max_tokens)
     except Exception as e:  # a bad certificate path, a missing key: no model to ask
         failed = _fail(e)
-        raise LlmUnreachable(str(failed), plain=failed.plain) from e
+        raise _unreachable(failed) from e
     _chat_cache[key] = m
     return m
 
@@ -518,6 +527,11 @@ def chat_model(cfg: LlmConfig, model: str, *, temperature: float, max_tokens: in
 _OVERLOADED = (503, 529)
 #: Nothing was wrong with how it was asked: asking another way won't help.
 _BUSY = (429, 502, 504, *_OVERLOADED)
+
+
+#: Said when no answer came.
+_TOO_LONG = "The LLM took too long to answer"
+_NO_SERVER = "Couldn't reach the LLM server"
 
 
 def _category(e: BaseException, text: str) -> str:
@@ -529,7 +543,7 @@ def _category(e: BaseException, text: str) -> str:
     if isinstance(e, asyncio.CancelledError):
         return "The request was interrupted"
     if "Timeout" in name or "timed out" in low:
-        return "The LLM took too long to answer"
+        return _TOO_LONG
     if status in (401, 403):
         return "The LLM didn't accept the credentials"
     if status == 404:
@@ -541,7 +555,7 @@ def _category(e: BaseException, text: str) -> str:
     if status is not None and status >= 500:
         return "The LLM server had a problem"
     if "Connect" in name or "failed to fetch" in low or "connection" in low:
-        return "Couldn't reach the LLM server"
+        return _NO_SERVER
     if isinstance(e, (ValueError, TypeError)) or "json" in low or "parse" in low:
         return "The LLM's answer didn't make sense"
     return "The LLM request failed"
@@ -562,19 +576,41 @@ def _fail(e: Exception) -> LlmError:
     text = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
     raw = f"{status}: {text}"[:300] if status else text[:300]
     log.warning("LLM call failed (%s): %s", type(e).__name__, raw)
-    return LlmError(raw, plain=_category(e, str(e)))
+    said = _category(e, str(e))
+    return LlmError(
+        raw, plain=said, status=status, silent=said in (_TOO_LONG, _NO_SERVER)
+    )
 
 
-def failing(e: Exception) -> bool:
+def _unreachable(e: LlmError) -> LlmUnreachable:
+    return LlmUnreachable(str(e), plain=e.plain, status=e.status, silent=e.silent)
+
+
+def failing(e: BaseException) -> bool:
     """Whether the server was too busy to answer, or failing: another try may
     well do."""
-    return bool(re.match(r"(429|5\d\d):", str(e)))
+    status = _status(e)
+    return status is not None and (status == 429 or status >= 500)
 
 
-def busy(e: Exception) -> bool:
+def busy(e: BaseException) -> bool:
     """Whether the server had no room for now: its own text adds nothing to
     the plain wording."""
-    return str(e).startswith(tuple(f"{s}:" for s in _BUSY))
+    return _status(e) in _BUSY
+
+
+def transient(e: BaseException) -> bool:
+    """A failure of the server, not of what was asked: worth asking again."""
+    return (
+        isinstance(e, (LlmUnreachable, httpx.HTTPError))
+        or failing(e)
+        or (isinstance(e, LlmError) and e.silent)
+    )
+
+
+def refused(e: BaseException) -> bool:
+    """Whether the server answered with an error, whatever it is."""
+    return _status(e) is not None
 
 
 def _status(e: BaseException | None) -> int | None:
@@ -582,6 +618,8 @@ def _status(e: BaseException | None) -> int | None:
     and some come wrapped in one that has none."""
     seen = 0
     while e is not None and seen < 5:
+        if isinstance(e, LlmError) and e.status is not None:
+            return e.status
         response = getattr(e, "response", None)
         for s in (
             getattr(e, "status_code", None),
@@ -968,7 +1006,7 @@ async def _chat_json_on(
             _note_temperature(cfg, mid, e, warm)
             err = _fail(e)
             if _fatal(e):
-                raise LlmUnreachable(str(err), plain=err.plain) from e
+                raise _unreachable(err) from e
             if _status(e) in _BUSY:
                 raise err from e
             # The server doesn't take this method (or choked on it): next.
