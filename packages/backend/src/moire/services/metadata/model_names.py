@@ -49,8 +49,9 @@ def key_of(kind: str, name: str) -> str:
 
 # -- Files renamed since ----------------------------------------------------------
 
-#: kind -> the key a file had -> the stem it has now (``model_aliases``).
-Renamed = dict[str, dict[str, str]]
+#: kind -> the key a file had -> the stem it has now, and since when another
+#: file has the old name, if one does (``model_aliases``).
+Renamed = dict[str, dict[str, tuple[str, float | None]]]
 
 _ANY_EXT = re.compile(r"\.(?:safetensors|ckpt|pth|pt|bin|gguf|sft)$", re.IGNORECASE)
 
@@ -66,17 +67,25 @@ def with_stem(name: str, stem: str) -> str:
     return name[:cut] + stem + (ext[0] if ext else "")
 
 
-def name_now(gen: dict[str, Any], renamed: Renamed) -> None:
+def made_before(made_at: float | None, until: float | None) -> bool:
+    """Whether an old name in an image of ``made_at`` is the renamed file's,
+    not that of another that took the name ``until``."""
+    return until is None or made_at is None or made_at < until
+
+
+def name_now(
+    gen: dict[str, Any], renamed: Renamed, made_at: float | None = None
+) -> None:
     """The checkpoint, LoRAs and embeddings of a derived ``gen`` by the names
-    their files have now, in place. An image that used one file under both
-    names has it once."""
+    their files have now, in place. ``made_at``: the image file's time. An
+    image that used one file under both names has it once."""
 
     def now(kind: str, name: Any) -> Any:
         old = renamed.get(kind)
         if not old or not isinstance(name, str):
             return name
-        stem = old.get(key_of(kind, name))
-        return with_stem(name, stem) if stem else name
+        stem, until = old.get(key_of(kind, name), (None, None))
+        return with_stem(name, stem) if stem and made_before(made_at, until) else name
 
     gen["model"] = now("checkpoint", gen.get("model"))
     for kind, field in (("lora", "loras"), ("embedding", "embeddings")):

@@ -155,6 +155,14 @@ class FileRenames:
     def __init__(self, manager: GenerationManager) -> None:
         self.manager = manager
 
+    async def ask(self, kind: str, name: str, label: str | None) -> None:
+        """:func:`ask`, while the loop sends nothing: one asked for again
+        would otherwise be sent and forgotten in the same moment."""
+        async with self.manager.tick_lock:
+            wanted = await ask(kind, name, label)
+        if wanted:
+            self.manager.wake()
+
     async def unfinished(self) -> bool:
         return bool(await _rows(_R.c.state.in_(UNFINISHED)))
 

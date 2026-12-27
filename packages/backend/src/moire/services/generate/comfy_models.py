@@ -8,15 +8,17 @@ stem two files share uses the user's pick from ``lora_choices``.
 
 from __future__ import annotations
 
+import time
 from collections import Counter, defaultdict
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ...database.db import async_conn, async_tx
 from ...database import schema as t
 from .comfy_client import ComfyClient, ComfyError
-from ..metadata.model_names import model_stem
+from ..metadata.model_names import key_of, model_stem
 
 
 def _combo(info: dict[str, Any], class_type: str, input_name: str) -> list[str]:
@@ -72,6 +74,7 @@ async def refresh(client: ComfyClient) -> dict[str, int]:
         await conn.execute(sa.delete(t.comfy_models))
         if rows:
             await conn.execute(sa.insert(t.comfy_models), rows)
+        await _names_taken(conn, rows)
     return {
         "checkpoints": len(checkpoints),
         "loras": len(loras),
@@ -79,6 +82,27 @@ async def refresh(client: ComfyClient) -> dict[str, int]:
         "samplers": len(samplers),
         "schedulers": len(schedulers),
     }
+
+
+async def _names_taken(conn: AsyncConnection, rows: list[dict[str, str]]) -> None:
+    """A file listed under the old name of a renamed one is another file: the
+    images made from now on are its own."""
+    a = t.model_aliases
+    old = await conn.execute(sa.select(a.c.kind, a.c.key).where(a.c.until.is_(None)))
+    if not (keys := {(r.kind, r.key) for r in old}):
+        return
+    kinds = {"diffusion_model": "checkpoint"}
+    listed = {
+        (kind, key_of(kind, r["name"]))
+        for r in rows
+        for kind in [kinds.get(r["kind"], r["kind"])]
+    }
+    for kind, key in keys & listed:
+        await conn.execute(
+            sa.update(a)
+            .where(a.c.kind == kind, a.c.key == key)
+            .values(until=time.time())
+        )
 
 
 async def installed() -> dict[str, list[str]]:

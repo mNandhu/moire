@@ -836,5 +836,5 @@ def derive(
         )
         # After `group_id`, which keeps a batch together whatever its files
         # are called now.
-        name_now(g, config.renamed)
+        name_now(g, config.renamed, (raw or {}).get("mtime"))
     return g

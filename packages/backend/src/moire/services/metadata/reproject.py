@@ -526,6 +526,10 @@ def _raw_page_lists(where) -> Iterator[list[sa.Row]]:
                     t.image_gen_raw.c.workflow_sig,
                     sa.func.coalesce(t.image_gen_derived.c.raw_rev, 0).label("rev"),
                     sa.type_coerce(t.image_gen_raw.c.raw, sa.Text).label("raw"),
+                    sa.select(t.images.c.mtime)
+                    .where(t.images.c._id == t.image_gen_raw.c._id)
+                    .scalar_subquery()
+                    .label("mtime"),
                 )
                 .select_from(_raws_from())
                 .where(where, rowid > last)
@@ -633,7 +637,7 @@ class _Derive:
         self.in_thread = False
 
     def submit(self, page: list[sa.Row]) -> _Page:
-        rows = [(r._id, r.library_id, r.workflow_sig, r.raw) for r in page]
+        rows = [(r._id, r.library_id, r.workflow_sig, r.raw, r.mtime) for r in page]
         for r in page:
             self.stamps[r._id] = (r.rev, self.keys.of(r.workflow_sig))
         future = None

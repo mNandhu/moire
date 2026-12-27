@@ -149,6 +149,18 @@ describe("rekeyModels", () => {
     expect(out.loras.map((l) => l.name)).toEqual(["new_style.safetensors", "other.safetensors"]);
     expect(out.blocks[out.blocks.length - 1]).toEqual({ kind: "embedding", id: "e", name: "new_neg" });
   });
+  it("follows them in the prompts, however they are written", () => {
+    const out = rekeyModels(draft({
+      prompt: "old_neg, (embedding:neg/old_neg:1.2), embedding:old_neg.pt, embedding:old_neg_b, <lora:s/old_style:0.7>",
+      negative: "embedding:old_neg",
+      negativePreset: { id: "p", text: "embedding:old_neg, blurry" },
+      blocks: [...DEFAULT_BLOCKS, { kind: "text", id: "t", text: "Embedding:old_neg" }],
+    }), renamed);
+    expect(out.prompt).toBe("old_neg, (embedding:neg/new_neg:1.2), embedding:new_neg.pt, embedding:old_neg_b, <lora:s/new_style:0.7>");
+    expect(out.negative).toBe("embedding:new_neg");
+    expect(out.negativePreset?.text).toBe("embedding:new_neg, blurry");
+    expect(out.blocks[out.blocks.length - 1]).toEqual({ kind: "text", id: "t", text: "Embedding:new_neg" });
+  });
   it("is the same draft when it uses none of them", () => {
     const f = draft({ checkpoint: "other.safetensors", loras: [{ name: "a.safetensors", strength: 1 }] });
     expect(rekeyModels(f, renamed)).toBe(f);

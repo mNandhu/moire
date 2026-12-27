@@ -26,6 +26,7 @@ from ...database import schema as t
 from ...database.db import async_conn, async_tx, sync_conn
 from ..metadata import model_aliases, model_names, reproject
 from ..metadata.model_names import key_of, model_stem
+from .recipe_diff import graph_hash
 
 KINDS = ("checkpoint", "lora", "embedding")
 MAX_LABEL = 120
@@ -38,10 +39,13 @@ class RenameError(ValueError):
 
 
 async def view() -> dict[str, Any]:
-    """The user's names by (kind, key), and the files renamed since."""
+    """The user's names by (kind, key), and the files renamed since, but for
+    those whose old name is another file's now."""
     async with async_conn() as conn:
         labels = await conn.execute(sa.select(_N.c.kind, _N.c.key, _N.c.label))
-        aliases = await conn.execute(sa.select(_A.c.kind, _A.c.key, _A.c.stem))
+        aliases = await conn.execute(
+            sa.select(_A.c.kind, _A.c.key, _A.c.stem).where(_A.c.until.is_(None))
+        )
         return {
             "names": [dict(r) for r in labels.mappings()],
             "renamed": [dict(r) for r in aliases.mappings()],
@@ -81,6 +85,15 @@ _DOCS = (
     (t.recipe_edits, ("loras",)),
 )
 
+
+#: Prompt text, where only the ways a prompt names a file count.
+_TEXTS = (t.prompt_presets, t.lora_presets)
+
+#: Where a workflow is known by its graph (`recipe_diff.graph_hash`).
+_GRAPHS = (
+    t.calibration_findings.c.graph,
+    t.generation_requests.c.graph,
+)
 
 _EXT = r"(?:safetensors|pt|pth|bin|ckpt)\b"
 
@@ -131,8 +144,42 @@ def renamer(kind: str, old: str, new: str) -> Callable[[Any], Any]:
     return walk
 
 
+async def _graphs(conn: AsyncConnection) -> dict[str, str | None]:
+    """Each workflow's graph as runs and findings know it."""
+    g = t.generators.c
+    rows = await conn.execute(sa.select(g._id, g.graph, g.slots))
+    return {r._id: graph_hash({"graph": r.graph, "slots": r.slots}) for r in rows}
+
+
+async def _same_graphs(conn: AsyncConnection, was: dict[str, str | None]) -> None:
+    """A workflow that only names the file anew is the one its runs were
+    started on."""
+    baseline = t.runs.c.baseline
+    known = sa.func.json_extract(baseline, "$.graph")
+    for _id, now in (await _graphs(conn)).items():
+        if (before := was.get(_id)) == now:
+            continue
+        for column in _GRAPHS:
+            await conn.execute(
+                sa.update(column.table).where(column == before).values(graph=now)
+            )
+        await conn.execute(
+            sa.update(t.runs)
+            .where(known == before)
+            .values(baseline=sa.func.json_set(baseline, "$.graph", now))
+        )
+
+
 async def _rewrite(conn: AsyncConnection, kind: str, old: str, new: str) -> None:
     walk = renamer(kind, old, new)
+    for table in _TEXTS if kind != "checkpoint" else ():
+        for r in (await conn.execute(sa.select(table.c._id, table.c.text))).fetchall():
+            # In a value of its own, so a bare word is never taken for a file.
+            if (text := walk({"text": r.text})["text"]) != r.text:
+                await conn.execute(
+                    sa.update(table).where(table.c._id == r._id).values(text=text)
+                )
+    graphs = await _graphs(conn)
     # As it reads inside the stored JSON.
     needle = json.dumps(model_stem(old))[1:-1].lower()
     for table, columns in _DOCS:
@@ -154,6 +201,7 @@ async def _rewrite(conn: AsyncConnection, kind: str, old: str, new: str) -> None
                         .where(*(c == getattr(r, c.name) for c in pk))
                         .values({name: changed})
                     )
+    await _same_graphs(conn, graphs)
 
 
 async def _rekey(
@@ -231,7 +279,7 @@ async def moved(kind: str, old: str, new: str) -> None:
                 sqlite_insert(_A)
                 .values(kind=kind, key=was, stem=stem)
                 .on_conflict_do_update(
-                    index_elements=["kind", "key"], set_={"stem": stem}
+                    index_elements=["kind", "key"], set_={"stem": stem, "until": None}
                 )
             )
     await anyio.to_thread.run_sync(settle)  # type: ignore[attr-defined]
@@ -275,8 +323,14 @@ def behind() -> list[str]:
             names = conn.execute(
                 sa.select(name).where(name.is_not(None)).distinct()
             ).scalars()
-            for n in [n for n in names if key_of(kind, n) in old]:
-                out.update(conn.execute(sa.select(image_id).where(name == n)).scalars())
+            for n in names:
+                if (key := key_of(kind, n)) not in old:
+                    continue
+                found = sa.select(image_id).where(name == n)
+                if (until := old[key][1]) is not None:
+                    made = sa.select(_I.c._id).where(_I.c.mtime >= until)
+                    found = found.where(image_id.not_in(made))
+                out.update(conn.execute(found).scalars())
         return sorted(out)
 
 

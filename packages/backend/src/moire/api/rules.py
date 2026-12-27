@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import time
 
+import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from ..database import schema as t
 from ..database.db import async_conn
 from ..services.metadata import extraction_settings, gen_metadata, gen_raw, reproject
 from ..services.metadata import rulesets, workflow_signatures
+from ..services.tags import image_tags
 
 router = APIRouter()
 
@@ -129,11 +132,18 @@ async def preview_ruleset(body: PreviewBody):
     resolution so the UI can show whether each pin fired."""
     async with async_conn() as conn:
         raw = await gen_raw.raw_for(conn, body.sample_image_id)
+        made_at = await conn.scalar(
+            sa.select(t.images.c.mtime).where(
+                t.images.c._id
+                == await image_tags.resolve_image_id(conn, body.sample_image_id)
+            )
+        )
     if not raw:
         raise HTTPException(status_code=404, detail="No generation data for image")
 
     fields = gen_metadata.clean_rule_fields(body.fields)
-    gen = gen_metadata.derive(raw, {"fields": fields}, await extraction_settings.load())
+    config = await extraction_settings.load()
+    gen = gen_metadata.derive({**raw, "mtime": made_at}, {"fields": fields}, config)
     paths = gen_metadata.resolve_ruleset_paths(raw, fields)
     # A pin resolving to a non-finite float (NaN/Infinity) would 500 on render.
     return gen_metadata.sanitize_json({"gen": gen, "paths": paths})

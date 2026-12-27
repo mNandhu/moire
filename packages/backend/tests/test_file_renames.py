@@ -3,6 +3,8 @@ what follows it, and what happens when it can't be. ComfyUI is a fake."""
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 import pytest_asyncio
 
@@ -174,3 +176,18 @@ async def test_a_diffusion_model_is_in_its_own_folder(kit):
     await call(client, "Calm flow", "flow_base.safetensors", "checkpoint")
     await get_generation_manager().tick()
     assert comfy.prompts[comfy.order[-1]]["1"]["inputs"]["in"] == "diffusion_models"
+
+
+async def test_a_second_name_waits_for_the_pass_that_sends_the_first(kit):
+    client, m = kit.client, get_generation_manager()
+    await own(client)
+    await call(client, "Soft flat")
+    async with m.tick_lock:
+        second = asyncio.create_task(call(client, "Other"))
+        await asyncio.sleep(0.05)
+        assert not second.done()
+        await m.renames.send_next()
+    # Sent meanwhile: it says so, and the one under way is still followed.
+    assert (await second).status_code == 400
+    (row,) = (await client.get("/generate/comfyui/names")).json()["renaming"]
+    assert row["state"] == "queued"

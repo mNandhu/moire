@@ -548,9 +548,14 @@ def feed_where(f: FeedFilter):
 
 def _file_now(kind: str, name: str):
     """SQL: the name a LoRA or embedding has now, its file renamed since or
-    not: a link or a saved search by the old one still finds its images."""
+    not: a link or a saved search by the old one still finds its images,
+    unless another file has that name now."""
     a = t.model_aliases.c
-    stem = sa.select(a.stem).where(a.kind == kind, a.key == name).scalar_subquery()
+    stem = (
+        sa.select(a.stem)
+        .where(a.kind == kind, a.key == name, a.until.is_(None))
+        .scalar_subquery()
+    )
     return sa.func.coalesce(stem, name)
 
 
@@ -560,7 +565,9 @@ async def _spellings(conn, models: list[str]) -> list[str]:
     keys = {ckpt_key(m) for m in models if m}
     a = t.model_aliases.c
     renamed = await conn.execute(
-        sa.select(a.stem).where(a.kind == "checkpoint", a.key.in_(keys))
+        sa.select(a.stem).where(
+            a.kind == "checkpoint", a.key.in_(keys), a.until.is_(None)
+        )
     )
     keys |= {ckpt_key(s) for s in renamed.scalars()}
     rows = await conn.execute(

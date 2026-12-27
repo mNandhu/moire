@@ -145,8 +145,7 @@ async def get_model_names():
 @router.put("/comfyui/names")
 async def put_model_name(body: ModelNameIn):
     try:
-        if await file_renames.ask(body.kind, body.name, body.label):
-            get_generation_manager().wake()
+        await get_generation_manager().renames.ask(body.kind, body.name, body.label)
     except model_renames.RenameError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return await get_model_names()

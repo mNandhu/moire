@@ -46,8 +46,9 @@ MIN_ROWS = 50
 # The worker exits after this long without a page.
 IDLE_S = 120.0
 
-# One raw row as read: (image id, library id, workflow signature, raw JSON text).
-Row = tuple[str, str | None, str | None, str | None]
+# One raw row as read: (image id, library id, workflow signature, raw JSON
+# text, the image file's time).
+Row = tuple[str, "str | None", "str | None", "str | None", "float | None"]
 # One row's result: (image id, stored gen or None, error or None). A row with
 # an error is skipped and not stamped, so it is tried again next run.
 Result = tuple[str, "dict | None", "str | None"]
@@ -74,7 +75,7 @@ def derive_rows(
     """Each row's ``gen`` as stored (JSON round trip, so it compares equal
     to what is read back). Runs in the worker, or in the caller's thread."""
     out: list[Result] = []
-    for image_id, library_id, sig, raw in rows:
+    for image_id, library_id, sig, raw, mtime in rows:
         try:
             doc = json.loads(raw) if raw else {}
             g = gen_metadata.derive(
@@ -83,6 +84,7 @@ def derive_rows(
                     "library_id": library_id,
                     "workflow_sig": sig,
                     **(doc or {}),
+                    "mtime": mtime,
                 },
                 rulesets.get(sig) if sig is not None else None,
                 config,

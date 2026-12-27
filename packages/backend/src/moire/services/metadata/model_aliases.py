@@ -1,5 +1,5 @@
 """The old names of model files renamed since (``model_aliases``), as
-deriving an image reads them: kind -> old key -> the stem it has now.
+deriving an image reads them (:data:`model_names.Renamed`).
 Written by services/generate/model_renames.py."""
 
 from __future__ import annotations
@@ -10,13 +10,13 @@ from ...database import schema as t
 from .model_names import Renamed
 
 _A = t.model_aliases
-_ALL = sa.select(_A.c.kind, _A.c.key, _A.c.stem)
+_ALL = sa.select(_A.c.kind, _A.c.key, _A.c.stem, _A.c.until)
 
 
 def _by_kind(rows) -> Renamed:
     out: Renamed = {}
     for r in rows:
-        out.setdefault(r.kind, {})[r.key] = r.stem
+        out.setdefault(r.kind, {})[r.key] = (r.stem, r.until)
     return out
 
 

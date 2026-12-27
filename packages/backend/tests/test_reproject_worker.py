@@ -109,7 +109,7 @@ def test_the_worker_loads_only_what_derive_needs(worker):
     """Spawned, it imports gen_metadata's closure, not the app (no database
     engine, settings or server)."""
     future = derive_worker.submit(
-        [("L1:a", "L1", None, _a1111("cat"))],
+        [("L1:a", "L1", None, _a1111("cat"), None)],
         {},
         _config(),
     )

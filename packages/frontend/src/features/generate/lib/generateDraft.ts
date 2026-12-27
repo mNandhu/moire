@@ -138,20 +138,39 @@ export function rekeyCast(f: GenerateForm, rename: (tag: string) => string): Gen
  * way before making one unescaped it) under the name it has now, `a_(b)`. */
 export const unescapeCast = (f: GenerateForm) => rekeyCast(f, unescapeParens);
 
-/** `f` with the model files renamed since by the names they have now; the
- * same `f` when it uses none of them. Pure. */
+/** A LoRA or an embedding as a prompt names it: `<lora:styles/a:0.8>`,
+ * `embedding:neg/b.pt`. */
+const NAMED = /(<lora:|embedding:)((?:[^\s,:()<>]*[\\/])?)([^\s,:()<>\\/]+)/gi;
+
+/** `f` with the model files renamed since by the names they have now, in its
+ * prompts too; the same `f` when it uses none of them. Pure. */
 export function rekeyModels(f: GenerateForm, renamed: ModelNames["renamed"]): GenerateForm {
   const now = new Map(renamed.map((r) => [`${r.kind}:${r.key}`, r.stem]));
   const file = <T extends string | null>(kind: ModelKind, name: T): T => {
     const to = name && now.get(`${kind}:${modelKey(kind, name)}`);
     return to ? (name.replace(/[^\\/]*$/, (last) => to + (MODEL_EXT.exec(last)?.[0] ?? "")) as T) : name;
   };
-  const checkpoint = file("checkpoint", f.checkpoint);
-  const loras = f.loras.map((l) => ({ ...l, name: file("lora", l.name) }));
-  const blocks = f.blocks.map((b) => (b.kind === "embedding" ? { ...b, name: file("embedding", b.name) } : b));
-  const same = checkpoint === f.checkpoint && loras.every((l, i) => l.name === f.loras[i].name)
-    && blocks.every((b, i) => b === f.blocks[i] || (b.kind === "embedding" && b.name === (f.blocks[i] as typeof b).name));
-  return same ? f : { ...f, checkpoint, loras, blocks };
+  const text = (v: string) =>
+    v.replace(NAMED, (whole, how: string, folder: string, name: string) => {
+      const now = file(how.toLowerCase() === "embedding:" ? "embedding" : "lora", name);
+      return now === name ? whole : how + folder + now;
+    });
+  const ref = (p: PresetRef): PresetRef => p && { ...p, text: text(p.text) };
+  const next: GenerateForm = {
+    ...f,
+    checkpoint: file("checkpoint", f.checkpoint),
+    loras: f.loras.map((l) => ({ ...l, name: file("lora", l.name) })),
+    blocks: f.blocks.map((b) =>
+      b.kind === "embedding" ? { ...b, name: file("embedding", b.name) }
+      : b.kind === "text" ? { ...b, text: text(b.text) }
+      : b.kind === "preset" ? { ...b, preset: ref(b.preset) } : b),
+    prefix: ref(f.prefix),
+    prompt: text(f.prompt),
+    negativePreset: ref(f.negativePreset),
+    negative: text(f.negative),
+  };
+  // Spread, so its keys are in the same order.
+  return JSON.stringify(next) === JSON.stringify(f) ? f : next;
 }
 
 /** `f` with only its first `n` characters, and the state of those. Pure. */

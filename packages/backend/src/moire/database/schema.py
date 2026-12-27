@@ -420,7 +420,7 @@ civitai_links = sa.Table(
 
 # Models ComfyUI downloads from CivitAI for the batches that need them
 # (services/generate/downloads.py); a batch lists its own in `inputs.downloads`.
-# state: as a request's.
+# state: as a request's. `alone`: asked for on its own, batch or no batch.
 model_downloads = sa.Table(
     "model_downloads",
     metadata,
@@ -430,6 +430,7 @@ model_downloads = sa.Table(
     sa.Column("name", sa.Text, nullable=False),  # the file it is saved as
     sa.Column("fills", sa.JSON, nullable=False),  # what the workflow asks for
     sa.Column("size", sa.Integer),  # bytes, by CivitAI
+    sa.Column("alone", sa.Boolean, server_default=sa.text("0")),
     sa.Column("state", sa.Text, nullable=False),
     sa.Column("prompt_id", sa.Text),
     sa.Column("error", sa.JSON),
@@ -467,13 +468,15 @@ model_file_renames = sa.Table(
 
 # Model files renamed since: the key one had, and the stem it has now. Images
 # made before the rename still name the old one in their files, so deriving
-# `gen` reads this (`model_names.name_now`).
+# `gen` reads this (`model_names.name_now`). `until`: when another file was
+# first seen under the old name; images since then were made with that one.
 model_aliases = sa.Table(
     "model_aliases",
     metadata,
     sa.Column("kind", sa.Text, primary_key=True),
     sa.Column("key", sa.Text, primary_key=True),
     sa.Column("stem", sa.Text, nullable=False),
+    sa.Column("until", sa.Float),
 )
 
 # What the user set for a model: the base models a checkpoint is (one) or a
