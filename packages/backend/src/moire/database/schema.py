@@ -402,7 +402,7 @@ model_files = sa.Table(
 )
 
 # Which CivitAI version an installed model is (services/civitai/links.py).
-# `key` as in `model_profiles`. `by`: what told (name / hash / user);
+# `key` as in `model_profiles`. `by`: what told (name / hash / guess / user);
 # `version_id` NULL: not one of CivitAI's, as far as that says.
 civitai_links = sa.Table(
     "civitai_links",
@@ -414,6 +414,8 @@ civitai_links = sa.Table(
     sa.Column("model_name", sa.Text),
     sa.Column("version_name", sa.Text),
     sa.Column("base", sa.Text),  # `base_models` name, or CivitAI's own
+    # A LoRA's trigger words, as its maker lists them; NULL: not asked yet.
+    sa.Column("words", sa.JSON(none_as_null=True)),
     sa.Column("by", sa.Text, nullable=False),
     sa.Column("checked_at", sa.Float, nullable=False),
 )

@@ -33,7 +33,9 @@ def _failed(e: CivitaiError) -> HTTPException:
 
 
 class SettingsIn(BaseModel):
-    enabled: bool
+    enabled: bool | None = None
+    #: Whether models are looked for by their files' names.
+    guess: bool | None = None
 
 
 class KeyIn(BaseModel):
@@ -42,14 +44,19 @@ class KeyIn(BaseModel):
     key: str = Field(max_length=200)
 
 
+class FileIn(BaseModel):
+    """An installed file."""
+
+    kind: Kind
+    name: str
+
+
 class LinkIn(BaseModel):
-    """Which version an installed file is: ``version_id``, or a pasted
-    ``url``. Neither: not one of CivitAI's."""
+    """Which version an installed file is. None: not one of CivitAI's."""
 
     kind: Kind
     name: str
     version_id: int | None = None
-    url: str | None = None
 
 
 class ResourceIn(BaseModel):
@@ -87,13 +94,17 @@ async def get_settings():
     """The key itself never leaves the server, only whether there is one."""
     return {
         "enabled": await settings.enabled(),
+        "guess": await settings.guesses(),
         "has_key": bool(await settings.api_key()),
     }
 
 
 @router.put("")
 async def put_settings(body: SettingsIn):
-    await settings.set_enabled(body.enabled)
+    if body.enabled is not None:
+        await settings.set_enabled(body.enabled)
+    if body.guess is not None:
+        await settings.set_guesses(body.guess)
     await links.match_soon()
     # A LoRA's base model may now be CivitAI's word.
     tag_index.invalidate()
@@ -132,9 +143,23 @@ async def get_models(
     q: str | None = None,
     sort: catalogue.Sort = "downloads",
     cursor: str | None = None,
+    purpose: catalogue.Purpose | None = None,
+    period: catalogue.Period | None = None,
 ):
     try:
-        return await catalogue.models(kind, base, q, sort, cursor)
+        return await catalogue.models(kind, base, q, sort, cursor, purpose, period)
+    except CivitaiError as e:
+        raise _failed(e) from e
+
+
+@router.get("/suggest", dependencies=[On])
+async def get_suggestions(
+    kind: Kind,
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+    base: str | None = None,
+):
+    try:
+        return await catalogue.suggest(kind, base, q)
     except CivitaiError as e:
         raise _failed(e) from e
 
@@ -194,22 +219,23 @@ async def get_links():
     return await links.view()
 
 
+@router.post("/links/find", dependencies=[On])
+async def find_link(body: FileIn):
+    """Links the file to the version of just its name; ``found`` False when
+    CivitAI's search has none, or several."""
+    try:
+        found = await links.find(body.kind, body.name)
+    except links.LinkError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except CivitaiError as e:
+        raise _failed(e) from e
+    return {**await links.view(), "found": found}
+
+
 @router.put("/links", dependencies=[On])
 async def put_link(body: LinkIn):
-    version_id = body.version_id
     try:
-        if body.url:
-            model_id, version_id = links.parse_url(body.url)
-            if version_id is None and model_id is None:
-                raise HTTPException(400, "That isn't a CivitAI model's address")
-            if version_id is None:
-                found = (await catalogue.model(model_id))["versions"]
-                if len(found) != 1:
-                    raise HTTPException(
-                        400, "Open the version on CivitAI and copy its address"
-                    )
-                version_id = found[0]["id"]
-        await links.put(body.kind, body.name, version_id)
+        await links.put(body.kind, body.name, body.version_id)
     except links.LinkError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except CivitaiError as e:

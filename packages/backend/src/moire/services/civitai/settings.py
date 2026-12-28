@@ -25,6 +25,16 @@ async def set_enabled(on: bool) -> None:
     await _change(enabled=bool(on))
 
 
+async def guesses() -> bool:
+    """Whether files nothing else tells of are looked for by their names,
+    which CivitAI's search then sees. Off until asked for."""
+    return bool((await app_settings.read(ROW) or {}).get("guess"))
+
+
+async def set_guesses(on: bool) -> None:
+    await _change(guess=bool(on))
+
+
 async def api_key() -> str | None:
     """The user's: for asking CivitAI for a file, never sent elsewhere."""
     return (await app_settings.read(ROW) or {}).get("api_key") or None

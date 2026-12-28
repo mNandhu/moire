@@ -13,6 +13,7 @@ import sqlalchemy as sa
 from moire.database import schema as t
 from moire.database.db import sync_tx
 from moire.services.civitai import client as cc, links, recipe, shape
+from moire.services.generate import lora_presets
 from moire.services.generate.sampler_names import comfy_sampler
 from moire.services.metadata.model_names import saved_version
 from moire.services.tags import sensitivity_filter
@@ -220,21 +221,6 @@ def test_an_images_nested_settings():
     )
 
 
-def test_addresses():
-    assert links.parse_url(
-        "https://civitai.com/models/12/a-name?modelVersionId=34"
-    ) == (
-        12,
-        34,
-    )
-    assert links.parse_url("civitai.red/models/12") == (12, None)
-    assert links.parse_url("https://civitai.com/api/download/models/34?x=1") == (
-        None,
-        34,
-    )
-    assert links.parse_url("https://example.com/models/12") == (None, None)
-
-
 def test_a_header_hash():
     full = "9676C4622AF2" + "0" * 52
     assert links.file_hash({"modelspec.hash_sha256": f"0x{full}"}) == "9676c4622af2"
@@ -244,9 +230,14 @@ def test_a_header_hash():
 @pytest.mark.asyncio
 async def test_off_asks_nothing(client, site):
     installed(("lora", "civitai_70_ink.safetensors"))
-    assert (await client.get("/civitai")).json() == {"enabled": False, "has_key": False}
+    assert (await client.get("/civitai")).json() == {
+        "enabled": False,
+        "guess": False,
+        "has_key": False,
+    }
     assert (await client.get("/civitai/links")).json() == {
         "links": [],
+        "unmatched": [],
         "matching": False,
     }
     for path in (
@@ -336,7 +327,6 @@ async def test_the_users_word_on_a_file(on, site):
         "/model-versions/80": version(
             80, model={"id": 8, "name": "Harbour", "type": "Checkpoint"}
         ),
-        "/models/7": model(7, "Ink", versions=[version(70), version(71)]),
     }
 
     async def put(**body):
@@ -344,11 +334,9 @@ async def test_the_users_word_on_a_file(on, site):
             "/civitai/links", json={"kind": "lora", "name": "ink", **body}
         )
 
-    r = await put(url="https://civitai.com/models/7?modelVersionId=70")
+    r = await put(version_id=70)
     assert [x["model_name"] for x in r.json()["links"]] == ["Ink"]
     assert (await put(version_id=80)).status_code == 400
-    assert (await put(url="https://civitai.com/models/7")).status_code == 400
-    assert (await put(url="https://example.com")).status_code == 400
     assert (await put()).json()["links"] == []
     assert await settled(on) == []
 
@@ -557,3 +545,267 @@ async def test_names_the_filter_hides(on, site, monkeypatch):
     assert (got["name"], got["version"], got["words"]) == ("Hidden", "Hidden", ["lamp"])
     (image,) = (await on.get("/civitai/images?version=10")).json()["items"]
     assert image["resources"][0]["name"] == "Hidden"
+
+
+# -- Trigger words as presets ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("words", "made"),
+    [
+        ([], []),
+        (["glow_a", " soft glow,"], [("Trigger words", "glow_a, soft glow")]),
+        (["elf (series: x), elf"], [("Trigger words", "elf \\(series: x\\), elf")]),
+        (
+            ["(soft:1.2), <lora:x:1>, a \\(b\\)"],
+            [("Trigger words", "(soft:1.2), a \\(b\\)")],
+        ),
+        (
+            ["grey hair, long hair", "Winter, coat, long hair", "or", "Winter, x"],
+            [
+                ("Trigger words", "grey hair, long hair"),
+                ("Winter", "grey hair, long hair, Winter, coat"),
+            ],
+        ),
+    ],
+)
+def test_presets_of_trigger_words(words, made):
+    assert lora_presets.from_words(words) == made
+
+
+async def presets(client):
+    rows = (await client.get("/generate/lora-presets")).json()
+    return {(p["stem"], p["name"]): p for p in rows}
+
+
+async def test_a_lora_starts_with_its_trigger_words(on, site):
+    installed(
+        ("lora", "civitai_10_x.safetensors"), ("lora", "civitai_20_Own.safetensors")
+    )
+    await on.post(
+        "/generate/lora-presets",
+        json={"lora": "civitai_20_Own", "name": "Mine", "text": "x"},
+    )
+    lora = {"id": 1, "name": "Ink", "type": "LORA"}
+    for vid in (10, 20):
+        site["answers"][f"/model-versions/{vid}"] = version(
+            vid, model=lora, trainedWords=["ink_wash, wet", "Night, moon"]
+        )
+    await settled(on)
+    made = await presets(on)
+    assert set(made) == {
+        ("civitai_10_x", "Trigger words"),
+        ("civitai_10_x", "Night"),
+        ("civitai_20_Own", "Mine"),
+    }
+    first = max(
+        (p for k, p in made.items() if k[0] == "civitai_10_x"),
+        key=lambda p: p["updated_at"],
+    )
+    assert first["text"] == "ink_wash, wet"
+    # Deleted, they stay so, picked again or not.
+    for (stem, _), p in made.items():
+        if stem == "civitai_10_x":
+            await on.delete(f"/generate/lora-presets/{p['_id']}")
+    await on.post("/civitai/picks", json={"version_id": 10})
+    await settled(on)
+    assert set(await presets(on)) == {("civitai_20_Own", "Mine")}
+
+
+async def test_a_lora_linked_before_its_words_were_kept(on, site):
+    installed(("lora", "a.safetensors"), ("lora", "gone.safetensors"))
+    with sync_tx() as conn:
+        for key, vid in (("a", 10), ("gone", 11)):
+            conn.execute(
+                sa.insert(t.civitai_links).values(
+                    kind="lora",
+                    key=key,
+                    version_id=vid,
+                    model_id=1,
+                    by="user",
+                    checked_at=0,
+                )
+            )
+    lora = {"id": 1, "name": "Ink", "type": "LORA"}
+    site["answers"]["/model-versions/10"] = version(
+        10, model=lora, trainedWords=["ink"]
+    )
+    # One CivitAI no longer has keeps the user's link, and is asked about once.
+    assert len(await settled(on)) == 2
+    assert set(await presets(on)) == {("a", "Trigger words")}
+    asked = len(site["asked"])
+    await settled(on)
+    assert len(site["asked"]) == asked
+
+
+async def test_words_the_filter_hides_make_no_preset(on, site, monkeypatch):
+    monkeypatch.setattr(
+        sensitivity_filter, "text_allowed", lambda s: "secret" not in (s or "")
+    )
+    installed(("lora", "civitai_10_x.safetensors"))
+    lora = {"id": 1, "name": "Ink", "type": "LORA"}
+    site["answers"]["/model-versions/10"] = version(
+        10, model=lora, trainedWords=["secret", "ink"]
+    )
+    await settled(on)
+    assert [p["text"] for p in (await presets(on)).values()] == ["ink"]
+
+
+# -- Finding a file's version by its name ------------------------------------------
+
+
+def named(vid, *files):
+    return version(vid, files=[{"name": n, "sizeKB": 1} for n in files])
+
+
+async def test_a_file_is_found_by_its_name(on, site):
+    installed(("checkpoint", "sub/harbourLight_v31.safetensors"))
+    right = named(12, "harbourLight_v31.safetensors")
+    site["answers"]["/models"] = {
+        "items": [
+            model(
+                1,
+                kind="Checkpoint",
+                versions=[named(11, "harbourLight_v30.safetensors"), right],
+            ),
+            model(2, kind="LORA", versions=[named(21, "harbourLight_v31.safetensors")]),
+        ]
+    }
+    site["answers"]["/model-versions/12"] = {
+        **right,
+        "modelId": 1,
+        "model": {"id": 1, "name": "Harbour Light", "type": "Checkpoint"},
+    }
+    body = {"kind": "checkpoint", "name": "sub/harbourLight_v31.safetensors"}
+    r = (await on.post("/civitai/links/find", json=body)).json()
+    assert r["found"]
+    assert [(x["version_id"], x["by"]) for x in r["links"]] == [(12, "guess")]
+    assert dict(site["asked"])["/models"]["query"] == "harbour Light"
+
+
+def test_a_file_by_the_name_the_site_gives_it():
+    m = model(
+        1,
+        name="Harbour XL (Light)",
+        versions=[version(1, name="IL v8.0"), version(2, name="IL v8.1")],
+    )
+    assert links.same_file([m], "lora", "harbourXLLight_ilV81.safetensors")["id"] == 2
+    assert links.same_file([m], "lora", "harbourXLLight_ilV82.safetensors") is None
+    assert links.same_file([m], "checkpoint", "harbourXLLight_ilV81") is None
+
+
+def test_what_a_file_is_looked_for_by():
+    assert links.searches("harbourXLIllustrious_v22") == [
+        "harbour XL Illustrious",
+        "harbour",
+    ]
+    assert links.searches("ink_wash-fp16") == ["ink wash"]
+    assert links.searches("illustrious_v1") == ["illustrious"]
+
+
+async def test_two_of_a_name_are_no_answer(on, site):
+    installed(("checkpoint", "same.safetensors"))
+    site["answers"]["/models"] = {
+        "items": [
+            model(n, kind="Checkpoint", versions=[named(n * 10, "same.safetensors")])
+            for n in (1, 2)
+        ]
+    }
+    r = (
+        await on.post(
+            "/civitai/links/find",
+            json={"kind": "checkpoint", "name": "same.safetensors"},
+        )
+    ).json()
+    assert not r["found"] and not r["links"]
+
+
+async def test_the_catalogues_order_and_narrowing(on, site):
+    site["answers"]["/models"] = {"items": [model(1)]}
+    await on.get(
+        "/civitai/models", params={"kind": "lora", "q": "ink", "sort": "match"}
+    )
+    assert "sort" not in site["asked"][-1][1]
+    await on.get(
+        "/civitai/models",
+        params={"kind": "lora", "sort": "match", "purpose": "style", "period": "week"},
+    )
+    asked = site["asked"][-1][1]
+    assert (asked["sort"], asked["tag"], asked["period"]) == (
+        "Most Downloaded",
+        "style",
+        "Week",
+    )
+
+
+async def test_files_are_guessed_at_once_turned_on(on, site):
+    installed(("lora", "harbourLight_v2.safetensors"), ("lora", "mine.safetensors"))
+    v = version(12, name="v2", trainedWords=["harbour, dusk"])
+    site["answers"]["/models"] = lambda p: {
+        "items": [model(1, versions=[v])] if "harbour" in p["query"] else []
+    }
+    site["answers"]["/model-versions/12"] = {
+        **v,
+        "modelId": 1,
+        "model": {"id": 1, "name": "Harbour Light", "type": "LORA"},
+    }
+    assert await settled(on) == [] and site["asked"] == []
+    r = (await on.put("/civitai", json={"guess": True})).json()
+    assert r["guess"] and r["enabled"]
+    (link,) = await settled(on)
+    assert (link["key"], link["version_id"], link["by"]) == (
+        "harbourLight_v2",
+        12,
+        "guess",
+    )
+    # Each is asked about once.
+    asked = len(site["asked"])
+    await settled(on)
+    assert len(site["asked"]) == asked
+    # A wrong guess goes with the preset it made; one of the user's stays.
+    assert set(await presets(on)) == {("harbourLight_v2", "Trigger words")}
+    body = {"kind": "lora", "name": "harbourLight_v2"}
+    await on.put("/civitai/links", json=body)
+    assert await presets(on) == {}
+    assert await settled(on) == []
+
+
+async def test_a_hash_civitai_doesnt_know_is_guessed_at(on, site):
+    name = "harbourLight_v2.safetensors"
+    installed(
+        ("lora", name), meta={("lora", name): {"sshs_model_hash": "0x" + "a" * 64}}
+    )
+    assert await settled(on) == []
+    v = version(12, name="v2", model={"id": 1, "name": "Harbour Light", "type": "LORA"})
+    site["answers"] |= {
+        "/models": {"items": [model(1, versions=[v])]},
+        "/model-versions/12": v,
+    }
+    await on.put("/civitai", json={"guess": True})
+    assert [x["by"] for x in await settled(on)] == ["guess"]
+
+
+async def test_completions(on, site):
+    site["answers"]["/models"] = {
+        "items": [
+            model(1, name="Flat Ink", tags=["flat color", "style", "a flat look"]),
+            model(2, name="Flat Two", tags=["Flat Color", "flat", "inflated"]),
+        ]
+    }
+    r = (await on.get("/civitai/suggest", params={"kind": "lora", "q": "flat"})).json()
+    assert r["words"] == ["flat color", "a flat look"]
+    assert [m["name"] for m in r["models"]] == ["Flat Ink", "Flat Two"]
+
+
+async def test_a_guess_in_vain_is_told(on, site):
+    installed(("checkpoint", "harbour_v3.safetensors"))
+    site["answers"]["/models"] = {"items": []}
+    await on.put("/civitai", json={"guess": True})
+    assert await settled(on) == []
+    r = (await on.get("/civitai/links")).json()
+    assert r["unmatched"] == [{"kind": "checkpoint", "key": "harbour_v3"}]
+    # Not once the user has said it isn't there.
+    r = await on.put(
+        "/civitai/links", json={"kind": "checkpoint", "name": "harbour_v3.safetensors"}
+    )
+    assert r.json()["unmatched"] == []

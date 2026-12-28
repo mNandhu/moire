@@ -310,8 +310,15 @@ belongs in this file.
 - **CivitAI link**: the CivitAI model and version an installed file is
   (`civitai_links`, `services/civitai/links.py`). The user's word wins, then
   the version id in a name CivitAI's node pack saved
-  (`civitai_<versionId>_<name>`), then the file's hash. That prefix stays on
+  (`civitai_<versionId>_<name>`), then the file's hash, then a **guess**: the
+  one version that goes by the file's name (`by="guess"`, shown as Guessed until
+  confirmed; off until its setting is on, else only when Find on CivitAI is
+  pressed, as the name is sent to CivitAI). That prefix stays on
   disk, since the node pack goes by it, and is never shown.
+- **Trigger words**: what a LoRA's maker says to put in the prompt. A linked
+  LoRA without presets gets them once per version as LoRA presets
+  (`lora_presets.start_with`). Generate lists the picked preset's words under
+  the LoRA; a **struck** one is left out of the batch, the preset untouched.
 - **Model name**: what a checkpoint, LoRA or embedding is called on screen: the
   user's own name (`model_labels`, the pencil on its page), else CivitAI's for
   a file its node pack saved, else the file's. Only shown, through

@@ -1,8 +1,8 @@
 """Suggested activation words for a style LoRA (:mod:`services.generate.lora_presets`).
 
-Suggested words come from two places: the LoRA file's training tags (its
-safetensors metadata, read through ComfyUI) and the user's own images made
-with that LoRA (prompt words that come with it far more often than without).
+Suggested words come from three places: its trigger words on CivitAI, the LoRA
+file's training tags (its safetensors metadata, read through ComfyUI) and the
+user's own images made with that LoRA (prompt words that come with it far more often than without).
 The library counts distinct prompts, not images: a batch of four from one
 prompt says nothing about which of its words belong to the LoRA.
 """
@@ -19,7 +19,12 @@ import sqlalchemy as sa
 
 from ...database.db import async_conn
 from ...database import schema as t
-from ..tags import image_tags, index as tag_index, kinds as tag_kinds
+from ..tags import (
+    image_tags,
+    index as tag_index,
+    kinds as tag_kinds,
+    sensitivity_filter,
+)
 from ..images import visibility as image_visibility
 from .comfy_client import ComfyClient, ComfyError, ComfyUnreachable
 from ..metadata.model_names import model_stem
@@ -282,20 +287,38 @@ async def _file(
     return [w for w in words if w not in common][:LIMIT]
 
 
+async def _civitai(stem: str) -> list[str]:
+    """The trigger words CivitAI lists for it, tag by tag."""
+    c = t.civitai_links.c
+    async with async_conn() as conn:
+        words = (
+            await conn.execute(
+                sa.select(c.words).where(c.kind == "lora", c.key == stem)
+            )
+        ).scalar()
+    tags = [w.strip() for x in words or [] for w in x.split(",") if w.strip()]
+    return [w for w in tags if sensitivity_filter.text_allowed(w)][: 2 * LIMIT]
+
+
 async def suggestions(
     name: str, client: ComfyClient | None, describe: bool = False
 ) -> list[dict[str, Any]]:
     """Words to offer for the LoRA file ``name``: each with where it came
-    from (``file``, ``library``) and, from the library, in how many prompts."""
+    from (``civitai``, ``file``, ``library``) and, from the library, in how many prompts."""
     # Counted once up front: both halves below measure against it.
     await _prompt_total()
     # The library's counts and ComfyUI's read of the file, side by side.
-    lib, file = await asyncio.gather(
-        _library(model_stem(name)), _file(client, name, describe)
+    lib, file, civitai = await asyncio.gather(
+        _library(model_stem(name)),
+        _file(client, name, describe),
+        _civitai(model_stem(name)),
     )
     out: dict[str, dict[str, Any]] = {}
-    for w in file:
-        out[_key(w)] = {"word": w, "sources": ["file"], "prompts": 0}
+    for source, words in (("civitai", civitai), ("file", file)):
+        for w in words:
+            hit = out.setdefault(_key(w), {"word": w, "sources": [], "prompts": 0})
+            if source not in hit["sources"]:
+                hit["sources"].append(source)
     for w, c in lib:
         hit = out.get(_key(w))
         if hit:

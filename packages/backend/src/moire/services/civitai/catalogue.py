@@ -9,12 +9,18 @@ from typing import Any, Literal
 from ..tags import sensitivity_filter
 from . import client, links, shape
 
-Sort = Literal["downloads", "rating", "newest"]
+#: "match": how well it fits the words looked for.
+Sort = Literal["match", "downloads", "rating", "newest"]
 _SORT = {
     "downloads": "Most Downloaded",
     "rating": "Highest Rated",
     "newest": "Newest",
 }
+#: What a model is for, by CivitAI's own tags.
+Purpose = Literal[
+    "style", "character", "concept", "clothing", "poses", "background", "tool"
+]
+Period = Literal["week", "month", "year"]
 ImageSort = Literal["reactions", "newest"]
 _IMAGE_SORT = {"reactions": "Most Reactions", "newest": "Newest"}
 PAGE = 30
@@ -33,6 +39,8 @@ async def models(
     query: str | None = None,
     sort: Sort = "downloads",
     cursor: str | None = None,
+    purpose: Purpose | None = None,
+    period: Period | None = None,
 ) -> dict[str, Any]:
     """A page of models: ``items``, and the ``cursor`` of the next one."""
     mask, have = _mask(), await links.have()
@@ -46,7 +54,12 @@ async def models(
             types=list(shape.TYPES[kind]),
             baseModels=list(bases) or None,
             query=query,
-            sort=_SORT[sort],
+            # Asked for no order, it goes by the words.
+            sort=None
+            if sort == "match" and query
+            else _SORT.get(sort, _SORT["downloads"]),
+            tag=purpose,
+            period=period.capitalize() if period else None,
             nsfw="true" if sensitivity_filter.max_level() is None else "false",
             cursor=cursor,
         )
@@ -62,6 +75,43 @@ async def models(
         if not cursor or len(items) >= PAGE // 2:
             break
     return {"items": items, "cursor": cursor}
+
+
+#: How many words and models complete what is being typed.
+WORDS, NAMES = 4, 6
+
+
+def completions(models: list[dict[str, Any]], typed: str) -> list[str]:
+    """What ``typed`` may become: tags these models have that go on from it,
+    those most of them have first. Pure."""
+    typed = " ".join(typed.lower().split())
+    count: dict[str, int] = {}
+    for m in models:
+        for tag in {str(x).lower().strip() for x in m.get("tags") or []}:
+            if tag != typed and f" {tag}".find(f" {typed}") >= 0:
+                count[tag] = count.get(tag, 0) + 1
+    return sorted(count, key=lambda x: (-count[x], len(x), x))
+
+
+async def suggest(kind: str, base: str | None, typed: str) -> dict[str, Any]:
+    """Words and models to complete a search with."""
+    mask, have = _mask(), await links.have()
+    bases = shape.BASES.get(base, (base,)) if base else ()
+    page = await client.get(
+        "/models",
+        limit=20,
+        types=list(shape.TYPES[kind]),
+        baseModels=list(bases) or None,
+        query=typed.strip(),
+        nsfw="true" if sensitivity_filter.max_level() is None else "false",
+    )
+    found = [
+        m
+        for m in page.get("items") or []
+        if sensitivity_filter.text_allowed(m.get("name"))
+    ]
+    tiles = [x for m in found[:NAMES] if (x := shape.tile(m, mask, bases, have))]
+    return {"words": _words(completions(found, typed))[:WORDS], "models": tiles}
 
 
 #: What stands for a name the sensitivity filter hides.

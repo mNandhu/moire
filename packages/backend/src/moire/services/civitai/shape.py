@@ -158,6 +158,11 @@ def tile(
     }
 
 
+def words(v: dict[str, Any]) -> list[str]:
+    """A version's trigger words, as its maker lists them."""
+    return [w for w in v.get("trainedWords") or [] if isinstance(w, str)]
+
+
 def version(v: dict[str, Any], mask: int, have: dict[int, str]) -> dict[str, Any]:
     return {
         "id": v["id"],
@@ -166,7 +171,7 @@ def version(v: dict[str, Any], mask: int, have: dict[int, str]) -> dict[str, Any
         "published": v.get("publishedAt") or v.get("createdAt"),
         "stats": stats(v.get("stats")),
         "size": _size(v),
-        "words": [w for w in v.get("trainedWords") or [] if isinstance(w, str)],
+        "words": words(v),
         "description": tree(v.get("description")),
         "images": pictures(v.get("images"), mask),
         #: The installed file it is, as ComfyUI names it.
