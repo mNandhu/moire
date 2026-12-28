@@ -12,7 +12,7 @@ import { TakeImage } from "./TakeImage";
 
 /** One of the images made with a model: large, with the prompt, models and
  * settings it says it was made with. */
-export function ImageDialog({ image, version, onClose, onStep }: { image: CivitaiImage; version: number; onClose: () => void; onStep: (by: 1 | -1) => void }) {
+export function ImageDialog({ image, version, first, last, onClose, onStep }: { image: CivitaiImage; version: number; first?: boolean; last?: boolean; onClose: () => void; onStep: (by: 1 | -1) => void }) {
   const copy = useCopy();
   const swipe = useSwipe(() => onStep(1), () => onStep(-1));
   const ids = image.resources.flatMap((r) => r.version_id ?? []);
@@ -35,8 +35,8 @@ export function ImageDialog({ image, version, onClose, onStep }: { image: Civita
       <div className="flex h-full min-h-0 flex-col md:flex-row">
         <div {...swipe} className="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-canvas max-md:h-[55vh] max-md:flex-none">
           <img key={image.id} src={image.url} alt="" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-contain" style={{ background: `center/contain no-repeat url(${JSON.stringify(image.thumb)})` }} />
-          <Step label="Previous image" className="left-2" onClick={() => onStep(-1)}><ChevronLeft size={22} /></Step>
-          <Step label="Next image" className="right-2" onClick={() => onStep(1)}><ChevronRight size={22} /></Step>
+          {!first && <Step label="Previous image" className="left-2" onClick={() => onStep(-1)}><ChevronLeft size={22} /></Step>}
+          {!last && <Step label="Next image" className="right-2" onClick={() => onStep(1)}><ChevronRight size={22} /></Step>}
         </div>
         <aside aria-label="Details" className="min-h-0 shrink-0 divide-y divide-line overflow-y-auto border-line bg-surface max-md:flex-1 md:w-96 md:border-l">
           <div className="flex h-12 items-center justify-between gap-3 pl-4 pr-2 text-sm text-muted">

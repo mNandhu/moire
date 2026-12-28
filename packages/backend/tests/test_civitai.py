@@ -403,6 +403,8 @@ async def test_a_model_and_its_images(on, site):
     assert got["description"][0]["tag"] == "p"
     got = (await on.get("/civitai/images?version=10")).json()
     assert (got["items"][0]["id"], got["cursor"]) == (5, "feed:1")
+    await on.get("/civitai/images?version=10&by=lamp_maker")
+    assert site["asked"][-1][1]["username"] == "lamp_maker"
     got = (await on.get("/civitai/versions?ids=10&ids=11")).json()
     assert list(got) == ["10"]
     assert got["10"]["file"] == "civitai_10_a.safetensors"
@@ -755,7 +757,7 @@ async def test_the_catalogues_order_and_narrowing(on, site):
     assert "sort" not in site["asked"][-1][1]
     await on.get(
         "/civitai/models",
-        params={"kind": "lora", "sort": "match", "purpose": "style", "period": "week"},
+        params={"kind": "lora", "sort": "match", "tag": "Style ", "period": "week"},
     )
     asked = site["asked"][-1][1]
     assert (asked["sort"], asked["tag"], asked["period"]) == (
@@ -763,6 +765,36 @@ async def test_the_catalogues_order_and_narrowing(on, site):
         "style",
         "Week",
     )
+
+
+async def test_the_catalogues_filters(on, site):
+    installed(("checkpoint", "civitai_20_b.safetensors"))
+    later = {"paidAccess": {"endsAt": "2999-01-01T00:00:00.000Z"}}
+    past = {"paidAccess": {"endsAt": "2020-01-01T00:00:00.000Z"}}
+    of = {"kind": "Checkpoint"}
+    site["answers"]["/models"] = {
+        "items": [
+            model(1, versions=[version(10, **later)], **of),
+            model(2, versions=[version(20)], **of),
+            model(3, versions=[version(30, base="Anima", **past)], **of),
+        ]
+    }
+
+    async def listed(**params):
+        r = await on.get("/civitai/models", params={"kind": "checkpoint", **params})
+        return [m["id"] for m in r.json()["items"]]
+
+    assert await listed(base=["Illustrious", "Anima"]) == [1, 2, 3]
+    assert site["asked"][-1][1]["baseModels"] == ["Illustrious", "Anima"]
+    assert await listed(hide="early") == [2, 3]
+    assert await listed(hide=["early", "installed"]) == [3]
+    await listed(made="merge", format="gguf", by="lamp_maker", sort="liked")
+    asked = site["asked"][-1][1]
+    assert (asked["checkpointType"], asked["username"]) == ("Merge", "lamp_maker")
+    assert (asked["fileFormats"], asked["sort"]) == (["GGUF", "GGUF"], "Most Liked")
+    # Nobody by that name is no match, not an error.
+    del site["answers"]["/models"]
+    assert await listed(by="nobody") == []
 
 
 async def test_files_are_guessed_at_once_turned_on(on, site):

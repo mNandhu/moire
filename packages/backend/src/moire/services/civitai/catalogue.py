@@ -4,23 +4,40 @@ What may show always follows the app's sensitivity filter."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection, Sequence
 from typing import Any, Literal
 
 from ..tags import sensitivity_filter
 from . import client, links, shape
 
 #: "match": how well it fits the words looked for.
-Sort = Literal["match", "downloads", "rating", "newest"]
+Sort = Literal[
+    "match",
+    "downloads",
+    "rating",
+    "liked",
+    "collected",
+    "discussed",
+    "newest",
+    "oldest",
+]
 _SORT = {
     "downloads": "Most Downloaded",
     "rating": "Highest Rated",
+    "liked": "Most Liked",
+    "collected": "Most Collected",
+    "discussed": "Most Discussed",
     "newest": "Newest",
+    "oldest": "Oldest",
 }
-#: What a model is for, by CivitAI's own tags.
-Purpose = Literal[
-    "style", "character", "concept", "clothing", "poses", "background", "tool"
-]
-Period = Literal["week", "month", "year"]
+Period = Literal["day", "week", "month", "year"]
+#: How a checkpoint was made.
+Made = Literal["trained", "merge"]
+Format = Literal["safetensors", "pickle", "gguf"]
+_FORMAT = {"safetensors": "SafeTensor", "pickle": "PickleTensor", "gguf": "GGUF"}
+#: What may be left out: models installed already, and those only who paid for
+#: them can download yet.
+Hide = Literal["installed", "early"]
 ImageSort = Literal["reactions", "newest"]
 _IMAGE_SORT = {"reactions": "Most Reactions", "newest": "Newest"}
 PAGE = 30
@@ -33,42 +50,67 @@ def _mask() -> int:
     return shape.mask_for(sensitivity_filter.max_level())
 
 
+def _bases(names: Sequence[str]) -> tuple[str, ...]:
+    """CivitAI's names for these base models."""
+    return tuple(x for b in names for x in shape.BASES.get(b, (b,)))
+
+
 async def models(
     kind: str,
-    base: str | None = None,
+    base: Sequence[str] = (),
     query: str | None = None,
     sort: Sort = "downloads",
     cursor: str | None = None,
-    purpose: Purpose | None = None,
+    tag: str | None = None,
     period: Period | None = None,
+    made: Made | None = None,
+    file_format: Format | None = None,
+    by: str | None = None,
+    hide: Collection[Hide] = (),
 ) -> dict[str, Any]:
-    """A page of models: ``items``, and the ``cursor`` of the next one."""
+    """A page of models of any of the ``base`` models: ``items``, and the
+    ``cursor`` of the next one. ``by``: one maker's."""
     mask, have = _mask(), await links.have()
-    bases = shape.BASES.get(base, (base,)) if base else ()
+    bases = _bases(base)
     query = (query or "").strip() or None
     items: list[dict[str, Any]] = []
     for _ in range(MORE_PAGES):
-        page = await client.get(
-            "/models",
-            limit=PAGE,
-            types=list(shape.TYPES[kind]),
-            baseModels=list(bases) or None,
-            query=query,
-            # Asked for no order, it goes by the words.
-            sort=None
-            if sort == "match" and query
-            else _SORT.get(sort, _SORT["downloads"]),
-            tag=purpose,
-            period=period.capitalize() if period else None,
-            nsfw="true" if sensitivity_filter.max_level() is None else "false",
-            cursor=cursor,
-        )
+        try:
+            page = await client.get(
+                "/models",
+                limit=PAGE,
+                types=list(shape.TYPES[kind]),
+                baseModels=list(bases) or None,
+                query=query,
+                # Asked for no order, it goes by the words.
+                sort=None
+                if sort == "match" and query
+                else _SORT.get(sort, _SORT["downloads"]),
+                tag=(tag or "").strip().lower() or None,
+                period=period.capitalize() if period else None,
+                checkpointType=made.capitalize() if made else None,
+                # It takes a list, which one value alone isn't.
+                fileFormats=[_FORMAT[file_format]] * 2 if file_format else None,
+                username=(by or "").strip() or None,
+                nsfw="true" if sensitivity_filter.max_level() is None else "false",
+                cursor=cursor,
+            )
+        except client.CivitaiError as e:
+            # Nobody goes by that name.
+            if by and e.status == 404:
+                return {"items": [], "cursor": None}
+            raise
         for m in page.get("items") or []:
             if not sensitivity_filter.text_allowed(m.get("name")):
                 continue
             tile = shape.tile(m, mask, bases, have)
             # One with nothing to show is only worth it when looked for.
-            if tile and (tile["cover"] or query):
+            if (
+                tile
+                and (tile["cover"] or query)
+                and not ("installed" in hide and tile["have"])
+                and not ("early" in hide and tile["early"])
+            ):
                 items.append(tile)
         cursor = (page.get("metadata") or {}).get("nextCursor")
         cursor = str(cursor) if cursor else None
@@ -93,10 +135,10 @@ def completions(models: list[dict[str, Any]], typed: str) -> list[str]:
     return sorted(count, key=lambda x: (-count[x], len(x), x))
 
 
-async def suggest(kind: str, base: str | None, typed: str) -> dict[str, Any]:
+async def suggest(kind: str, base: Sequence[str], typed: str) -> dict[str, Any]:
     """Words and models to complete a search with."""
     mask, have = _mask(), await links.have()
-    bases = shape.BASES.get(base, (base,)) if base else ()
+    bases = _bases(base)
     page = await client.get(
         "/models",
         limit=20,
@@ -142,13 +184,17 @@ async def model(model_id: int) -> dict[str, Any]:
 
 
 async def images(
-    version_id: int, sort: ImageSort = "reactions", cursor: str | None = None
+    version_id: int,
+    sort: ImageSort = "reactions",
+    cursor: str | None = None,
+    by: str | None = None,
 ) -> dict[str, Any]:
-    """The images people made with a version."""
+    """The images people made with a version; ``by``: one of them alone."""
     mask = _mask()
     page = await client.get(
         "/images",
         modelVersionId=version_id,
+        username=by,
         limit=60,
         sort=_IMAGE_SORT[sort],
         browsingLevel=mask,

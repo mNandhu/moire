@@ -11,7 +11,7 @@ import type { ImageRecipe } from "@/features/generate/lib/composerEdits";
 export type CivitaiKind = "checkpoint" | "lora" | "embedding";
 export type CivitaiStats = { downloads: number; likes: number; comments: number };
 export type CivitaiCreator = { name: string; image: string | null };
-type CivitaiPicture = { url: string; thumb: string; width: number | null; height: number | null; blurhash?: string | null };
+type CivitaiPicture = { id: number | null; url: string; thumb: string; width: number | null; height: number | null; blurhash?: string | null };
 
 export type CivitaiTile = {
   id: number;
@@ -35,6 +35,8 @@ export type CivitaiVersion = {
   published: string | null;
   stats: CivitaiStats;
   size: number | null;
+  /** Until then only who paid for it can download it. */
+  early_until: string | null;
   words: string[];
   description: RichNode[];
   images: CivitaiPicture[];
@@ -109,36 +111,73 @@ export function useCivitaiSettings() {
 /** Whether CivitAI is turned on; undefined until known. */
 export const useCivitaiOn = (): boolean | undefined => useCivitaiSettings()?.enabled;
 
-/** What a LoRA is for, and since when it is counted. */
-export type Purpose = "style" | "character" | "concept" | "clothing" | "poses" | "background" | "tool";
-export type Period = "week" | "month" | "year";
-export const PURPOSES: { value: Purpose; label: string }[] = [
-  { value: "style", label: "Styles" },
-  { value: "character", label: "Characters" },
-  { value: "clothing", label: "Clothing" },
-  { value: "poses", label: "Poses" },
-  { value: "background", label: "Backgrounds" },
-  { value: "concept", label: "Concepts" },
-  { value: "tool", label: "Tools" },
-];
+/** What a model is for or looks like, by CivitAI's own tags. */
+export const CATEGORIES: Record<CivitaiKind, { value: string; label: string }[]> = {
+  lora: [
+    { value: "style", label: "Styles" },
+    { value: "character", label: "Characters" },
+    { value: "clothing", label: "Clothing" },
+    { value: "poses", label: "Poses" },
+    { value: "background", label: "Backgrounds" },
+    { value: "concept", label: "Concepts" },
+    { value: "action", label: "Actions" },
+    { value: "objects", label: "Objects" },
+    { value: "vehicle", label: "Vehicles" },
+    { value: "buildings", label: "Buildings" },
+    { value: "animal", label: "Animals" },
+    { value: "tool", label: "Tools" },
+  ],
+  checkpoint: [
+    { value: "anime", label: "Anime" },
+    { value: "illustration", label: "Illustration" },
+    { value: "semi-realistic", label: "Semi-realistic" },
+    { value: "photorealistic", label: "Photorealistic" },
+    { value: "3d", label: "3D" },
+    { value: "base model", label: "Base models" },
+  ],
+  embedding: [
+    { value: "style", label: "Styles" },
+    { value: "character", label: "Characters" },
+    { value: "concept", label: "Concepts" },
+    { value: "tool", label: "Tools" },
+  ],
+};
+/** Since when it is counted. */
+type Period = "day" | "week" | "month" | "year";
 export const PERIODS: { value: Period; label: string }[] = [
+  { value: "day", label: "Today" },
   { value: "week", label: "This week" },
   { value: "month", label: "This month" },
   { value: "year", label: "This year" },
 ];
-export type CatalogueSort = "match" | "downloads" | "rating" | "newest";
-export type CatalogueQuery = { kind: CivitaiKind; base: string | null; q: string; sort: CatalogueSort; purpose?: Purpose; period?: Period };
+type Made = "trained" | "merge";
+export const MADE: { value: Made; label: string }[] = [{ value: "trained", label: "Trained" }, { value: "merge", label: "Merged" }];
+type Format = "safetensors" | "pickle" | "gguf";
+export const FORMATS: { value: Format; label: string }[] = [
+  { value: "safetensors", label: "SafeTensors" },
+  { value: "pickle", label: "Pickle (.ckpt, .pt)" },
+  { value: "gguf", label: "GGUF" },
+];
+type Hide = "installed" | "early";
+export const HIDES: { value: Hide; label: string }[] = [{ value: "installed", label: "Hide installed" }, { value: "early", label: "Hide early access" }];
+export type CatalogueSort = "match" | "downloads" | "rating" | "liked" | "collected" | "discussed" | "newest" | "oldest";
+/** `base`: any of these, all when empty. `by`: one maker's. */
+export type CatalogueQuery = { kind: CivitaiKind; base: string[]; q: string; sort: CatalogueSort; tag?: string; period?: Period; made?: Made; format?: Format; by?: string; hide?: Hide[] };
 /** "match": how well it fits the words looked for. */
 export const SORTS: { value: CatalogueSort; label: string }[] = [
   { value: "match", label: "Best match" },
   { value: "downloads", label: "Most downloaded" },
   { value: "rating", label: "Highest rated" },
+  { value: "liked", label: "Most liked" },
+  { value: "collected", label: "Most collected" },
+  { value: "discussed", label: "Most discussed" },
   { value: "newest", label: "Newest" },
+  { value: "oldest", label: "Oldest" },
 ];
 type Page<T> = { items: T[]; cursor: string | null };
 
-const search = (o: Record<string, string | number | null | undefined>) =>
-  new URLSearchParams(Object.entries(o).flatMap(([k, v]) => (v == null || v === "" ? [] : [[k, String(v)]])));
+const search = (o: Record<string, string | number | null | undefined | readonly string[]>) =>
+  new URLSearchParams(Object.entries(o).flatMap(([k, v]) => (v == null || v === "" ? [] : Array.isArray(v) ? v.map((x: string) => [k, x]) : [[k, String(v)]])));
 
 function useCatalogue(query: CatalogueQuery, enabled: boolean) {
   return useInfiniteQuery({
@@ -164,7 +203,7 @@ export function useCatalogueList(asked: CatalogueQuery, enabled: boolean) {
 
 /** Words and models to complete a search with; the last ones until the next
  * are here. */
-export function useSuggestions(asked: { kind: CivitaiKind; base: string | null; q: string }, enabled: boolean) {
+export function useSuggestions(asked: { kind: CivitaiKind; base: string[]; q: string }, enabled: boolean) {
   return useQuery({
     enabled: enabled && !!asked.q,
     queryKey: [...KEY, "suggest", asked],
@@ -187,11 +226,12 @@ export function useCivitaiModel(id: number, enabled = true) {
 
 export type ImageSort = "reactions" | "newest";
 
-export function useCivitaiImages(version: number | undefined, sort: ImageSort) {
+/** `by`: one maker's alone (null: not known yet, so not asked). */
+export function useCivitaiImages(version: number, sort: ImageSort, by?: string | null) {
   return useInfiniteQuery({
-    enabled: !!version,
-    queryKey: [...KEY, "images", version, sort],
-    queryFn: ({ pageParam, signal }) => api<Page<CivitaiImage>>(`${BASE}/images?${search({ version, sort, cursor: pageParam })}`, { signal }),
+    enabled: by !== null,
+    queryKey: [...KEY, "images", version, sort, by],
+    queryFn: ({ pageParam, signal }) => api<Page<CivitaiImage>>(`${BASE}/images?${search({ version, sort, by, cursor: pageParam })}`, { signal }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.cursor,
     staleTime: FRESH,
@@ -329,6 +369,8 @@ export const linkingHref = (target: LinkTarget, name: string) =>
   `/models?${search({ from: "civitai", tab: target.kind === "checkpoint" ? null : `${target.kind}s`, base: "all", q: searchWords(name), link: linkText(target) })}`;
 /** Kept with a model's page opened from the list: the list as it was. */
 export type FromList = { list: string };
+/** Every model of one maker, of a kind. */
+export const makerHref = (kind: CivitaiKind, by: string) => `${catalogueHref(kind)}&${search({ base: "all", by })}`;
 /** The catalogue of one kind of model. */
 export const catalogueHref = (kind: CivitaiKind) => `/models?${new URLSearchParams({ from: "civitai", ...(kind === "checkpoint" ? {} : { tab: `${kind}s` }) })}`;
 

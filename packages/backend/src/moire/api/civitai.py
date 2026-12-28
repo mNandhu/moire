@@ -17,6 +17,8 @@ from ..services.tags import index as tag_index
 router = APIRouter()
 
 Kind = Literal["checkpoint", "lora", "embedding"]
+#: Any of these base models; all where there are none.
+Bases = Annotated[list[str], Query(max_length=30)]
 
 
 async def _on() -> None:
@@ -139,15 +141,21 @@ async def put_workflow(body: WorkflowIn):
 @router.get("/models", dependencies=[On])
 async def get_models(
     kind: Kind,
-    base: str | None = None,
+    base: Bases = (),
     q: str | None = None,
     sort: catalogue.Sort = "downloads",
     cursor: str | None = None,
-    purpose: catalogue.Purpose | None = None,
+    tag: Annotated[str | None, Query(max_length=100)] = None,
     period: catalogue.Period | None = None,
+    made: catalogue.Made | None = None,
+    format: catalogue.Format | None = None,
+    by: Annotated[str | None, Query(max_length=100)] = None,
+    hide: Annotated[list[catalogue.Hide], Query()] = (),
 ):
     try:
-        return await catalogue.models(kind, base, q, sort, cursor, purpose, period)
+        return await catalogue.models(
+            kind, base, q, sort, cursor, tag, period, made, format, by, hide
+        )
     except CivitaiError as e:
         raise _failed(e) from e
 
@@ -156,7 +164,7 @@ async def get_models(
 async def get_suggestions(
     kind: Kind,
     q: Annotated[str, Query(min_length=1, max_length=200)],
-    base: str | None = None,
+    base: Bases = (),
 ):
     try:
         return await catalogue.suggest(kind, base, q)
@@ -177,9 +185,10 @@ async def get_images(
     version: int,
     sort: catalogue.ImageSort = "reactions",
     cursor: str | None = None,
+    by: Annotated[str | None, Query(max_length=100)] = None,
 ):
     try:
-        return await catalogue.images(version, sort, cursor)
+        return await catalogue.images(version, sort, cursor, by)
     except CivitaiError as e:
         raise _failed(e) from e
 

@@ -14,7 +14,15 @@ export const ROW_ITEM = cn("group relative block max-w-[calc(100vw-2rem)] shrink
 /** Images large and at their own shape, in a row that moves one image at a
  * time: by itself, by its arrows, a swipe or a sideways scroll. It stays put
  * under the pointer or the keyboard's focus. */
-export function Carousel({ label, count, children }: { label: string; count: number; children: ReactNode }) {
+export function Carousel({ label, count, onNearEnd, children }: {
+  label: string; count: number;
+  /** Its end is close, moved there by hand: time for more. */
+  onNearEnd?: () => void;
+  children: ReactNode;
+}) {
+  const near = useRef(onNearEnd);
+  near.current = onNearEnd;
+  const heldUntil = useRef(0);
   const row = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ left: false, right: false });
   const measure = useCallback(() => {
@@ -22,6 +30,7 @@ export function Carousel({ label, count, children }: { label: string; count: num
     if (!el) return;
     const left = el.scrollLeft > 4, right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
     setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
+    if (heldUntil.current && el.scrollWidth - el.scrollLeft < 4 * el.clientWidth) near.current?.();
   }, []);
   useEffect(() => {
     measure();
@@ -29,7 +38,6 @@ export function Carousel({ label, count, children }: { label: string; count: num
     if (row.current) ro.observe(row.current);
     return () => ro.disconnect();
   }, [measure, count]);
-  const heldUntil = useRef(0);
   const move = useCallback((by: 1 | -1, wrap = false) => {
     const el = row.current;
     if (!el) return;

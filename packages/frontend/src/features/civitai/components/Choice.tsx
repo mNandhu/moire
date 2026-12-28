@@ -1,25 +1,35 @@
 import type { ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown, type LucideIcon } from "lucide-react";
 import { Picker } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { ANY, type CatalogueState } from "../hooks/useCatalogueState";
+import type { CatalogueState } from "../hooks/useCatalogueState";
 
-/** One of a few plain-text choices. */
-export const Choice = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) => (
+/** One row of a filter, ticked while it is on. */
+export const Choice = ({ on, onClick, Icon, children }: { on: boolean; onClick: () => void; Icon?: LucideIcon; children: ReactNode }) => (
   <button type="button" aria-pressed={on} onClick={onClick}
-    className={cn("min-h-8 text-left transition-colors max-md:min-h-10 [@media(pointer:coarse)]:min-h-10", on ? "text-neutral-50" : "text-muted hover:text-neutral-100")}>
-    {children}
+    className={cn("flex min-h-9 w-full items-center gap-2.5 px-4 text-left text-sm transition-colors hover:bg-white/[0.04] max-md:min-h-11 [@media(pointer:coarse)]:min-h-11", on ? "text-neutral-50" : "text-muted hover:text-neutral-100")}>
+    {Icon && <Icon size={15} aria-hidden className="shrink-0" />}
+    <span className="min-w-0 flex-1 truncate">{children}</span>
+    {on && <Check size={15} aria-hidden className="shrink-0 text-brand-300" />}
   </button>
 );
 
-/** The base models: any, the user's own, then the rest in a list. */
-export function BaseChoices({ s }: { s: CatalogueState }) {
-  const other = s.base !== ANY && !s.own.includes(s.base) ? s.base : "";
+/** Several base models in one list, the user's own first: plain text at the
+ * search bar's end. */
+export function BasePicker({ s, className }: { s: CatalogueState; className?: string }) {
+  const said = !s.base.length ? "Any base model" : s.base.length > 2 ? `${s.base.length} base models` : s.base.join(", ");
+  const options = [
+    ...s.own.map((b) => ({ value: b, label: b, group: "Yours" })),
+    ...s.others.map((b) => ({ value: b, label: b, group: s.own.length ? "Others" : undefined })),
+  ];
   return (
-    <>
-      {[ANY, ...s.own].map((b) => <Choice key={b} on={s.base === b} onClick={() => s.put({ base: b })}>{b === ANY ? "Any base model" : b}</Choice>)}
-      <Picker value={other} aria-label="Other base model" searchable options={s.others.map((b) => ({ value: b, label: b }))} onChange={(b) => s.put({ base: b })}
-        trigger={() => <span className={cn("inline-flex min-h-8 items-center gap-1 transition-colors hover:text-neutral-100", other ? "text-neutral-50" : "text-muted")}>{other || "Other"}<ChevronDown size={14} /></span>} />
-    </>
+    <Picker value={s.base} aria-label="Base model" current={said} searchable align="right" className={className} options={options}
+      onChange={(b) => s.setBase(s.base.includes(b) ? s.base.filter((x) => x !== b) : [...s.base, b])}
+      footer={s.base.length > 0 && <button type="button" onClick={() => s.setBase([])} className="w-full px-3 py-2 text-left text-sm text-muted hover:text-neutral-100">Any base model</button>}
+      trigger={({ open }) => (
+        <span className={cn("flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors hover:text-neutral-50", open ? "text-neutral-50" : "text-neutral-300")}>
+          <span className="max-w-24 truncate sm:max-w-56">{said}</span><ChevronDown size={15} className={cn("shrink-0 text-faint transition-transform", open && "rotate-180")} />
+        </span>
+      )} />
   );
 }

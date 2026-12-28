@@ -5,7 +5,7 @@ import { formatBytes } from "@/lib/format";
 import { short, type CivitaiCreator, type CivitaiStats, type RichNode } from "../lib/civitai";
 
 /** One figure under its icon's meaning, said in full to a screen reader. */
-function Figure({ Icon, n, name, size }: { Icon: LucideIcon; n: number; name: string; size: number }) {
+export function Figure({ Icon, n, name, size = 12 }: { Icon: LucideIcon; n: number; name: string; size?: number }) {
   return (
     <span className="inline-flex items-center gap-1 tabular-nums">
       <Icon size={size} aria-hidden className="shrink-0" />

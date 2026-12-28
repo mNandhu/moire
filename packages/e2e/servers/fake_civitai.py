@@ -120,6 +120,8 @@ def get_models(req: Request):
         and (not bases or any(v["baseModel"] in bases for v in m["modelVersions"]))
         and q.get("query", "").lower() in m["name"].lower()
         and (not q.get("tag") or q["tag"] in m["tags"])
+        and q.get("username", "lamp_maker") == "lamp_maker"
+        and q.get("checkpointType") != "Merge"
     ]
     return {"items": found, "metadata": {}}
 
@@ -148,6 +150,21 @@ def get_images(req: Request):
     level = int(req.query_params.get("browsingLevel", 1))
     first = not req.query_params.get("cursor")
     base = here(req)
+    if req.query_params.get("username") == "lamp_maker":
+        # A version's own images, with what they were made with.
+        vid = int(req.query_params["modelVersionId"])
+        own = [
+            {
+                **picture(base, n),
+                "id": n,
+                "browsingLevel": 1,
+                "username": "lamp_maker",
+                "stats": {},
+                "meta": {"prompt": f"the maker's own, {n}"},
+            }
+            for n in (vid, vid + 500)
+        ]
+        return {"items": own, "metadata": {}}
     items = [
         {
             **picture(base, n),

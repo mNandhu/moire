@@ -83,18 +83,17 @@ export default function ModelsPage() {
   const asked = params.get("q") ?? "";
   const [query, setQuery] = useState(asked);
   const settled = useDebouncedValue(query.trim(), 300);
-  const put = (change: Record<string, string | null>, step = false) =>
+  const put = (change: Record<string, string | null>) =>
     setParams((p) => {
       for (const [k, v] of Object.entries(change)) if (v) p.set(k, v); else p.delete(k);
       return p;
-    }, { replace: !step });
+    }, { replace: true });
   // Each only when its own side changed: what is being typed is never undone.
-  // From CivitAI's rows a search is a step, so Back returns to them.
-  // Not while a model just clicked is loading, which it would call off: the
+  // CivitAI's search sets its own. Not while a model just clicked is loading, which it would call off: the
   // address is that page's already, this one still shown.
   const { pathname } = useLocation();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (settled !== asked && window.location.pathname === pathname) put({ q: settled || null }, !asked && params.get("from") === "civitai"); }, [settled]);
+  useEffect(() => { if (settled !== asked && window.location.pathname === pathname && params.get("from") !== "civitai") put({ q: settled || null }); }, [settled]);
   // Before this address is drawn: its scroll is kept under its own entry.
   const [seen, setSeen] = useState(asked);
   if (asked !== seen) {
@@ -212,7 +211,7 @@ export default function ModelsPage() {
           {civitai && <Segmented label="Models from" value={browsing ? "civitai" : ""} options={SOURCES} onChange={switchTo} />}
           {!browsing && <SearchBox className="flex-1" value={query} onChange={setQuery} label="Search models" />}
         </div>
-        {browsing && kind ? <Catalogue key={kind} kind={kind} search={query} onSearch={setQuery} /> : <>
+        {browsing && kind ? <Catalogue key={kind} kind={kind} /> : <>
         {status?.configured && !status.connected && <div className="mb-3"><ComfyStatusLine /></div>}
         <div className="mb-3 flex min-h-8 empty:hidden flex-wrap items-center gap-x-5 gap-y-1 text-sm">
           {filters.length > 0 && [{ id: ALL, label: "All", n: items.filter((i) => !i.apart).length }, ...filters].map((f) => (

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 from typing import Any
 
@@ -79,10 +80,17 @@ def _shows(level: Any, mask: int) -> bool:
     return isinstance(level, int) and level > 0 and not level & ~mask
 
 
+def _image_id(url: str) -> int | None:
+    """The image an address is of, which a version's own images don't say."""
+    m = re.search(r"/(\d+)\.\w+$", url)
+    return int(m[1]) if m else None
+
+
 def pictures(images: Iterable[dict[str, Any]] | None, mask: int) -> list[dict]:
     """The still images that may show, of a version's own."""
     return [
         {
+            "id": _image_id(i["url"]),
             "url": sized(i["url"], 1200),
             "thumb": sized(i["url"], 450),
             "width": i.get("width"),
@@ -154,8 +162,22 @@ def tile(
         "stats": stats(m.get("stats")),
         "cover": next(iter(upright or own), None),
         "size": _size(fitting[0]),
+        "early": bool(
+            early_until(fitting[0])
+            or (fitting[0].get("paidAccess") or {}).get("permanent")
+        ),
         "have": next((v["name"] for v in versions if v["id"] in have), None),
     }
+
+
+def early_until(v: dict[str, Any]) -> str | None:
+    """Until when only who paid for a version can download it."""
+    end = (v.get("paidAccess") or {}).get("endsAt")
+    try:
+        past = not end or datetime.fromisoformat(end) <= datetime.now(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+    return None if past else end
 
 
 def words(v: dict[str, Any]) -> list[str]:
@@ -171,6 +193,7 @@ def version(v: dict[str, Any], mask: int, have: dict[int, str]) -> dict[str, Any
         "published": v.get("publishedAt") or v.get("createdAt"),
         "stats": stats(v.get("stats")),
         "size": _size(v),
+        "early_until": early_until(v),
         "words": words(v),
         "description": tree(v.get("description")),
         "images": pictures(v.get("images"), mask),

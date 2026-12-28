@@ -1,4 +1,6 @@
 import React, { createContext, useContext } from "react";
+import { Link } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { MoireMark } from "@/components/ui/Logo";
@@ -28,6 +30,7 @@ export const MobileNavContext = createContext<(() => void) | null>(null);
  */
 export function PageHeader({
   title,
+  back,
   count,
   countLabel,
   description,
@@ -39,6 +42,8 @@ export function PageHeader({
   children,
 }: {
   title: React.ReactNode;
+  /** Before the title: the way back to the list this page was opened from. */
+  back?: { to: string; label: string; onClick?: React.MouseEventHandler };
   count?: number;
   /** Qualifier rendered after the count, e.g. "loaded" for a paged feed whose
    * total isn't known. Without it a growing number reads as a wrong total. */
@@ -90,6 +95,13 @@ export function PageHeader({
         )}
         {/* Phones: the title takes what the actions leave and truncates,
             instead of pushing them onto a row of their own. */}
+        {back && (
+          <Link to={back.to} onClick={back.onClick} aria-label={`Back to ${back.label}`}
+            className="-ml-1.5 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-sm text-muted transition-colors hover:text-neutral-100 max-md:h-10">
+            <ArrowLeft size={17} aria-hidden /><span className="max-md:hidden">{back.label}</span>
+            <span aria-hidden className="ml-1.5 h-5 w-px bg-line-strong max-md:hidden" />
+          </Link>
+        )}
         <div className="min-w-0 max-md:min-w-24 max-md:flex-1 flex items-baseline gap-2.5">
           <h1 className="text-lg font-semibold text-neutral-50 truncate">
             {title}

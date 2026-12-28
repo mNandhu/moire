@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 import { useAmbientTint } from "@/lib/ambient";
 import { ambientPalette } from "@/lib/blurhash";
 import { formatBytes } from "@/lib/format";
-import { catalogueHref, useCivitaiImages, useCivitaiModel, useCivitaiOn, useLinks, type CivitaiModel, type CivitaiVersion, type FromList, type ImageSort, type RichNode } from "@/features/civitai/lib/civitai";
+import { catalogueHref, useCivitaiImages, useCivitaiModel, useCivitaiOn, useLinks, makerHref, type CivitaiImage, type CivitaiModel, type CivitaiVersion, type FromList, type ImageSort, type RichNode } from "@/features/civitai/lib/civitai";
 import { Creator, Metrics, Reactions, Rich } from "@/features/civitai/components/parts";
 import { ImageDialog } from "@/features/civitai/components/ImageDialog";
 import { LinkingBar, LinkVersion } from "@/features/civitai/components/Linking";
@@ -24,7 +24,6 @@ import { UseInGenerate } from "@/features/generate/components/models/UseInGenera
 import { useModelPage } from "@/features/generate/lib/generate";
 import { modelHref, shapeOf } from "@/features/generate/lib/modelPage";
 
-const KIND = { checkpoint: "Checkpoints", lora: "LoRAs", embedding: "Embeddings" } as const;
 /** From this many versions, they are also in a list that can be searched. */
 const MANY = 7;
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -51,7 +50,7 @@ export default function CivitaiModelPage() {
   };
   return (
     <>
-      <PageHeader title={model?.name ?? "CivitAI"} width="wide"
+      <PageHeader title={model?.name ?? "CivitAI"} width="wide" back={{ to: back, label: "Models", onClick: goBack }}
         actions={model && <a href={version ? `${model.url}?modelVersionId=${version.id}` : model.url} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center gap-1.5 text-sm text-muted hover:text-neutral-100"><ExternalLink size={14} /> <span className="max-md:sr-only">Open on CivitAI</span></a>} />
       <div className="mx-auto max-w-screen-2xl px-4 py-6 md:px-6">
         {on === false ? <EmptyState icon={Boxes} title="CivitAI is turned off" actions={<ButtonLink to="/settings?section=comfyui#civitai">CivitAI settings</ButtonLink>} />
@@ -59,12 +58,6 @@ export default function CivitaiModelPage() {
           : !model ? <div className="space-y-4" aria-busy="true"><Skeleton className="h-8 w-64" /><Skeleton className="h-[26rem] w-full rounded-xl sm:h-[clamp(26rem,64vh,42rem)]" /></div>
           : (
             <>
-              <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-faint">
-                <Link to={back} onClick={goBack} className="text-muted hover:text-neutral-100">CivitAI</Link>
-                <span className="mx-1.5">/</span>
-                {model.kind && <><Link to={back} onClick={goBack} className="text-muted hover:text-neutral-100">{KIND[model.kind]}</Link><span className="mx-1.5">/</span></>}
-                <span aria-current="page">{model.name}</span>
-              </nav>
               <LinkingBar />
               <Intro model={model} version={version} />
               {version ? <>
@@ -87,7 +80,7 @@ function Intro({ model, version }: { model: CivitaiModel; version?: CivitaiVersi
         <Metrics stats={model.stats} large />
       </div>
       <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-muted">
-        {[model.creator && <span key="by" className="flex text-neutral-200"><Creator creator={model.creator} size={24} /></span>, version?.base, newest && `Updated ${day(newest)}`]
+        {[model.creator && <Link key="by" to={makerHref(model.kind ?? "checkpoint", model.creator.name)} className="flex text-neutral-200 hover:text-white"><Creator creator={model.creator} size={24} /></Link>, version?.base, newest && `Updated ${day(newest)}`]
           .filter(Boolean).map((part, i) => <span key={i} className="inline-flex items-center gap-2">{i > 0 && <span aria-hidden>·</span>}{part}</span>)}
       </p>
     </div>
@@ -140,11 +133,7 @@ function Version({ model, version }: { model: CivitaiModel; version: CivitaiVers
     <>
       <div className="flex flex-col gap-8 lg:flex-row">
         <div className="min-w-0 flex-1 space-y-8">
-          {version.images.length > 0 && (
-            <Carousel label="Images of this version" count={version.images.length}>
-              {version.images.map((p) => <div key={p.url} style={{ aspectRatio: shapeOf(p) }} className={ROW_ITEM}><img src={p.url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover" /></div>)}
-            </Carousel>
-          )}
+          <Showcase model={model} version={version} />
           {main && <div className="lg:hidden">{main}</div>}
           {version.description.length > 0 && <About title="About this version" nodes={version.description} />}
           {model.description.length > 0 && <About title="About this model" nodes={model.description} />}
@@ -156,6 +145,7 @@ function Version({ model, version }: { model: CivitaiModel; version: CivitaiVers
               {file && model.kind && <Row label="Installed"><Link to={modelHref(model.kind, file)} className="hover:text-white hover:underline">See its page</Link></Row>}
               {version.size && <Row label="Size">{formatBytes(version.size)}</Row>}
               {version.base && <Row label="Base model">{version.base}</Row>}
+              {version.early_until && <Row label="Early access"><span className="text-amber-300">Until {day(version.early_until)}</span></Row>}
               {version.published && <Row label="Published">{day(version.published)}</Row>}
               <Row label="Downloads">{version.stats.downloads.toLocaleString()}</Row>
               <Row label="Likes">{version.stats.likes.toLocaleString()}</Row>
@@ -169,6 +159,56 @@ function Version({ model, version }: { model: CivitaiModel; version: CivitaiVers
         </aside>
       </div>
       <Images version={version.id} />
+    </>
+  );
+}
+
+type ImagesQuery = ReturnType<typeof useCivitaiImages>;
+const useImageList = ({ data }: ImagesQuery) =>
+  useMemo(() => [...new Map((data?.pages ?? []).flatMap((p) => p.items).map((i) => [i.id, i])).values()], [data]);
+
+/** One of `items` opened large, stepped through with more loaded ahead. */
+function useImageDialog(items: CivitaiImage[], version: number, { hasNextPage, isFetchingNextPage, fetchNextPage }: ImagesQuery) {
+  const [at, show] = useState<number | null>(null);
+  const index = items.findIndex((i) => i.id === at);
+  const step = useCallback((by: 1 | -1) => {
+    const next = items[index + by];
+    if (next) show(next.id);
+    if (by > 0 && index + 6 > items.length && hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [items, index, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const dialog = index >= 0 && <ImageDialog image={items[index]} version={version} first={!index} last={index === items.length - 1} onClose={() => show(null)} onStep={step} />;
+  return { show, dialog };
+}
+
+const NOTHING_SAID = { likes: 0, hearts: 0, prompt: null, negative: null, hidden_spans: { prompt: [], negative: [] }, resources: [], settings: { sampler: null, steps: null, cfg: null, seed: null, size: null } };
+
+/** The images its maker shows a version with, then those people made with it,
+ * for as long as it is scrolled. */
+function Showcase({ model, version }: { model: CivitaiModel; version: CivitaiVersion }) {
+  const by = model.creator?.name ?? null;
+  // The version's own don't say what they were made with; these do.
+  const makers = useImageList(useCivitaiImages(version.id, "newest", by));
+  const query = useCivitaiImages(version.id, "reactions");
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query;
+  const people = useImageList(query);
+  const items = useMemo(() => {
+    const said = new Map([...people, ...makers].map((i) => [i.id, i]));
+    const own = version.images.flatMap((p): CivitaiImage[] => (p.id == null ? [] : [said.get(p.id) ?? { ...NOTHING_SAID, ...p, id: p.id, by, page: `${model.url.replace(/\/models\/.*/, "")}/images/${p.id}` }]));
+    return [...new Map([...own, ...(own.length ? makers : []), ...people].map((i) => [i.id, i])).values()];
+  }, [version.images, makers, people, by, model.url]);
+  const { show, dialog } = useImageDialog(items, version.id, query);
+  if (!items.length) return null;
+  return (
+    <>
+      <Carousel label="Images of this version" count={items.length} onNearEnd={() => { if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage(); }}>
+        {items.map((i, n) => (
+          <button key={i.id} type="button" aria-label={`Open image ${n + 1}`} onClick={() => show(i.id)} style={{ aspectRatio: shapeOf(i) }} className={ROW_ITEM}>
+            <img src={i.url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+          </button>
+        ))}
+        {isFetchNextPageError && <div className="grid w-40 shrink-0 place-items-center"><Button size="sm" onClick={() => void fetchNextPage()}>Load more</Button></div>}
+      </Carousel>
+      {dialog}
     </>
   );
 }
@@ -211,16 +251,10 @@ const IMAGE_SORTS: { value: ImageSort; label: string }[] = [{ value: "reactions"
 /** What people made with a version. */
 function Images({ version }: { version: number }) {
   const [sort, setSort] = useState<ImageSort>("reactions");
-  const [at, setAt] = useState<number | null>(null);
   const query = useCivitaiImages(version, sort);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
-  const items = useMemo(() => [...new Map((query.data?.pages ?? []).flatMap((p) => p.items).map((i) => [i.id, i])).values()], [query.data]);
-  const index = items.findIndex((i) => i.id === at);
-  const step = useCallback((by: 1 | -1) => {
-    const next = items[index + by];
-    if (next) setAt(next.id);
-    if (by > 0 && index + 6 > items.length && hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [items, index, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const { hasNextPage } = query;
+  const items = useImageList(query);
+  const { show, dialog } = useImageDialog(items, version, query);
   return (
     <section aria-label="Images" className="mt-9">
       <div className="mb-3 flex items-center justify-between">
@@ -234,7 +268,7 @@ function Images({ version }: { version: number }) {
         : (
           <div className={GRID}>
             {items.map((i) => (
-              <button key={i.id} type="button" aria-label={i.by ? `Image by ${i.by}` : "Image"} onClick={() => setAt(i.id)}
+              <button key={i.id} type="button" aria-label={i.by ? `Image by ${i.by}` : "Image"} onClick={() => show(i.id)}
                 className="group relative aspect-[2/3] overflow-hidden rounded-lg bg-surface outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
                 <img src={i.thumb} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover transition-[filter] group-hover:brightness-110" />
                 <span className="absolute inset-x-0 bottom-0 flex bg-gradient-to-t from-black/80 to-transparent px-2.5 pb-2 pt-10 text-neutral-200"><Reactions likes={i.likes} hearts={i.hearts} /></span>
@@ -243,9 +277,9 @@ function Images({ version }: { version: number }) {
           </div>
         )}
       <PageEnd query={query} />
-      {index >= 0 && <ImageDialog image={items[index]} version={version} onClose={() => setAt(null)} onStep={step} />}
+      {dialog}
     </section>
   );
 }
 
-const GRID = "grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))]";
+const GRID = "grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]";
