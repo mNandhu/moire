@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from moire.database import schema as t
 from moire.database.db import sync_tx
 from moire.services.civitai import client as cc, links, recipe, shape
-from moire.services.generate import lora_presets
+from moire.services.generate import lora_presets, lora_words
 from moire.services.generate.sampler_names import comfy_sampler
 from moire.services.metadata.model_names import saved_version
 from moire.services.tags import sensitivity_filter
@@ -638,17 +638,44 @@ async def test_a_lora_linked_before_its_words_were_kept(on, site):
     assert len(site["asked"]) == asked
 
 
-async def test_words_the_filter_hides_make_no_preset(on, site, monkeypatch):
-    monkeypatch.setattr(
-        sensitivity_filter, "text_allowed", lambda s: "secret" not in (s or "")
-    )
+async def test_words_the_filter_hides_are_left_out_while_it_does(on, site, monkeypatch):
     installed(("lora", "civitai_10_x.safetensors"))
     lora = {"id": 1, "name": "Ink", "type": "LORA"}
     site["answers"]["/model-versions/10"] = version(
-        10, model=lora, trainedWords=["secret", "ink"]
+        10, model=lora, trainedWords=["secret, ink", "secret coat, wet"]
+    )
+    with monkeypatch.context() as m:
+        m.setattr(
+            sensitivity_filter, "text_allowed", lambda s: "secret" not in (s or "")
+        )
+        await settled(on)
+        (p,) = (await presets(on)).values()
+        assert p["text"] == "ink"
+        # Saved as it is shown, it keeps the rest.
+        body = {"name": p["name"], "text": "ink", "strength": 0.5}
+        r = await on.put(f"/generate/lora-presets/{p['_id']}", json=body)
+        assert (r.json()["text"], r.json()["strength"]) == ("ink", 0.5)
+    assert {k[1]: p["text"] for k, p in (await presets(on)).items()} == {
+        "Trigger words": "secret, ink",
+        "secret coat": "secret, ink, secret coat, wet",
+    }
+
+
+async def test_suggested_words_leave_the_lora_itself_out(on, site):
+    installed(("lora", "civitai_10_x.safetensors"))
+    lora = {"id": 1, "name": "Ink", "type": "LORA"}
+    site["answers"]["/model-versions/10"] = version(
+        10, model=lora, trainedWords=["<lora:x:0.8>, ink style", "ink style, wet"]
     )
     await settled(on)
-    assert [p["text"] for p in (await presets(on)).values()] == ["ink"]
+    assert await lora_words._civitai("civitai_10_x") == ["ink style", "wet"]
+
+
+async def test_an_answer_that_comes_late_undoes_no_link(on, site):
+    v = version(12, model={"id": 1, "name": "Ink", "type": "LORA"})
+    await links._write("lora", "ink", links._values(v, "guess"), over_user=True)
+    await links._write("lora", "ink", {**links._UNKNOWN, "by": "hash", "checked_at": 1})
+    assert (await links._rows())[("lora", "ink")]["version_id"] == 12
 
 
 # -- Finding a file's version by its name ------------------------------------------
@@ -773,12 +800,20 @@ async def test_files_are_guessed_at_once_turned_on(on, site):
 async def test_a_hash_civitai_doesnt_know_is_guessed_at(on, site):
     name = "harbourLight_v2.safetensors"
     installed(
-        ("lora", name), meta={("lora", name): {"sshs_model_hash": "0x" + "a" * 64}}
+        ("checkpoint", name),
+        meta={("checkpoint", name): {"sshs_model_hash": "0x" + "a" * 64}},
     )
     assert await settled(on) == []
-    v = version(12, name="v2", model={"id": 1, "name": "Harbour Light", "type": "LORA"})
+    v = version(
+        12, name="v2", model={"id": 1, "name": "Harbour Light", "type": "Checkpoint"}
+    )
     site["answers"] |= {
-        "/models": {"items": [model(1, versions=[v])]},
+        # Asked with its words apart, which the key has lost.
+        "/models": lambda p: {
+            "items": [model(1, kind="Checkpoint", versions=[v])]
+            if p["query"] == "harbour Light"
+            else []
+        },
         "/model-versions/12": v,
     }
     await on.put("/civitai", json={"guess": True})

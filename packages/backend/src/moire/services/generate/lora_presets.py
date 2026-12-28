@@ -16,7 +16,9 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ...database import schema as t
+from ...database.db import async_conn
 from ..metadata.model_names import model_stem
+from ..tags import sensitivity_filter
 from .preset_store import PresetError, Store, clean_name, clean_text
 
 
@@ -29,7 +31,9 @@ _LORA_TAG = re.compile(r"<lora:[^>]*>", re.IGNORECASE)
 _QUALIFIER = re.compile(r"(?<=[^\s,(][ _])\(([^(),:\\]+(?::[^(),\\\d][^(),\\]*)?)\)")
 
 
-def _tags(entry: str) -> list[str]:
+def tags_of(entry: str) -> list[str]:
+    """The tags of one of a maker's trigger words, as a prompt takes them:
+    without the LoRA itself, which some list too. Pure."""
     text = _QUALIFIER.sub(r"\\(\1\\)", _LORA_TAG.sub("", entry))
     return [w for x in text.split(",") if (w := " ".join(x.split()))]
 
@@ -39,7 +43,7 @@ def from_words(words: list[str]) -> list[tuple[str, str]]:
     lists either single words, which go together, or whole sets: the first is
     what it always wants (a character), each other adds to it (an outfit) and
     goes by its own first word. Pure."""
-    sets = [tags for w in words if (tags := _tags(w))]
+    sets = [tags for w in words if (tags := tags_of(w))]
     if not sets:
         return []
     if all(len(s) == 1 for s in sets):
@@ -121,7 +125,47 @@ def clean(patch: dict[str, Any], *, new: bool) -> dict[str, Any]:
     return out
 
 
-store = Store(
+def shown(row: dict[str, Any], words: list[str]) -> dict[str, Any] | None:
+    """A preset without what the sensitivity filter hides, as far as it was
+    made of its LoRA's trigger words: the user's own text is theirs."""
+    if (row["name"], row["text"]) not in from_words(words):
+        return row
+    if not sensitivity_filter.text_allowed(row["name"]):
+        return None
+    tags = [x for x in row["text"].split(", ") if sensitivity_filter.text_allowed(x)]
+    return {**row, "text": ", ".join(tags)} if tags else None
+
+
+class _Store(Store):
+    async def _words(self, stem: str | None = None) -> dict[str, list[str]]:
+        c = t.civitai_links.c
+        asked = sa.select(c.key, c.words).where(c.kind == "lora", c.words.is_not(None))
+        if stem is not None:
+            asked = asked.where(c.key == stem)
+        async with async_conn() as conn:
+            return {key: words or [] for key, words in await conn.execute(asked)}
+
+    async def listing(self) -> list[dict[str, Any]]:
+        rows, words = await super().listing(), await self._words()
+        return [s for r in rows if (s := shown(r, words.get(r["stem"], [])))]
+
+    async def update(
+        self, preset_id: str, patch: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        p = self.table
+        async with async_conn() as conn:
+            was = (await conn.execute(sa.select(p).where(p.c._id == preset_id))).first()
+        words = await self._words(was.stem) if was else {}
+        if was and "text" in patch:
+            # Saved as it was shown, the words not shown stay.
+            seen = shown(dict(was._mapping), words.get(was.stem, []))
+            if seen and clean_text(patch) == seen["text"]:
+                patch = {k: v for k, v in patch.items() if k != "text"}
+        row = await super().update(preset_id, patch)
+        return row and (shown(row, words.get(row["stem"], [])) or row)
+
+
+store = _Store(
     t.lora_presets,
     clean,
     [t.lora_presets.c.stem, sa.func.lower(t.lora_presets.c.name)],

@@ -25,10 +25,9 @@ export function CivitaiLink({ kind, file }: { kind: CivitaiKind; file: string })
   const target = { kind, file: kind === "checkpoint" ? file : stemOf(file) };
   const byHand = linkingHref(target, shownName(file));
   const findLink = useFindLink();
-  // By its file's name first; looked for by hand only when that doesn't settle it.
+  // By its file's name first (the answer moves on only who still waits here); looked for by hand only when that doesn't settle it.
   const find = useMutation({
     mutationFn: () => findLink(kind, target.file),
-    onSuccess: (found) => { if (!found) void navigate(byHand); },
     onError: (e) => push(errorText(e), "error"),
   });
   const save = useSaveLink();
@@ -54,7 +53,7 @@ export function CivitaiLink({ kind, file }: { kind: CivitaiKind; file: string })
       ) : unmatched ? <>
         <Rows><Row label="Match"><span className="text-muted">None by its name</span></Row></Rows>
         <div className="p-4"><ButtonLink size="sm" className="w-full" to={byHand}>Search CivitAI</ButtonLink></div>
-      </> : <div className="p-4"><Button size="sm" className="w-full" disabled={find.isPending} onClick={() => find.mutate()}>{find.isPending ? "Looking" : "Find on CivitAI"}</Button></div>}
+      </> : <div className="p-4"><Button size="sm" className="w-full" disabled={find.isPending} onClick={() => find.mutate(undefined, { onSuccess: (found) => { if (!found) void navigate(byHand); } })}>{find.isPending ? "Looking" : "Find on CivitAI"}</Button></div>}
     </PanelSection>
   );
 }

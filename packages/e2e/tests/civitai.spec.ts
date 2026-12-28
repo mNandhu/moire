@@ -94,6 +94,17 @@ test("going back to the catalogue finds the search and the place it was left at"
     // Nothing is asked again.
     expect(await searched()).toBe(before);
   }
+  // The rows it was typed over are where they were left: at the top.
+  await expect(card(page, "Paper Boats")).toBeVisible();
+  expect(await top(99_999)).toBeGreaterThan(50);
+  await page.goBack();
+  await expect(page.getByRole("region", { name: "Popular this week" })).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await card(page, "Paper Boats").first().evaluate((el) => {
+    let p = el.parentElement!;
+    while (!/auto|scroll/.test(getComputedStyle(p).overflowY) || p.scrollHeight <= p.clientHeight) p = p.parentElement!;
+    return p.scrollTop;
+  })).toBe(0);
   // Opened anew, it starts over.
   await page.goto("/models?from=civitai");
   await expect(search(page)).toHaveValue("");
@@ -164,11 +175,20 @@ test("an installed checkpoint is found on CivitAI, then used from there", async 
   await page.getByRole("button", { name: "Link this version" }).click();
   await expect(page).toHaveURL(/\/models\/checkpoints\/illustriousxl_v01$/i);
   await expect(link).toContainText("v7.0");
-  // By its address instead.
+  // By its address instead, or its download's.
   await link.getByRole("link", { name: "Change" }).click();
   await search(page).fill("https://civitai.com/models/1/harbour-light?modelVersionId=108");
   await expect(page.getByRole("tab", { name: "v8.0" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "Link this version" }).click();
+  await expect(link).toContainText("v8.0");
+  await link.getByRole("link", { name: "Change" }).click();
+  await search(page).fill("https://civitai.com/api/download/models/107");
+  await expect(page.getByRole("tab", { name: "v7.0" })).toHaveAttribute("aria-selected", "true");
+  await expect(linking).toContainText("illustriousXL_v01");
+  await page.goBack();
+  await search(page).fill("https://civitai.com/models/1?modelVersionId=108");
+  await expect(page.getByRole("button", { name: "Linked", exact: true })).toBeDisabled();
+  await linking.getByRole("link", { name: "Cancel" }).click();
   await expect(link).toContainText("v8.0");
   await link.getByRole("link", { name: "Harbour Light" }).click();
   await expect(page.getByRole("tab", { name: "v8.0 Installed" })).toBeVisible();
@@ -264,6 +284,16 @@ test("a search is completed with words and models as it is typed", async ({ page
   await expect(list).toHaveCount(0);
   await search(page).fill("harbour l");
   await list.getByRole("option", { name: /Harbour Light/ }).click();
+  await expect(page.getByRole("heading", { name: "Harbour Light", level: 2 })).toBeVisible();
+});
+
+test("a model clicked while the search is still settling opens, however slow its page is to load", async ({ page, request }) => {
+  await turn(request, true);
+  await page.route(/\/assets\/CivitaiModelPage-.*\.js/, async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
+  await page.goto("/models?from=civitai&base=all&q=harbour");
+  await expect(card(page, "Harbour Light")).toBeVisible();
+  await search(page).fill("harbour l");
+  await card(page, "Harbour Light").click();
   await expect(page.getByRole("heading", { name: "Harbour Light", level: 2 })).toBeVisible();
 });
 

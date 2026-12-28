@@ -27,6 +27,7 @@ from ..tags import (
 )
 from ..images import visibility as image_visibility
 from .comfy_client import ComfyClient, ComfyError, ComfyUnreachable
+from .lora_presets import tags_of
 from ..metadata.model_names import model_stem
 
 # A library word must be in at least this share of the LoRA's prompts, and
@@ -296,7 +297,7 @@ async def _civitai(stem: str) -> list[str]:
                 sa.select(c.words).where(c.kind == "lora", c.key == stem)
             )
         ).scalar()
-    tags = [w.strip() for x in words or [] for w in x.split(",") if w.strip()]
+    tags = list(dict.fromkeys(w for x in words or [] for w in tags_of(x)))
     return [w for w in tags if sensitivity_filter.text_allowed(w)][: 2 * LIMIT]
 
 

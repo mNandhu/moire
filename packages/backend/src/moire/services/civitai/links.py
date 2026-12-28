@@ -118,10 +118,6 @@ def _values(v: dict[str, Any], by: str) -> dict[str, Any]:
     }
 
 
-def _allowed(words: list[str]) -> list[str]:
-    return [w for w in words if sensitivity_filter.text_allowed(w)]
-
-
 async def _write(
     kind: str, key: str, values: dict[str, Any], *, over_user: bool = False
 ) -> None:
@@ -130,16 +126,18 @@ async def _write(
     over_user = over_user or values["by"] == "user"
     async with async_tx() as conn:
         was = (await conn.execute(sa.select(_L).where(this))).first()
-        if was and was.by == "user" and not over_user:
-            return
+        if was and not over_user:
+            # Nor does an answer to an older question undo a link made since.
+            if was.by == "user" or (was.version_id and not values["version_id"]):
+                return
         # Once a version: presets the user deleted stay so.
         if kind == "lora" and not (
             was and was.words is not None and was.version_id == values["version_id"]
         ):
             if was and was.words:
-                await lora_presets.drop_made(conn, key, _allowed(was.words))
+                await lora_presets.drop_made(conn, key, was.words)
             if values["words"]:
-                await lora_presets.start_with(conn, key, _allowed(values["words"]))
+                await lora_presets.start_with(conn, key, values["words"])
         await conn.execute(
             sqlite_insert(_L)
             .values(kind=kind, key=key, **values)
@@ -177,7 +175,7 @@ async def _fill_words(key: str, version_id: int) -> None:
             .values(words=words)
         )
         if done.rowcount:
-            await lora_presets.start_with(conn, key, _allowed(words))
+            await lora_presets.start_with(conn, key, words)
 
 
 def due(
@@ -186,9 +184,9 @@ def due(
     now: float,
     guess: bool = False,
 ) -> list[tuple[str, str, str, str]]:
-    """(kind, key, what tells, the path to ask) of each file not asked about
-    yet; with ``guess``, those only their name tells of too, by that name in
-    place of the path. Pure."""
+    """(kind, file name, what tells, the path to ask) of each file not asked
+    about yet; with ``guess``, those only their name tells of too, without a
+    path. Pure."""
     out: dict[tuple[str, str], tuple[str, str, str, str]] = {}
     for m in installed:
         kind, key = m["kind"], key_of(m["kind"], m["name"])
@@ -202,12 +200,14 @@ def due(
         ):
             continue
         if vid := saved_version(m["name"]):
-            out.setdefault((kind, key), (kind, key, "name", f"/model-versions/{vid}"))
+            out.setdefault(
+                (kind, key), (kind, m["name"], "name", f"/model-versions/{vid}")
+            )
         elif digest := file_hash(m["meta"]):
             path = f"/model-versions/by-hash/{digest}"
-            out.setdefault((kind, key), (kind, key, "hash", path))
+            out.setdefault((kind, key), (kind, m["name"], "hash", path))
         elif guess:
-            out.setdefault((kind, key), (kind, key, "guess", m["name"]))
+            out.setdefault((kind, key), (kind, m["name"], "guess", ""))
     return list(out.values())
 
 
@@ -216,7 +216,7 @@ async def _match(
 ) -> None:
     global _failed_at
 
-    async def one(kind: str, key: str, by: str, path: str) -> None:
+    async def one(kind: str, name: str, by: str, path: str) -> None:
         v = None
         if by != "guess":
             try:
@@ -227,11 +227,11 @@ async def _match(
         # A header copied from another kind of file says nothing of this one.
         ours = v and shape.kind_of((v.get("model") or {}).get("type")) == kind
         if not ours and by != "name" and await settings.guesses():
-            by, v = "guess", await _guess(kind, path if by == "guess" else key)
+            by, v = "guess", await _guess(kind, name)
             ours = v is not None
         await _write(
             kind,
-            key,
+            key_of(kind, name),
             _values(v, by)
             if v and ours
             else {**_UNKNOWN, "by": by, "checked_at": time.time()},

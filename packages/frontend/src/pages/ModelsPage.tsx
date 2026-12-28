@@ -1,6 +1,6 @@
 import { plural } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Boxes, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { PageBody, PageHeader } from "@/app/components/PageHeader";
@@ -90,10 +90,17 @@ export default function ModelsPage() {
     }, { replace: !step });
   // Each only when its own side changed: what is being typed is never undone.
   // From CivitAI's rows a search is a step, so Back returns to them.
+  // Not while a model just clicked is loading, which it would call off: the
+  // address is that page's already, this one still shown.
+  const { pathname } = useLocation();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (settled !== asked) put({ q: settled || null }, !asked && params.get("from") === "civitai"); }, [settled]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (asked !== settled) setQuery(asked); }, [asked]);
+  useEffect(() => { if (settled !== asked && window.location.pathname === pathname) put({ q: settled || null }, !asked && params.get("from") === "civitai"); }, [settled]);
+  // Before this address is drawn: its scroll is kept under its own entry.
+  const [seen, setSeen] = useState(asked);
+  if (asked !== seen) {
+    setSeen(asked);
+    if (asked !== settled) setQuery(asked);
+  }
 
   const { data: models, isPending } = useComfyModels();
   const { data: profiles } = useModelProfiles();

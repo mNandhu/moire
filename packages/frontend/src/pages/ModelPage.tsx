@@ -198,7 +198,7 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
                 {kind === "lora" && <LoraSettings stem={name} file={file} />}
                 {kind === "checkpoint" && file && <CheckpointSettings file={file} />}
                 {gen && <WorkflowSettings gen={gen} family={family} />}
-                {kind !== "workflow" && file && <CivitaiLink kind={kind} file={file} />}
+                {kind !== "workflow" && file && <CivitaiLink key={file} kind={kind} file={file} />}
                 <Details page={page} />
                 {family && !gen && <Versions family={family} page={page} />}
                 <UsedMost page={page} file={kind === "checkpoint" ? file : undefined} />

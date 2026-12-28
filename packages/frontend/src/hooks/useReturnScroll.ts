@@ -25,9 +25,9 @@ export function useReturnScroll(ready: boolean): RefObject<HTMLDivElement> {
   useLayoutEffect(() => {
     if (!ready || restored.current) return;
     restored.current = true;
-    const top = tops.get(opened.current);
     const el = scrollParent(ref.current);
-    if (el && top) el.scrollTop = top;
+    // The top too: the scroller may be where another list left it.
+    if (el) el.scrollTop = tops.get(opened.current) ?? 0;
   }, [ready]);
   // A layout effect too, so it lets go before the page leaving empties the
   // scroller, which would be kept as scrolled to the top.

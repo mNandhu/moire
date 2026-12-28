@@ -1,13 +1,16 @@
 import { useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useMutation } from "@tanstack/react-query";
 import { Check, Search, X } from "lucide-react";
 import { Input } from "@/components/ui";
+import { useToast } from "@/components/ui/Toasts";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useDismiss } from "@/hooks/useDismiss";
+import { errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useSuggestNav } from "@/features/tags/hooks/useSuggestNav";
 import { useLinking } from "../hooks/useLinking";
-import { civitaiAddress, civitaiHref, short, useSuggestions, type CivitaiKind, type CivitaiTile, type FromList } from "../lib/civitai";
+import { civitaiAddress, civitaiHref, downloadAddress, modelOf, short, useSuggestions, type CivitaiKind, type CivitaiTile, type FromList } from "../lib/civitai";
 
 type Row = { _id: string; count: number; word?: string; model?: CivitaiTile };
 
@@ -27,10 +30,14 @@ export function CatalogueSearch({ kind, base, value, onChange }: { kind: Civitai
   const { pathname, search } = useLocation();
   const linking = useLinking();
   const go = (model: number, version?: number) => void navigate(civitaiHref(model, version, linking), { state: { list: pathname + search } satisfies FromList });
+  const { push } = useToast();
+  const lookUp = useMutation({ mutationFn: modelOf, onError: (e) => push(errorText(e), "error") });
   /** An address pasted leads right there. */
   const change = (to: string) => {
     const address = civitaiAddress(to);
     if (address) return go(address.model, address.version);
+    const version = downloadAddress(to);
+    if (version) return lookUp.mutate(version, { onSuccess: (model) => go(model, version) });
     onChange(to);
     setOpen(true);
   };

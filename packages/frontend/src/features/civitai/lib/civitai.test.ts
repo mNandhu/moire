@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { catalogueHref, civitaiAddress, civitaiHref, linkingHref, linkTarget, searchWords, short } from "./civitai";
+import { catalogueHref, civitaiAddress, civitaiHref, downloadAddress, linkingHref, linkTarget, searchWords, short } from "./civitai";
 
 describe("short", () => {
   it("keeps a figure to three characters or so", () => {
@@ -38,4 +38,6 @@ it("reads the model and version off a pasted address", () => {
   expect(civitaiAddress("civitai.red/models/12")).toEqual({ model: 12 });
   expect(civitaiAddress("https://example.com/models/12")).toBeNull();
   expect(civitaiAddress("ink wash")).toBeNull();
+  expect(downloadAddress("https://civitai.com/api/download/models/34?type=Model")).toBe(34);
+  expect(downloadAddress("https://civitai.com/models/34")).toBeNull();
 });

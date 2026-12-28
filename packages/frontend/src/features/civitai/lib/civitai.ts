@@ -280,7 +280,8 @@ export function usePickVersion() {
   const qc = useQueryClient();
   return async (version_id: number) => {
     qc.setQueryData(LINKS_KEY, await apiJson<Links>(`${BASE}/picks`, "POST", { version_id }));
-    await qc.refetchQueries({ queryKey: PROFILES_KEY });
+    // A LoRA's presets may be just made, of its trigger words.
+    await Promise.all([qc.refetchQueries({ queryKey: PROFILES_KEY }), qc.invalidateQueries({ queryKey: LORA_PRESETS_KEY })]);
   };
 }
 
@@ -313,6 +314,14 @@ export function civitaiHref(model: number, version?: number, link?: LinkTarget |
 export function civitaiAddress(text: string): { model: number; version?: number } | null {
   const [, model, version] = text.match(/civitai\.(?:com|red|green)\/models\/(\d+)(?:[^\s]*[?&]modelVersionId=(\d+))?/i) ?? [];
   return model ? { model: Number(model), ...(version ? { version: Number(version) } : {}) } : null;
+}
+/** The version a pasted download address is of. */
+export const downloadAddress = (text: string): number | null => Number(text.match(/civitai\.(?:com|red|green)\/api\/download\/models\/(\d+)/i)?.[1]) || null;
+/** Its model, which that address doesn't say. */
+export async function modelOf(version: number): Promise<number> {
+  const model = (await api<Record<string, VersionInfo>>(`${BASE}/versions?ids=${version}`))[version]?.model_id;
+  if (!model) throw new Error("CivitAI no longer has this model");
+  return model;
 }
 /** The catalogue, to say which of its versions a file is: whatever its base
  * model, starting from the words of its name. */

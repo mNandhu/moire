@@ -14,7 +14,9 @@ const OWN = 4;
 export function useCatalogueState(kind: CivitaiKind, search: string) {
   const [params, setParams] = useSearchParams();
   const { data: profiles } = useModelProfiles();
-  const q = useDebouncedValue(search.trim(), 400);
+  const settled = useDebouncedValue(search.trim(), 400);
+  // Emptied, it is so at once.
+  const q = search.trim() && settled;
   const own = useMemo(() => {
     const count = new Map<string, number>();
     for (const c of profiles?.checkpoints ?? []) if (c.base) count.set(c.base, (count.get(c.base) ?? 0) + 1);
@@ -39,7 +41,7 @@ export function useCatalogueState(kind: CivitaiKind, search: string) {
     others: (profiles?.bases ?? []).map((b) => b.name).filter((b) => !own.includes(b)),
     ready: !!profiles,
     /** Nothing looked for or narrowed down yet. */
-    browsing: !search.trim() && !q && !purpose && !period && !asked,
+    browsing: !search.trim() && !purpose && !period && !asked,
     browse: () => put({ for: null, period: null, sort: null }),
   };
 }
