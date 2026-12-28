@@ -13,6 +13,8 @@ import { formatBytes } from "@/lib/format";
 import { catalogueHref, useCivitaiImages, useCivitaiModel, useCivitaiOn, useLinks, type CivitaiModel, type CivitaiVersion, type FromList, type ImageSort, type RichNode } from "@/features/civitai/lib/civitai";
 import { Creator, Metrics, Reactions, Rich } from "@/features/civitai/components/parts";
 import { ImageDialog } from "@/features/civitai/components/ImageDialog";
+import { LinkingBar, LinkVersion } from "@/features/civitai/components/Linking";
+import { useLinking } from "@/features/civitai/hooks/useLinking";
 import { DownloadModel } from "@/features/civitai/components/DownloadModel";
 import { useDownloads } from "@/features/generate/lib/downloads";
 import { PageEnd } from "@/features/civitai/components/PageEnd";
@@ -63,9 +65,10 @@ export default function CivitaiModelPage() {
                 {model.kind && <><Link to={back} onClick={goBack} className="text-muted hover:text-neutral-100">{KIND[model.kind]}</Link><span className="mx-1.5">/</span></>}
                 <span aria-current="page">{model.name}</span>
               </nav>
+              <LinkingBar />
               <Intro model={model} version={version} />
               {version ? <>
-                <Versions versions={model.versions} at={version} onPick={(v) => setParams({ version: String(v) }, { replace: true, state: from })} />
+                <Versions versions={model.versions} at={version} onPick={(v) => setParams((p) => { p.set("version", String(v)); return p; }, { replace: true, state: from })} />
                 <Version key={version.id} model={model} version={version} />
               </> : <EmptyState icon={Boxes} title="No versions to show" />}
             </>
@@ -127,7 +130,9 @@ function Version({ model, version }: { model: CivitaiModel; version: CivitaiVers
   // Lit by its first image, as an installed model's page is.
   const light = version.images[0]?.blurhash;
   useAmbientTint(useMemo(() => (light ? ambientPalette([light]) : []), [light]));
+  const linking = useLinking();
   const main = !model.kind ? null
+    : linking?.kind === model.kind ? <LinkVersion target={linking} version={version.id} />
     : file ? <UseInstalled kind={model.kind} file={file} />
     : version.save_as ? <DownloadModel key={version.id} kind={model.kind} version={version} file={version.save_as} download={downloads?.find((d) => d.version_id === version.id)} />
     : null;

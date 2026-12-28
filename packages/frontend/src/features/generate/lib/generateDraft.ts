@@ -93,6 +93,12 @@ export function keepOff(v: unknown, characters: readonly string[]): Record<strin
   return out;
 }
 
+/** A LoRA's struck words from storage. */
+export function struckOf(v: unknown): Pick<StyleLora, "struck"> {
+  const struck = Array.isArray(v) ? v.filter(isStr) : [];
+  return struck.length ? { struck } : {};
+}
+
 /** Style LoRAs from storage: the well-formed ones, their preset and off
  * switch kept. */
 export function validLoras(v: unknown): StyleLora[] {
@@ -102,7 +108,7 @@ export function validLoras(v: unknown): StyleLora[] {
       (l: unknown): l is StyleLora =>
         !!l && typeof l === "object" && isStr((l as StyleLora).name) && typeof (l as StyleLora).strength === "number",
     )
-    .map((l) => ({ name: l.name, strength: l.strength, preset: presetRef(l.preset) ?? null, ...(l.off === true || l.off === "base" ? { off: l.off } : {}) }));
+    .map((l) => ({ name: l.name, strength: l.strength, preset: presetRef(l.preset) ?? null, ...struckOf(l.struck), ...(l.off === true || l.off === "base" ? { off: l.off } : {}) }));
 }
 
 /** The characters whose LoRA is off, among those picked. */

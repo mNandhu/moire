@@ -15,7 +15,8 @@ export function CivitaiPart() {
   const { push } = useToast();
   const on = useCivitaiOn();
   const [busy, setBusy] = useState(false);
-  const change = async (to: boolean) => {
+  const guess = !!useCivitaiSettings()?.guess;
+  const change = async (to: { enabled?: boolean; guess?: boolean }) => {
     setBusy(true);
     try {
       qc.setQueryData(CIVITAI_KEY, await putCivitai(to));
@@ -30,9 +31,18 @@ export function CivitaiPart() {
     <SettingsPart id="civitai">
       <Section title="Browse CivitAI in Models">
         <div className="flex h-full items-center justify-end">
-          <Switch on={!!on} disabled={on === undefined || busy} onChange={(v) => void change(v)} aria-label="Browse CivitAI in Models" />
+          <Switch on={!!on} disabled={on === undefined || busy} onChange={(enabled) => void change({ enabled })} aria-label="Browse CivitAI in Models" />
         </div>
       </Section>
+      {on && (
+        <Section title="Guess models by their file names">
+          <div className="flex h-full items-center justify-end">
+            <Tooltip content="For models nothing else tells of. Their file names go to CivitAI's search." bubble>
+              <Switch on={guess} disabled={busy} onChange={(v) => void change({ guess: v })} aria-label="Guess models by their file names" />
+            </Tooltip>
+          </div>
+        </Section>
+      )}
       {on && <ApiKey />}
       {on && <WorkflowFile title="Download workflow" path="/api/v1/civitai/workflow" without="Built-in" clear="Use built-in"
         hint="ComfyUI's Export (API) file. {air}, {version_id}, {url} or {link} in it becomes the model to download, {file_name} and {folder} where it goes." />}

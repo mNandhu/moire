@@ -227,3 +227,16 @@ describe("Use in Generate on a workflow that can't", () => {
 it.each(baseFits.cases)("fits, as the server has it: $case", ({ supported, base: of, fits: expected }) => {
   expect(fits(supported, of, { bases: baseFits.bases } as unknown as ModelProfiles)).toBe(expected);
 });
+
+describe("a LoRA added with its latest preset", () => {
+  const preset = (_id: string, updated_at: number, strength: number | null = null) => ({ _id, stem: "ink", name: _id, text: `${_id} words`, strength, updated_at });
+  const loraPresets = [preset("old", 1), preset("new", 2, 0.9)];
+  it("takes its words and strength", () => {
+    expect(withLora(form({ loras: [] }), "sub/ink.safetensors", 0.7, [], { loraPresets }).loras)
+      .toEqual([{ name: "sub/ink.safetensors", strength: 0.9, preset: { id: "new", text: "new words" } }]);
+  });
+  it("leaves one already there as it was", () => {
+    const there = { name: "ink.safetensors", strength: 0.4, preset: null };
+    expect(withLora(form({ loras: [there] }), "ink.safetensors", 0.7, [], { loraPresets }).loras).toEqual([there]);
+  });
+});

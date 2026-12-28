@@ -29,6 +29,7 @@ import { OutfitChips, OutfitPicker } from "@/features/characters/components/outf
 import { useCharacterOutfits } from "@/features/characters/hooks/useOutfitData";
 import { isStarter, pickOf, toggleWorn, wornTags, type OutfitPick, type Outfits } from "@/features/characters/lib/outfit";
 import { SaveOutfitDialog } from "@/features/characters/components/outfits/SaveOutfitDialog";
+import { unescapeParens } from "@/features/tags/lib/tags";
 import { useAttireGroups } from "@/features/tags/lib/queries";
 
 /** An amber dashed badge on the Character line: something left out or wrong. */
@@ -338,28 +339,32 @@ export function CharacterLora({
 
 /** A folded row's tags as a comma list; a click on one strikes it for this
  * batch (or brings it back). */
-function StrikeList({
+export function StrikeList({
   tags,
   struck,
   onToggle,
   className,
+  wrap,
 }: {
   tags: readonly string[];
   struck: (tag: string) => boolean;
   onToggle: (tag: string) => void;
   className?: string;
+  /** Every one shown, over as many lines as it takes, spelled as sent. */
+  wrap?: boolean;
 }) {
   return (
-    <span className={cn("min-w-0 flex-1 truncate text-xs text-faint", className)}>
+    <span className={cn("min-w-0 flex-1 text-xs text-faint", wrap ? "leading-relaxed [overflow-wrap:anywhere]" : "truncate", className)}>
       {tags.map((tag, i) => (
         <span key={tag}>
           {i > 0 && ", "}
           <button
             type="button"
+            aria-pressed={!struck(tag)}
             onClick={() => onToggle(tag)}
-            className={cn("rounded-sm hover:text-neutral-100", struck(tag) && "text-faint/60 line-through")}
+            className={cn("rounded-sm text-left hover:text-neutral-100", struck(tag) && "text-faint/60 line-through")}
           >
-            {displayWord(tag)}
+            {wrap ? unescapeParens(tag) : displayWord(tag)}
           </button>
         </span>
       ))}

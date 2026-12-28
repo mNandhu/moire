@@ -3,13 +3,16 @@ import { API, COMFY_PORT } from "./helpers";
 
 // CivitAI is the fake one (servers/fake_civitai.py): Harbour Light (seven
 // versions) and Night Tram (nothing safe to show) for Illustrious, Paper
-// Boats for Anima, and the Ink Wash LoRA.
+// Boats for Anima, the Ink Wash LoRA, and Illustrious XL, which goes by the
+// name of an installed file.
 const FAKE = `http://127.0.0.1:${COMFY_PORT}/civitai/fake/asked`;
 const turn = async (request: APIRequestContext, enabled: boolean) =>
   expect((await request.put(`${API}/civitai`, { data: { enabled } })).ok()).toBeTruthy();
 const filter = async (request: APIRequestContext, max_level: string | null) =>
   expect((await request.post(`${API}/sensitivity`, { data: { max_level } })).ok()).toBeTruthy();
 const card = (page: Page, name: string) => page.getByRole("link", { name: new RegExp(name) });
+
+const search = (page: Page) => page.getByRole("combobox", { name: "Search CivitAI" });
 
 test.afterEach(async ({ request }) => {
   await filter(request, null);
@@ -37,7 +40,7 @@ test("CivitAI is off until its switch in Settings is on, and asks nothing before
 test("the catalogue lists by base model, kind and name, and follows the sensitivity filter", async ({ page, request }) => {
   await turn(request, true);
   await filter(request, "general");
-  await page.goto("/models?from=civitai&base=Illustrious");
+  await page.goto("/models?from=civitai&base=Illustrious&sort=downloads");
   await expect(card(page, "Harbour Light")).toContainText("1.7M");
   await expect(card(page, "Harbour Light")).toContainText("lamp_maker");
   await expect(card(page, "Harbour Light")).toContainText("50.0 MB");
@@ -48,10 +51,10 @@ test("the catalogue lists by base model, kind and name, and follows the sensitiv
   await page.getByRole("button", { name: "Anima", exact: true }).click();
   await expect(card(page, "Paper Boats")).toBeVisible();
   await page.getByRole("tab", { name: "LoRAs" }).click();
-  await expect(card(page, "Ink Wash")).toBeVisible();
+  await expect(card(page, "Ink Wash").first()).toBeVisible();
   await page.getByRole("tab", { name: "Checkpoints" }).click();
-  await page.getByRole("button", { name: "All", exact: true }).click();
-  await page.getByRole("textbox", { name: "Search CivitAI" }).fill("boats");
+  await page.getByRole("button", { name: "Any base model", exact: true }).click();
+  await search(page).fill("boats");
   await expect(card(page, "Harbour Light")).toHaveCount(0);
   await expect(card(page, "Paper Boats")).toBeVisible();
   await page.getByRole("radio", { name: "Installed" }).click();
@@ -63,7 +66,7 @@ test("going back to the catalogue finds the search and the place it was left at"
   await turn(request, true);
   await page.setViewportSize({ width: 390, height: 420 });
   await page.goto("/models?from=civitai&base=all");
-  const box = page.getByRole("textbox", { name: "Search CivitAI" });
+  const box = search(page);
   // The list's scroller; `to` scrolls it.
   const top = (to?: number) => card(page, "Paper Boats").evaluate((el, to) => {
     let p = el.parentElement!;
@@ -72,9 +75,11 @@ test("going back to the catalogue finds the search and the place it was left at"
     return p.scrollTop;
   }, to);
   const searched = async () => ((await (await request.get(FAKE)).json()) as string[]).filter((q) => q.includes("query=a")).length;
+  // The list's own answer: the completions ask for the same words before it.
+  const listed = page.waitForResponse((r) => /\/civitai\/models\?.*\bq=a\b/.test(r.url()));
   await box.fill("a");
+  await listed;
   await expect(page).toHaveURL(/q=a/);
-  await expect.poll(searched).toBeGreaterThan(0);
   await expect(card(page, "Paper Boats")).toBeVisible();
   for (const leave of [() => page.goBack(), () => page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "CivitAI" }).click()]) {
     const was = await top(99_999);
@@ -84,14 +89,14 @@ test("going back to the catalogue finds the search and the place it was left at"
     const before = await searched();
     await leave();
     await expect(card(page, "Paper Boats")).toBeVisible();
-    await expect(page.getByRole("textbox", { name: "Search CivitAI" })).toHaveValue("a");
+    await expect(search(page)).toHaveValue("a");
     await expect.poll(async () => Math.abs((await top()) - was)).toBeLessThan(3);
     // Nothing is asked again.
     expect(await searched()).toBe(before);
   }
   // Opened anew, it starts over.
   await page.goto("/models?from=civitai");
-  await expect(page.getByRole("textbox", { name: "Search CivitAI" })).toHaveValue("");
+  await expect(search(page)).toHaveValue("");
 });
 
 test("a model's page: its versions, its description, and an image with what it was made with", async ({ page, request }) => {
@@ -135,25 +140,42 @@ test("a model's page: its versions, its description, and an image with what it w
 test("an installed checkpoint is found on CivitAI, then used from there", async ({ page, request }) => {
   await turn(request, true);
   await page.goto("/models/checkpoints/illustriousxl_v01");
+  // Its file goes by the name of one of CivitAI's: a guess, until confirmed.
   await page.getByRole("button", { name: "Find on CivitAI" }).click();
-  const dialog = page.getByRole("dialog", { name: "Find on CivitAI" });
-  const box = dialog.getByRole("textbox", { name: "Name or CivitAI address" });
-  await box.fill("harbour");
-  await dialog.getByRole("button", { name: /Harbour Light/ }).click();
-  await dialog.getByRole("button", { name: "v7.0" }).click();
   const link = page.getByRole("region", { name: "CivitAI" });
+  await expect(link).toContainText("Guessed");
+  await expect(link).toContainText("v0.1");
+  await expect(page.getByRole("link", { name: "On CivitAI" })).toHaveAttribute("href", "/models/civitai/5?version=501");
+  await link.getByRole("button", { name: "Confirm" }).click();
+  await expect(link).not.toContainText("Guessed");
+  await expect(link).toContainText("v0.1");
+  // Another one, by hand: looked for in the catalogue, the file kept in mind.
+  await link.getByRole("link", { name: "Change" }).click();
+  const linking = page.getByRole("region", { name: "Linking" });
+  await expect(linking).toContainText("illustriousXL_v01");
+  await expect(search(page)).toHaveValue("illustrious XL");
+  await linking.getByRole("link", { name: "Cancel" }).click();
+  await expect(link).toContainText("v0.1");
+  await link.getByRole("link", { name: "Change" }).click();
+  await search(page).fill("harbour");
+  await card(page, "Harbour Light").click();
+  await expect(linking).toContainText("illustriousXL_v01");
+  await page.getByRole("tab", { name: "v7.0" }).click();
+  await page.getByRole("button", { name: "Link this version" }).click();
+  await expect(page).toHaveURL(/\/models\/checkpoints\/illustriousxl_v01$/i);
   await expect(link).toContainText("v7.0");
   // By its address instead.
-  await link.getByRole("button", { name: "Change" }).click();
-  await box.fill("https://civitai.com/models/1/harbour-light?modelVersionId=108");
-  await dialog.getByRole("button", { name: "Link", exact: true }).click();
+  await link.getByRole("link", { name: "Change" }).click();
+  await search(page).fill("https://civitai.com/models/1/harbour-light?modelVersionId=108");
+  await expect(page.getByRole("tab", { name: "v8.0" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Link this version" }).click();
   await expect(link).toContainText("v8.0");
   await link.getByRole("link", { name: "Harbour Light" }).click();
   await expect(page.getByRole("tab", { name: "v8.0 Installed" })).toBeVisible();
   await page.getByRole("button", { name: "Use in Generate" }).click();
   await expect(page).toHaveURL(/\/generate/);
   await expect(page.getByRole("button", { name: "Checkpoint", exact: true })).toContainText("illustriousXL_v01");
-  await page.goto("/models?from=civitai&base=Illustrious");
+  await page.goto("/models?from=civitai&base=Illustrious&sort=downloads");
   await expect(card(page, "Harbour Light")).toContainText("Installed:v8.0");
 });
 
@@ -196,4 +218,78 @@ test("a model that isn't installed is used from its page all the same", async ({
   await expect(page).toHaveURL(/\/generate/);
   await expect(page.getByRole("button", { name: "Checkpoint", exact: true })).toContainText("Paper Boats v1");
   await expect(page.getByText("Not installed, 50.0 MB").first()).toBeAttached();
+});
+
+test("the catalogue opens on rows, each leading to all of its kind, and Back returns to them", async ({ page, request }) => {
+  await turn(request, true);
+  await page.goto("/models?from=civitai&tab=loras&base=Anima");
+  const styles = page.getByRole("region", { name: "Styles", exact: true });
+  await expect(card(page, "Ink Wash").first()).toBeVisible();
+  await expect(styles.getByRole("link", { name: /Ink Wash/ })).toBeVisible();
+  // One with nothing in it isn't there.
+  await expect(page.getByRole("region", { name: "New", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Poses", exact: true })).toHaveCount(0);
+  await styles.getByRole("button", { name: "See all: Styles" }).click();
+  await expect(page).toHaveURL(/for=style/);
+  const filters = page.getByRole("complementary", { name: "Filters" });
+  await expect(filters.getByRole("button", { name: "Styles" })).toHaveAttribute("aria-pressed", "true");
+  await expect(card(page, "Ink Wash")).toHaveCount(1);
+  await filters.getByRole("button", { name: "Clothing" }).click();
+  await expect(page.getByText("No match")).toBeVisible();
+  await filters.getByRole("button", { name: "This week" }).click();
+  await expect(page).toHaveURL(/period=week/);
+  await page.goBack();
+  await expect(styles).toBeVisible();
+  // So does Browse, from a search.
+  await search(page).fill("ink");
+  await expect(filters.getByRole("button", { name: "Best match" })).toHaveAttribute("aria-pressed", "true");
+  await expect(search(page)).toBeFocused();
+  await search(page).press("Escape");
+  await filters.getByRole("button", { name: "Browse" }).click();
+  await expect(search(page)).toHaveValue("");
+  await expect(styles).toBeVisible();
+});
+
+test("a search is completed with words and models as it is typed", async ({ page, request }) => {
+  await turn(request, true);
+  await page.goto("/models?from=civitai&base=all");
+  await search(page).pressSequentially("harb");
+  const list = page.getByRole("listbox", { name: "Suggestions" });
+  await expect(list.getByRole("option")).toHaveCount(2);
+  await expect(list.getByRole("option").first()).toHaveText("harbour view");
+  await page.keyboard.press("ArrowDown");
+  await expect(list.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(search(page)).toHaveValue("harbour view");
+  await expect(list).toHaveCount(0);
+  await search(page).fill("harbour l");
+  await list.getByRole("option", { name: /Harbour Light/ }).click();
+  await expect(page.getByRole("heading", { name: "Harbour Light", level: 2 })).toBeVisible();
+});
+
+test("a LoRA comes with its trigger words, each left out of a batch on a click", async ({ page, request }) => {
+  await turn(request, true);
+  await page.goto("/models/civitai/4");
+  await page.getByRole("button", { name: /^Use in Generate/ }).click();
+  await expect(page).toHaveURL(/\/generate/);
+  await expect(page.getByRole("combobox", { name: "Ink Wash v1 preset" }).or(page.getByRole("button", { name: "Ink Wash v1 preset" }))).toContainText("Trigger words");
+  const word = page.getByRole("button", { name: "wet paper", exact: true });
+  await expect(word).toHaveAttribute("aria-pressed", "true");
+  await word.click();
+  await expect(word).toHaveAttribute("aria-pressed", "false");
+  // Kept with the draft.
+  await page.reload();
+  await expect(word).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "ink_wash", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("guessing models by their file names is off until turned on", async ({ page, request }) => {
+  await turn(request, true);
+  await page.goto("/settings?section=comfyui#civitai");
+  const guess = page.getByRole("switch", { name: "Guess models by their file names" });
+  await expect(guess).not.toBeChecked();
+  await guess.click();
+  await expect(guess).toBeChecked();
+  await guess.click();
+  await expect(guess).not.toBeChecked();
 });

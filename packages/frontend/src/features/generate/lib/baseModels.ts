@@ -4,8 +4,8 @@
  * (services/metadata/base_models.py), whose `fits` this mirrors: both read
  * `tests/fixtures/mirrored/base_fits.json`.
  */
-import type { Generator, ModelDefaults, ModelKind, ModelProfiles, Preset, ProfilePatch, Recipe, Sampling, StyleLora } from "./generate";
-import type { GenerateForm, PresetRef } from "./generateForm";
+import type { Generator, LoraPreset, ModelDefaults, ModelKind, ModelProfiles, Preset, ProfilePatch, Recipe, Sampling, StyleLora } from "./generate";
+import { presetsOf, type GenerateForm, type PresetRef } from "./generateForm";
 import { ownCheckpoint } from "./generatorRunBar";
 import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
 
@@ -75,7 +75,7 @@ const presetRef = (id: string | undefined, presets: readonly Preset[] | undefine
 };
 
 /** What is known of the models and the workflow, for the changes below. */
-export type Book = { profiles?: ModelProfiles; presets?: readonly Preset[]; own?: Sampling };
+export type Book = { profiles?: ModelProfiles; presets?: readonly Preset[]; own?: Sampling; loraPresets?: readonly LoraPreset[] };
 
 /** The form moved from one set of defaults to another. What still stands as
  * `before` set it follows; what the user changed stays. A default the new
@@ -122,8 +122,10 @@ export function switchCheckpoint(f: GenerateForm, name: string, book: Book): Gen
  * it was used with, most first) when it doesn't work with the current one. */
 export function withLora(f: GenerateForm, file: string, strength: number, used: readonly string[], book: Book): GenerateForm {
   const has = f.loras.find((l) => l.name === file);
-  // One switched off comes back on, as it was.
-  const on = { name: file, strength: has?.strength ?? strength, preset: has?.preset ?? null };
+  // One switched off comes back on, as it was; a new one with its latest preset.
+  const own = presetsOf(file, book.loraPresets)[0];
+  const on = has ? { name: file, strength: has.strength, preset: has.preset ?? null, ...(has.struck ? { struck: has.struck } : {}) }
+    : { name: file, strength: own?.strength ?? strength, preset: own ? { id: own._id, text: own.text } : null };
   const next = { ...f, loras: has ? f.loras.map((l) => (l === has ? on : l)) : [...f.loras, on] };
   const works = (c: string | null) => fits(loraBases(file, book.profiles), baseOf(c, book.profiles), book.profiles);
   const other = f.checkpoint && !works(f.checkpoint) ? used.find(works) : undefined;

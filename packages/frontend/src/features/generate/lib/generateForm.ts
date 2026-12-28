@@ -7,6 +7,7 @@
  * A preset is referenced with a snapshot of its text, so a deleted preset
  * still sends what it said.
  */
+import { stemOf } from "@/features/metadata/lib/modelNames";
 import { readLocalPref } from "@/lib/localPref";
 import { composeParts, embeddingWord, promptTerms } from "./compose";
 import type {
@@ -166,8 +167,12 @@ export function presetText(ref: PresetRef, presets: readonly { _id: string; text
 export const fullNegative = (f: Pick<GenerateForm, "negativePreset" | "negative">): string =>
   [f.negativePreset?.text, f.negative].filter(Boolean).join(", ");
 
-/** A style LoRA's activation words: its preset's current text, else the
- * snapshot taken when it was picked. */
+/** A LoRA's presets, the most recently edited first. */
+export function presetsOf(name: string, all: readonly LoraPreset[] | undefined): LoraPreset[] {
+  const stem = stemOf(name);
+  return (all ?? []).filter((p) => p.stem === stem).sort((a, b) => b.updated_at - a.updated_at);
+}
+
 /** The style LoRAs switched on: the ones sent. */
 export const onLoras = (f: Pick<GenerateForm, "loras">): StyleLora[] => f.loras.filter((l) => !l.off);
 
@@ -177,8 +182,34 @@ export function toggleLoraOff(f: GenerateForm, character: string): GenerateForm 
   return { ...f, loraOff: off ? f.loraOff.filter((c) => c !== character) : [...f.loraOff, character] };
 }
 
+/** The words of a style LoRA's preset (its current text, else the snapshot
+ * taken when it was picked), struck ones included: split at the commas
+ * between them, not at one inside brackets. */
+export function wordsOf(l: StyleLora, loraPresets: readonly LoraPreset[] | undefined): string[] {
+  const out: string[] = [];
+  let depth = 0, word = "", escaped = false;
+  for (const c of presetText(l.preset ?? null, loraPresets)) {
+    if (!escaped && (c === "(" || c === "[")) depth++;
+    else if (!escaped && (c === ")" || c === "]")) depth = Math.max(0, depth - 1);
+    escaped = c === "\\" && !escaped;
+    if ((c === "," && !depth) || c === "\n") {
+      out.push(word);
+      word = "";
+    } else word += c;
+  }
+  return [...new Set([...out, word].map((w) => w.trim()).filter(Boolean))];
+}
+
+/** The words it adds: its preset as written, or without those struck. */
 export function loraWords(l: StyleLora, loraPresets: readonly LoraPreset[] | undefined): string {
-  return presetText(l.preset ?? null, loraPresets);
+  const words = wordsOf(l, loraPresets), kept = words.filter((w) => !l.struck?.includes(w));
+  return kept.length === words.length ? presetText(l.preset ?? null, loraPresets) : kept.join(", ");
+}
+
+/** A LoRA with one of its words struck, or brought back. */
+export function toggleWord(l: StyleLora, word: string): StyleLora {
+  const struck = l.struck?.includes(word) ? l.struck.filter((w) => w !== word) : [...(l.struck ?? []), word];
+  return { ...l, struck: struck.length ? struck : undefined };
 }
 
 /** The ordered parts the backend composes (and the batch records). */
@@ -278,6 +309,7 @@ function composerState(f: GenerateForm): Record<string, unknown> {
     ...Object.fromEntries(COMPOSER_KEYS.map((k) => [k, f[k]])),
     // The LoRAs themselves are in the batch's inputs; their presets are not.
     loraPresets: Object.fromEntries(f.loras.filter((l) => l.preset).map((l) => [l.name, l.preset])),
+    ...(f.loras.some((l) => l.struck) ? { loraStruck: Object.fromEntries(f.loras.filter((l) => l.struck).map((l) => [l.name, l.struck])) } : {}),
     // Batch-only strikes, so Edit and queue strikes the same tags again.
     identityOff: f.identityOff,
     // Switched-off LoRAs aren't in the batch's inputs: kept here, with

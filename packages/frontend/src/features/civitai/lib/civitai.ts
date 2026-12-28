@@ -2,9 +2,10 @@
 // with a version, and which versions the installed files are.
 
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { api, apiJson, ApiError, retryUnlessNotFound } from "@/lib/api";
-import { PROFILES_KEY } from "@/features/generate/lib/generate";
+import { LORA_PRESETS_KEY, PROFILES_KEY } from "@/features/generate/lib/generate";
+import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
 import type { ImageRecipe } from "@/features/generate/lib/composerEdits";
 
 export type CivitaiKind = "checkpoint" | "lora" | "embedding";
@@ -79,8 +80,9 @@ export type VersionInfo = {
   file: string | null;
 };
 
-type ModelLink = { kind: CivitaiKind; key: string; version_id: number; model_id: number; model_name: string; version_name: string; by: "name" | "hash" | "user" };
-type Links = { links: ModelLink[]; matching: boolean };
+type ModelLink = { kind: CivitaiKind; key: string; version_id: number; model_id: number; model_name: string; version_name: string; by: "name" | "hash" | "guess" | "user" };
+/** `unmatched`: looked for by name, without one to be sure of. */
+type Links = { links: ModelLink[]; unmatched: { kind: CivitaiKind; key: string }[]; matching: boolean };
 
 const BASE = "/api/v1/civitai";
 const KEY = ["civitai"] as const;
@@ -93,8 +95,9 @@ const FRESH = 5 * 60_000;
  * while CivitAI limits how much is asked. */
 const retry = (n: number, e: unknown) => n < 1 && retryUnlessNotFound(n, e) && !(e instanceof ApiError && e.status === 429);
 
-type CivitaiSettings = { enabled: boolean; has_key?: boolean };
-export const putCivitai = (enabled: boolean) => apiJson<CivitaiSettings>(BASE, "PUT", { enabled });
+/** `guess`: whether models are looked for by their files' names. */
+type CivitaiSettings = { enabled: boolean; guess?: boolean; has_key?: boolean };
+export const putCivitai = (change: { enabled?: boolean; guess?: boolean }) => apiJson<CivitaiSettings>(BASE, "PUT", change);
 
 /** Empty: none. */
 export const putCivitaiKey = (key: string) => apiJson<CivitaiSettings>(`${BASE}/key`, "PUT", { key });
@@ -106,14 +109,38 @@ export function useCivitaiSettings() {
 /** Whether CivitAI is turned on; undefined until known. */
 export const useCivitaiOn = (): boolean | undefined => useCivitaiSettings()?.enabled;
 
-export type CatalogueSort = "downloads" | "rating" | "newest";
-export type CatalogueQuery = { kind: CivitaiKind; base: string | null; q: string; sort: CatalogueSort };
+/** What a LoRA is for, and since when it is counted. */
+export type Purpose = "style" | "character" | "concept" | "clothing" | "poses" | "background" | "tool";
+export type Period = "week" | "month" | "year";
+export const PURPOSES: { value: Purpose; label: string }[] = [
+  { value: "style", label: "Styles" },
+  { value: "character", label: "Characters" },
+  { value: "clothing", label: "Clothing" },
+  { value: "poses", label: "Poses" },
+  { value: "background", label: "Backgrounds" },
+  { value: "concept", label: "Concepts" },
+  { value: "tool", label: "Tools" },
+];
+export const PERIODS: { value: Period; label: string }[] = [
+  { value: "week", label: "This week" },
+  { value: "month", label: "This month" },
+  { value: "year", label: "This year" },
+];
+export type CatalogueSort = "match" | "downloads" | "rating" | "newest";
+export type CatalogueQuery = { kind: CivitaiKind; base: string | null; q: string; sort: CatalogueSort; purpose?: Purpose; period?: Period };
+/** "match": how well it fits the words looked for. */
+export const SORTS: { value: CatalogueSort; label: string }[] = [
+  { value: "match", label: "Best match" },
+  { value: "downloads", label: "Most downloaded" },
+  { value: "rating", label: "Highest rated" },
+  { value: "newest", label: "Newest" },
+];
 type Page<T> = { items: T[]; cursor: string | null };
 
 const search = (o: Record<string, string | number | null | undefined>) =>
   new URLSearchParams(Object.entries(o).flatMap(([k, v]) => (v == null || v === "" ? [] : [[k, String(v)]])));
 
-export function useCatalogue(query: CatalogueQuery, enabled: boolean) {
+function useCatalogue(query: CatalogueQuery, enabled: boolean) {
   return useInfiniteQuery({
     enabled,
     queryKey: [...KEY, "models", query],
@@ -124,6 +151,27 @@ export function useCatalogue(query: CatalogueQuery, enabled: boolean) {
     // Every page scrolled through, for as long as a model or two is read.
     gcTime: 30 * 60_000,
     retry,
+  });
+}
+
+/** The catalogue's models so far, each once: pages can overlap when figures
+ * move between them. */
+export function useCatalogueList(asked: CatalogueQuery, enabled: boolean) {
+  const query = useCatalogue(asked, enabled);
+  const items = useMemo(() => [...new Map((query.data?.pages ?? []).flatMap((p) => p.items).map((m) => [m.id, m])).values()], [query.data]);
+  return { query, items };
+}
+
+/** Words and models to complete a search with; the last ones until the next
+ * are here. */
+export function useSuggestions(asked: { kind: CivitaiKind; base: string | null; q: string }, enabled: boolean) {
+  return useQuery({
+    enabled: enabled && !!asked.q,
+    queryKey: [...KEY, "suggest", asked],
+    queryFn: ({ signal }) => api<{ words: string[]; models: CivitaiTile[] }>(`${BASE}/suggest?${search(asked)}`, { signal }),
+    staleTime: FRESH,
+    placeholderData: keepPreviousData,
+    retry: false,
   });
 }
 
@@ -181,22 +229,49 @@ export function useLinks() {
     if (was.current && !matching) void afterLinking(qc);
     was.current = matching;
   }, [matching, qc]);
-  return { on: !!on, links: on ? query.data?.links : undefined };
+  return { on: !!on, links: on ? query.data?.links : undefined, unmatched: on ? query.data?.unmatched : undefined };
 }
 
-/** What shows which models are installed, or of which base model. */
+/** What shows which models are installed, or of which base model, and the
+ * presets a LoRA starts with. */
 const afterLinking = (qc: ReturnType<typeof useQueryClient>) => Promise.all([
+  qc.invalidateQueries({ queryKey: LORA_PRESETS_KEY }),
   qc.invalidateQueries({ queryKey: PROFILES_KEY }),
   ...["models", "model", "versions"].map((k) => qc.invalidateQueries({ queryKey: [...KEY, k] })),
 ]);
 
-/** Which version a file is: by id, by a pasted address, or none. */
+/** Which version a file is, or none. */
 export function useSaveLink() {
   const qc = useQueryClient();
-  return async (kind: CivitaiKind, name: string, to: { version_id?: number; url?: string }) => {
+  return async (kind: CivitaiKind, name: string, to: { version_id?: number }) => {
     qc.setQueryData(LINKS_KEY, await apiJson<Links>(`${BASE}/links`, "PUT", { kind, name, ...to }));
     await afterLinking(qc);
   };
+}
+
+/** Links a file to the version saved under just its name; false when there
+ * isn't one to be sure of. */
+export function useFindLink() {
+  const qc = useQueryClient();
+  return async (kind: CivitaiKind, name: string) => {
+    const { found, ...links } = await apiJson<Links & { found: boolean }>(`${BASE}/links/find`, "POST", { kind, name });
+    qc.setQueryData(LINKS_KEY, links);
+    if (found) await afterLinking(qc);
+    return found;
+  };
+}
+
+const isOf = (kind: CivitaiKind, file: string | undefined) => {
+  const key = file && (kind === "checkpoint" ? ckptKey(file) : stemOf(file));
+  return (l: { kind: CivitaiKind; key: string }) => l.kind === kind && l.key === key;
+};
+
+/** Whether a file was looked for by its name in vain. */
+export const useUnmatched = (kind: CivitaiKind, file: string) => !!useLinks().unmatched?.some(isOf(kind, file));
+
+/** The version an installed file is, if CivitAI is on and knows it. */
+export function useLinkOf(kind: CivitaiKind, file: string | undefined): ModelLink | undefined {
+  return useLinks().links?.find(isOf(kind, file));
 }
 
 /** Tells Moiré of a version picked for Generate before it is installed: the
@@ -215,15 +290,37 @@ export function useImageRecipe() {
   return async (image: CivitaiImage, version: number): Promise<ImageRecipe> => {
     const { prompt, negative, width, height, settings, resources } = image;
     const recipe = await apiJson<ImageRecipe>(`${BASE}/recipe`, "POST", { prompt, negative, width, height, settings, resources, version });
-    await Promise.all([qc.refetchQueries({ queryKey: PROFILES_KEY }), qc.invalidateQueries({ queryKey: LINKS_KEY })]);
+    await Promise.all([qc.refetchQueries({ queryKey: PROFILES_KEY }), qc.invalidateQueries({ queryKey: LINKS_KEY }), qc.invalidateQueries({ queryKey: LORA_PRESETS_KEY })]);
     return recipe;
   };
 }
 
-export const civitaiHref = (model: number, version?: number) => `/models/civitai/${model}${version ? `?version=${version}` : ""}`;
-/** The catalogue of one kind of model. */
+/** An installed file, by the name its link goes by. */
+export type LinkTarget = { kind: CivitaiKind; file: string };
+const linkText = ({ kind, file }: LinkTarget) => `${kind}:${file}`;
+/** Read back from an address. */
+export function linkTarget(text: string | null): LinkTarget | null {
+  const [, kind, file] = text?.match(/^(checkpoint|lora|embedding):(.+)$/) ?? [];
+  return file ? { kind: kind as CivitaiKind, file } : null;
+}
+
+/** `link`: the file one is being looked for. */
+export function civitaiHref(model: number, version?: number, link?: LinkTarget | null): string {
+  const asked = search({ version, link: link && linkText(link) }).toString();
+  return `/models/civitai/${model}${asked && `?${asked}`}`;
+}
+/** The model, and version if it says, a pasted CivitAI address leads to. */
+export function civitaiAddress(text: string): { model: number; version?: number } | null {
+  const [, model, version] = text.match(/civitai\.(?:com|red|green)\/models\/(\d+)(?:[^\s]*[?&]modelVersionId=(\d+))?/i) ?? [];
+  return model ? { model: Number(model), ...(version ? { version: Number(version) } : {}) } : null;
+}
+/** The catalogue, to say which of its versions a file is: whatever its base
+ * model, starting from the words of its name. */
+export const linkingHref = (target: LinkTarget, name: string) =>
+  `/models?${search({ from: "civitai", tab: target.kind === "checkpoint" ? null : `${target.kind}s`, base: "all", q: searchWords(name), link: linkText(target) })}`;
 /** Kept with a model's page opened from the list: the list as it was. */
 export type FromList = { list: string };
+/** The catalogue of one kind of model. */
 export const catalogueHref = (kind: CivitaiKind) => `/models?${new URLSearchParams({ from: "civitai", ...(kind === "checkpoint" ? {} : { tab: `${kind}s` }) })}`;
 
 /** 1676273 as "1.7M", 96040 as "96K", 2157 as "2.2K". */

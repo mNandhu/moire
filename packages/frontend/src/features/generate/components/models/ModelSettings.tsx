@@ -15,7 +15,8 @@ import { changeDraft, isChanged, setDraft, useDrafts, type ProfileDraft, draftKe
 import { samplerLabel } from "../../lib/sampling";
 import { modelHref } from "../../lib/modelPage";
 import { TestBadge } from "../TestBadge";
-import { LoraPresetDialog, presetsOf } from "../StyleLayer";
+import { presetsOf } from "../../lib/generateForm";
+import { LoraPresetDialog } from "../StyleLayer";
 import { BasePicker, BasesPicker } from "./BasePickers";
 import { PanelSection, Row, Rows } from "./PanelSection";
 import { AddRow, DefaultsFields, Field, FieldAction } from "./ModelPanel";

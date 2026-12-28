@@ -6,7 +6,7 @@ import { batchCast } from "./batches";
 import { compose } from "./compose";
 import type { BatchInputs, Generator, RemixDoc, Sampling, StyleLora } from "./generate";
 import { DEFAULT_FORM, freshForm, type GenerateForm, type PresetRef } from "./generateForm";
-import { composerFrom, keepLoraOff, keepOff, presetRef, unescapeCast, validLoras } from "./generateDraft";
+import { composerFrom, keepLoraOff, keepOff, presetRef, struckOf, unescapeCast, validLoras } from "./generateDraft";
 import { MAX_CHARACTERS } from "./generationLimits";
 import { pickFromInput, type OutfitPick } from "@/features/characters/lib/outfit";
 import { unescapeParens } from "@/features/tags/lib/tags";
@@ -17,6 +17,10 @@ function loraPresetOf(composer: Record<string, unknown> | null | undefined, name
   return presetRef((all as Record<string, unknown>)[name]) ?? null;
 }
 
+/** A LoRA's preset and struck words, as the batch's composer had them. */
+const asComposed = (composer: Record<string, unknown> | null | undefined, name: string) =>
+  ({ preset: loraPresetOf(composer, name), ...struckOf((composer?.loraStruck as Record<string, unknown> | undefined)?.[name]) });
+
 /** The LoRAs sent, with the switched-off ones put back in their places. */
 function withLorasOff(sent: StyleLora[], off: unknown, composer: Record<string, unknown> | null | undefined): StyleLora[] {
   const out = [...sent];
@@ -25,7 +29,7 @@ function withLorasOff(sent: StyleLora[], off: unknown, composer: Record<string, 
     const [l] = validLoras([o]);
     if (!l) continue;
     const at = (o as { at?: unknown }).at;
-    const lora = { ...l, preset: loraPresetOf(composer, l.name), off: l.off ?? true };
+    const lora = { ...l, ...asComposed(composer, l.name), off: l.off ?? true };
     out.splice(typeof at === "number" && Number.isInteger(at) ? Math.min(Math.max(at, 0), out.length) : out.length, 0, lora);
   }
   return out;
@@ -46,7 +50,7 @@ export function formFromBatch(i: BatchInputs, name: string | null, workflow = "b
     checkpoint: i.checkpoint,
     sampling: { ...i.sampling },
     loras: withLorasOff(
-      i.loras.map((l) => ({ ...l, preset: loraPresetOf(i.composer, l.name) })),
+      i.loras.map((l) => ({ ...l, ...asComposed(i.composer, l.name) })),
       i.composer?.lorasOff,
       i.composer,
     ),

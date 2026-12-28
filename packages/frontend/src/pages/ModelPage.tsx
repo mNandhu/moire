@@ -23,7 +23,7 @@ import { SetBase } from "@/features/generate/components/models/BasePickers";
 import { useFreshModels } from "@/features/generate/hooks/useFreshModels";
 import { BestImages } from "@/features/generate/components/models/BestImages";
 import { UseInGenerate } from "@/features/generate/components/models/UseInGenerate";
-import { CivitaiLink } from "@/features/civitai/components/CivitaiLink";
+import { CivitaiLink, OnCivitai } from "@/features/civitai/components/CivitaiLink";
 import { useModelName, useOriginalName } from "@/features/civitai/hooks/useModelName";
 import { GoesWith, NoImages, useCompanions } from "@/features/generate/components/models/GoesWith";
 import { CheckpointSettings, LoraSettings, WorkflowSettings } from "@/features/generate/components/models/ModelSettings";
@@ -149,6 +149,7 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
         actions={
           <>
             {gen?.kind === "custom" && <ButtonLink size="sm" to={`/generate/workflows/${encodeURIComponent(gen._id)}`}><Settings2 size={14} /> Setup</ButtonLink>}
+            {kind !== "workflow" && file && <OnCivitai kind={kind} file={file} />}
             {!!page?.images && <ButtonLink size="sm" to={galleryHref(filters)}><ExternalLink size={14} /> Open in gallery</ButtonLink>}
           </>
         }

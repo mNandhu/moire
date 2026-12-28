@@ -13,10 +13,13 @@ import {
   toEstimateBody,
   toQueueBody,
   toggleLoraOff,
+  toggleWord,
+  loraWords,
+  wordsOf,
   fullNegative,
   type GenerateForm,
 } from "./generateForm";
-import { loadDraft } from "./generateDraft";
+import { loadDraft, validLoras } from "./generateDraft";
 import { formFromBatch } from "./remixForm";
 import { samplingLabel, samplingOf } from "./sampling";
 import type { BatchInputs, LoraPreset, Preset } from "./generate";
@@ -207,5 +210,30 @@ describe("default Images", () => {
   it("leaves a saved draft's own count", () => {
     localStorage.setItem(DEFAULT_COUNT_KEY, "12");
     expect(loadDraft({ getItem: () => JSON.stringify({ count: 3 }) }).count).toBe(3);
+  });
+});
+
+describe("a LoRA's struck words", () => {
+  const lora = (text: string, struck?: string[]) => ({ name: "ink", strength: 1, preset: { id: "p", text }, struck });
+  it("splits at the commas between words only", () => {
+    expect(wordsOf(lora("ink, fern \\(a, b\\), (soft, wet:1.2),, ink"), [])).toEqual(["ink", "fern \\(a", "b\\)", "(soft, wet:1.2)"]);
+  });
+  it("sends the preset as written until one is struck", () => {
+    expect(loraWords(lora("ink,  coat,"), [])).toBe("ink,  coat,");
+    expect(loraWords(lora("ink,  coat, hat", ["coat", "gone"]), [])).toBe("ink, hat");
+  });
+  it("strikes a word and brings it back", () => {
+    const off = toggleWord(lora("ink, coat"), "coat");
+    expect(off.struck).toEqual(["coat"]);
+    expect(toggleWord(off, "coat").struck).toBeUndefined();
+  });
+  it("comes back with the draft and with a batch", () => {
+    const l = { ...lora("ink, coat", ["coat"]), off: true };
+    expect(validLoras([l])[0].struck).toEqual(["coat"]);
+    const f = { ...DEFAULT_FORM, checkpoint: "c", loras: [lora("ink, coat", ["coat"]), { ...l, name: "two" }] };
+    const body = toQueueBody(f, "builtin", [], [], []);
+    expect(body.positive.find((p) => p.role === "style")?.text).toBe("ink");
+    const back = formFromBatch({ ...body, seed: { mode: "fixed", value: 1 } } as never, null);
+    expect(back.loras.map((x) => [x.name, x.struck, x.off])).toEqual([["ink", ["coat"], undefined], ["two", ["coat"], true]]);
   });
 });

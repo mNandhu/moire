@@ -256,7 +256,7 @@ function Setup({ info, onLeave }: { info: OnboardingInfo | undefined; onLeave: (
           failed.push(`${problem}: ${errorText(e)}`);
         }
       };
-      if (civitai) await save("civitai", () => putCivitai(true), "CivitAI couldn't be turned on");
+      if (civitai) await save("civitai", () => putCivitai({ enabled: true }), "CivitAI couldn't be turned on");
       if (autoTag) {
         // Tags what is indexed once the scans end, then each new image.
         await save("autoTag", () => postAiSettingsPatch({ auto_tag: true }), "Auto-tagging couldn't be turned on");

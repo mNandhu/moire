@@ -7,6 +7,7 @@ import { DownloadBar } from "@/features/generate/components/BatchDownloads";
 import { DownloadDialog } from "@/features/generate/components/DownloadDialog";
 import { DOWNLOADS_KEY, downloadText, planDownloads, startDownload, stopDownload, underWay, type VersionDownload } from "@/features/generate/lib/downloads";
 import { UseInGenerate } from "@/features/generate/components/models/UseInGenerate";
+import { LORA_PRESETS_KEY } from "@/features/generate/lib/generate";
 import { MODEL_NAMES_KEY } from "@/features/metadata/lib/modelNamesApi";
 import { useModelName } from "../hooks/useModelName";
 import type { CivitaiKind, CivitaiVersion } from "../lib/civitai";
@@ -31,6 +32,7 @@ export function DownloadModel({ kind, version, file, download: d }: {
       plan.reset();
       // It may go by another name from now on.
       void qc.invalidateQueries({ queryKey: MODEL_NAMES_KEY });
+      void qc.invalidateQueries({ queryKey: LORA_PRESETS_KEY });
     },
   });
   const stop = useMutation({ mutationFn: stopDownload, onSuccess: put });

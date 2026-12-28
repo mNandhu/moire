@@ -21,13 +21,17 @@ def picture(base: str, n: int, level: int = 1) -> dict:
     }
 
 
+WORDS = {108: ["harbour_light", "soft glow"], 401: ["ink_wash, wet paper"]}
+TAGS = {1: ["harbour view", "anime"], 3: ["boats at sea"], 4: ["style", "ink drawing"]}
+
+
 def version(base: str, vid: int, name: str, family: str, level: int = 1) -> dict:
     return {
         "id": vid,
         "name": name,
         "baseModel": family,
         "publishedAt": "2026-04-23T13:02:02Z",
-        "trainedWords": ["harbour_light", "soft glow"] if vid == 108 else [],
+        "trainedWords": WORDS.get(vid, []),
         "description": None,
         "stats": {"downloadCount": vid * 10, "thumbsUpCount": vid},
         "files": [{"primary": True, "sizeKB": 50 * 1024, "name": f"{vid}.safetensors"}],
@@ -41,6 +45,7 @@ def model(base: str, mid: int, name: str, kind: str, versions: list, about="") -
         "name": name,
         "type": kind,
         "description": about,
+        "tags": TAGS.get(mid, []),
         "creator": {"username": "lamp_maker", "image": None},
         "stats": {
             "downloadCount": 1676273,
@@ -76,6 +81,14 @@ def models(base: str) -> list[dict]:
             base, 3, "Paper Boats", "Checkpoint", [version(base, 301, "v1", "Anima")]
         ),
         model(base, 4, "Ink Wash", "LORA", [version(base, 401, "v1", "Anima")]),
+        # What an installed file goes by: illustriousXL_v01.
+        model(
+            base,
+            5,
+            "Illustrious XL",
+            "Checkpoint",
+            [version(base, 501, "v0.1", "SDXL 1.0")],
+        ),
     ]
 
 
@@ -106,6 +119,7 @@ def get_models(req: Request):
         if (not kinds or m["type"] in kinds)
         and (not bases or any(v["baseModel"] in bases for v in m["modelVersions"]))
         and q.get("query", "").lower() in m["name"].lower()
+        and (not q.get("tag") or q["tag"] in m["tags"])
     ]
     return {"items": found, "metadata": {}}
 

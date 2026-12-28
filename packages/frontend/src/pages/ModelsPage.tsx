@@ -83,14 +83,15 @@ export default function ModelsPage() {
   const asked = params.get("q") ?? "";
   const [query, setQuery] = useState(asked);
   const settled = useDebouncedValue(query.trim(), 300);
-  const put = (change: Record<string, string | null>) =>
+  const put = (change: Record<string, string | null>, step = false) =>
     setParams((p) => {
       for (const [k, v] of Object.entries(change)) if (v) p.set(k, v); else p.delete(k);
       return p;
-    }, { replace: true });
+    }, { replace: !step });
   // Each only when its own side changed: what is being typed is never undone.
+  // From CivitAI's rows a search is a step, so Back returns to them.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (settled !== asked) put({ q: settled || null }); }, [settled]);
+  useEffect(() => { if (settled !== asked) put({ q: settled || null }, !asked && params.get("from") === "civitai"); }, [settled]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (asked !== settled) setQuery(asked); }, [asked]);
 
@@ -174,7 +175,6 @@ export default function ModelsPage() {
   const close = () => put({ open: null });
   // A base model's own defaults: offered while its checkpoints are listed.
   const base = tab === "checkpoints" && ![ALL, UNSET, ABSENT].includes(at) ? at : null;
-  const searchLabel = browsing ? "Search CivitAI" : "Search models";
   const switchTo = (from: string) => {
     setQuery("");
     setParams({ ...(from ? { from } : {}), ...(tab === "checkpoints" || (from && !kind) ? {} : { tab }) }, { replace: true });
@@ -197,15 +197,15 @@ export default function ModelsPage() {
               </button>
             ))}
           </div>
-          <SearchBox className="ml-auto w-44 max-lg:hidden xl:w-56" value={query} onChange={setQuery} label={searchLabel} />
+          {!browsing && <SearchBox className="ml-auto w-44 max-lg:hidden xl:w-56" value={query} onChange={setQuery} label="Search models" />}
         </div>
       </PageHeader>
       <PageBody width="wide" className="pt-3">
         <div className="mb-3 flex items-center gap-3 lg:hidden">
           {civitai && <Segmented label="Models from" value={browsing ? "civitai" : ""} options={SOURCES} onChange={switchTo} />}
-          <SearchBox className="flex-1" value={query} onChange={setQuery} label={searchLabel} />
+          {!browsing && <SearchBox className="flex-1" value={query} onChange={setQuery} label="Search models" />}
         </div>
-        {browsing && kind ? <Catalogue key={kind} kind={kind} search={query} /> : <>
+        {browsing && kind ? <Catalogue key={kind} kind={kind} search={query} onSearch={setQuery} /> : <>
         {status?.configured && !status.connected && <div className="mb-3"><ComfyStatusLine /></div>}
         <div className="mb-3 flex min-h-8 empty:hidden flex-wrap items-center gap-x-5 gap-y-1 text-sm">
           {filters.length > 0 && [{ id: ALL, label: "All", n: items.filter((i) => !i.apart).length }, ...filters].map((f) => (

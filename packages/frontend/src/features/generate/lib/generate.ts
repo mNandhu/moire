@@ -308,6 +308,8 @@ type LoraPick = { name: string; strength: number };
  * snapshot of the words, like a prompt preset's). */
 export type StyleLora = LoraPick & {
   preset?: { id: string; text: string } | null;
+  /** Words of its preset struck for this batch. */
+  struck?: string[];
   /** Switched off: kept in the composer, not sent (nor its words). "base":
    * it doesn't work with the checkpoint, and is back on with one it does. */
   off?: boolean | "base";
@@ -437,7 +439,7 @@ export type Preset = { _id: string; name: string; kind: "positive" | "negative";
 export type LoraPreset = { _id: string; stem: string; name: string; text: string; strength: number | null; updated_at: number };
 
 /** A suggested activation word, and where it was found. */
-export type LoraWord = { word: string; sources: ("file" | "library")[]; prompts: number };
+export type LoraWord = { word: string; sources: ("civitai" | "file" | "library")[]; prompts: number };
 
 /** One ordered part of a prompt as queued: free text (role says which layer),
  * the character's tags, or an embedding. */
@@ -910,12 +912,11 @@ export function useCharacterNames() {
   });
 }
 
-export function useLoraPresets() {
-  return useQuery({
-    queryKey: LORA_PRESETS_KEY,
-    queryFn: ({ signal }) => api<LoraPreset[]>(`${BASE}/lora-presets`, { signal }),
-  });
-}
+export const loraPresetsQuery = queryOptions({
+  queryKey: LORA_PRESETS_KEY,
+  queryFn: ({ signal }) => api<LoraPreset[]>(`${BASE}/lora-presets`, { signal }),
+});
+export const useLoraPresets = () => useQuery(loraPresetsQuery);
 
 /** Suggested words for a LoRA file. `describe` keeps the training tags that
  * describe (purple hair), which a style preset leaves out as too common. */

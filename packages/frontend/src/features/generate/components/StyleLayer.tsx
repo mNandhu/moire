@@ -17,10 +17,11 @@ import {
   type StyleLora,
 } from "@/features/generate/lib/generate";
 import { basesText, fits, loraBases } from "@/features/generate/lib/baseModels";
-import { loraWords } from "@/features/generate/lib/generateForm";
+import { loraWords, presetsOf, toggleWord, wordsOf } from "@/features/generate/lib/generateForm";
 import { toPromptText } from "@/features/tags/lib/tags";
 import { PresetDialogShell } from "./PresetDialogShell";
 import { PresetPicker } from "./PresetPicker";
+import { StrikeList } from "./CharacterBlock";
 import { ExpandButton } from "./Layers";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import { stemOf } from "@/features/metadata/lib/modelNames";
@@ -31,12 +32,6 @@ import type { VersionInfo } from "@/features/civitai/lib/civitai";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 const DEFAULT_STRENGTH = 0.7;
-
-/** A LoRA's presets, the most recently edited first. */
-export function presetsOf(name: string, all: readonly LoraPreset[] | undefined): LoraPreset[] {
-  const stem = stemOf(name);
-  return (all ?? []).filter((p) => p.stem === stem).sort((a, b) => b.updated_at - a.updated_at);
-}
 
 /** Words already in a comma list, compared loosely. */
 function hasWord(text: string, word: string): boolean {
@@ -138,7 +133,7 @@ export function LoraPresetDialog({
                   <Plus size={12} />
                   {w.word}
                   <span className="text-2xs text-faint">
-                    {[w.sources.includes("file") ? "file" : null, w.prompts ? `library ${w.prompts}` : null]
+                    {[w.sources.includes("civitai") ? "CivitAI" : null, w.sources.includes("file") ? "file" : null, w.prompts ? `library ${w.prompts}` : null]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
@@ -178,8 +173,9 @@ function LoraRow({
   const mine = presetsOf(lora.name, presets);
   const current = lora.preset ? (mine.find((p) => p._id === lora.preset!.id) ?? null) : null;
   const words = loraWords(lora, presets);
+  const all = wordsOf(lora, presets);
   const pick = (p: LoraPreset) =>
-    onChange({ ...lora, preset: { id: p._id, text: p.text }, strength: p.strength ?? lora.strength });
+    onChange({ ...lora, struck: undefined, preset: { id: p._id, text: p.text }, strength: p.strength ?? lora.strength });
   const on = !lora.off;
   // Off, it stays as set but isn't sent: dimmed, still editable.
   const dim = cn("transition-opacity", !on && "opacity-40");
@@ -193,7 +189,7 @@ function LoraRow({
     </div>
   );
   return (
-    <div className="flex items-center gap-2.5 border-t border-line py-1.5 first:border-t-0 max-sm:flex-wrap max-sm:gap-y-1.5">
+    <div className="flex items-center gap-2.5 border-t border-line py-1.5 first:border-t-0 flex-wrap gap-y-1.5">
       <Switch on={on} onChange={(v) => onChange({ ...lora, off: v ? undefined : true })} aria-label={`Use ${shown}`} />
       {picked?.thumb && <img src={picked.thumb} alt="" referrerPolicy="no-referrer" className={cn("h-11 w-8 shrink-0 rounded object-cover", dim)} />}
       {/* On a phone the preset and the strength go on a second line, under the name. */}
@@ -208,7 +204,7 @@ function LoraRow({
             presets={mine}
             loaded={!!presets}
             value={lora.preset?.id}
-            onPick={(p) => (p ? pick(p) : onChange({ ...lora, preset: null }))}
+            onPick={(p) => (p ? pick(p) : onChange({ ...lora, struck: undefined, preset: null }))}
             onNew={() => setDialog("new")}
             placeholder={mine.length ? "No preset" : "No preset yet"}
             noneLabel="No preset"
@@ -223,9 +219,7 @@ function LoraRow({
           </Button>
         )}
       </div>
-      <span className={cn("min-w-0 flex-1 basis-0 truncate font-mono text-xs text-muted max-sm:hidden", dim)}>
-        {words}
-      </span>
+      <span className="min-w-0 flex-1 max-sm:hidden" />
       <input
         type="range"
         min={0}
@@ -257,6 +251,12 @@ function LoraRow({
       >
         <X size={14} />
       </button>
+      {/* All of them, on a line of their own: which to leave out is up to the scene. */}
+      {all.length > 0 && (
+        <div className={cn("order-2 basis-full pb-1 sm:pl-12", dim)}>
+          <StrikeList wrap tags={all} struck={(w) => !!lora.struck?.includes(w)} onToggle={(w) => onChange(toggleWord(lora, w))} />
+        </div>
+      )}
       {dialog && (
         <LoraPresetDialog
           onClose={() => setDialog(null)}
@@ -265,7 +265,7 @@ function LoraRow({
           initialText={dialog === "new" ? words : ""}
           onSaved={(p) => {
             if (p) pick(p);
-            else if (dialog !== "new") onChange({ ...lora, preset: null });
+            else if (dialog !== "new") onChange({ ...lora, struck: undefined, preset: null });
           }}
         />
       )}

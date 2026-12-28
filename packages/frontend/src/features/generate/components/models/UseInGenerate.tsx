@@ -8,7 +8,7 @@ import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { ckptKey } from "@/features/metadata/lib/modelNames";
 import type { Book } from "../../lib/baseModels";
 import { startOnCheckpoint, startWithLora } from "../../lib/composerEdits";
-import { PROFILES_KEY, useComfyModels, useGenerators, useModelProfiles, usePresets, type Generator, type ModelPageData, type ModelProfiles } from "../../lib/generate";
+import { PROFILES_KEY, loraPresetsQuery, useComfyModels, useGenerators, useModelProfiles, usePresets, type Generator, type ModelPageData, type ModelProfiles } from "../../lib/generate";
 import { usePickVersion } from "@/features/civitai/lib/civitai";
 import { loadDraft, saveDraft } from "../../lib/generateDraft";
 import { withEmbedding, type GenerateForm } from "../../lib/generateForm";
@@ -47,8 +47,10 @@ export function UseInGenerate({ kind, file, page, pick, second }: {
         return;
       }
     }
+    // The words it wants may be just made, with the pick.
+    const loraPresets = kind === "lora" ? await qc.fetchQuery(loraPresetsQuery).catch(() => undefined) : undefined;
     const draft = loadDraft();
-    const book: Book = { profiles: qc.getQueryData<ModelProfiles>(PROFILES_KEY) ?? profiles, presets };
+    const book: Book = { profiles: qc.getQueryData<ModelProfiles>(PROFILES_KEY) ?? profiles, presets, loraPresets };
     const all = generators ?? [], installed = models?.checkpoints ?? [];
     const used = (page?.checkpoints ?? []).flatMap((c) => models?.checkpoints.find((n) => ckptKey(n) === c.key) ?? []);
     const next: Record<typeof kind, () => { form: GenerateForm; to?: Generator }> = {

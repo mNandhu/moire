@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { catalogueHref, civitaiHref, searchWords, short } from "./civitai";
+import { catalogueHref, civitaiAddress, civitaiHref, linkingHref, linkTarget, searchWords, short } from "./civitai";
 
 describe("short", () => {
   it("keeps a figure to three characters or so", () => {
@@ -22,4 +22,20 @@ it("links to a version and to a kind's list", () => {
   expect(civitaiHref(7, 70)).toBe("/models/civitai/7?version=70");
   expect(catalogueHref("lora")).toBe("/models?from=civitai&tab=loras");
   expect(catalogueHref("checkpoint")).toBe("/models?from=civitai");
+});
+
+it("keeps the file a version is looked for in the address", () => {
+  const target = { kind: "lora", file: "sub/ink: wash" } as const;
+  const to = new URL(linkingHref(target, "ink_wash_v2"), "http://x").searchParams;
+  expect(Object.fromEntries(to)).toEqual({ from: "civitai", tab: "loras", base: "all", q: "ink wash", link: "lora:sub/ink: wash" });
+  expect(linkTarget(to.get("link"))).toEqual(target);
+  expect(linkTarget(new URL(civitaiHref(7, undefined, target), "http://x").searchParams.get("link"))).toEqual(target);
+  expect([null, "", "lora:", "vae:x"].map(linkTarget)).toEqual([null, null, null, null]);
+});
+
+it("reads the model and version off a pasted address", () => {
+  expect(civitaiAddress("https://civitai.com/models/12/a-name?modelVersionId=34")).toEqual({ model: 12, version: 34 });
+  expect(civitaiAddress("civitai.red/models/12")).toEqual({ model: 12 });
+  expect(civitaiAddress("https://example.com/models/12")).toBeNull();
+  expect(civitaiAddress("ink wash")).toBeNull();
 });
