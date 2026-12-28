@@ -65,8 +65,9 @@ so do tag names above it (tag lists, autocomplete, Tags page).
   `GET/POST /api/v1/sensitivity` (with counts by level and unknown).
 - `services/images/visibility.py`: `visible()` = not quarantined and within the
   filter; the feed, facets, Tags page, characters, recipes, covers and LoRA
-  words read it. AI coverage keeps `not_quarantined()` alone, so the unknowns
-  stay queued for tagging.
+  words read it, and so do AI coverage and the runs it offers (since
+  2026-12-28). The unknowns are counted and tagged apart ("hidden until
+  AI-tagged"); auto-tag takes hidden images too.
 - By-id routes (image document, thumbnail, file, workflow) answer 404 for an
   image the filter hides; quarantine is no bar there.
 - Generation outputs the filter hides are listed with `hidden` and no picture.
@@ -92,7 +93,8 @@ so do tag names above it (tag lists, autocomplete, Tags page).
   (`/ai/tag-untagged` with `unknown`), and this library's tag levels (add,
   change, remove, Keep a suggestion). While the filter is on, tags above it
   are only counted there.
-- The gallery shows the same strip, dismissible for the session.
+- The gallery shows the same strip, dismissible for the session, and so does
+  the AI Tagging page (not dismissible).
 - A hidden image opened by link says so (the image route answers 403);
   hidden generation outputs show a Hidden tile and stay out of the viewer.
 

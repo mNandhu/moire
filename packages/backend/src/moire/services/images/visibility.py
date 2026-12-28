@@ -29,8 +29,8 @@ _NONE = -1
 def not_quarantined():
     """Not in quarantine. A missing/NULL flag reads as not quarantined
     (legacy rows). Readers showing images use :func:`visible`, which adds the
-    sensitivity filter; this alone is for counts that must see past it (what
-    is left to AI-tag, so the filter's unknowns can be tagged)."""
+    sensitivity filter; this alone is for what must see past it (the images
+    by level, and tagging the filter's unknowns)."""
     return sa.func.coalesce(t.images.c.quarantined, False).is_(False)
 
 

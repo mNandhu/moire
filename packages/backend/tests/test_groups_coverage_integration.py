@@ -3,6 +3,8 @@ and the models filter list."""
 
 import time
 
+import pytest
+
 
 async def test_groups_collapse_to_newest_representative(client, seed):
     # Three members of one batch + one standalone image.
@@ -260,7 +262,7 @@ async def test_auto_tag_only_runs_when_on_and_skips_what_it_gave_up_on(
 
     monkeypatch.setattr(scanner, "any_scanning", lambda: False)
     mgr._in_flight["L1:c"] += 1  # another job holds it
-    mgr._skip_new.add("L1:a")  # failed earlier
+    mgr._skip_new.add("L1:a")  # given up on earlier
     await mgr._flush_skip()
     await mgr.auto_tag()
     assert queued == [(["L1:b"], "auto")]
@@ -301,6 +303,39 @@ async def test_auto_tag_remembers_what_it_gave_up_on_until_the_file_changes(
     await mgr.auto_tag()
     assert queued == [["L1:b"]]
     assert set(mgr._auto_skip) == {"L1:a"}
+
+
+async def test_auto_tag_tries_a_failed_image_again_before_giving_up(
+    client, seed, monkeypatch
+):
+    from moire.services.ai import jobs as ai_jobs
+    from moire.services.library import scanner
+
+    seed("L1:a", mtime=1.0)
+    await client.post("/ai/settings", json={"auto_tag": True})
+    monkeypatch.setattr(scanner, "any_scanning", lambda: False)
+    mgr = ai_jobs.AIJobManager()
+    queued: list[list[str]] = []
+
+    async def fake_enqueue(*, ids, **_):
+        queued.append(ids)
+
+    monkeypatch.setattr(mgr, "enqueue", fake_enqueue)
+    for tries in range(1, len(ai_jobs._RETRY_WAITS_S) + 1):
+        mgr._note_failure("L1:a")
+        await mgr.auto_tag()
+        assert len(queued) == tries - 1  # not straight away
+        count, due = mgr._retry["L1:a"]
+        assert count == tries
+        mgr._retry["L1:a"] = (count, due - ai_jobs._RETRY_WAITS_S[tries - 1])
+        await mgr.auto_tag()
+        assert queued == [["L1:a"]] * tries
+
+    mgr._note_failure("L1:a")
+    await mgr._flush_skip()
+    await mgr.auto_tag()
+    assert set(mgr._auto_skip) == {"L1:a"} and not mgr._retry
+    assert len(queued) == len(ai_jobs._RETRY_WAITS_S)
 
 
 async def test_cancelling_a_backlog_run_turns_auto_tag_off(client, seed):
@@ -378,12 +413,15 @@ def test_a_short_run_barely_moves_a_long_runs_rate():
     assert abs(moved["rate"] - 4.0) < 1e-9
 
 
-def test_coverage_reads_its_narrow_index():
+@pytest.mark.parametrize("max_level", [None, 1])
+def test_coverage_reads_its_narrow_index(monkeypatch, max_level):
     import sqlalchemy as sa
 
     from moire.database import schema as t
     from moire.services.ai import coverage
+    from moire.services.tags import sensitivity_filter
 
+    monkeypatch.setattr(sensitivity_filter, "_max", max_level)
     engine = sa.create_engine("sqlite://")
     t.metadata.create_all(engine)
     sql = str(
@@ -393,4 +431,4 @@ def test_coverage_reads_its_narrow_index():
         plan = " ".join(
             r[-1] for r in conn.exec_driver_sql("EXPLAIN QUERY PLAN " + sql)
         )
-    assert "COVERING INDEX ix_images_coverage" in plan, plan
+    assert "COVERING INDEX ix_images_coverage_level" in plan, plan

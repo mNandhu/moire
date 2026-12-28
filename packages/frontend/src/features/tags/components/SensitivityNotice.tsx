@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { errorText } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { postTagUntagged } from "@/features/ai/lib/ai";
 import { unknownAiJob, describeTask } from "@/features/activity/lib/backgroundTasks";
 import { useSensitivity } from "@/features/tags/lib/sensitivityQueries";
@@ -35,7 +36,7 @@ export function UnknownHiddenNotice({ dismissible = false }: { dismissible?: boo
       const r = await postTagUntagged(unknown, undefined, { unknown: true });
       push(
         r.queued
-          ? `Queued AI tagging for ${r.queued.toLocaleString()} images`
+          ? `Queued AI tagging for ${plural(r.queued, "image")}`
           : r.skipped
             ? "Already being tagged"
             : "Nothing left to tag",
@@ -58,7 +59,7 @@ export function UnknownHiddenNotice({ dismissible = false }: { dismissible?: boo
       role="status"
       className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-amber-800/60 bg-amber-900/20 px-3 py-2 text-sm text-amber-100"
     >
-      <span className="min-w-0 flex-1">{unknown.toLocaleString()} images hidden until AI-tagged</span>
+      <span className="min-w-0 flex-1">{plural(unknown, "image")} hidden until AI-tagged</span>
       {job && view ? (
         // Phones: its own full-width row under the count (and the dismiss).
         <div className="order-last flex w-full min-w-0 items-center gap-3 sm:order-none sm:w-auto">

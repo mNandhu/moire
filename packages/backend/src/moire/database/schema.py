@@ -1112,13 +1112,17 @@ sa.Index("ix_images_model_recent", images.c.gen_model, *_newest)
 # The quarantine count on Overview (and the quarantined view's lookup).
 sa.Index("ix_images_quarantined", images.c.quarantined)
 # AI-tag coverage (services/ai/coverage.py, polled while a job runs): its
-# per-library counts read this narrow index instead of the wide rows.
+# per-library counts read this narrow index instead of the wide rows. The last
+# three are what the sensitivity filter reads (visibility.image_level).
 sa.Index(
-    "ix_images_coverage",
+    "ix_images_coverage_level",
     images.c.library_id,
     images.c.quarantined,
     images.c.has_ai_tags,
     images.c.has_tags,
+    images.c.rating,
+    images.c.rating_manual,
+    images.c.tag_level,
 )
 # Also serves the Rules page's per-signature GROUP BY.
 sa.Index("ix_images_sig_recent", images.c.gen_workflow_sig, *_newest)
@@ -1135,6 +1139,8 @@ RETIRED_INDEXES = (
     "ix_image_tags_base",
     # Superseded by ix_images_group_recent (same leading column).
     "ix_images_gen_group_id",
+    # Superseded by ix_images_coverage_level (the same columns and more).
+    "ix_images_coverage",
 )
 
 # The grouped view's probe (feed.list_groups): a batch's members in feed

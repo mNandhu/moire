@@ -128,13 +128,39 @@ async def test_tag_lists_hide_tags_and_count_only_shown_images(client, seed):
     assert ONE not in browse and "1girl" in browse
 
 
-async def test_ai_coverage_still_counts_hidden_images(client, seed):
-    """AI tagging is how an unknown image gets a level: it must stay queued."""
+async def test_ai_tagging_leaves_out_hidden_images(client, seed, monkeypatch):
+    """What is left to tag is what the gallery shows. An image hidden as
+    unknown gets its level from AI tagging: its own run and auto-tag take it."""
+    from moire.services.ai import jobs
+
     _library(seed)
+    seed("L1:shown", tags=("manual:fav",))
+    seed("L1:above", tags=(f"prompt:{THREE}",))
+    data = (await client.get("/ai/coverage")).json()
+    assert (data["total"], data["untagged"]) == (7, 4)
+
     await _set(client, "general")
     data = (await client.get("/ai/coverage")).json()
-    assert data["total"] == 5
-    assert data["no_tags"] == 2  # prompt-only counts as untagged too
+    assert (data["total"], data["untagged"], data["no_tags"]) == (2, 1, 0)
+    missing = (await client.get("/images", params={"no_ai_tags": 1})).json()
+    assert [r["_id"] for r in missing] == ["L1:shown"]
+
+    queued: list[set[str]] = []
+
+    async def fake_enqueue(self, *, ids, **_):
+        queued.append(set(ids))
+
+    async def auto_on():
+        return {"auto_tag": True}
+
+    jm = jobs.get_ai_job_manager()
+    monkeypatch.setattr(type(jm), "enqueue", fake_enqueue)
+    monkeypatch.setattr(jobs, "get_ai_settings", auto_on)
+    await jm.enqueue_untagged()
+    await jm.enqueue_untagged(unknown=True)
+    await jm.auto_tag()
+    unknown = {"L1:unknown", "L1:empty"}
+    assert queued == [{"L1:shown"}, unknown, {"L1:shown", "L1:above", *unknown}]
 
 
 async def test_setting_and_counts(client, seed):

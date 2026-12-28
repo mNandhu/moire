@@ -23,6 +23,7 @@ import {
 } from "@/features/ai/lib/ai";
 import { libraryPageHref, useLibraries } from "@/features/library/lib/libraries";
 import { useAiCoverage } from "@/features/images/lib/queries";
+import { UnknownHiddenNotice } from "@/features/tags/components/SensitivityNotice";
 import { AiControllerProvider, useAiController } from "@/features/ai/hooks/useAiController";
 import { ModelStatusLine } from "@/features/ai/components/ModelStatus";
 import { ActiveJob, RecentJobs, ResetAiTags } from "@/features/ai/components/AiJobs";
@@ -287,6 +288,7 @@ export default function AITaggingPage() {
         description="Tag images with a local WD tagger model."
       />
       <PageBody className="space-y-5">
+        <UnknownHiddenNotice />
         <TaggingPanel />
         <RecentJobs />
         <ResetAiTags />

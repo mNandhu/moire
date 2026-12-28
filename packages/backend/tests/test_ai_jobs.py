@@ -573,7 +573,8 @@ async def test_an_image_the_tagger_finds_nothing_in_is_left_to_auto_tag(monkeypa
 
     monkeypatch.setattr(mgr, "_flush_skip", flush)
     await _run(mgr, ["ok", "empty", "bad"])
-    assert flushed == [{"empty", "bad"}]
+    assert flushed == [{"empty"}]
+    assert set(mgr._retry) == {"bad"}  # a failure gets another go
 
 
 async def test_tag_them_takes_over_an_auto_tag_job_holding_its_images():
@@ -844,16 +845,10 @@ async def test_a_failed_write_fails_its_image_only(monkeypatch):
     assert not mgr._in_flight
 
 
-async def test_a_failed_write_is_left_to_auto_tag(monkeypatch):
+async def test_a_failed_write_is_tried_again_by_auto_tag(monkeypatch):
     mgr = _job_manager(monkeypatch, [], fail_write={"b"})
-    flushed: list[set[str]] = []
-
-    async def flush():
-        flushed.append(set(mgr._skip_new))
-
-    monkeypatch.setattr(mgr, "_flush_skip", flush)
     await _run(mgr, ["a", "b"])
-    assert flushed == [{"b"}]
+    assert set(mgr._retry) == {"b"} and not mgr._skip_new
 
 
 async def test_queued_writes_land_before_an_urgent_job(monkeypatch):

@@ -153,6 +153,8 @@ async def test_unrated_without_ai_scores_is_unrated(client, seed):
 
 def test_columns_added_to_the_schema_reach_an_older_database(temp_db):
     with db.sync_tx() as conn:
+        # An older database has no index over them either.
+        conn.execute(sa.text("DROP INDEX ix_images_coverage_level"))
         conn.execute(sa.text("ALTER TABLE images DROP COLUMN tag_level"))
         conn.execute(sa.text("ALTER TABLE images DROP COLUMN rating_manual"))
     db.ensure_schema_sync()

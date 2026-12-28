@@ -32,6 +32,31 @@ test("Overview's activity and library panels lead on", async ({ page }) => {
   await expect(page).toHaveURL(/\/libraries$/);
 });
 
+test("Overview's images still to AI-tag open in the gallery, without those the filter hides", async ({ page, request }) => {
+  type Coverage = { untagged: number };
+  const coverage = async () => (await (await request.get(`${API}/ai/coverage`)).json()) as Coverage;
+  const filter = async (max_level: string | null) =>
+    expect((await request.post(`${API}/sensitivity`, { data: { max_level } })).ok()).toBeTruthy();
+  const left = (await coverage()).untagged;
+  expect(left).toBeGreaterThan(0);
+  await page.goto("/overview");
+  const library = page.getByRole("region", { name: "Library" });
+  await library.getByRole("link", { name: /missing AI tags$/ }).click();
+  await expect(page.getByRole("button", { name: /^Remove filter: / })).toBeVisible();
+  const res = await request.get(`${API}/images/ids?${new URL(page.url()).searchParams}`);
+  expect(((await res.json()) as { ids: string[] }).ids).toHaveLength(left);
+
+  await filter("general");
+  try {
+    expect((await coverage()).untagged).toBeLessThan(left);
+    // Those with no level yet are offered apart.
+    await page.goto("/ai-tagging");
+    await expect(page.getByRole("status").filter({ hasText: "hidden until AI-tagged" })).toBeVisible();
+  } finally {
+    await filter(null);
+  }
+});
+
 test("A day on the activity calendar opens the gallery of that day", async ({ page, request }) => {
   await page.goto("/overview");
   const calendar = page.getByRole("group", { name: "Images generated per day" });

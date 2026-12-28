@@ -1,9 +1,11 @@
 """AI-tag coverage: what "untagged" means, defined once.
 
 ``/ai/coverage`` counts it and ``AIJobManager.enqueue_untagged`` queues it, so
-a run tags exactly the set the UI counted. Quarantined images are left out of
-both (``image_visibility.not_quarantined``). The sensitivity filter is not
-applied: AI tagging is how an image it hides as unknown gets a level.
+a run tags exactly the set the UI counted: the images the gallery shows
+(``image_visibility.visible``), so not the quarantined ones nor those the
+sensitivity filter hides. Two runs see past the filter, since AI tagging is
+how an image it hides as unknown gets a level: the one over the unknown
+images, which the UI counts and offers apart, and auto-tag.
 """
 
 from __future__ import annotations
@@ -12,13 +14,15 @@ import sqlalchemy as sa
 
 from ...database.db import async_conn
 from ...database import schema as t
-from ..images.visibility import not_quarantined
+from ..images.visibility import not_quarantined, visible
 
 
-def untagged_clause(library_id: str | None = None):
-    """WHERE clause for the images AI tagging should pick up: not quarantined
-    and without AI tags, optionally within one library."""
-    clause = sa.and_(t.images.c.has_ai_tags.is_(False), not_quarantined())
+def untagged_clause(library_id: str | None = None, *, hidden: bool = False):
+    """WHERE clause for the images AI tagging should pick up: shown and
+    without AI tags, optionally within one library. ``hidden``: those the
+    sensitivity filter hides too."""
+    shown = not_quarantined() if hidden else visible()
+    clause = sa.and_(t.images.c.has_ai_tags.is_(False), shown)
     if library_id:
         clause = sa.and_(clause, t.images.c.library_id == library_id)
     return clause
@@ -26,7 +30,7 @@ def untagged_clause(library_id: str | None = None):
 
 def coverage_stmt():
     """The per-library counts behind :func:`coverage`. Every column it reads
-    is in ``ix_images_coverage``, so it scans that narrow index, not the
+    is in ``ix_images_coverage_level``, so it scans that narrow index, not the
     wide rows: it is polled every few seconds while a job runs."""
     return (
         sa.select(
@@ -47,7 +51,7 @@ def coverage_stmt():
                 0,
             ).label("no_tags"),
         )
-        .where(not_quarantined())
+        .where(visible())
         .group_by(t.images.c.library_id)
         .order_by(sa.text("total DESC"))
     )

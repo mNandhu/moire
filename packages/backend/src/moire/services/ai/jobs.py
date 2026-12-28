@@ -43,6 +43,12 @@ _AUTO_DELAY_S = 3.0
 # The app_settings row of images auto-tag gave up on: id -> the file's mtime
 # then. Kept across restarts; an image whose file changes gets another go.
 _SKIP_ROW = "ai_auto_skip"
+# How long auto-tag waits before it tries a failed image again, by how often
+# it has failed; after one more it gives up. Growing, since what stops it (a
+# GPU another program has filled) can last hours.
+_RETRY_WAITS_S = (600.0, 3600.0, 6 * 3600.0)
+# Failed images due within this long of each other are tried in one job.
+_RETRY_TOGETHER_S = 60.0
 _CHUNK = 500
 # The write-behind: how many tagged images may wait for their DB write
 # before inference waits for it (memory stays bounded: tags, not pixels),
@@ -419,13 +425,17 @@ class AIJobManager:
         # Prevent queueing the same image many times across jobs.
         # Claims per image id, held from enqueue until that image is processed.
         self._in_flight: Counter[str] = Counter()
-        # Images that failed, or that the tagger found nothing in: auto-tag
+        # Images that kept failing, or that the tagger found nothing in: auto-tag
         # leaves them out until their file changes, so it doesn't queue them
         # again after every scan or restart (a run started by hand still
         # includes them). Id -> mtime, loaded from _SKIP_ROW on first use.
         self._auto_skip: dict[str, float | None] | None = None
         # Given up on in a job still running: stored, with mtimes, at its end.
         self._skip_new: set[str] = set()
+        # Images that failed and will be tried again: how often they have, and
+        # when (monotonic) they are due.
+        self._retry: dict[str, tuple[int, float]] = {}
+        self._retry_timer: asyncio.TimerHandle | None = None
         # Ids an urgent job took over from a job already holding them: that
         # job skips them when it gets there instead of tagging them twice.
         self._taken: set[str] = set()
@@ -444,6 +454,9 @@ class AIJobManager:
         auto, self._auto_task = self._auto_task, None
         if auto is not None and not auto.done():
             auto.cancel()
+        if self._retry_timer is not None:
+            self._retry_timer.cancel()
+            self._retry_timer = None
         self._loop = None
         task, self._worker_task = self._worker_task, None
         if task is not None and not task.done():
@@ -544,12 +557,15 @@ class AIJobManager:
         return job
 
     @staticmethod
-    def _untagged_ids(library_id: str | None = None, *, unknown: bool = False):
+    def _untagged_ids(
+        library_id: str | None = None, *, unknown: bool = False, hidden: bool = False
+    ):
         """The images a run tags, newest file first: the set /ai/coverage
         counts (ai_coverage.untagged_clause). ``unknown``: only those with no
-        sensitivity level yet, which the sensitivity filter hides."""
+        sensitivity level yet, which the sensitivity filter hides.
+        ``hidden``: every one it hides as well."""
         stmt = sa.select(t.images.c._id, t.images.c.mtime).where(
-            ai_coverage.untagged_clause(library_id)
+            ai_coverage.untagged_clause(library_id, hidden=hidden or unknown)
         )
         if unknown:
             stmt = stmt.where(image_visibility.image_level().is_(None))
@@ -562,8 +578,9 @@ class AIJobManager:
         library_id: str | None = None,
         unknown: bool = False,
     ) -> AIJob | None:
-        """Queue the images without AI tags, newest file first; ``limit``
-        None queues every one of them."""
+        """Queue the shown images without AI tags (``unknown``: those with
+        no level yet instead), newest file first; ``limit`` None queues
+        every one of them."""
         stmt = self._untagged_ids(library_id, unknown=unknown)
         if limit is not None:
             stmt = stmt.limit(max(1, int(limit)))
@@ -577,8 +594,9 @@ class AIJobManager:
 
     async def auto_tag(self) -> AIJob | None:
         """With the ``auto_tag`` setting on, queue every image without AI
-        tags that no job holds yet and auto-tag hasn't given up on. Waits
-        for running scans: the one that ends nudges again."""
+        tags that no job holds yet and auto-tag hasn't given up on, hidden
+        by the sensitivity filter or not (a new image has no level until it
+        is tagged). Waits for running scans: the one that ends nudges again."""
         from ..library import scanner  # scanner nudges this module: import late
 
         if scanner.any_scanning():
@@ -587,7 +605,7 @@ class AIJobManager:
             return None
         skip = await self._skip_list()
         async with async_conn() as conn:
-            rows = (await conn.execute(self._untagged_ids())).fetchall()
+            rows = (await conn.execute(self._untagged_ids(hidden=True))).fetchall()
         # Still untagged and the same file: still given up on. The rest
         # (tagged by hand since, changed, deleted) drop off the list.
         kept = {
@@ -595,12 +613,41 @@ class AIJobManager:
         }
         if len(kept) != len(skip):
             await self._store_skip(kept)
+        untagged = {r._id for r in rows}
+        self._retry = {i: v for i, v in self._retry.items() if i in untagged}
+        soon = time.monotonic() + _RETRY_TOGETHER_S
+        waiting = {i for i, (_n, due) in self._retry.items() if due > soon}
+        self._wake_for_retries()
         ids = [
-            r._id for r in rows if r._id not in self._in_flight and r._id not in kept
+            r._id
+            for r in rows
+            if r._id not in self._in_flight
+            and r._id not in kept
+            and r._id not in waiting
         ]
         if not ids:
             return None
         return await self.enqueue(ids=ids, scope="auto", backlog=True)
+
+    def _note_failure(self, image_id: str) -> None:
+        """Auto-tag tries the image again after a wait, or gives up on it
+        once it has failed after each of them."""
+        failures = self._retry.pop(image_id, (0, 0.0))[0] + 1
+        if failures > len(_RETRY_WAITS_S):
+            self._skip_new.add(image_id)
+            return
+        due = time.monotonic() + _RETRY_WAITS_S[failures - 1]
+        self._retry[image_id] = (failures, due)
+
+    def _wake_for_retries(self) -> None:
+        """Nudge auto-tag when the next failed image is due."""
+        if self._retry_timer is not None:
+            self._retry_timer.cancel()
+            self._retry_timer = None
+        now = time.monotonic()
+        due = [at for _n, at in self._retry.values() if at > now + _RETRY_TOGETHER_S]
+        if due and self._loop is not None:
+            self._retry_timer = self._loop.call_later(min(due) - now, self.nudge)
 
     async def _skip_list(self) -> dict[str, float | None]:
         if self._auto_skip is None:
@@ -757,11 +804,12 @@ class AIJobManager:
             logger.warning("AI tagging failed for %s: %s", ids[i], e)
             job.failed += 1
             job.errors.append({"image_id": ids[i], "error": str(e)})
-            self._skip_new.add(ids[i])
+            self._note_failure(ids[i])
             finish(i)
             job.mark_progress()
 
         def written(item: _Tagged) -> None:
+            self._retry.pop(ids[item.index], None)
             if not item.found:
                 self._skip_new.add(ids[item.index])
             if job.total == 1:
@@ -878,6 +926,7 @@ class AIJobManager:
             job.failed += len(ids) - len(finished)
         finally:
             job.current = None
+            self._wake_for_retries()
             try:
                 await self._flush_skip()
             except Exception:

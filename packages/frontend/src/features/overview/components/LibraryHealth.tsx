@@ -83,13 +83,24 @@ export function LibraryHealth({
         <div className="min-w-0 flex-1">
           <div className="font-semibold text-neutral-100">{job ? "AI tagging" : "AI-tagged"}</div>
           <div className="text-sm tabular-nums text-muted">
-            {job
-              ? `${(job.done + job.failed).toLocaleString()} of ${job.total.toLocaleString()}`
-              : cov
-                ? cov.untagged
-                  ? `${cov.untagged.toLocaleString()} to go`
-                  : "Every image"
-                : " "}
+            {job ? (
+              `${(job.done + job.failed).toLocaleString()} of ${job.total.toLocaleString()}`
+            ) : !cov ? (
+              "\u00a0"
+            ) : cov.untagged ? (
+              <Link
+                to={galleryHref({ noAiTags: true })}
+                className="inline-flex items-center gap-0.5 hover:text-neutral-100"
+                aria-label={`${cov.untagged.toLocaleString()} to go: images missing AI tags`}
+              >
+                {cov.untagged.toLocaleString()} to go
+                <ChevronRight size={14} className="translate-y-px text-faint" />
+              </Link>
+            ) : cov.total ? (
+              "Every image"
+            ) : (
+              "No images"
+            )}
           </div>
         </div>
         {cov && !job && cov.untagged > 0 && (
