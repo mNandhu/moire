@@ -367,8 +367,9 @@ export async function modelOf(version: number): Promise<number> {
  * model, starting from the words of its name. */
 export const linkingHref = (target: LinkTarget, name: string) =>
   `/models?${search({ from: "civitai", tab: target.kind === "checkpoint" ? null : `${target.kind}s`, base: "all", q: searchWords(name), link: linkText(target) })}`;
-/** Kept with a model's page opened from the list: the list as it was. */
-export type FromList = { list: string };
+/** Kept with a model's page opened from the list: the list as it was.
+ * `direct`: the page wasn't opened from it, so Back in the history isn't it. */
+export type FromList = { list: string; direct?: boolean };
 /** Every model of one maker, of a kind. */
 export const makerHref = (kind: CivitaiKind, by: string) => `${catalogueHref(kind)}&${search({ base: "all", by })}`;
 /** The catalogue of one kind of model. */

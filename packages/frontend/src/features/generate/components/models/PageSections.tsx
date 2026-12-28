@@ -2,6 +2,7 @@ import { plural } from "@/lib/format";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Tooltip } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { InlineRename } from "@/components/ui/InlineRename";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
 import { characterHref, displayName } from "@/features/characters/lib/character";
@@ -32,20 +33,27 @@ const TAGS = 14;
 
 export const Heading = ({ children }: { children: ReactNode }) => <h2 className="mb-2 text-2xs uppercase tracking-wider text-faint">{children}</h2>;
 
-/** Its name, large, and what there is of it. */
-export function Intro({ title, page, lead, rename }: { title: string; page: ModelPageData; lead: ReactNode; rename?: { original: string; save: (label: string | null) => void } }) {
+/** Its name, large, and what there is of it. `figures`: beside
+ * the name; `by`: who made it. */
+export function Intro({ title, page, lead, figures, by, rename }: { title: string; page: ModelPageData; lead: ReactNode; figures?: ReactNode; by?: ReactNode; rename?: { original: string; save: (label: string | null) => void } }) {
   const { average } = page.scored;
   return (
     <div>
-      <h2 className="text-3xl font-semibold leading-tight tracking-tight text-neutral-50 [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+      <h2 className="min-w-0 text-3xl font-semibold leading-tight tracking-tight text-neutral-50 [overflow-wrap:anywhere]">
         {rename ? <InlineRename value={title} label="model" view={<Breakable name={title} />} iconSize={16}
           reset={title !== rename.original ? { label: `Back to ${rename.original}`, onReset: () => rename.save(null) } : null}
           onCommit={(name) => { if (name !== title) rename.save(name && name !== rename.original ? name : null); }} /> : <Breakable name={title} />}
       </h2>
-      <p className="mt-1 text-sm tabular-nums text-muted">
+      {figures}
+      </div>
+      <p className={cn("text-sm tabular-nums text-muted", by ? "mt-2 flex flex-wrap items-center gap-x-2" : "mt-1")}>
+        {by}{!!by && (!!lead || page.images > 0) && <span aria-hidden>·</span>}
+        <span>
         {lead}{!!lead && page.images > 0 && " · "}
         {page.images > 0 && plural(page.images, "image")}
         {average != null && ` · ★ ${average.toFixed(1)}`}
+        </span>
       </p>
     </div>
   );

@@ -6,9 +6,12 @@ import type { ModelPageData } from "./generate";
  * `family` one found in the images. */
 export type ModelPageKind = "checkpoint" | "lora" | "embedding" | "workflow" | "family";
 
+/** What a model goes by in its page's address. */
+export const nameIn = (kind: "checkpoint" | "lora" | "embedding", file: string): string => (kind === "checkpoint" ? ckptKey(file) : stemOf(file));
+
 /** A model's own page, by file or stem; a workflow's, by either kind's id. */
 export const modelHref = (kind: "checkpoint" | "lora" | "embedding" | "workflow", name: string): string =>
-  `/models/${kind}s/${encodeURIComponent(kind === "checkpoint" ? ckptKey(name) : kind === "workflow" ? name : stemOf(name))}`;
+  `/models/${kind}s/${encodeURIComponent(kind === "workflow" ? name : nameIn(kind, name))}`;
 
 /** "56%", and never "0%" for something that is there. */
 export const shareText = (n: number): string => (n > 0 && n < 0.01 ? "<1%" : `${Math.round(n * 100)}%`);

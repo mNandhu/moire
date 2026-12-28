@@ -1,8 +1,9 @@
 import { Fragment, useState, type ReactNode } from "react";
-import { Download, Heart, MessageSquare, ThumbsUp, type LucideIcon } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Download, ExternalLink, Heart, MessageSquare, ThumbsUp, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
-import { short, type CivitaiCreator, type CivitaiStats, type RichNode } from "../lib/civitai";
+import { makerHref, short, type CivitaiCreator, type CivitaiKind, type CivitaiModel, type CivitaiStats, type CivitaiVersion, type RichNode } from "../lib/civitai";
 
 /** One figure under its icon's meaning, said in full to a screen reader. */
 export function Figure({ Icon, n, name, size = 12 }: { Icon: LucideIcon; n: number; name: string; size?: number }) {
@@ -39,6 +40,16 @@ export const Reactions = ({ likes, hearts }: { likes: number; hearts: number }) 
     <Figure Icon={ThumbsUp} n={likes} name="likes" size={12} />
     <Figure Icon={Heart} n={hearts} name="hearts" size={12} />
   </span>
+);
+
+/** The model where it comes from. */
+export const OpenOnCivitai = ({ model, version }: { model: CivitaiModel; version?: CivitaiVersion }) => (
+  <a href={version ? `${model.url}?modelVersionId=${version.id}` : model.url} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center gap-1.5 text-sm text-muted hover:text-neutral-100"><ExternalLink size={14} /> <span className="max-md:sr-only">Open on CivitAI</span></a>
+);
+
+/** Its maker, leading to the rest they made. */
+export const Maker = ({ kind, creator }: { kind: CivitaiKind | null; creator: CivitaiCreator }) => (
+  <Link to={makerHref(kind ?? "checkpoint", creator.name)} className="inline-flex min-w-0 text-neutral-200 hover:text-white"><Creator creator={creator} size={24} /></Link>
 );
 
 /** Who made it: their picture, or their initial, and name. */

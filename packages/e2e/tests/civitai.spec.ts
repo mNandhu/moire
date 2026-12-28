@@ -190,7 +190,13 @@ test("an installed checkpoint is found on CivitAI, then used from there", async 
   const link = page.getByRole("region", { name: "CivitAI" });
   await expect(link).toContainText("Guessed");
   await expect(link).toContainText("v0.1");
-  await expect(page.getByRole("link", { name: "On CivitAI" })).toHaveAttribute("href", "/models/civitai/5?version=501");
+  // Its page is CivitAI's too from here on: its name, figures, versions and
+  // images, over what was made with it here.
+  await expect(page.getByRole("heading", { name: "Illustrious XL", level: 2 })).toBeVisible();
+  await expect(link).toContainText("illustriousXL_v01");
+  await expect(page.getByRole("tab", { name: "v0.1 Installed" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "Images of this version" }).getByRole("button", { name: "Open image 1", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Yours", exact: true })).toBeVisible();
   await link.getByRole("button", { name: "Confirm" }).click();
   await expect(link).not.toContainText("Guessed");
   await expect(link).toContainText("v0.1");
@@ -224,8 +230,14 @@ test("an installed checkpoint is found on CivitAI, then used from there", async 
   await expect(page.getByRole("button", { name: "Linked", exact: true })).toBeDisabled();
   await linking.getByRole("link", { name: "Cancel" }).click();
   await expect(link).toContainText("v8.0");
-  await link.getByRole("link", { name: "Harbour Light" }).click();
-  await expect(page.getByRole("tab", { name: "v8.0 Installed" })).toBeVisible();
+  // Another of its versions from the tabs, one that isn't installed, and back.
+  await page.getByRole("tab", { name: "v7.0" }).click();
+  await expect(page).toHaveURL(/\/models\/civitai\/1\?version=107/);
+  await expect(page.getByRole("button", { name: /^Download/ }).first()).toBeVisible();
+  await page.getByRole("tab", { name: "v8.0 Installed" }).click();
+  await expect(page.getByRole("region", { name: "Settings", exact: true })).toBeVisible();
+  await expect(link).toContainText("v8.0");
+  await expect(page.getByRole("link", { name: "Back to Models" })).toHaveAttribute("href", "/models");
   await page.getByRole("button", { name: "Use in Generate" }).click();
   await expect(page).toHaveURL(/\/generate/);
   await expect(page.getByRole("button", { name: "Checkpoint", exact: true })).toContainText("illustriousXL_v01");

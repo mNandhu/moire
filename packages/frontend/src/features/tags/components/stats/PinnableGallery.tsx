@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { VirtualizedGrid } from "@/features/images/components/VirtualizedGrid";
 import { GallerySkeleton } from "@/features/images/components/GallerySkeleton";
 import { DensityControl } from "@/features/images/components/DensityControl";
@@ -31,6 +31,7 @@ export function PinnableGallery({
   count,
   onPick,
   beside,
+  heading,
 }: {
   filters: Filters;
   /** What the images are, named in the view's corner (the tag, the character). */
@@ -46,6 +47,8 @@ export function PinnableGallery({
   /** The page's sidebar, absolutely placed over the grid's right edge on a
    * wide screen (in the flow, above the grid, on a narrow one). */
   beside?: RefObject<HTMLElement | null>;
+  /** In place of its title. */
+  heading?: ReactNode;
 }) {
   const { pin, pending } = usePinCover(noun);
   // A stable opener, so the grid's memoized tiles hold across renders.
@@ -109,7 +112,7 @@ export function PinnableGallery({
   return (
     <section ref={sectionRef}>
       <div className="mb-2 flex items-center justify-between gap-3" style={{ paddingRight: headerPad || undefined }}>
-        <h2 className="text-2xs uppercase tracking-wider text-faint">Images · {count.toLocaleString()}</h2>
+        {heading ?? <h2 className="text-2xs uppercase tracking-wider text-faint">Images · {count.toLocaleString()}</h2>}
         <DensityControl
           onZoomIn={density.zoomIn}
           onZoomOut={density.zoomOut}

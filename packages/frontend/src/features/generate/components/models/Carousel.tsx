@@ -7,15 +7,21 @@ import { nextStop } from "../../lib/modelPage";
  * long it waits after being moved by hand. */
 const REST_MS = 5000, HELD_MS = 15000;
 /** As tall as the screen has room for: the images are the page. */
-export const ROW_HEIGHT = "h-[26rem] sm:h-[clamp(26rem,64vh,42rem)]";
+const ROW_HEIGHT = "h-[26rem] sm:h-[clamp(26rem,64vh,42rem)]";
+/** One of a page's several rows. */
+const STRIP_HEIGHT = "h-[20rem] sm:h-[clamp(19rem,42vh,28rem)]";
+export const rowHeight = (strip?: boolean) => (strip ? STRIP_HEIGHT : ROW_HEIGHT);
 /** One image of the row; its own shape goes in `style`. */
-export const ROW_ITEM = cn("group relative block max-w-[calc(100vw-2rem)] shrink-0 snap-start snap-always overflow-hidden rounded-xl bg-surface outline-none ring-inset ring-brand-400 focus-visible:ring-2", ROW_HEIGHT);
+export const rowItem = (strip?: boolean) =>
+  cn("group relative block max-w-[calc(100vw-2rem)] shrink-0 snap-start snap-always overflow-hidden rounded-xl bg-surface outline-none ring-inset ring-brand-400 focus-visible:ring-2", rowHeight(strip));
 
 /** Images large and at their own shape, in a row that moves one image at a
  * time: by itself, by its arrows, a swipe or a sideways scroll. It stays put
  * under the pointer or the keyboard's focus. */
-export function Carousel({ label, count, onNearEnd, children }: {
+export function Carousel({ label, count, strip, onNearEnd, children }: {
   label: string; count: number;
+  /** One of several on the page: it only moves by hand. */
+  strip?: boolean;
   /** Its end is close, moved there by hand: time for more. */
   onNearEnd?: () => void;
   children: ReactNode;
@@ -54,7 +60,7 @@ export function Carousel({ label, count, onNearEnd, children }: {
   const many = count > 1;
   useEffect(() => {
     const el = row.current;
-    if (!many || !el || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (!many || strip || !el || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     let seen = false;
     const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; }, { threshold: 0.5 });
     io.observe(el);
@@ -65,7 +71,7 @@ export function Carousel({ label, count, onNearEnd, children }: {
     const hold = () => { heldUntil.current = Date.now() + HELD_MS; };
     el.addEventListener("touchstart", hold, { passive: true });
     return () => { io.disconnect(); window.clearInterval(timer); el.removeEventListener("touchstart", hold); };
-  }, [many, move]);
+  }, [many, strip, move]);
 
   // A sideways scroll is one image, however far its momentum would carry it.
   useEffect(() => {

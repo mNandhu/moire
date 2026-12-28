@@ -1,14 +1,16 @@
 import { plural } from "@/lib/format";
-import { useMemo, useRef, type ReactNode } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { Boxes, ExternalLink, Settings2, Wand2 } from "lucide-react";
 import { PageHeader } from "@/app/components/PageHeader";
 import { Button, ButtonLink, Tooltip } from "@/components/ui";
+import { Segmented } from "@/components/ui/Segmented";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useHeight } from "@/hooks/useHeight";
 import { useAmbientTint } from "@/lib/ambient";
 import { ambientPalette } from "@/lib/blurhash";
+import { cn } from "@/lib/cn";
 import { useImageGroups } from "@/features/images/hooks/useImageFeed";
 import { galleryHref, DEFAULT_FILTERS, type Filters } from "@/features/images/lib/imageFilter";
 import { term, termText } from "@/features/images/lib/query";
@@ -21,9 +23,16 @@ import { PinnableGallery } from "@/features/tags/components/stats/PinnableGaller
 import { generatorFor } from "@/features/generate/components/InGenerate";
 import { SetBase } from "@/features/generate/components/models/BasePickers";
 import { useFreshModels } from "@/features/generate/hooks/useFreshModels";
+import { rowHeight } from "@/features/generate/components/models/Carousel";
 import { BestImages } from "@/features/generate/components/models/BestImages";
 import { UseInGenerate } from "@/features/generate/components/models/UseInGenerate";
-import { CivitaiLink, OnCivitai } from "@/features/civitai/components/CivitaiLink";
+import { CivitaiLink } from "@/features/civitai/components/CivitaiLink";
+import { About } from "@/features/civitai/components/model/About";
+import { PeopleImages, Showcase } from "@/features/civitai/components/model/VersionImages";
+import { Compared, TriggerWords } from "@/features/civitai/components/model/VersionPanel";
+import { VersionTabs } from "@/features/civitai/components/model/VersionTabs";
+import { Maker, Metrics, OpenOnCivitai } from "@/features/civitai/components/parts";
+import { civitaiHref, useCivitaiModel, useLinkOf, type CivitaiModel, type CivitaiVersion, type FromList } from "@/features/civitai/lib/civitai";
 import { useModelName, useOriginalName } from "@/features/civitai/hooks/useModelName";
 import { GoesWith, NoImages, useCompanions } from "@/features/generate/components/models/GoesWith";
 import { CheckpointSettings, LoraSettings, WorkflowSettings } from "@/features/generate/components/models/ModelSettings";
@@ -78,10 +87,29 @@ const filtersOf = (kind: ModelPageKind | null, id: string, name: string | null |
   return { q: termText(term(kind === "lora" ? "lora" : "embedding", name ?? id)) };
 };
 
-/** One checkpoint, LoRA, embedding or workflow: its settings, what the
- * library made with it and for what, and every one of those images. */
+/** An installed model or a workflow, by its address. */
 export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   const { name = "" } = useParams();
+  return <InstalledModel key={`${kind}:${name}`} kind={kind} name={name} />;
+}
+
+/** The version of CivitAI's a model is; `pick` goes to another. */
+type OfCivitai = { model: CivitaiModel; version: CivitaiVersion; pick: (version: number) => void };
+
+/** The version an installed file is, once CivitAI answers. */
+function useOfCivitai(kind: Kind, file: string | undefined, list: string): { of?: OfCivitai; waiting: boolean; linked?: string } {
+  const link = useLinkOf(kind === "workflow" ? "checkpoint" : kind, kind === "workflow" ? undefined : file);
+  const { data: model, isLoading } = useCivitaiModel(link?.model_id ?? 0);
+  const navigate = useNavigate();
+  const version = model?.versions.find((v) => v.id === link?.version_id);
+  const pick = (v: number) => { if (v !== version?.id) void navigate(civitaiHref(model!.id, v), { replace: true, state: { list, direct: true } satisfies FromList }); };
+  return { of: model && version && { model, version, pick }, waiting: isLoading, linked: link?.model_name };
+}
+
+/** One checkpoint, LoRA, embedding or workflow: its settings, what the
+ * library made with it and for what, and every one of those images. One of
+ * CivitAI's has its versions, images and words there too. */
+export function InstalledModel({ kind, name, civitai, back }: { kind: Kind; name: string; /** Opened from CivitAI's side. */ civitai?: OfCivitai; back?: ComponentProps<typeof PageHeader>["back"] }) {
   useFreshModels();
   const { data: models } = useComfyModels();
   const subject = useSubject(kind, name);
@@ -99,18 +127,26 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   const { push } = useToast();
   const names = useModelNames().data;
   const saveName = (label: string | null) => rename.mutate(label, { onError: (e) => push(e.message, "error") });
+  const spelled = file ?? page?.name ?? subject.title;
   const own = kind === "workflow" ? null : modelKey(kind, file ?? name);
   const renaming = names?.renaming?.find((r) => r.kind === kind && r.key === own);
-  const title = kind === "workflow" ? subject.title : nameOf(kind, file ?? page?.name ?? subject.title);
   const filters: Filters = useMemo(() => ({ ...DEFAULT_FILTERS, ...filtersOf(subject.kind, name, page?.name) }), [subject.kind, page?.name, name]);
   // The best of each batch: a row of one prompt's says little.
   const top: Filters = useMemo(() => ({ ...filters, sort: "top" }), [filters]);
   const groups = useImageGroups(top, !!page?.images, BEST);
   const best = useMemo(() => (groups.isLoading ? undefined : withoutCopies(groups.items).slice(0, BEST)), [groups.isLoading, groups.items]);
-  // Lit by its best image, as a character's page is by theirs.
-  const light = best?.[0]?.blurhash;
-  useAmbientTint(useMemo(() => (light ? ambientPalette([light]) : []), [light]));
   const tab = TABS[kind];
+  const found = useOfCivitai(kind, civitai ? undefined : file, tab.to);
+  const of = civitai ?? found.of;
+  // Laid out for both sides from the start: nothing jumps once CivitAI answers.
+  const joined = !!of || found.waiting;
+  // Without a name of your own, CivitAI's: its versions are beside it.
+  const theirName = joined ? (of?.model.name ?? found.linked) : undefined;
+  const plain = kind === "workflow" ? subject.title : (theirName ?? originalOf(kind, spelled));
+  const title = kind === "workflow" || nameOf(kind, spelled) === originalOf(kind, spelled) ? plain : nameOf(kind, spelled);
+  // Lit by its best image, as a character's page is by theirs.
+  const light = (best?.[0] ?? of?.version.images[0])?.blurhash;
+  useAmbientTint(useMemo(() => (light ? ambientPalette([light]) : []), [light]));
   const diffusion = kind === "checkpoint" && !!models?.diffusion_models.some((n) => ckptKey(n) === ckptKey(name));
   const gone = kind === "workflow" && ready && !gen && !family;
 
@@ -141,21 +177,26 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
 
   const main = kind === "workflow" ? <UseWorkflow gen={gen ?? generatorFor(generators, { family: family?.id })} family={family} /> : page && file ? <UseInGenerate kind={kind} file={file} page={page} />
     : unsure ? <Tooltip content="Choose its file first" bubble><span className="block"><Button variant="primary" className={MAIN} disabled><Wand2 size={17} /> Use in Generate</Button></span></Tooltip> : null;
+  // More of its images than its row shows.
+  const more = !!best && !!page && best.length < page.images;
+  const theirs = joined && <Strip title="CivitAI">{of ? <Showcase model={of.model} version={of.version} strip /> : <Skeleton className={cn("w-full rounded-xl", rowHeight(true))} />}</Strip>;
+  const said = of ? <div className="w-full space-y-8"><About model={of.model} version={of.version} /></div> : null;
   return (
     <>
       <PageHeader
         title={gone ? "Models" : title}
         width="wide"
+        back={back ?? (joined ? { to: tab.to, label: "Models" } : undefined)}
         actions={
           <>
             {gen?.kind === "custom" && <ButtonLink size="sm" to={`/generate/workflows/${encodeURIComponent(gen._id)}`}><Settings2 size={14} /> Setup</ButtonLink>}
-            {kind !== "workflow" && file && <OnCivitai kind={kind} file={file} />}
+            {of && <OpenOnCivitai model={of.model} version={of.version} />}
             {!!page?.images && <ButtonLink size="sm" to={galleryHref(filters)}><ExternalLink size={14} /> Open in gallery</ButtonLink>}
           </>
         }
       />
       <div className="mx-auto max-w-screen-2xl px-4 py-6 md:px-6">
-        {!gone && (
+        {!gone && !joined && (
           <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-faint">
             <Link to={tab.to} className="text-muted hover:text-neutral-100">{tab.label}</Link>
             <span className="mx-1.5">/</span>
@@ -168,15 +209,20 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
           <div className="space-y-4" aria-busy="true"><Skeleton className="h-8 w-64" /><Skeleton className="h-[26rem] w-full rounded-xl sm:h-[clamp(26rem,64vh,42rem)]" /></div>
         ) : (
           <div className="space-y-5">
-            <Intro title={title} page={page} lead={lead}
-              rename={kind === "workflow" ? undefined : { original: originalOf(kind, file ?? page.name ?? name), save: saveName }} />
+            <div>
+            <Intro title={title} page={page} lead={lead} by={of?.model.creator && <Maker kind={of.model.kind} creator={of.model.creator} />}
+              figures={of && <Metrics stats={of.model.stats} large />}
+              rename={kind === "workflow" ? undefined : { original: plain, save: saveName }} />
             {renaming && <RenamingFile {...renaming} busy={rename.isPending} again={() => saveName(title)} />}
+            {of ? <VersionTabs kind={of.model.kind} versions={of.model.versions} at={of.version} onPick={of.pick} /> : joined && <div className="mb-5 mt-3 h-14 border-b border-line" />}
+            </div>
             {/* Laid out as a character's page: the panel over the right edge,
                 the images flowing round it. */}
             <div className="relative flex flex-col gap-8" style={{ minHeight: sidebarHeight || undefined }}>
               {/* Everything sits beside a row too short to fill the width. */}
               {page.images > 0 ? <div className="flex min-w-0 flex-wrap gap-x-8 gap-y-6 lg:pr-[22rem]">
-                <BestImages items={best} filters={top} context={title} />
+                {theirs}
+                {joined ? <Strip title="Yours">{best?.length === 0 ? <p className="text-sm text-muted">No images to show</p> : <BestImages items={best} filters={top} context={title} strip />}</Strip> : <BestImages items={best} filters={top} context={title} />}
                 {main && <div className="w-full lg:hidden">{main}</div>}
                 <div className="min-w-0 flex-1 basis-80 space-y-8">
                   {/* What a negative prompt keeps out says nothing of what for. */}
@@ -186,27 +232,33 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
                   {(kind === "checkpoint" || kind === "workflow") && <Loras page={page} />}
                   {kind !== "embedding" && <Characters page={page} lora={kind === "lora"} />}
                 </div>
+                {said}
               </div> : (
                 <div className="flex min-w-0 flex-wrap gap-x-8 gap-y-6 lg:pr-[22rem]">
-                  <NoImages />
+                  {theirs}
+                  {joined ? <Strip title="Yours"><p className="text-sm text-muted">No images yet</p></Strip> : <NoImages />}
                   {main && <div className="w-full lg:hidden">{main}</div>}
                   {companions.length > 0 && <div className="min-w-0 flex-1 basis-80 space-y-8"><GoesWith rows={companions} /></div>}
+                  {said}
                 </div>
               )}
               <aside ref={sidebarRef} aria-label="Details" className="divide-y divide-line rounded-xl [&>section:last-child_ul]:rounded-b-xl border border-white/5 bg-surface shadow-panel lg:absolute lg:right-0 lg:top-0 lg:w-80">
                 {main && <div className="hidden p-4 lg:block">{main}</div>}
                 {kind === "lora" && <LoraSettings stem={name} file={file} />}
                 {kind === "checkpoint" && file && <CheckpointSettings file={file} />}
+                {of && <Compared page={page} version={of.version.id} />}
                 {gen && <WorkflowSettings gen={gen} family={family} />}
-                {kind !== "workflow" && file && <CivitaiLink key={file} kind={kind} file={file} />}
+                {kind !== "workflow" && file && <CivitaiLink key={file} kind={kind} file={file} version={of?.version} />}
+                {of && <TriggerWords version={of.version} />}
                 <Details page={page} />
                 {family && !gen && <Versions family={family} page={page} />}
                 <UsedMost page={page} file={kind === "checkpoint" ? file : undefined} />
                 <Findings page={page} />
                 <MadeWith page={page} filters={filters} workflow={kind === "workflow"} />
               </aside>
-              {best && best.length < page.images && <PinnableGallery filters={filters} context={title} count={page.images} beside={sidebarRef} />}
+              {!joined && more && <PinnableGallery filters={filters} context={title} count={page.images} beside={sidebarRef} />}
             </div>
+            {of && <AllImages version={of.version.id} yours={more ? page.images : 0} filters={filters} context={title} />}
           </div>
         )}
       </div>
@@ -214,11 +266,30 @@ export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   );
 }
 
+/** One of the page's rows of images, and whose they are. */
+const Strip = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div className="w-full min-w-0">
+    <h2 className="mb-3 font-semibold text-neutral-100">{title}</h2>
+    {children}
+  </div>
+);
+
+/** Every image made with it: yours, or those on CivitAI. `yours`: how many
+ * there are, past the ones in the row. */
+function AllImages({ version, yours, filters, context }: { version: number; yours: number; filters: Filters; context: string }) {
+  const [whose, setWhose] = useState<"yours" | "civitai">("yours");
+  const heading = yours > 0 ? (
+    <Segmented label="Whose images" value={whose} onChange={setWhose}
+      options={[{ value: "yours", label: <>Yours <span className="tabular-nums text-muted">{yours.toLocaleString()}</span></> }, { value: "civitai", label: "CivitAI" }]} />
+  ) : <h2 className="font-semibold text-neutral-100">On CivitAI</h2>;
+  return yours > 0 && whose === "yours" ? <PinnableGallery filters={filters} context={context} count={yours} heading={heading} /> : <PeopleImages version={version} heading={heading} />;
+}
+
 /** The file behind a new name: on its way to it, or why it kept the old one. */
 function RenamingFile({ state, error, busy, again }: { state: string; error: string | null; busy: boolean; again: () => void }) {
-  if (state !== "failed") return <p role="status" className="-mt-3 text-sm text-muted">Renaming its file</p>;
+  if (state !== "failed") return <p role="status" className="mt-2 text-sm text-muted">Renaming its file</p>;
   return (
-    <div role="alert" className="-mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-amber-300">
+    <div role="alert" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-amber-300">
       <span className="min-w-0 [overflow-wrap:anywhere]">Its file wasn't renamed{error && `: ${error}`}</span>
       <Button size="sm" variant="ghost" disabled={busy} onClick={again}>Try again</Button>
     </div>

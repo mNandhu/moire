@@ -1,21 +1,16 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
-import { Boxes } from "lucide-react";
 import { Button, ButtonLink } from "@/components/ui";
 import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
 import { PanelSection, Row, Rows } from "@/features/generate/components/models/PanelSection";
 import { shownName, stemOf } from "@/features/metadata/lib/modelNames";
-import { civitaiHref, linkingHref, useCivitaiOn, useSaveLink, useFindLink, useLinkOf, useLinks, useUnmatched, type CivitaiKind } from "../lib/civitai";
+import { civitaiHref, linkingHref, useCivitaiOn, useSaveLink, useFindLink, useLinkOf, useLinks, useUnmatched, type CivitaiKind, type CivitaiVersion } from "../lib/civitai";
+import { VersionRows } from "./model/VersionPanel";
 
-/** From an installed model's page to its own on CivitAI, once known. */
-export function OnCivitai({ kind, file }: { kind: CivitaiKind; file: string }) {
-  const link = useLinkOf(kind, file);
-  return link ? <ButtonLink size="sm" to={civitaiHref(link.model_id, link.version_id)}><Boxes size={14} /> On CivitAI</ButtonLink> : null;
-}
-
-/** Which of CivitAI's versions an installed model is, on its page. */
-export function CivitaiLink({ kind, file }: { kind: CivitaiKind; file: string }) {
+/** Which of CivitAI's versions an installed model is, on its page, and what
+ * CivitAI says of it. */
+export function CivitaiLink({ kind, file, version }: { kind: CivitaiKind; file: string; version?: CivitaiVersion }) {
   const on = useCivitaiOn();
   const { links } = useLinks();
   const link = useLinkOf(kind, file);
@@ -46,9 +41,10 @@ export function CivitaiLink({ kind, file }: { kind: CivitaiKind; file: string })
     )}>
       {link ? (
         <Rows>
-          <Row label="Model"><Link to={civitaiHref(link.model_id, link.version_id)} className="hover:text-white hover:underline">{link.model_name}</Link></Row>
+          {!version && <Row label="Model"><Link to={civitaiHref(link.model_id, link.version_id)} className="hover:text-white hover:underline">{link.model_name}</Link></Row>}
           <Row label="Version">{link.version_name}</Row>
           {guessed && <Row label="Match"><span className="text-amber-300">Guessed</span></Row>}
+          {version && <><Row label="File">{shownName(file)}</Row><VersionRows version={version} /></>}
         </Rows>
       ) : unmatched ? <>
         <Rows><Row label="Match"><span className="text-muted">None by its name</span></Row></Rows>

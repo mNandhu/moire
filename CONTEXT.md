@@ -315,6 +315,9 @@ belongs in this file.
   confirmed; off until its setting is on, else only when Find on CivitAI is
   pressed, as the name is sent to CivitAI). That prefix stays on
   disk, since the node pack goes by it, and is never shown.
+  A linked model has **one page**, `InstalledModel`, at its own address and at
+  its version's (`/models/civitai/:id?version=`): CivitAI's images, versions and
+  words with the library's; the library's alone while CivitAI can't be reached.
 - **Trigger words**: what a LoRA's maker says to put in the prompt. A linked
   LoRA without presets gets them once per version as LoRA presets
   (`lora_presets.start_with`). Generate lists the picked preset's words under
