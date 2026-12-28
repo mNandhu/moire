@@ -121,6 +121,9 @@ async def test_it_is_asked_about_and_comes_before_the_images(kit):
     assert after["requests"][0]["state"] == "queued"
     nodes = comfy.prompts[comfy.order[-1]].values()
     assert FILE in [n["inputs"].get("lora_name") for n in nodes]
+    # New until something is made with it.
+    loras = (await client.get("/generate/comfyui/profiles")).json()["loras"]
+    assert [x["stem"] for x in loras if x.get("new")] == ["civitai_20_x"]
     # Installed now: nothing to ask about.
     r = await client.post(
         "/generate/downloads/plan", json={"files": [{"kind": "lora", "name": FILE}]}

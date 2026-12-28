@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronUp, Hand, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { describeTask, type BackgroundTask, type TaskView } from "@/features/activity/lib/backgroundTasks";
+import { describeTask, taskLine, type BackgroundTask, type TaskView } from "@/features/activity/lib/backgroundTasks";
 import { libraryPageHref, useLibraries } from "@/features/library/lib/libraries";
 import { useBackgroundTasks, useCancelAiJob, useGoingRun } from "@/features/activity/hooks/useBackgroundTasks";
 import { Button, ProgressBar, Tooltip } from "@/components/ui";
@@ -103,13 +103,23 @@ function Tasks({ collapsed }: { collapsed: boolean }) {
   const views = tasks.map((t) => ({ task: t, view: describeTask(t, name) }));
   const first = views[0].view;
   const more = views.length - 1;
+  const tip = (
+    <ul className="space-y-1.5">
+      {views.map(({ task, view }) => {
+        const says = taskLine(view);
+        return <li key={task.key}><span className="block">{view.title}</span>{says && <span className="block text-xs tabular-nums text-muted">{says}</span>}</li>;
+      })}
+    </ul>
+  );
   const summary = views.map(({ view }) => [view.title, view.detail].filter(Boolean).join(": ")).join("\n");
 
   if (collapsed) {
     return (
-      <div className="flex justify-center py-2 text-brand-300" role="status" aria-label={summary}>
-        <Loader2 size={18} className="animate-spin" />
-      </div>
+      <Tooltip content={tip} bubble side="up" className="flex w-full justify-center">
+        <div className="flex w-full justify-center py-2 text-brand-300" role="status" aria-label={summary}>
+          <Loader2 size={18} className="animate-spin" />
+        </div>
+      </Tooltip>
     );
   }
 
@@ -122,6 +132,7 @@ function Tasks({ collapsed }: { collapsed: boolean }) {
           ))}
         </div>
       )}
+      <Tooltip content={open ? null : tip} bubble side="up" className="w-full">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -131,11 +142,12 @@ function Tasks({ collapsed }: { collapsed: boolean }) {
         <Loader2 size={14} className="shrink-0 animate-spin text-brand-300" />
         <span className="min-w-0 flex-1 truncate">
           {open ? "Background work" : first.title}
-          {!open && first.pct != null && <span className="tabular-nums text-faint"> {first.pct}%</span>}
+          {!open && (first.pct != null || first.left) && <span className="tabular-nums text-faint"> {first.pct != null ? `${first.pct}%` : first.left}</span>}
         </span>
         {more > 0 && !open && <span className="shrink-0 text-faint">+{more}</span>}
         <ChevronUp size={14} className={cn("shrink-0 transition-transform", !open && "rotate-180")} />
       </button>
+      </Tooltip>
     </div>
   );
 }

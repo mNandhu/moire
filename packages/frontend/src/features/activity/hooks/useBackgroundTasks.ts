@@ -1,6 +1,6 @@
 import { llmKeys } from "@/features/llm/lib/llmKeys";
 import { PHONE } from "@/lib/screen";
-import { MODELS_KEY } from "@/features/generate/lib/generate";
+import { MODELS_KEY, PROFILES_KEY } from "@/features/generate/lib/generate";
 import { MODEL_NAMES_KEY } from "@/features/metadata/lib/modelNamesApi";
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -114,6 +114,9 @@ export function useRefreshOnFinish() {
     const started = startedKinds(before.items, data.items);
     const ended = endedKinds(before.ended, data.ended);
     if (started.has("generate") || ended.has("generate")) void qc.invalidateQueries({ queryKey: ACTIVE_RUN_KEY });
+    // Which models are new: just here, or used now.
+    const made = (a: Activity) => a.items.some((t) => t.kind === "generate");
+    if (ended.has("civitai_download") || (made(before) && !made(data))) void qc.invalidateQueries({ queryKey: PROFILES_KEY });
     if (ended.has("civitai_download")) {
       void qc.invalidateQueries({ queryKey: MODELS_KEY });
       void qc.invalidateQueries({ queryKey: MODEL_NAMES_KEY });

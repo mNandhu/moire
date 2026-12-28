@@ -286,8 +286,9 @@ export type ModelDefaults = Partial<{ prefix: string; negative: string }> & Samp
  * `set`: the base model is the user's word, not read from the file. */
 export type ModelProfiles = {
   bases: { name: string; parent: string | null; defaults: ModelDefaults }[];
-  checkpoints: { name: string; base: string | null; set: boolean; defaults: ModelDefaults }[];
-  loras: { stem: string; bases: string[]; set: boolean }[];
+  /** `new`: downloaded lately, nothing made with it yet. */
+  checkpoints: { name: string; base: string | null; set: boolean; defaults: ModelDefaults; new?: boolean }[];
+  loras: { stem: string; bases: string[]; set: boolean; new?: boolean }[];
 };
 
 export type ModelKind = "base" | "checkpoint" | "lora";

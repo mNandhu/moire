@@ -24,14 +24,14 @@ const seen = (workflow: string, change: string) => ({ id: "obs_" + change, chang
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function mount({ answer = () => Response.json(LISTING), workflow = "wf" as string | undefined, prompt = "fog, rain", touch = false }: { answer?: () => Response | Promise<Response>; workflow?: string; prompt?: string; touch?: boolean } = {}) {
+function mount({ answer = () => Response.json(LISTING), workflow = "wf" as string | undefined, prompt = "fog, rain", touch = false, fresh }: { fresh?: string; answer?: () => Response | Promise<Response>; workflow?: string; prompt?: string; touch?: boolean } = {}) {
   const fetch = vi.fn(async (url: string, _init?: RequestInit) => url.includes("/profile")
     ? Response.json({ observations: [seen("wf", "Prompt fog → fog:1.2"), seen("other", "Prompt +rain")] }) : answer());
   vi.stubGlobal("fetch", fetch);
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: touch && query === "(hover: none)", addEventListener() {}, removeEventListener() {} }));
   const onChange = vi.fn();
   const client = new QueryClient();
-  client.setQueryData(PROFILES_KEY, { bases: [], checkpoints: [], loras: [] });
+  client.setQueryData(PROFILES_KEY, { bases: [], checkpoints: fresh ? [{ name: fresh, base: null, set: false, defaults: {}, new: true }] : [], loras: [] });
   client.setQueryData(CIVITAI_KEY, { enabled: false });
   client.setQueryData(MODEL_NAMES_KEY, { names: [], renamed: [] });
   const at = (p: string) => <MemoryRouter><QueryClientProvider client={client}><CheckpointList value={FILES[0]} options={FILES} onChange={onChange} prompt={p} workflow={workflow} /></QueryClientProvider></MemoryRouter>;
@@ -48,6 +48,14 @@ function moveTo(el: Element) {
 }
 
 describe("CheckpointList", () => {
+  it("lists one just downloaded first, marked new", async () => {
+    mount({ fresh: FILES[2] }).open();
+    const options = await screen.findAllByRole("option");
+    expect(options[0]).toHaveTextContent("walnutNew");
+    expect(options[0]).toHaveAccessibleName(/^walnut, New/);
+    expect(options[1]).not.toHaveTextContent("New");
+  });
+
   it("asks once it opens, never while the prompt is typed", async () => {
     const { fetch, type, open } = mount();
     type("fog, rain, n");

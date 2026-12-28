@@ -7,19 +7,21 @@ import { ckptKey, savedVersion } from "@/features/metadata/lib/modelNames";
 import { drawsText, imagesText, meanText, type CheckpointRow } from "@/features/llm/lib/advice";
 import { useAdvice } from "@/features/llm/lib/adviceApi";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
+import { NewMark } from "./NewMark";
 import { CheckpointName, MeanScore, TagStrip } from "./CheckpointMarks";
 import { CheckpointFindings, useCalibration } from "./Calibration";
 import { CheckpointProfile } from "./CheckpointProfile";
 
 /** A row of the list; `folder`, for one of two files of the same name. Its
  * height is the same with nothing known of it yet, or at all, so nothing moves under the pointer. */
-function Row({ name, folder, base, inUse, row, loading }: { name: string; folder?: string; base: string | null; inUse: boolean; row?: CheckpointRow; loading: boolean }) {
+function Row({ name, folder, base, inUse, fresh, row, loading }: { name: string; folder?: string; base: string | null; inUse: boolean; fresh: boolean; row?: CheckpointRow; loading: boolean }) {
   return (
     <span className="flex h-9 min-w-0 flex-1 items-center gap-2 sm:gap-3">
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-1.5 leading-5 sm:gap-2 text-neutral-100">
           <CheckpointName name={name} />
           {inUse && <span className="shrink-0 text-2xs text-faint">in use</span>}
+          {fresh && <NewMark />}
         </span>
         {row ? (
           <span className="flex items-center gap-1 truncate text-2xs tabular-nums text-faint">
@@ -34,8 +36,8 @@ function Row({ name, folder, base, inUse, row, loading }: { name: string; folder
   );
 }
 
-const rowText = (name: string, folder: string | undefined, base: string | null, inUse: boolean, row?: CheckpointRow) => [
-  name, base, folder, inUse && "in use",
+const rowText = (name: string, folder: string | undefined, base: string | null, inUse: boolean, fresh: boolean, row?: CheckpointRow) => [
+  name, fresh && "New", base, folder, inUse && "in use",
   row && drawsText(row.tags), row?.scores.mean != null && `Score ${meanText(row.scores.mean)}`, row && imagesText(row.images),
 ].filter(Boolean).join(", ");
 
@@ -68,18 +70,21 @@ export function CheckpointList({ value, options: installed, onChange, prompt = "
   const { data: profiles } = useModelProfiles();
   const runs = (n: string) => fits(bases, baseOf(n, profiles), profiles);
   const some = options.some(n => !runs(n));
-  const listed = some ? [...options.filter(runs), ...options.filter(n => !runs(n))] : options;
+  const news = new Set(profiles?.checkpoints?.filter(c => c.new).map(c => c.name));
+  // What was just downloaded is what is looked for.
+  const rank = (n: string) => 2 * Number(!runs(n)) + Number(!news.has(n));
+  const listed = [...options].sort((a, b) => rank(a) - rank(b));
   const opts: PickerOption[] = listed.map(n => {
     const name = nameOf("checkpoint", n);
     const base = baseOf(n, profiles);
     const apart = some ? (runs(n) ? { group: "For this workflow" } : { group: "Other base models", dim: true }) : {};
-    if (!workflow) return { value: n, label: name, keywords: n, detail: n.includes("/") ? n : undefined, ...apart };
+    if (!workflow) return { value: n, label: name, keywords: n, hint: news.has(n) ? <NewMark /> : undefined, detail: n.includes("/") ? n : undefined, ...apart };
     const key = ckptKey(n);
     const folder = options.some(x => x !== n && ckptKey(x) === key) ? n.split(/[\\/]/).slice(0, -1).join("/") : undefined;
     const row = rows.get(key);
     const inUse = n === value;
-    return { value: n, label: name, name: rowText(name, folder, base, inUse, row), keywords: `${n} ${base ?? ""}`, ...apart,
-      content: <Row name={name} folder={folder} base={base} inUse={inUse} row={row} loading={!!asked && isPending} /> };
+    return { value: n, label: name, name: rowText(name, folder, base, inUse, news.has(n), row), keywords: `${n} ${base ?? ""}`, ...apart,
+      content: <Row name={name} folder={folder} base={base} inUse={inUse} fresh={news.has(n)} row={row} loading={!!asked && isPending} /> };
   });
   return (
     <Picker aria-label="Checkpoint" value={value ?? ""} options={opts} onChange={onChange}

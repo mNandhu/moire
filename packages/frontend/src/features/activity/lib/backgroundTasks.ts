@@ -52,7 +52,12 @@ export type TaskView = {
   detail: string | null;
   /** 0 to 100, or null while the size of the work is unknown. */
   pct: number | null;
+  /** "about 25s", where there is only time to go by. */
+  left?: string;
 };
+
+/** A task's progress in a line: "43% · 320 of 800 images · 5 min left". */
+export const taskLine = (v: TaskView): string => [v.pct != null && `${v.pct}%`, v.detail].filter(Boolean).join(" · ");
 
 function count(t: BackgroundTask, noun: string): string | null {
   if (!t.total) return null;
@@ -125,6 +130,7 @@ export function describeTask(
         // A generation estimate is rounded and said as "about" (features/generate/lib/eta.ts).
         detail: withEta(t.total ? `${t.total} in the ComfyUI queue` : null, t.eta_s, etaLabel),
         pct: null,
+        left: t.eta_s != null && t.eta_s >= 1 ? etaLabel(t.eta_s) : undefined,
       };
     default:
       return { title: "Working", detail: count(t, "items"), pct };

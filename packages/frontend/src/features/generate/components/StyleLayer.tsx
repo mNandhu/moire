@@ -30,6 +30,7 @@ import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { usePicked } from "@/features/civitai/hooks/usePicked";
 import type { VersionInfo } from "@/features/civitai/lib/civitai";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { NewMark } from "./NewMark";
 
 const DEFAULT_STRENGTH = 0.7;
 
@@ -303,6 +304,7 @@ export function StyleLayer({
   const [open, setOpen] = useState(true);
   const nameOf = useModelName();
   const picked = usePicked(value.map((l) => l.name), installed);
+  const news = useMemo(() => new Set(profiles?.loras?.filter((l) => l.new).map((l) => l.stem)), [profiles]);
   const opts: PickerOption[] = useMemo(() => {
     const taken = new Set(value.map((l) => l.name));
     return installed
@@ -312,15 +314,15 @@ export function StyleLayer({
         label: nameOf("lora", n),
         keywords: n,
         detail: n.includes("/") ? n : undefined,
-        hint: usage.get(stemOf(n)) ? usage.get(stemOf(n))!.toLocaleString() : undefined,
+        hint: news.has(stemOf(n)) ? <NewMark /> : usage.get(stemOf(n)) ? usage.get(stemOf(n))!.toLocaleString() : undefined,
       }))
       .map((o): PickerOption => {
         const forBases = loraBases(o.value, profiles);
         const named = forBases.length ? { detail: o.detail ?? basesText(forBases), keywords: `${o.keywords} ${forBases.join(" ")}` } : {};
         return fits(forBases, base, profiles) ? { ...o, ...named } : { ...o, ...named, dim: true, group: "Other base models" };
       })
-      .sort((a, b) => Number(!!a.dim) - Number(!!b.dim) || (usage.get(stemOf(b.value)) ?? 0) - (usage.get(stemOf(a.value)) ?? 0));
-  }, [installed, usage, value, base, profiles, nameOf]);
+      .sort((a, b) => Number(!!a.dim) - Number(!!b.dim) || Number(news.has(stemOf(b.value))) - Number(news.has(stemOf(a.value))) || (usage.get(stemOf(b.value)) ?? 0) - (usage.get(stemOf(a.value)) ?? 0));
+  }, [installed, usage, value, base, profiles, news, nameOf]);
   const misfit = (name: string) => {
     const forBases = loraBases(name, profiles);
     return fits(forBases, base, profiles) ? null : `For ${basesText(forBases)}`;

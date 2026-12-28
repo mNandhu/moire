@@ -28,6 +28,7 @@ from ..civitai import links as civitai_links
 from ..metadata import base_models
 from ..metadata.model_names import ckpt_key, model_stem
 from ..tags import index as tag_index
+from . import new_models
 from .comfy_client import ComfyClient, ComfyError, ComfyUnreachable
 from .generator_graph import SAMPLING
 from .limits import CFG_RANGE, STEPS_RANGE
@@ -331,12 +332,17 @@ def workflow_bases(checkpoint: str | None, known: dict[str, str | None]) -> list
     return [base_models.root(base)] if base else []
 
 
+def _new(is_new: bool) -> dict[str, bool]:
+    return {"new": True} if is_new else {}
+
+
 async def view() -> dict[str, Any]:
     """Every checkpoint and LoRA installed or picked to be, with its base model, what the user
     set, and the base models there are."""
     ckpts, loras, said = await bases()
     async with async_conn() as conn:
         rows = (await conn.execute(sa.select(_P))).mappings().all()
+        fresh = await new_models.new(conn)
         names = (
             await conn.execute(
                 sa.select(_M.c.kind, _M.c.name)
@@ -390,6 +396,7 @@ async def view() -> dict[str, Any]:
                 "base": ckpts.get(key := ckpt_key(n)),
                 "set": ("checkpoint", key) in said,
                 "defaults": set_["checkpoint"].get(key, {}),
+                **_new(("checkpoint", key) in fresh),
             }
             for k, n in names
             if k == "checkpoint"
@@ -399,6 +406,7 @@ async def view() -> dict[str, Any]:
                 "stem": s,
                 "bases": loras.get(s, []),
                 "set": ("lora", s) in said,
+                **_new(("lora", s) in fresh),
             }
             for s in dict.fromkeys(model_stem(n) for k, n in names if k == "lora")
         ],
