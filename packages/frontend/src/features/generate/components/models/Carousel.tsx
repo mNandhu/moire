@@ -68,9 +68,7 @@ export function Carousel({ label, count, strip, onNearEnd, children }: {
       const box = el.parentElement!;
       if (seen && !document.hidden && Date.now() >= heldUntil.current && !box.matches(":hover, :focus-within")) move(1, true);
     }, REST_MS);
-    const hold = () => { heldUntil.current = Date.now() + HELD_MS; };
-    el.addEventListener("touchstart", hold, { passive: true });
-    return () => { io.disconnect(); window.clearInterval(timer); el.removeEventListener("touchstart", hold); };
+    return () => { io.disconnect(); window.clearInterval(timer); };
   }, [many, strip, move]);
 
   // A sideways scroll is one image, however far its momentum would carry it.
@@ -94,7 +92,7 @@ export function Carousel({ label, count, strip, onNearEnd, children }: {
 
   return (
     <section aria-label={label} className="relative min-w-0 max-w-full">
-      <div ref={row} onScroll={measure} className="flex snap-x snap-mandatory gap-2 overflow-x-auto rounded-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={row} onScroll={measure} onTouchStart={() => { heldUntil.current = Date.now() + HELD_MS; }} className="flex snap-x snap-mandatory gap-2 overflow-x-auto rounded-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {children}
       </div>
       {more.left && <Arrow label="Previous image" className="left-2" onClick={() => byHand(-1)}><ChevronLeft size={24} /></Arrow>}

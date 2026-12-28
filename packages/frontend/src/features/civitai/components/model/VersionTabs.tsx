@@ -10,12 +10,15 @@ import type { CivitaiKind, CivitaiVersion } from "../../lib/civitai";
 /** From this many versions, they are also in a list that can be searched. */
 const MANY = 7;
 
+/** `images`: none while they aren't counted. */
+const Installed = ({ images }: { images: number | null }) => (images == null ? "Installed" : <><span className="sr-only">Installed, </span>{plural(images, "image")}</>);
+
 /** A model's versions: how many images of yours each has, or what it would
  * take to download. */
 export function VersionTabs({ kind, versions, at, onPick }: { kind: CivitaiKind | null; versions: CivitaiVersion[]; at: CivitaiVersion; onPick: (id: number) => void }) {
   const current = useRef<HTMLButtonElement>(null);
   const { data: covers } = useModelCovers();
-  const images = (file: string) => (!kind ? 0 : (covers?.[`${kind}s`][kind === "checkpoint" ? ckptKey(file) : stemOf(file)]?.images ?? 0));
+  const images = (file: string) => (!kind || !covers ? null : (covers[`${kind}s`][kind === "checkpoint" ? ckptKey(file) : stemOf(file)]?.images ?? 0));
   useLayoutEffect(() => {
     const el = current.current, row = el?.parentElement;
     if (el && row) row.scrollLeft = Math.max(0, el.offsetLeft - row.offsetLeft - row.clientWidth / 3);
@@ -29,7 +32,7 @@ export function VersionTabs({ kind, versions, at, onPick }: { kind: CivitaiKind 
             <button key={v.id} ref={on ? current : undefined} type="button" role="tab" aria-selected={on} onClick={() => onPick(v.id)}
               className={cn("flex h-14 shrink-0 flex-col items-start justify-center border-b-2 text-sm transition-colors", on ? "border-brand-500 font-medium text-neutral-50" : "border-transparent text-muted hover:text-neutral-100")}>
               <span className="max-w-56 truncate">{v.name}</span>
-              {v.file ? <span className="flex items-center gap-1 text-xs font-normal tabular-nums text-neutral-300"><Check size={12} aria-hidden /><span className="sr-only">Installed, </span>{plural(images(v.file), "image")}</span>
+              {v.file ? <span className="flex items-center gap-1 text-xs font-normal tabular-nums text-neutral-300"><Check size={12} aria-hidden /><Installed images={images(v.file)} /></span>
                 : !!v.size && <span className="text-xs font-normal tabular-nums text-faint">{formatBytes(v.size)}</span>}
             </button>
           );

@@ -23,10 +23,11 @@ const ALL = { checkpoint: "All checkpoints", lora: "All LoRAs", embedding: "All 
 export function CatalogueSearch({ s, end }: { s: CatalogueState; /** At the bar's end. */ end?: ReactNode }) {
   const { kind, base, q } = s.query;
   const [value, setValue] = useState(q);
-  // The address moved on (Back, Browse): so does the box.
-  const [seen, setSeen] = useState(q);
-  if (q !== seen) {
-    setSeen(q);
+  // The address moved on (Back, Browse, Filters): so does the box.
+  const at = `${s.browsing} ${q}`;
+  const [seen, setSeen] = useState(at);
+  if (at !== seen) {
+    setSeen(at);
     setValue(q);
   }
   const wrap = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);

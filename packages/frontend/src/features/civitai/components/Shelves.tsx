@@ -56,10 +56,13 @@ function Shelf({ s, row }: { s: CatalogueState; row: Row }) {
     if (el.scrollLeft > 4 && el.scrollWidth - el.scrollLeft < 3 * el.clientWidth && hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   const filled = items.length > 0;
+  // Once: set while it is scrolling, it would stop there.
+  useLayoutEffect(() => {
+    if (filled && tiles.current) tiles.current.scrollLeft = lefts.get(at) ?? tiles.current.scrollLeft;
+  }, [filled, at]);
   useLayoutEffect(() => {
     const el = tiles.current;
     if (!filled || !el) return;
-    el.scrollLeft = lefts.get(at) ?? el.scrollLeft;
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -71,7 +74,7 @@ function Shelf({ s, row }: { s: CatalogueState; row: Row }) {
     <section ref={box} aria-label={row.title}>
       <div className="mb-2 flex min-h-8 items-center gap-3">
         <h2 className="flex items-center gap-2 font-semibold text-neutral-100">{row.Icon && <row.Icon size={17} aria-hidden className="shrink-0 text-brand-300" />}{row.title}</h2>
-        <button type="button" aria-label={`See all: ${row.title}`} onClick={() => s.put(row.put, true)} className="min-h-8 text-sm text-muted hover:text-neutral-100">See all</button>
+        <button type="button" aria-label={`See all: ${row.title}`} onClick={() => s.put({ ...row.put, view: "all" }, true)} className="min-h-8 text-sm text-muted hover:text-neutral-100">See all</button>
         <span className="ml-auto flex [@media(hover:none)]:hidden">
           <Button size="iconSm" variant="ghost" aria-label={`${row.title}, back`} disabled={!more.left} onClick={() => move(-1)}><ChevronLeft size={16} /></Button>
           <Button size="iconSm" variant="ghost" aria-label={`${row.title}, further`} disabled={!more.right} onClick={() => move(1)}><ChevronRight size={16} /></Button>

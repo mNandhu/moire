@@ -64,6 +64,13 @@ ABOUT = (
 )
 
 
+def unnumbered(base: str, v: dict) -> dict:
+    """With a picture whose address doesn't say which image it is."""
+    cover = picture(base, 7)
+    cover["url"] = cover["url"].replace("7.png", "cover.png")
+    return {**v, "images": [*v["images"], cover]}
+
+
 def models(base: str) -> list[dict]:
     v = [
         version(base, 100 + n, f"v{n}.0", "Illustrious") for n in (8, 7, 6, 5, 4, 3, 2)
@@ -78,7 +85,11 @@ def models(base: str) -> list[dict]:
             [version(base, 201, "v1", "Illustrious", 16)],
         ),
         model(
-            base, 3, "Paper Boats", "Checkpoint", [version(base, 301, "v1", "Anima")]
+            base,
+            3,
+            "Paper Boats",
+            "Checkpoint",
+            [unnumbered(base, version(base, 301, "v1", "Anima"))],
         ),
         model(base, 4, "Ink Wash", "LORA", [version(base, 401, "v1", "Anima")]),
         # What an installed file goes by: illustriousXL_v01.

@@ -50,7 +50,7 @@ export function useCatalogueState(kind: CivitaiKind) {
     browse: () => put({ ...none, q: null, period: null, sort: null, view: null }, true),
     /** To the list of all there is, or of what these words find. */
     search: (words: string) => put({ q: words.trim() || null, view: "all" }, true),
-    clear: () => put(none),
+    clear: () => put({ ...none, view: "all" }),
   };
 }
 export type CatalogueState = ReturnType<typeof useCatalogueState>;

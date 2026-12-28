@@ -67,7 +67,10 @@ async def test_a_models_own_name_is_kept_until_cleared(client):
     # One per model, whatever folder it is asked by.
     await _name(client, "lora", "rain_v2", "Rain")
     assert [n["label"] for n in (await _names(client))["names"]] == ["Rain"]
-    for gone in (None, " ", "rain_v2"):
+    # Its file's own is one too: its page may go by CivitAI's.
+    r = await _name(client, "lora", "rain_v2", "rain_v2")
+    assert [n["label"] for n in r.json()["names"]] == ["rain_v2"]
+    for gone in (None, " "):
         await _name(client, "lora", "rain_v2", "Rain")
         r = await _name(client, "lora", "rain_v2", gone)
         assert r.json()["names"] == []

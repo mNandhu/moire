@@ -371,7 +371,7 @@ export const linkingHref = (target: LinkTarget, name: string) =>
  * `direct`: the page wasn't opened from it, so Back in the history isn't it. */
 export type FromList = { list: string; direct?: boolean };
 /** Every model of one maker, of a kind. */
-export const makerHref = (kind: CivitaiKind, by: string) => `${catalogueHref(kind)}&${search({ base: "all", by })}`;
+export const makerHref = (kind: CivitaiKind, by: string) => `${catalogueHref(kind)}&${search({ base: "all", by, view: "all" })}`;
 /** The catalogue of one kind of model. */
 export const catalogueHref = (kind: CivitaiKind) => `/models?${new URLSearchParams({ from: "civitai", ...(kind === "checkpoint" ? {} : { tab: `${kind}s` }) })}`;
 

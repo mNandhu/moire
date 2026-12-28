@@ -365,6 +365,114 @@ test("Enter on an empty search lists everything, with filters to narrow it", asy
   await page.getByRole("link", { name: "lamp_maker" }).click();
   await expect(filters(page).getByRole("textbox", { name: "Creator" })).toHaveValue("lamp_maker");
   await expect(card(page, "Paper Boats")).toBeVisible();
+  // Without that, it is still the list of all there is.
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page).not.toHaveURL(/by=/);
+  await expect(filters(page)).toBeVisible();
+  await expect(card(page, "Paper Boats")).toBeVisible();
+  // Words only typed go with the list they were typed over.
+  await search(page).fill("harbour");
+  await page.getByRole("button", { name: "Browse", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Popular this week" })).toBeVisible();
+  await expect(search(page)).toHaveValue("");
+});
+
+test("a row of the catalogue scrolls on while more of it comes in", async ({ page, request }) => {
+  await turn(request, true);
+  await page.route(/\/api\/v1\/civitai\/models\?/, async (route) => {
+    const res = await route.fetch();
+    const said = (await res.json()) as { items: { id: number }[]; cursor: string | null };
+    const from = Number(new URL(route.request().url()).searchParams.get("cursor") ?? 0);
+    const items = Array.from({ length: 20 }, (_, i) => ({ ...said.items[0], id: 1000 + from + i }));
+    await route.fulfill({ json: { ...said, items, cursor: String(from + 20) } });
+  });
+  await page.goto("/models?from=civitai&base=all");
+  const row = page.getByRole("region", { name: "Popular this week" });
+  await expect(row.getByRole("link")).toHaveCount(20);
+  const at = () => row.getByRole("link").first().evaluate((el) => {
+    const box = el.parentElement!.parentElement!;
+    return { left: box.scrollLeft, wide: box.clientWidth };
+  });
+  for (let n = 1; n <= 3; n++) {
+    await row.getByRole("button", { name: "Popular this week, further" }).click();
+    await expect.poll(async () => { const { left, wide } = await at(); return Math.abs(left - n * 0.85 * wide) < 5; }).toBe(true);
+  }
+  await expect.poll(() => row.getByRole("link").count()).toBeGreaterThan(20);
+});
+
+test("an installed model's page: a diffusion model's, its file's own name over CivitAI's, and CivitAI slow or failing", async ({ page, request }) => {
+  await turn(request, true);
+  const link = (version_id: number | null) => request.put(`${API}/civitai/links`, { data: { kind: "checkpoint", name: "illustriousXL_v01", version_id } });
+  expect((await link(501)).ok()).toBeTruthy();
+  const address = "/models/checkpoints/illustriousxl_v01";
+  const heading = (name: string) => page.getByRole("heading", { name, level: 1, exact: true });
+  const strip = page.getByRole("region", { name: "Images of this version" });
+
+  // The images fail, then come; swiped along, more do.
+  let fail = true;
+  await page.route(/\/api\/v1\/civitai\/images\?/, (route) => (fail ? route.fulfill({ status: 429, json: { detail: "CivitAI is busy" } }) : route.fallback()));
+  await page.route(/\/api\/v1\/civitai\/models\/5$/, async (route) => {
+    const res = await route.fetch();
+    const said = (await res.json()) as { versions: object[] };
+    await route.fulfill({ json: { ...said, versions: said.versions.map((v) => ({ ...v, images: [] })) } });
+  });
+  await page.goto(address);
+  await expect(page.getByText("CivitAI is busy").first()).toBeVisible();
+  await expect(page.getByText("No images to show")).toHaveCount(0);
+  fail = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(strip.getByRole("button", { name: /^Open image/ })).toHaveCount(20);
+  await strip.getByRole("button", { name: "Open image 1", exact: true }).dispatchEvent("touchstart");
+  await strip.getByRole("button", { name: "Open image 20", exact: true }).scrollIntoViewIfNeeded();
+  await expect(strip.getByRole("button", { name: /^Open image/ })).toHaveCount(24);
+
+  // Named as its file is.
+  const rename = async (to: string) => {
+    await page.getByRole("button", { name: "Rename model" }).click();
+    await page.getByRole("textbox", { name: "Model name" }).fill(to);
+    await page.getByRole("textbox", { name: "Model name" }).press("Enter");
+  };
+  await rename("illustriousXL_v01");
+  await expect(heading("illustriousXL_v01")).toBeVisible();
+  await page.getByRole("button", { name: "Rename model" }).click();
+  await page.getByRole("button", { name: "Back to Illustrious XL" }).click();
+  await expect(heading("Illustrious XL")).toBeVisible();
+
+  // ComfyUI has it as a diffusion model, which Generate can't load.
+  await page.route(/\/api\/v1\/generate\/comfyui\/(models|refresh)$/, async (route) => {
+    const said = (await (await route.fetch()).json()) as { checkpoints: string[] };
+    const mine = (n: string) => n.startsWith("illustriousXL");
+    await route.fulfill({ json: { ...said, checkpoints: said.checkpoints.filter((n) => !mine(n)), diffusion_models: said.checkpoints.filter(mine) } });
+  });
+  await page.goto("/models/civitai/5");
+  await expect(page.getByRole("region", { name: "CivitAI" })).toContainText("illustriousXL_v01");
+  await expect(page.getByText("Not installed")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Use in Generate" })).toHaveCount(0);
+
+  // Until CivitAI answers, all of yours are there.
+  let answer = () => {};
+  const waited = new Promise<void>((done) => { answer = done; });
+  await page.route(/\/api\/v1\/civitai\/models\/5$/, async (route) => { await waited; await route.fallback(); });
+  await page.route(/\/api\/v1\/generate\/comfyui\/models\/checkpoint/, async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ json: { ...((await res.json()) as object), images: 500 } });
+  });
+  await page.goto(address);
+  const whose = page.getByRole("radiogroup", { name: "Whose images" });
+  await expect(whose).toBeVisible();
+  await expect(page.getByRole("tab", { name: "v0.1 Installed" })).toHaveCount(0);
+  await whose.getByRole("radio", { name: "CivitAI" }).click();
+  answer();
+  await expect(page.getByRole("tab", { name: "v0.1 Installed" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Image by painter_1", exact: true })).toBeVisible();
+});
+
+test("a version's image that doesn't say which it is shows, and doesn't open", async ({ page, request }) => {
+  await turn(request, true);
+  await page.goto("/models/civitai/3");
+  const row = page.getByRole("region", { name: "Images of this version" });
+  await expect(row.locator('img[src*="cover.png"]')).toBeAttached();
+  await expect(row.getByRole("button").filter({ has: page.locator('img[src*="cover.png"]') })).toHaveCount(0);
 });
 
 test("a model clicked while the search is still settling opens, however slow its page is to load", async ({ page }) => {

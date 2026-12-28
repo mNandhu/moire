@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button, Picker } from "@/components/ui";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -28,6 +28,8 @@ function useImageDialog(items: CivitaiImage[], version: number, { hasNextPage, i
   return { show, dialog };
 }
 
+/** How many pages of its images are looked at for one that may show. */
+const SEEK = 5;
 const NOTHING_SAID = { likes: 0, hearts: 0, prompt: null, negative: null, hidden_spans: { prompt: [], negative: [] }, resources: [], settings: { sampler: null, steps: null, cfg: null, seed: null, size: null } };
 
 /** The images its maker shows a version with, then those people made with it,
@@ -41,28 +43,36 @@ export function Showcase({ model, version, strip }: { model: CivitaiModel; versi
   const people = useImageList(query);
   const items = useMemo(() => {
     const said = new Map([...people, ...makers].map((i) => [i.id, i]));
-    const own = version.images.flatMap((p): CivitaiImage[] => (p.id == null ? [] : [said.get(p.id) ?? { ...NOTHING_SAID, ...p, id: p.id, by, page: `${model.url.replace(/\/models\/.*/, "")}/images/${p.id}` }]));
+    // One whose address doesn't say which it is only shows: below zero.
+    const own = version.images.map((p, n): CivitaiImage => (p.id != null && said.get(p.id)) || { ...NOTHING_SAID, ...p, id: p.id ?? -1 - n, by, page: `${model.url.replace(/\/models\/.*/, "")}/images/${p.id}` });
     return [...new Map([...own, ...(own.length ? makers : []), ...people].map((i) => [i.id, i])).values()];
   }, [version.images, makers, people, by, model.url]);
-  const { show, dialog } = useImageDialog(items, version.id, query);
+  const { show, dialog } = useImageDialog(useMemo(() => items.filter((i) => i.id > 0), [items]), version.id, query);
+  // Nothing on its first pages may show: a few more are looked at.
+  const seeking = !items.length && !!strip && hasNextPage && !isFetchNextPageError && (query.data?.pages.length ?? 0) < SEEK;
+  useEffect(() => { if (seeking && !isFetchingNextPage) void fetchNextPage(); }, [seeking, isFetchingNextPage, fetchNextPage]);
   if (!items.length) {
     if (!strip) return null;
-    return query.isPending ? <Skeleton className={cn("w-full rounded-xl", rowHeight(strip))} /> : <p className="text-sm text-muted">No images to show</p>;
+    if (query.isError) return <p className="flex items-center gap-3 text-sm text-muted">{errorText(query.error)} <Button size="sm" onClick={() => void (isFetchNextPageError ? fetchNextPage() : query.refetch())}>Try again</Button></p>;
+    return query.isPending || seeking ? <Skeleton className={cn("w-full rounded-xl", rowHeight(strip))} /> : <p className="text-sm text-muted">No images to show</p>;
   }
   return (
     <>
       <Carousel label="Images of this version" strip={strip} count={items.length} onNearEnd={() => { if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage(); }}>
-        {items.map((i, n) => (
-          <button key={i.id} type="button" aria-label={`Open image ${n + 1}`} onClick={() => show(i.id)} style={{ aspectRatio: shapeOf(i) }} className={rowItem(strip)}>
-            <img src={i.url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-          </button>
-        ))}
+        {items.map((i, n) => {
+          const img = <img src={i.url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover" />;
+          const as = { style: { aspectRatio: shapeOf(i) }, className: rowItem(strip) };
+          return i.id > 0 ? <button key={i.id} type="button" aria-label={`Open image ${n + 1}`} onClick={() => show(i.id)} {...as}>{img}</button> : <div key={i.id} {...as}>{img}</div>;
+        })}
         {isFetchNextPageError && <div className="grid w-40 shrink-0 place-items-center"><Button size="sm" onClick={() => void fetchNextPage()}>Load more</Button></div>}
       </Carousel>
       {dialog}
     </>
   );
 }
+
+/** The grid of them, until they are there. */
+export const ImagesLoading = () => <div className={GRID} aria-busy="true">{Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="aspect-[2/3] rounded-lg" />)}</div>;
 
 const IMAGE_SORTS: { value: ImageSort; label: string }[] = [{ value: "reactions", label: "Most reactions" }, { value: "newest", label: "Newest" }];
 
@@ -81,7 +91,7 @@ export function PeopleImages({ version, heading }: { version: number; /** In pla
           trigger={({ label }) => <span className="flex items-center gap-1 text-sm text-muted hover:text-neutral-100">{label}<ChevronDown size={14} /></span>} />
       </div>
       {query.isError && !items.length ? <p className="py-10 text-center text-sm text-muted">{errorText(query.error)}</p>
-        : query.isPending ? <div className={GRID} aria-busy="true">{Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="aspect-[2/3] rounded-lg" />)}</div>
+        : query.isPending ? <ImagesLoading />
         : !items.length && !hasNextPage ? <p className="py-10 text-center text-sm text-faint">No images to show</p>
         : (
           <div className={GRID}>

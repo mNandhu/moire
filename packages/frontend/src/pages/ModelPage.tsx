@@ -28,7 +28,7 @@ import { BestImages } from "@/features/generate/components/models/BestImages";
 import { UseInGenerate } from "@/features/generate/components/models/UseInGenerate";
 import { CivitaiLink } from "@/features/civitai/components/CivitaiLink";
 import { About } from "@/features/civitai/components/model/About";
-import { PeopleImages, Showcase } from "@/features/civitai/components/model/VersionImages";
+import { ImagesLoading, PeopleImages, Showcase } from "@/features/civitai/components/model/VersionImages";
 import { Compared, TriggerWords } from "@/features/civitai/components/model/VersionPanel";
 import { VersionTabs } from "@/features/civitai/components/model/VersionTabs";
 import { Maker, Metrics, OpenOnCivitai } from "@/features/civitai/components/parts";
@@ -72,7 +72,7 @@ function useSubject(kind: Kind, name: string): Subject {
   // Two files of its name, and no telling which.
   const unsure = !!match && match.files.length > 1 && !match.name;
   const file = {
-    checkpoint: () => models?.checkpoints.find((n) => ckptKey(n) === ckptKey(name)),
+    checkpoint: () => [...(models?.checkpoints ?? []), ...(models?.diffusion_models ?? [])].find((n) => ckptKey(n) === ckptKey(name)),
     lora: () => (unsure ? undefined : (match?.name ?? models?.loras.find((n) => stemOf(n) === name))),
     embedding: () => models?.embeddings.find((n) => stemOf(n) === name),
   }[kind]();
@@ -143,11 +143,14 @@ export function InstalledModel({ kind, name, civitai, back }: { kind: Kind; name
   // Without a name of your own, CivitAI's: its versions are beside it.
   const theirName = joined ? (of?.model.name ?? found.linked) : undefined;
   const plain = kind === "workflow" ? subject.title : (theirName ?? originalOf(kind, spelled));
-  const title = kind === "workflow" || nameOf(kind, spelled) === originalOf(kind, spelled) ? plain : nameOf(kind, spelled);
+  // Yours may be its file's own name, over CivitAI's.
+  const named = names?.names.some((n) => n.kind === kind && n.key.toLowerCase() === own?.toLowerCase());
+  const title = named && kind !== "workflow" ? nameOf(kind, spelled) : plain;
   // Lit by its best image, as a character's page is by theirs.
   const light = (best?.[0] ?? of?.version.images[0])?.blurhash;
   useAmbientTint(useMemo(() => (light ? ambientPalette([light]) : []), [light]));
-  const diffusion = kind === "checkpoint" && !!models?.diffusion_models.some((n) => ckptKey(n) === ckptKey(name));
+  // Generate's workflows load checkpoints alone: it has no settings there.
+  const diffusion = kind === "checkpoint" && !!file && !models?.checkpoints.includes(file);
   const gone = kind === "workflow" && ready && !gen && !family;
 
   const bases = kind === "lora" ? loraBases(name, profiles) : kind === "checkpoint" ? [baseOf(file ?? null, profiles) ?? ""].filter(Boolean) : (gen?.bases ?? []);
@@ -156,12 +159,13 @@ export function InstalledModel({ kind, name, civitai, back }: { kind: Kind; name
 
   const editing = useDrafts().has(kind === "lora" ? draftKey("lora", name) : draftKey("checkpoint", file ?? name));
   let lead: ReactNode = null;
-  if (kind === "checkpoint" || kind === "lora") {
+  if (diffusion) lead = of?.version.base && <span className="text-neutral-200">{of.version.base}</span>;
+  else if (kind === "checkpoint" || kind === "lora") {
     lead = (
       <>
         {bases.length ? <span className="text-neutral-200">{bases.join(", ")}</span> : file && profiles && !editing ? <span className="inline-block"><SetBase kind={kind} file={kind === "lora" ? name : file} name={title} className="text-sm" /></span>
           : (file || unsure) && <span className="text-amber-300">Base model not set</span>}
-        {!file && !unsure && !diffusion && `${bases.length ? " · " : ""}Not installed`}
+        {!file && !unsure && `${bases.length ? " · " : ""}Not installed`}
       </>
     );
   } else if (kind === "embedding") lead = file ? null : "Not installed";
@@ -175,7 +179,7 @@ export function InstalledModel({ kind, name, civitai, back }: { kind: Kind; name
   const moved = kind !== "workflow" && ready && !file && !unsure && names?.renamed.find((r) => r.kind === kind && r.key === own);
   if (moved) return <Navigate replace to={`/models/${kind}s/${encodeURIComponent(moved.stem)}`} />;
 
-  const main = kind === "workflow" ? <UseWorkflow gen={gen ?? generatorFor(generators, { family: family?.id })} family={family} /> : page && file ? <UseInGenerate kind={kind} file={file} page={page} />
+  const main = kind === "workflow" ? <UseWorkflow gen={gen ?? generatorFor(generators, { family: family?.id })} family={family} /> : page && file && !diffusion ? <UseInGenerate kind={kind} file={file} page={page} />
     : unsure ? <Tooltip content="Choose its file first" bubble><span className="block"><Button variant="primary" className={MAIN} disabled><Wand2 size={17} /> Use in Generate</Button></span></Tooltip> : null;
   // More of its images than its row shows.
   const more = !!best && !!page && best.length < page.images;
@@ -252,13 +256,13 @@ export function InstalledModel({ kind, name, civitai, back }: { kind: Kind; name
                 {of && <TriggerWords version={of.version} />}
                 <Details page={page} />
                 {family && !gen && <Versions family={family} page={page} />}
-                <UsedMost page={page} file={kind === "checkpoint" ? file : undefined} />
+                <UsedMost page={page} file={kind === "checkpoint" && !diffusion ? file : undefined} />
                 <Findings page={page} />
                 <MadeWith page={page} filters={filters} workflow={kind === "workflow"} />
               </aside>
               {!joined && more && <PinnableGallery filters={filters} context={title} count={page.images} beside={sidebarRef} />}
             </div>
-            {of && <AllImages version={of.version.id} yours={more ? page.images : 0} filters={filters} context={title} />}
+            {joined && <AllImages version={of?.version.id} yours={more ? page.images : 0} filters={filters} context={title} />}
           </div>
         )}
       </div>
@@ -275,14 +279,15 @@ const Strip = ({ title, children }: { title: string; children: ReactNode }) => (
 );
 
 /** Every image made with it: yours, or those on CivitAI. `yours`: how many
- * there are, past the ones in the row. */
-function AllImages({ version, yours, filters, context }: { version: number; yours: number; filters: Filters; context: string }) {
+ * there are, past the ones in the row; `version`: once CivitAI answers. */
+function AllImages({ version, yours, filters, context }: { version?: number; yours: number; filters: Filters; context: string }) {
   const [whose, setWhose] = useState<"yours" | "civitai">("yours");
   const heading = yours > 0 ? (
     <Segmented label="Whose images" value={whose} onChange={setWhose}
       options={[{ value: "yours", label: <>Yours <span className="tabular-nums text-muted">{yours.toLocaleString()}</span></> }, { value: "civitai", label: "CivitAI" }]} />
   ) : <h2 className="font-semibold text-neutral-100">On CivitAI</h2>;
-  return yours > 0 && whose === "yours" ? <PinnableGallery filters={filters} context={context} count={yours} heading={heading} /> : <PeopleImages version={version} heading={heading} />;
+  return yours > 0 && whose === "yours" ? <PinnableGallery filters={filters} context={context} count={yours} heading={heading} />
+    : version ? <PeopleImages version={version} heading={heading} /> : <section aria-label="Images"><div className="mb-3 flex min-h-8 items-center">{heading}</div><ImagesLoading /></section>;
 }
 
 /** The file behind a new name: on its way to it, or why it kept the old one. */

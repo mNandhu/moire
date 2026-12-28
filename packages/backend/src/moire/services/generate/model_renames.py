@@ -53,7 +53,8 @@ async def view() -> dict[str, Any]:
 
 
 async def set_label(kind: str, name: str, label: str | None) -> None:
-    """The user's name for a model; none, or the one its file has: gone."""
+    """The user's name for a model; none: gone. Its file's own name counts as
+    one, over CivitAI's on its page."""
     key = key_of(kind, name)
     if kind not in KINDS or not key:
         raise RenameError("Which model?")
@@ -61,7 +62,7 @@ async def set_label(kind: str, name: str, label: str | None) -> None:
     if len(label) > MAX_LABEL:
         raise RenameError(f"A name can have {MAX_LABEL} characters at most")
     async with async_tx() as conn:
-        if not label or label == model_stem(name):
+        if not label:
             await conn.execute(sa.delete(_N).where(_N.c.kind == kind, _N.c.key == key))
             return
         values = {"label": label, "updated_at": time.time()}
