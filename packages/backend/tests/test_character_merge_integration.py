@@ -339,3 +339,73 @@ async def test_a_make_main_that_fails_leaves_the_merge_as_it_was(
     res = await client.post("/tags/characters/make-main", json={"tag": OLD})
     assert res.status_code == 422
     assert await _pages(client) == {NEW: 2}
+
+
+async def _make(client, tag, *also):
+    return await client.post("/tags/characters", json={"tag": tag, "also": also})
+
+
+async def test_a_new_character_takes_its_other_tags_along(client, seed, two_characters):
+    # OLD has images, THIRD none yet, and the new one none either.
+    seed("L1:a", tags=(OLD,))
+    assert (await _make(client, NEW, OLD, THIRD, NEW)).status_code == 200
+    assert await _pages(client) == {NEW: 1}
+    listed = (await client.get("/tags/characters")).json()
+    assert listed[0]["thumb_image_id"] == "L1:a"
+    page = (await client.get("/tags/character", params={"tag": OLD})).json()
+    assert (page["tag"], page["count"]) == (NEW, 1)
+    assert page["merged"] == [OLD, THIRD]
+    # Its images are the merged page's: not one to delete.
+    gone = await client.delete("/tags/character", params={"tag": NEW})
+    assert gone.status_code == 409
+    # Once either has images they are the character's too.
+    seed("L1:b", tags=(NEW,))
+    seed("L1:c", tags=(THIRD,))
+    tag_index.invalidate()
+    assert await _pages(client) == {NEW: 3}
+    assert (await _unmerge(client, OLD)).status_code == 200
+    assert await _pages(client) == {NEW: 2, OLD: 1}
+
+
+async def test_another_tag_of_one_with_no_images_is_that_character(
+    client, two_characters
+):
+    assert (await _make(client, NEW, OLD)).status_code == 200
+    assert await _pages(client) == {NEW: 0}
+    page = (await client.get("/tags/character", params={"tag": NEW})).json()
+    assert page["made"] is True and page["merged"] == [OLD]
+    got = await client.post(
+        "/generate/prompt-characters", json={"prompt": "ana \\(series a\\), smile"}
+    )
+    assert got.json() == {"characters": [NEW], "prompt": "smile"}
+    # Deleted, it leaves nothing merged into it.
+    assert (
+        await client.delete("/tags/character", params={"tag": NEW})
+    ).status_code == 200
+    assert (await _make(client, OLD)).status_code == 200
+
+
+async def test_only_characters_are_taken_along(client, two_characters):
+    assert (await _make(client, NEW, "smile")).status_code == 422
+    assert await _pages(client) == {}
+
+
+async def test_make_main_with_no_images_on_one_side(client, seed, two_characters):
+    seed("L1:a", tags=(OLD,))
+    assert (await _make(client, NEW, OLD, THIRD)).status_code == 200
+
+    async def swap(tag):
+        return await client.post("/tags/characters/make-main", json={"tag": tag})
+
+    # Nothing to show THIRD's page on: refused, and still merged.
+    assert (await swap(THIRD)).status_code == 422
+    page = (await client.get("/tags/character", params={"tag": NEW})).json()
+    assert page["merged"] == [OLD, THIRD]
+    assert (await swap(OLD)).status_code == 200
+    assert await _pages(client) == {OLD: 1}
+
+
+async def test_one_made_by_hand_goes_into_another(client, two_characters):
+    assert (await _make(client, "my_oc_(spring)")).status_code == 200
+    assert (await _make(client, "my_oc", "my_oc_(spring)")).status_code == 200
+    assert await _pages(client) == {"my_oc": 0}

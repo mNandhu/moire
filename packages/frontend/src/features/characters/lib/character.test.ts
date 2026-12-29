@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import partCases from "../../../../../backend/tests/fixtures/mirrored/character_parts.json";
 import {
+  variantsOf,
   fewImagesNote,
   mixColours,
   avatarCrop,
@@ -209,5 +210,19 @@ describe("avatar crop editor", () => {
       left: "-150%",
       top: "-150%",
     });
+  });
+});
+
+describe("variantsOf", () => {
+  const names = [
+    "kamisato_ayaka", "kamisato_ayaka_(springbloom_missive)", "kamisato_ayato",
+    "hu_tao_(genshin_impact)", "hu_tao_(cherry_snow-laden)_(genshin_impact)", "hu_tao_(other_game)", "hu_tao_(swimsuit)_(other_game)",
+  ];
+
+  it("finds a character's tags in other clothes, not another series' one", () => {
+    expect(variantsOf("kamisato_ayaka", names)).toEqual(["kamisato_ayaka_(springbloom_missive)"]);
+    expect(variantsOf("hu_tao_(genshin_impact)", names)).toEqual(["hu_tao_(cherry_snow-laden)_(genshin_impact)"]);
+    expect(variantsOf("kamisato_ayaka_(springbloom_missive)", names)).toEqual([]);
+    expect(variantsOf("", names)).toEqual([]);
   });
 });

@@ -16,7 +16,7 @@ import sqlalchemy as sa
 
 from ...database.db import async_conn, async_tx
 from ...database import schema as t
-from ..tags import index as tag_index
+from ..tags import categories as tag_categories, index as tag_index
 from . import pages
 
 
@@ -56,7 +56,37 @@ async def preview(tag: str, into: str) -> dict:
 async def merge(tag: str, into: str) -> dict:
     """Merge ``tag``'s page into ``into``'s; returns the preview's counts."""
     plan = await _plan(tag, into)
-    old, new = plan["from"], plan["into"]
+    await _fold(plan["from"], plan["into"])
+    return plan
+
+
+async def names_to_adopt(tag: str, others: list[str]) -> list[str]:
+    """The pages to merge into the new character ``tag`` of those the user
+    named beside it (:func:`adopt`): each a character of the library's, made
+    by hand or on the tagger's list."""
+    vocab = await tag_categories.load()
+    _, key_of, rows = await pages.grouped()
+    out: list[str] = []
+    for other in others:
+        key = key_of.get(other, other)
+        if key == tag or key in out:
+            continue
+        known = key in key_of or key in vocab.names or await pages.is_made(key, rows)
+        if not known:
+            raise MergeError(f"{other} isn't a character")
+        out.append(key)
+    return out
+
+
+async def adopt(tag: str, keys: list[str]) -> None:
+    """Merge ``keys`` (from :func:`names_to_adopt`) into the character
+    ``tag``, just made: also those neither has an image of yet, to hold once
+    there are."""
+    for key in keys:
+        await _fold(key, tag)
+
+
+async def _fold(old: str, new: str) -> None:
     o, f = t.outfits, t.character_folds
     async with async_tx() as conn:
         # Its outfits go along (not shared ones, which every character lists).
@@ -70,7 +100,6 @@ async def merge(tag: str, into: str) -> dict:
             )
         )
     tag_index.invalidate()
-    return plan
 
 
 async def unmerge(tag: str) -> dict:
@@ -108,9 +137,16 @@ async def make_main(tag: str) -> dict:
         ).scalar()
     if into is None:
         raise MergeError(f"{tag} isn't merged into another character")
+    _, key_of, rows = await pages.grouped()
+    if tag not in {r["tag"] for r in rows}:
+        raise MergeError(f"No image has {tag} yet")
     await unmerge(tag)
     try:
+        if into not in key_of or not any(r["tag"] == into for r in rows):
+            # Made by hand, with no image of its own to move.
+            await _fold(into, tag)
+            return {"from": into, "into": tag, "images": 0}
         return await merge(into, tag)
     except Exception:
-        await merge(tag, into)  # as it was, not left half swapped
+        await _fold(tag, into)  # as it was, not left half swapped
         raise

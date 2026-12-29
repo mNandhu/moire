@@ -22,6 +22,7 @@ export function TagAddInput({
   bare,
   commitOnBlur,
   className,
+  from,
 }: {
   onAdd: (tag: string) => void;
   taken: ReadonlySet<string>;
@@ -34,10 +35,12 @@ export function TagAddInput({
    * keeps it). */
   commitOnBlur?: boolean;
   className?: string;
+  /** What to suggest instead of the library's tags. */
+  from?: readonly TagSuggestion[];
 }) {
   const [text, setText] = useState("");
   const { data: tagAgg } = useTagAggregate({ includePrompt: true });
-  const pool = useMemo(() => bareTagPool(tagAgg ?? []).filter((t) => !taken.has(t._id)), [tagAgg, taken]);
+  const pool = useMemo(() => (from ?? bareTagPool(tagAgg ?? [])).filter((t) => !taken.has(t._id)), [from, tagAgg, taken]);
   const ranked = useTagMatches(text, pool);
   const matches = useMemo(() => (rank ? rank(ranked) : ranked), [ranked, rank]);
   const add = (tag: string) => {

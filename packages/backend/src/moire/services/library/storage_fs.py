@@ -302,3 +302,25 @@ def drop_chat_images(chat: str, images: set[str]) -> None:
         folder.rmdir()
     except OSError:
         pass  # Others are still there.
+
+
+# The pictures characters with no images yet were made from
+# (services/characters/picture.py), by a generated id. As with _CHATS.
+_CHARACTERS = "_characters"
+
+
+def put_character_picture(picture: str, data: bytes) -> None:
+    _write_atomic(_safe_path(f"{_CHARACTERS}/{picture}.webp"), data)
+
+
+def character_picture_path(picture: str) -> Path | None:
+    return thumb_path(f"{_CHARACTERS}/{picture}.webp")
+
+
+def keep_character_pictures(used: set[str]) -> None:
+    """Deletes every character picture but ``used``, with any write a stop
+    cut off."""
+    folder = _safe_path(_CHARACTERS)
+    for p in folder.iterdir() if folder.is_dir() else ():
+        if p.name.removesuffix(".webp") not in used:
+            p.unlink(missing_ok=True)

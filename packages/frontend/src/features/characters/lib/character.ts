@@ -49,7 +49,7 @@ export type CharacterEntry = {
   tag: string;
   aliases: string[];
   count: number;
-  /** Null for a character made by hand that no image has yet. */
+  /** For a character no image has yet, the picture they were made from, if any. */
   thumb_url: string | null;
   /** The avatar image: the pinned one, else the one Moiré picked. */
   thumb_image_id: string | null;
@@ -97,6 +97,24 @@ export function characterName(tag: string): { name: string; series: string | nul
   return parts
     ? { name: formatTag(parts.name), series: formatTag(parts.series) }
     : { name: formatTag(tag), series: null };
+}
+
+const qualifiers = (tag: string) => [...tag.matchAll(/_\(([^()]*)\)/g)].map((m) => m[1]);
+const bareName = (tag: string) => tag.split("_(")[0];
+
+/** The tags among `names` that are `tag` dressed otherwise, as Danbooru names
+ * them: `kamisato_ayaka_(springbloom_missive)` of `kamisato_ayaka`,
+ * `hu_tao_(cherry_snow-laden)_(genshin_impact)` of `hu_tao_(genshin_impact)`.
+ * Another series' character of that name isn't. Pure. */
+export function variantsOf(tag: string, names: readonly string[]): string[] {
+  const own = qualifiers(tag);
+  const bare = bareName(tag);
+  if (!bare) return [];
+  return names.filter((n) => {
+    if (n === tag || bareName(n) !== bare) return false;
+    const theirs = qualifiers(n);
+    return theirs.length > own.length && own.every((q) => theirs.includes(q));
+  });
 }
 
 /** The name and series a character shows, the user's over the tag's. */

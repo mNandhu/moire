@@ -92,6 +92,18 @@ export function tagColour(raw: string): string | null {
   return `hsl(${h} ${s}% ${l}%)`;
 }
 
+/**
+ * Up to two colours to light a character's panel with, from their hair and
+ * eye tags. White, grey and black give no light.
+ */
+export function lightOf(tags: readonly string[]): string[] {
+  const found = tags.filter((t) => {
+    const word = colourWord(t);
+    return word && COLOURS[word][1] > 20;
+  });
+  return [...new Set(found.map((t) => tagColour(t)!))].slice(0, 2);
+}
+
 export function isMulticolour(raw: string): boolean {
   return MULTICOLOUR.has(tagName(raw).toLowerCase());
 }

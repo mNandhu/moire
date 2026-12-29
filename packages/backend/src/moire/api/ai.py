@@ -15,7 +15,7 @@ from ..services.ai import (
     likeness_model,
     outline_model,
 )
-from ..services.characters import attire
+from ..services.characters import attire, picture as character_picture
 from ..services.tags import image_tags
 from ..services.ai.settings import (
     DEFAULT_AI_SETTINGS,
@@ -219,7 +219,8 @@ class TagImageUrl(BaseModel):
 
 
 async def _tag_bytes(body: bytes) -> dict:
-    """What the tagger sees in a picture's bytes, storing nothing.
+    """What the tagger sees in a picture's bytes. A small copy is held in
+    memory for a while as ``picture``, for a character made with it.
     ``identity`` and ``outfit`` split the general tags into body features
     (hair, eyes, ...) and attire, most likely first. Loads the model if it isn't."""
     try:
@@ -245,6 +246,7 @@ async def _tag_bytes(body: bytes) -> dict:
         "general_tags": general,
         "character_tags": result.get("character_tags") or [],
         "rating": result.get("rating") or {},
+        "picture": await character_picture.hold(img, result),
     }
 
 

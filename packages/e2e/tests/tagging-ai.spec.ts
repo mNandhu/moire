@@ -43,7 +43,7 @@ test("AI tagging a few images of one library", async ({ page, request }) => {
   await expect(page.getByRole("link", { name: `AI tagged ${after} images AI-tagged` })).toBeVisible();
 });
 
-test("New character: a picture fills identity and Default outfit", async ({ page }) => {
+test("New character: a picture fills identity and Default outfit, and is their avatar", async ({ page, request }) => {
   test.setTimeout(180_000);
   const dir = path.join(sandbox().dir, "frieren");
   const picture = path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith(".png"))!);
@@ -61,5 +61,12 @@ test("New character: a picture fills identity and Default outfit", async ({ page
   // The tagger named who it is.
   await expect(dialog.getByLabel("Tag", { exact: true })).not.toHaveValue("");
 
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // The picture is their avatar while they have no image.
+  await dialog.getByLabel("Tag", { exact: true }).fill("e2e_pictured");
+  await dialog.getByRole("button", { name: "Make character" }).click();
+  await expect(page).toHaveURL(/\/characters\/e2e_pictured$/);
+  const avatar = page.locator('img[src*="/character-pictures/"]').first();
+  await expect(avatar).toBeVisible();
+  await expect.poll(() => avatar.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  expect((await request.delete(`${API}/tags/character?tag=e2e_pictured`)).ok()).toBe(true);
 });

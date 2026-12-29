@@ -92,7 +92,9 @@ belongs in this file.
   and `tail`, and what they wear): scene, framing, pose, expression
   (`@_@`, `closed_eyes`), props and tags the groups can't place, common to a
   few images of one set, aren't a look.
-  Few images shows a "may be off" note. The avatar is the tag's cover pin; the
+  Few images shows a "may be off" note. The avatar is the tag's cover pin; one
+  made by hand from a picture has that picture until they have an image
+  (`services/characters/picture.py`, under the sensitivity filter like any). The
   `characters` table holds only overrides. (`services/characters/pages.py`; the
   look statistics in `services/characters/look.py`)
 - **Face detection**: an optional anime face model (YOLOv8 nano, ONNX,
@@ -275,6 +277,11 @@ belongs in this file.
   "No LoRA" for a base model) are stored on top and win. A recipe is **weak** when the tagger seldom confirms
   the character on images that prompted it; the rate is shown with and
   without the LoRA.
+- **Merged character**: a character page folded into another's (`character_folds`,
+  read where pages are grouped): an outfit's own tag
+  (`kamisato_ayaka_(springbloom_missive)`) is one more name of the character.
+  New character takes such tags along before any image has them; the merge holds
+  once one does. (`services/characters/merge.py`)
 - **Prompt blocks**: how the composer holds a prompt: Base (the Generator's
   own text), Character (a recipe), Outfit, and Extra (free tags), joined in
   that order when queued. Swapping a character or outfit swaps only its block.

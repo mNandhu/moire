@@ -1,7 +1,7 @@
 import { plural } from "@/lib/format";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Merge } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Picker } from "@/components/ui/Picker";
@@ -9,24 +9,12 @@ import { Button } from "@/components/ui/Button";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/Toasts";
 import { errorText } from "@/lib/api";
-import { invalidateFeeds } from "@/features/images/lib/feedCache";
-import { MERGE_SUGGESTIONS_KEY, TAG_RULES_KEY } from "@/features/tags/lib/queries";
-import { TAG_SAMPLES_KEY } from "@/features/tags/lib/tagSamples";
+import { afterMerge } from "@/features/characters/lib/afterMerge";
 import { makeMainCharacter, mergeCharacter, unmergeCharacter } from "@/features/tags/lib/tagMutations";
 import { loadDraft, rekeyCast, saveDraft } from "@/features/generate/lib/generateDraft";
-import { GEN_KEY, OUTFITS_KEY } from "@/features/generate/lib/generate";
 import { useCharacters } from "@/features/characters/lib/queries";
 import { characterHref, characterName, displayName, type CharacterPage } from "@/features/characters/lib/character";
 import { characterOptions } from "./CharacterPicker";
-
-
-/** What a merge or an unmerge changes: which page lists which images, the
- * tag views, and outfits that moved. */
-function afterMerge(qc: QueryClient) {
-  invalidateFeeds(qc);
-  for (const queryKey of [TAG_SAMPLES_KEY, TAG_RULES_KEY, MERGE_SUGGESTIONS_KEY, [...GEN_KEY, "recipe"], OUTFITS_KEY])
-    void qc.invalidateQueries({ queryKey });
-}
 
 /**
  * Merge this character into another: pick who, see what moves, confirm.

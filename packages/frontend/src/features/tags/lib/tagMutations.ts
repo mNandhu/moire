@@ -39,9 +39,16 @@ export function updateCharacter(tag: string, patch: CharacterPatch): Promise<unk
   return send("PATCH", characterUrl(tag), patch);
 }
 
-/** Make a character by hand; returns its stored settings (with its tag). */
-export function createCharacter(body: { tag: string; name?: string; series?: string; color?: string }) {
+/** Make a character by hand; returns its stored settings (with its tag).
+ * `also`: other character tags that are theirs, merged into it. */
+export function createCharacter(body: { tag: string; name?: string; series?: string; color?: string; also?: string[] }) {
   return send<{ tag: string }>("POST", "/api/v1/tags/characters", body);
+}
+
+/** Make a picture the tagger read (`ImageTagResult.picture`) a character's
+ * avatar while they have no image. */
+export function setCharacterPicture(tag: string, picture: string): Promise<unknown> {
+  return send("PUT", `/api/v1/tags/character/picture?${new URLSearchParams({ tag })}`, { picture });
 }
 
 /** Forget a character made by hand (only while no image has it). */

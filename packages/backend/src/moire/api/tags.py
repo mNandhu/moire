@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 import asyncio
 
@@ -10,6 +10,8 @@ from ..services.tags.names import unescape_parens
 from ..models.responses import TagCount, documents
 from ..services.characters import pages as characters
 from ..services.characters import merge as character_merge
+from ..services.characters import picture as character_picture
+from ..services.library import storage_fs
 from ..services.ai import face_detect
 from ..services.images import feed as image_feed
 from ..services.tags import (
@@ -201,7 +203,11 @@ async def list_characters():
     ``thumb_image_id`` lets it tell whether the open image is the avatar."""
     rows = await characters.listing()
     thumbs = await thumb_version.urls(r["thumb_image_id"] for r in rows)
-    return [{**r, "thumb_url": thumbs.get(r["thumb_image_id"] or "")} for r in rows]
+    # One with no image shows the picture they were made from.
+    return [
+        {**r, "thumb_url": thumbs.get(r["thumb_image_id"] or "", r.get("thumb_url"))}
+        for r in rows
+    ]
 
 
 @router.get("/characters/made")
@@ -235,7 +241,7 @@ async def character_page(base: str = Depends(_base)):
     thumbs = await thumb_version.urls([cover, *(b["image_id"] for b in got["best"])])
     return {
         **got,
-        "thumb_url": thumbs.get(cover or ""),
+        "thumb_url": thumbs.get(cover or "", got.get("thumb_url")),
         "best": [{**b, "thumb_url": thumbs[b["image_id"]]} for b in got["best"]],
     }
 
@@ -255,7 +261,8 @@ async def update_character(tag: str, patch: dict):
 async def create_character(body: dict):
     """Make a character by hand: a tag (the tagger's name for them, or any),
     with an optional name, series and colour. It has a page and a recipe
-    before any image has the tag."""
+    before any image has the tag. ``also``: other character tags that are
+    theirs too (an outfit's), merged into it, images of them or not."""
     # A name copied out of a prompt (``yuzuriha_\\(jigokuraku\\)``) keeps
     # its paren escapes, which no image's tag has.
     raw = unescape_parens(str(body.get("tag") or "")).strip()
@@ -264,12 +271,51 @@ async def create_character(body: dict):
     # Lower case, as the tagger writes characters, so images match it.
     tag = _name(raw).lower()
     patch = {k: body[k] for k in ("name", "series", "color") if k in body}
+    also = body.get("also") or []
+    if not isinstance(also, list) or not all(isinstance(x, str) for x in also):
+        raise HTTPException(status_code=422, detail="also must be a list of tags")
     try:
-        return await characters.create(tag, patch)
+        adopted = await character_merge.names_to_adopt(
+            tag, [_name(unescape_parens(x)).lower() for x in also]
+        )
+        made = await characters.create(tag, patch)
+        await character_merge.adopt(made["tag"], adopted)
+        return made
+    except character_merge.MergeError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except characters.Taken as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except characters.CharacterError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+class CharacterPicture(BaseModel):
+    # What `/ai/tag-image` called the picture it read.
+    picture: str
+
+
+@router.put("/character/picture")
+async def set_character_picture(body: CharacterPicture, base: str = Depends(_name)):
+    """Make a picture the tagger read a character's avatar while they have no
+    image of their own."""
+    tag, *_ = await characters.names_of(base.lower())
+    if not await character_picture.save(tag, body.picture):
+        raise HTTPException(status_code=404, detail="The picture is no longer held")
+    return {"ok": True}
+
+
+@router.api_route("/character-pictures/{picture}", methods=["GET", "HEAD"])
+async def get_character_picture(picture: str):
+    """A character's own picture (HEAD: the same headers, no body)."""
+    path = storage_fs.character_picture_path(picture) if picture.isalnum() else None
+    if path is None:
+        raise HTTPException(status_code=404, detail="Picture not found")
+    # A new picture gets a new id, so one never changes under its URL.
+    return FileResponse(
+        path,
+        media_type="image/webp",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 class CharacterMerge(BaseModel):

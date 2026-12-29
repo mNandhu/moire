@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Collection
 from dataclasses import dataclass
 
 import sqlalchemy as sa
@@ -21,7 +22,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ...database.db import async_conn, async_tx
 from ...database import schema as t
-from . import attire, look as character_look
+from . import attire, look as character_look, picture as character_picture
 from ..ai import face_detect, face_worker
 from ..tags import (
     image_tags,
@@ -168,17 +169,29 @@ async def _look(
     )
 
 
+def _next_page(folds: dict[str, str], tag: str, page_of: Collection[str]) -> str:
+    """The first page ``tag``'s merges reach that is there (``page_of``);
+    where they end when none is. Pure."""
+    seen, at = {tag}, folds[tag]
+    while at not in page_of and at in folds and at not in seen:
+        seen.add(at)
+        at = folds[at]
+    return at
+
+
 def groups(
     characters: list[str],
     vocab: tag_categories.Vocab,
     folds: dict[str, str] | None = None,
+    made: Collection[str] = (),
 ) -> dict[str, list[str]]:
     """Each character's names, keyed by the one the page uses: a bare name
     joins its full name when both are in the library. ``folds`` (page key ->
     page key, :func:`folds`) then put a merged page's names after its
     target's, following merges of merges. A fold's ends are read as the
     pages those names are on now (a bare name joins its full name once that
-    turns up); one whose either end has no images any more is passed over.
+    turns up); one whose either end has no images any more is passed over,
+    but for a target that is ``made`` by hand: it has the merged page's.
     Pure."""
     present = {c.lower(): c for c in characters}
     out: dict[str, list[str]] = {}
@@ -191,6 +204,13 @@ def groups(
     if not folds:
         return out
     page_of = {n: k for k, ns in out.items() for n in ns}
+    # One made by hand joins only once a page with images leads to it.
+    for k in list(folds):
+        to = fold_end(folds, k)
+        if k in page_of and to in made and to not in page_of:
+            out[to], page_of[to] = [to], to
+    # Past pages that aren't there.
+    folds = {k: _next_page(folds, k, page_of) for k in folds}
     folds = {
         page_of[k]: page_of[to]
         for k, to in folds.items()
@@ -215,10 +235,33 @@ def groups(
     return out
 
 
+def fold_end(folds: dict[str, str], tag: str) -> str:
+    """Where ``tag``'s merge leads, following merges of merges (itself when
+    it isn't merged, or they go round). Pure."""
+    seen, at = {tag}, tag
+    while (to := folds.get(at)) is not None:
+        if to in seen:
+            return tag
+        seen.add(to)
+        at = to
+    return at
+
+
 async def folds(conn) -> dict[str, str]:
     """Every merged page's target (``character_folds``)."""
     f = t.character_folds
     return dict((await conn.execute(sa.select(f.c.from_tag, f.c.into_tag))).all())
+
+
+async def _read_groups(
+    rows: list[dict], vocab: tag_categories.Vocab
+) -> dict[str, list[str]]:
+    """:func:`groups` of the characters among the browse ``rows``."""
+    async with async_conn() as conn:
+        merged = await folds(conn)
+        made = await _made(conn, {r["tag"] for r in rows}) if merged else []
+    chars = [r["tag"] for r in rows if r["category"] == "character"]
+    return groups(chars, vocab, merged, {r["tag"] for r in made})
 
 
 async def grouped() -> tuple[dict[str, list[str]], dict[str, str], list[dict]]:
@@ -226,18 +269,21 @@ async def grouped() -> tuple[dict[str, list[str]], dict[str, str], list[dict]]:
     name's page key, and the browse rows."""
     rows = await tag_browse.browse("all")
     vocab = await tag_categories.load()
-    chars = [r["tag"] for r in rows if r["category"] == "character"]
-    async with async_conn() as conn:
-        merged = await folds(conn)
-    found = groups(chars, vocab, merged)
+    found = await _read_groups(rows, vocab)
     key_of = {name: key for key, names in found.items() for name in names}
     return found, key_of, rows
 
 
 async def named(base: str) -> tuple[str, list[str], dict[str, str], list[dict]]:
     """``base``'s page key and all its names; every character name's page key;
-    and the browse rows."""
+    and the browse rows. A name no image has yet, merged into a character
+    ahead of its images, is that character's."""
     found, key_of, rows = await grouped()
+    if base not in key_of:
+        async with async_conn() as conn:
+            to = fold_end(await folds(conn), base)
+        if to in key_of or (to != base and await is_made(to, rows)):
+            base = to
     key = key_of.get(base, base)
     return key, found.get(key, [base]), key_of, rows
 
@@ -285,6 +331,13 @@ async def is_made(key: str, rows: list[dict]) -> bool:
         return bool(await _made(conn, {r["tag"] for r in rows}, key))
 
 
+async def made_tags(rows: list[dict]) -> list[str]:
+    """The hand-made characters no image carries; ``rows`` as in
+    :func:`is_made`."""
+    async with async_conn() as conn:
+        return [r["tag"] for r in await _made(conn, {r["tag"] for r in rows})]
+
+
 async def create(tag: str, patch: dict) -> dict:
     """Make a character by hand, with the settings in ``patch``; returns the
     stored row. Refused when the tag already is a character, or the tagger's
@@ -303,8 +356,9 @@ async def remove_made(tag: str) -> bool:
     """Forget a hand-made character, its recipe, own outfits and cover pin, only
     while no image carries it (a library character is turned off with kind
     instead)."""
-    _, _, _, rows = await named(tag)
-    if not await is_made(tag, rows):
+    _, _, key_of, rows = await named(tag)
+    # In use through a page merged into it, it has images too.
+    if tag in key_of or not await is_made(tag, rows):
         return False
     async with async_tx() as conn:
         for table in (
@@ -315,6 +369,8 @@ async def remove_made(tag: str) -> bool:
         ):
             await conn.execute(sa.delete(table).where(table.c.tag == tag))
         await tag_covers.drop_pin(conn, tag)
+        f = t.character_folds
+        await conn.execute(sa.delete(f).where(f.c.into_tag == tag))
         # Its own outfits go; shared ones stay, since every character lists them.
         private = (t.outfits.c.character == tag) & t.outfits.c.shared.isnot(True)
         await conn.execute(
@@ -329,6 +385,7 @@ async def remove_made(tag: str) -> bool:
         await conn.execute(
             sa.delete(t.outfit_defaults).where(t.outfit_defaults.c.character == tag)
         )
+    await character_picture.sweep()
     tag_index.invalidate()
     return True
 
@@ -343,11 +400,12 @@ def _made_entry(row: dict) -> dict:
         "series": row.get("series"),
         "color": row.get("color"),
         "focus": None,
+        **character_picture.shown(row),
     }
 
 
 def made_page(row: dict) -> dict:
-    """The page of a character no image has yet: settings only. Pure."""
+    """The page of a character no image has yet: settings only."""
     return {
         "tag": row["tag"],
         "count": 0,
@@ -368,8 +426,7 @@ def made_page(row: dict) -> dict:
         "kind": row.get("kind"),
         "color": row.get("color"),
         "focus": None,
-        "face": None,
-        "aspect": None,
+        **character_picture.shown(row),
         "palette": [],
         "cover_blurhash": None,
         "signature": [],
@@ -390,13 +447,22 @@ async def listing() -> list[dict]:
     background and can be switched off."""
     rows = await tag_index.cached("views", "characters", _listing)
     avatars = await _avatars([r["thumb_image_id"] for r in rows])
+    faces = await face_detect.model.ready()
     # Fresh dicts and lists per call: the cached rows are shared.
     return [
         {
             **r,
             "aliases": list(r["aliases"]),
             "focus": list(r["focus"]) if r["focus"] else r["focus"],
-            **avatars.get(r["thumb_image_id"] or "", _NO_AVATAR),
+            **(
+                avatars.get(r["thumb_image_id"], _NO_AVATAR)
+                if r["thumb_image_id"]
+                # Made by hand: the picture they were made from, if any.
+                else {
+                    "face": r.get("face") if faces else None,
+                    "aspect": r.get("aspect"),
+                }
+            ),
         }
         for r in rows
     ]
@@ -456,11 +522,7 @@ async def _listing() -> list[dict]:
     vocab = await tag_categories.load()
     rows = await tag_browse.character_rows(vocab)
     by = {r["tag"]: r for r in rows}
-    async with async_conn() as conn:
-        merged = await folds(conn)
-    found = groups(
-        [r["tag"] for r in rows if r["category"] == "character"], vocab, merged
-    )
+    found = await _read_groups(rows, vocab)
     key_of = {name: key for key, names in found.items() for name in names}
     images: dict[str, set[str]] = {}
     hair_eyes: list[tuple[str, str]] = []
@@ -482,7 +544,13 @@ async def _listing() -> list[dict]:
             ]
         meta = await _meta(conn, list(found))
         covers = await _covers(conn, found, by)
-        made = await _made(conn, set(by))
+        merged = await folds(conn)
+        # One merged into another is no entry of its own.
+        made = [
+            r
+            for r in await _made(conn, set(by))
+            if fold_end(merged, r["tag"]) == r["tag"]
+        ]
     keys_on: dict[str, set[str]] = {}
     for key, ids in images.items():
         for image_id in ids:
@@ -545,7 +613,8 @@ async def _covers(
     return {
         key: pins[key]
         if key in pins and any((pins[key], n) in valid for n in names)
-        else by[key]["thumb_image_id"]
+        # One made by hand has only its merged pages' images.
+        else next((by[n]["thumb_image_id"] for n in names if n in by), None)
         for key, names in found.items()
     }
 
@@ -611,21 +680,34 @@ async def page(base: str) -> dict | None:
     if detail is None:
         async with async_conn() as conn:
             made = await _made(conn, {r["tag"] for r in rows}, key)
-        return made_page(made[0]) if made else None
+            merged = await _merged_into(conn, key, key_of)
+        if not made:
+            return None
+        got = {**made_page(made[0]), "merged": merged}
+        # As in :func:`_avatars`: no crops while it is switched off.
+        return got if await face_detect.model.ready() else {**got, "face": None}
     core, crowded = await _page_core(key, names, key_of, rows, detail)
     if detail["category"] == "character":
         look = await _page_look(gen, key, names, key_of, rows, detail["count"], crowded)
     else:
         look = {"palette": [], "signature": [], "signature_images": 0}
-    f = t.character_folds
     async with async_conn() as conn:
-        merged = (
-            await conn.execute(sa.select(f.c.from_tag).order_by(f.c.from_tag))
-        ).scalars()
-        # Every page that lands here, also through a merge of a merge (each
-        # can be split off on its own); not a merged page gone since.
-        merged = [m for m in merged if key_of.get(m) == key]
+        merged = await _merged_into(conn, key, key_of)
     return {**core, **look, "merged": merged}
+
+
+async def _merged_into(conn, key: str, key_of: dict[str, str]) -> list[str]:
+    """Every page merged into ``key``'s, also through a merge of a merge (each
+    can be split off on its own), those with no images yet or any more too."""
+    merged = await folds(conn)
+
+    def lands(tag: str) -> str:
+        if tag in key_of:
+            return key_of[tag]
+        end = fold_end(merged, tag)
+        return key_of.get(end, end)
+
+    return sorted(m for m in merged if lands(m) == key)
 
 
 async def _page_core(
@@ -638,11 +720,7 @@ async def _page_core(
     im = t.images
     by = {r["tag"]: r for r in rows}
     async with async_conn() as conn:
-        cover = (
-            await _covers(
-                conn, {key: names}, {key: by.get(key, {"thumb_image_id": None})}
-            )
-        )[key]
+        cover = (await _covers(conn, {key: names}, by))[key]
         others = (
             await conn.execute(_rows_of(ids, [c for c in key_of if c not in names]))
         ).fetchall()

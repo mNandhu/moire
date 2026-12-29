@@ -38,6 +38,7 @@ export function Dialog({
   labelledBy = "dialog-title",
   ariaLabel,
   placement = "center",
+  backdrop,
 }: {
   open: boolean;
   onClose: () => void;
@@ -57,6 +58,9 @@ export function Dialog({
    * type (a search) doesn't jump. "full": nearly the whole window, all of it
    * on a phone, for images; no padding, and `children` get the height. */
   placement?: "center" | "top" | "full";
+  /** Drawn on the card behind everything in it (a soft light), cut to its
+   * corners. */
+  backdrop?: React.ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   useModalKeys(open, panelRef, onClose);
@@ -86,6 +90,7 @@ export function Dialog({
         tabIndex={-1}
         className={cn(
           "max-h-full w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-5 shadow-xl outline-none",
+          backdrop && "relative isolate",
           // With a footer only the body scrolls, so the footer's buttons stay
           // in view however tall the body grows.
           footer ? "flex flex-col" : "overflow-y-auto",
@@ -93,6 +98,11 @@ export function Dialog({
           className,
         )}
       >
+        {backdrop && (
+          <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]">
+            {backdrop}
+          </div>
+        )}
         {title &&
           (titleAction ? (
             <div className="flex items-start justify-between gap-3">

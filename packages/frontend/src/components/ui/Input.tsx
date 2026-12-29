@@ -14,12 +14,15 @@ export const Input = React.forwardRef<
 /** Label + optional hint wrapper for form controls. */
 export function Field({
   label,
+  help,
   hint,
   htmlFor,
   className,
   children,
 }: {
   label?: React.ReactNode;
+  /** Beside the label, outside it (a {@link FieldHelp}). */
+  help?: React.ReactNode;
   hint?: React.ReactNode;
   htmlFor?: string;
   className?: string;
@@ -28,12 +31,12 @@ export function Field({
   return (
     <div className={className}>
       {label && (
-        <label
-          htmlFor={htmlFor}
-          className="block text-xs font-medium text-muted mb-1.5"
-        >
-          {label}
-        </label>
+        <div className="mb-1.5 flex items-center gap-1.5">
+          <label htmlFor={htmlFor} className={cn("text-xs font-medium text-muted", !help && "flex-1")}>
+            {label}
+          </label>
+          {help}
+        </div>
       )}
       {children}
       {hint && <p className="text-xs text-faint mt-1.5">{hint}</p>}

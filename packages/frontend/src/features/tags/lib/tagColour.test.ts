@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipBorderStyle, colourWord, isMulticolour, tagColour, tagMarkStyle } from "./tagColour";
+import { chipBorderStyle, colourWord, isMulticolour, lightOf, tagColour, tagMarkStyle } from "./tagColour";
 import colourCases from "../../../../../backend/tests/fixtures/mirrored/colour_word.json";
 
 describe("colourWord", () => {
@@ -76,6 +76,13 @@ describe("tagMarkStyle", () => {
     expect(tagMarkStyle("red_hair", "look", ground, { outlines: true, tints: false })).toEqual({
       boxShadow: "inset 0 0 0 1px hsl(355 70% 52%)",
     });
+  });
+});
+
+describe("lightOf", () => {
+  it("takes two real colours at most, and none from greys", () => {
+    expect(lightOf(["white_hair", "red_eyes", "red_hair", "blue_eyes", "green_eyes"])).toEqual(["hsl(355 70% 52%)", "hsl(215 70% 55%)"]);
+    expect(lightOf(["black_hair", "silver_hair", "smile"])).toEqual([]);
   });
 });
 

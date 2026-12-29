@@ -213,6 +213,9 @@ characters = sa.Table(
     sa.Column("focus_x", sa.Float),
     sa.Column("focus_y", sa.Float),
     sa.Column("focus_size", sa.Float),
+    # The picture they were made from, their avatar while they have no image:
+    # {id, aspect, level, face} (services/characters/picture.py).
+    sa.Column("picture", sa.JSON(none_as_null=True)),
     sa.Column("updated_at", sa.Float),
 )
 

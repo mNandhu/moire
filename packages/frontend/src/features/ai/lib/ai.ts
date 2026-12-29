@@ -394,10 +394,12 @@ export type ImageTagResult = {
   general_tags: [string, number][];
   character_tags: [string, number][];
   rating: Record<string, number>;
+  /** The server's name for the picture, held for a while (`setCharacterPicture`). */
+  picture: string;
 };
 
 /** Tag a picture that isn't in the library (the file's bytes as the body);
- * nothing is stored. Loads the model first if it isn't. */
+ * nothing is saved. Loads the model first if it isn't. */
 export function postAiTagImage(file: Blob, signal?: AbortSignal): Promise<ImageTagResult> {
   return api<ImageTagResult>("/api/v1/ai/tag-image", {
     method: "POST",

@@ -197,7 +197,8 @@ export function CharacterEditDialog({
             />
           </div>
 
-          {c.thumb_url && c.aspect && (
+          {/* A framing is kept with its image: none for the picture they were made from. */}
+          {c.thumb_url && c.thumb_image_id && c.aspect && (
             <Field label="Avatar">
               <AvatarCropper
                 src={c.thumb_url}
