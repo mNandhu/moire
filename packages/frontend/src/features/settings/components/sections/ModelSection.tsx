@@ -22,7 +22,7 @@ export function ModelSection() {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <div className="text-sm">
+        <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
           <div className="text-neutral-200">
             {isModelLoading ? "Loading…" : isModelLoaded ? "Loaded in memory" : "Not loaded"}
           </div>
