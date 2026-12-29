@@ -3,13 +3,14 @@
  * `setForm`. Kept apart from generateForm, which generateDraft imports, as
  * these need keepOff from there.
  */
-import type { Generator, Recipe, Sampling } from "./generate";
+import type { CharacterGuess, Generator, Recipe, Sampling } from "./generate";
 import { freshForm, type FromCivitai, type GenerateForm } from "./generateForm";
 import { MAX_CHARACTERS } from "./generationLimits";
 import { endRemix } from "./remixForm";
 import { baseOf, defaultsOf, fitLoras, fits, fittingCheckpoint, loraBases, samplingDefaults, switchCheckpoint, withLora, type Book } from "./baseModels";
 import { ownCheckpoint, runBarOf } from "./generatorRunBar";
 import { keepOff } from "./generateDraft";
+import { tagRepeats, withoutTerms } from "./prompt/promptRepeats";
 import { keepPicked, restoreWorn, strikeWorn, type OutfitPick } from "@/features/characters/lib/outfit";
 import { restoreOff, strikeOff, toggleOff } from "./recipe";
 
@@ -32,6 +33,18 @@ export function setCharacters(f: GenerateForm, tags: string[]): GenerateForm {
     identityOff: keepOff(f.identityOff, tags),
     loraOff: f.loraOff.filter((t) => tags.includes(t)),
     fresh: [...f.fresh, ...tags.filter((t) => !f.characters.includes(t))].filter((t) => tags.includes(t)),
+  };
+}
+
+/** The guessed character picked: what their block says leaves the prompt. One
+ * from an image's prompt wears what that says, so isn't fresh. */
+export function takeGuess(f: GenerateForm, g: CharacterGuess): GenerateForm {
+  if (f.characters.includes(g.tag) || f.characters.length >= MAX_CHARACTERS) return f;
+  const out = setCharacters(f, [...f.characters, g.tag]);
+  return {
+    ...out,
+    prompt: withoutTerms(f.prompt, tagRepeats(g.words, f.prompt)).text,
+    fresh: f.remix || f.from ? f.fresh : out.fresh,
   };
 }
 
@@ -151,13 +164,21 @@ export function startFromImage(r: ImageRecipe, from: FromCivitai, f: GenerateFor
   return { form, to: on.to };
 }
 
-/** The draft with an image's prompt in place of its own. */
-export function withPromptOf({ prompt, negative }: { prompt: string | null; negative: string | null }, from: FromCivitai, f: GenerateForm): GenerateForm {
+/** The draft with an image's prompt in place of its own. The `characters` it
+ * names take the picked ones' place; naming none, it leaves them. */
+export function withPromptOf(
+  { prompt, negative, characters = [] }: { prompt: string | null; negative: string | null; characters?: string[] },
+  from: FromCivitai,
+  f: GenerateForm,
+): GenerateForm {
   // A1111's `<lora:...>` is an instruction, not words.
   const plain = (s: string) => s.replace(/<(?:lora|lyco|hypernet):[^>]*>[ \t]*,?[ \t]*/gi, "").replace(/^[\s,]+|[\s,]+$/g, "");
   return {
     ...endRemix(f),
-    ...(prompt && { prompt: plain(prompt), prefix: null }),
+    // They wear what the prompt says: not fresh.
+    ...(characters.length > 0 && { ...setCharacters(endRemix(f), characters.slice(0, MAX_CHARACTERS)), fresh: [] }),
+    // Empty when it was their name alone.
+    ...((prompt || characters.length > 0) && { prompt: plain(prompt ?? ""), prefix: null }),
     ...(negative && { negative: plain(negative), negativePreset: null }),
     from,
   };

@@ -277,11 +277,19 @@ belongs in this file.
   "No LoRA" for a base model) are stored on top and win. A recipe is **weak** when the tagger seldom confirms
   the character on images that prompted it; the rate is shown with and
   without the LoRA.
+  A character only the tagger lists, with no image yet, has a recipe of just
+  its name.
 - **Merged character**: a character page folded into another's (`character_folds`,
   read where pages are grouped): an outfit's own tag
   (`kamisato_ayaka_(springbloom_missive)`) is one more name of the character.
   New character takes such tags along before any image has them; the merge holds
   once one does. (`services/characters/merge.py`)
+- **Character guess**: a character the composer offers for its prompt. A
+  remix takes one the prompt surely names (the full name, the name beside
+  its series, or a name of several words the library has) by itself; a one-word
+  name, one in a sentence, or a look (enough of a character's identity tags,
+  the rare ones counting more, and nobody else near) is only offered.
+  (`services/generate/remix.py` `named_characters`, `character_guess.py`)
 - **Prompt blocks**: how the composer holds a prompt: Base (the Generator's
   own text), Character (a recipe), Outfit, and Extra (free tags), joined in
   that order when queued. Swapping a character or outfit swaps only its block.

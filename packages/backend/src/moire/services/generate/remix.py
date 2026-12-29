@@ -2,7 +2,8 @@
 
 A light read for the viewer's Workflow line and Remix menu (the image's
 workflow, so the page can tell whether it is set up), and a full one when
-Remix is clicked: the prompt (the AI tags when the file had none) split into characters (those with a recipe) and the rest,
+Remix is clicked: the prompt (the AI tags when the file had none) split into
+the characters it names and the rest,
 and the run settings checked against what the connected ComfyUI has. An image
 Moiré queued itself also returns the batch and request it came from, which
 replay it exactly.
@@ -240,30 +241,66 @@ async def _base_settings(
     return size, sampling
 
 
-async def split_characters(prompt: str) -> tuple[list[str], str]:
-    """Characters with a recipe move to Character blocks: their name (as the
-    prompt spells it, and every other name they go by) and the identity
-    tags the block adds back leave the prompt. Worn things stay (the Outfit
-    block comes later)."""
+def bare_names(
+    text: str, vocab: tag_categories.Vocab, key_of: Mapping[str, str]
+) -> dict[str, str]:
+    """The names without their series in the prompt (``hu_tao``) that are
+    surely a listed character: each one's full name. Sure when the series is
+    in the prompt too, or when the library has them and the name is of
+    several words, also run together (``hutao``); one word alone may mean
+    anything (``sunny``). Pure."""
+    words = {
+        canonical_name(p.text).lower()
+        for p in parse_prompt(text, "comfyui")
+        if p.kind == "tag"
+    }
+    out = {}
+    for bare, c in vocab.candidates.items():
+        here = {bare, bare.replace("_", "")} & words if "_" in bare else {bare} & words
+        if here and (c.series in words or ("_" in bare and c.full in key_of)):
+            out.update(dict.fromkeys(here, c.full))
+    return out
+
+
+async def named_characters(prompt: str) -> list[tuple[dict[str, Any], set[str]]]:
+    """The characters the prompt names, at most what a prompt takes: each
+    one's recipe, and the words the Character block says instead of the
+    prompt: their name (as the prompt spells it, and every other name they go
+    by) and the identity tags it adds back."""
     vocab = await tag_categories.load()
-    _, key_of, _ = await characters.grouped()
-    # A listed name the library has no image of: a recipe may still know it
-    # (one made by hand).
-    key_of = {**{n: n for n in vocab.names}, **key_of}
-    found: list[str] = []
-    drop: set[str] = set()
+    _, key_of, rows = await characters.grouped()
+    # One made by hand, or on the tagger's list, has a recipe with no image too.
+    key_of = {
+        **{
+            bare: key_of.get(n, n)
+            for bare, n in bare_names(prompt, vocab, key_of).items()
+        },
+        **{n: n for n in (*vocab.names, *await characters.made_tags(rows))},
+        **key_of,
+    }
+    out: list[tuple[dict[str, Any], set[str]]] = []
     for name, spelled in prompt_characters(prompt, key_of):
-        if len(found) >= MAX_CHARACTERS:
+        if len(out) >= MAX_CHARACTERS:
             break
         r = await recipes.recipe(name)
-        if r is None or r["tag"] in found:
+        if r is None or any(r["tag"] == had["tag"] for had, _ in out):
             continue
-        found.append(r["tag"])
-        drop.update({name, spelled, r["tag"], *r.get("aliases", ())})
-        drop.update(canonical_name(c["tag"]) for c in r["identity"] if not c["dropped"])
-    if drop:
+        words = {name, spelled, r["tag"], *r.get("aliases", ())}
+        words.update(
+            canonical_name(c["tag"]) for c in r["identity"] if not c["dropped"]
+        )
+        out.append((r, words))
+    return out
+
+
+async def split_characters(prompt: str) -> tuple[list[str], str]:
+    """Characters the prompt names move to Character blocks, and what those
+    say leaves the prompt. Worn things stay (the Outfit block comes later)."""
+    named = await named_characters(prompt)
+    if named:
+        drop = set().union(*(words for _, words in named))
         prompt = without_terms(prompt, drop, canonical_name)
-    return found, prompt
+    return [r["tag"] for r, _ in named], prompt
 
 
 def _match_checkpoint(model: object, installed: list[str]) -> str | None:

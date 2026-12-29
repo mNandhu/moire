@@ -5,7 +5,7 @@ import { Wand2 } from "lucide-react";
 import { Button } from "@/components/ui";
 import { useToast } from "@/components/ui/Toasts";
 import { startFromImage, withPromptOf } from "@/features/generate/lib/composerEdits";
-import { PROFILES_KEY, useComfyModels, useGenerators, useModelProfiles, usePresets, type ModelProfiles } from "@/features/generate/lib/generate";
+import { PROFILES_KEY, splitPrompt, useComfyModels, useGenerators, useModelProfiles, usePresets, type ModelProfiles } from "@/features/generate/lib/generate";
 import { loadDraft, replaceDraft, saveDraft } from "@/features/generate/lib/generateDraft";
 import { useImageRecipe, type CivitaiImage } from "../lib/civitai";
 
@@ -36,9 +36,16 @@ export function TakeImage({ image, version }: { image: CivitaiImage; version: nu
       setBusy(false);
     }
   };
-  const prompt = () => {
-    saveDraft(withPromptOf(image, from, loadDraft()));
-    navigate("/generate");
+  const prompt = async () => {
+    setBusy(true);
+    try {
+      const split = await splitPrompt(image.prompt ?? "");
+      saveDraft(withPromptOf({ ...split, negative: image.negative }, from, loadDraft()));
+      navigate("/generate");
+    } catch (e) {
+      push(e instanceof Error ? e.message : "Couldn't read the prompt", "error");
+      setBusy(false);
+    }
   };
   // Without either there is nothing to take.
   const whole = image.resources.length > 0 || image.settings.sampler != null;
@@ -46,7 +53,7 @@ export function TakeImage({ image, version }: { image: CivitaiImage; version: nu
   return (
     <div className="space-y-2 p-4">
       {whole && <Button variant="primary" className="h-11 w-full" disabled={busy || !profiles || !presets || !generators} onClick={() => void all()}><Wand2 size={17} /> Use everything</Button>}
-      {image.prompt && <Button className="h-10 w-full" disabled={busy} onClick={prompt}>Use prompt only</Button>}
+      {image.prompt && <Button className="h-10 w-full" disabled={busy} onClick={() => void prompt()}>Use prompt only</Button>}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { GEN_KEY } from "./generateKeys";
 import { testState } from "./generatorRunBar";
 import { queryOptions, keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, apiJson, httpError, isNotFound, jsonInit, retryUnlessNotFound } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type { NewEstimate } from "./eta";
 import type { PresetRef } from "./generateForm";
 import type { ModelPageKind } from "./modelPage";
@@ -912,6 +913,33 @@ export function useCharacterNames() {
     staleTime: Infinity,
   });
 }
+
+/** A character the prompt may be of: it names them, or has their look. */
+export type CharacterGuess = {
+  tag: string;
+  by: "name" | "look";
+  /** What their Character block says instead of the prompt. */
+  words: string[];
+};
+
+/** Who to offer for `prompt` besides those `picked`, asked once typing
+ * pauses; the last answer stays up meanwhile. */
+export function useCharacterGuess(prompt: string, picked: readonly string[], enabled: boolean): CharacterGuess[] {
+  const asked = useDebouncedValue(prompt, 400).trim();
+  const { data } = useQuery({
+    queryKey: [...GEN_KEY, "character-guess", asked, picked],
+    queryFn: ({ signal }) => apiJson<CharacterGuess[]>(`${BASE}/character-guess`, "POST", { prompt: asked, picked }, { signal }),
+    enabled: enabled && !!asked,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  });
+  if (!enabled || !prompt.trim()) return [];
+  return (data ?? []).filter((g) => !picked.includes(g.tag) && (g.by === "name" || !picked.length));
+}
+
+/** A prompt from elsewhere split into the characters it names and the rest. */
+export const splitPrompt = (prompt: string) =>
+  apiJson<{ characters: string[]; prompt: string }>(`${BASE}/prompt-characters`, "POST", { prompt });
 
 export const loraPresetsQuery = queryOptions({
   queryKey: LORA_PRESETS_KEY,

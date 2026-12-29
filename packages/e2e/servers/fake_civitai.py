@@ -184,7 +184,8 @@ def get_images(req: Request):
             "username": f"painter_{n}",
             "stats": {"likeCount": 6951 - n, "heartCount": 486},
             "meta": {
-                "prompt": f"scenery, lighthouse, take {n}",
+                # One names a character (civitai.spec.ts makes them).
+                "prompt": f"{'e2e keeper' if n == 3 else 'scenery'}, lighthouse, take {n}",
                 "negativePrompt": "lowres",
                 "sampler": "Euler a",
                 "steps": 19,

@@ -371,20 +371,29 @@ async def _uses(names: list[str]) -> list[LoraUse]:
 
 
 async def character_key(tag: str) -> tuple[str, list[str], dict, list] | None:
-    """``characters.named`` for a character in the library (or made by
-    hand); None when ``tag`` isn't one. A name copied out of a prompt, or
+    """``characters.named`` for a character: in the library, made by hand, or
+    only on the tagger's list (no images yet, so a recipe of just its name);
+    None when ``tag`` isn't one. A name copied out of a prompt, or
     queued before New character unescaped it, keeps ComfyUI's paren escapes
     (``yuzuriha_\\(jigokuraku\\)``), which no character's tag has."""
     key, names, key_of, rows = await characters.named(unescape_parens(tag))
-    if key not in key_of and not await characters.is_made(key, rows):
+    if key in key_of or await characters.is_made(key, rows):
+        return key, names, key_of, rows
+    vocab = await tag_categories.load()
+    if key not in vocab.names:
         return None
+    # The library may know them by their bare name alone.
+    bare = (tag_categories.character_parts(key) or ("",))[0]
+    known = vocab.candidates.get(bare)
+    if bare in key_of and known is not None and known.full == key:
+        return await characters.named(bare)
     return key, names, key_of, rows
 
 
 async def character_keys(tags: list[str]) -> list[str]:
-    """The page keys of those of ``tags`` that are characters (any of their
-    names, or made by hand), each once, in order: :func:`character_key` for
-    many, reading the library's characters once."""
+    """The page keys of those of ``tags`` that are characters here (any of
+    their names, or made by hand; not one only the tagger lists), each once,
+    in order, reading the library's characters once."""
     _, key_of, rows = await characters.grouped()
     keys = []
     for tag in map(unescape_parens, tags):
@@ -436,6 +445,27 @@ async def looks_of(tags: list[str]) -> dict[str, list[str]]:
         look = await characters.look_of(gen, key, names, key_of, rows)
         chips = apply_edits(_split(look)[0], await _edit(key), await _added(key))
         out[tag] = [c["tag"] for c in chips if not c["dropped"]]
+    return out
+
+
+async def all_looks() -> dict[str, list[str]]:
+    """:func:`looks_of` every character of the library's and those made by
+    hand, by page key, reading what the user changed once. The first one
+    after a tag write reads each character's images again."""
+    gen = tag_index.current_generation()
+    found, key_of, rows = await characters.grouped()
+    made = await characters.made_tags(rows)
+    e, a = t.recipe_edits, t.recipe_additions
+    async with async_conn() as conn:
+        dropped = dict((await conn.execute(sa.select(e.c.tag, e.c.dropped))).all())
+        added = dict((await conn.execute(sa.select(a.c.tag, a.c.tags))).all())
+    out: dict[str, list[str]] = {}
+    for key, names in {**{m: [m] for m in made}, **found}.items():
+        look = await characters.look_of(gen, key, names, key_of, rows)
+        chips = apply_edits(
+            _split(look)[0], {"dropped": dropped.get(key)}, added.get(key) or []
+        )
+        out[key] = [c["tag"] for c in chips if not c["dropped"]]
     return out
 
 

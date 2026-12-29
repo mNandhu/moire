@@ -8,7 +8,7 @@ import {
   switchWorkflow,
   toggleIdentityOff,
   undoStrike,
-  startFromImage, withPromptOf
+  startFromImage, takeGuess, withPromptOf
 } from "./composerEdits";
 import type { Generator, ModelProfiles } from "./generate";
 import type { OutfitPick } from "@/features/characters/lib/outfit";
@@ -133,5 +133,28 @@ describe("a CivitAI image taken into Generate", () => {
   it("takes the prompt alone, and leaves the rest of the draft", () => {
     const out = withPromptOf({ prompt: "<lora:ink:0.8>, harbour, <lora:b:1> dusk", negative: null }, from, draft);
     expect(out).toMatchObject({ prompt: "harbour, dusk", negative: "bad", prefix: null, checkpoint: "x.safetensors", characters: ["a"], from });
+  });
+
+  it("takes the characters the prompt names in place of the picked ones, in what it says they wear", () => {
+    const f = { ...draft, outfits: { a: dress }, fresh: ["a"] };
+    const out = withPromptOf({ prompt: "smile", negative: null, characters: ["hu_tao_(genshin_impact)"] }, from, f);
+    expect(out).toMatchObject({ prompt: "smile", characters: ["hu_tao_(genshin_impact)"], outfits: {}, fresh: [] });
+    expect(withPromptOf({ prompt: "", negative: null, characters: ["b"] }, from, f).prompt).toBe("");
+  });
+});
+
+describe("takeGuess", () => {
+  const f: GenerateForm = { ...DEFAULT_FORM, prompt: "1girl, hu tao \\(genshin impact\\), (red eyes:1.1), hat, smile" };
+  const guess = { tag: "hu_tao_(genshin_impact)", by: "name" as const, words: ["hu_tao_(genshin_impact)", "hu_tao", "red_eyes"] };
+
+  it("picks them, and what their block says leaves the prompt", () => {
+    expect(takeGuess(f, guess)).toMatchObject({ prompt: "1girl, hat, smile", characters: [guess.tag], fresh: [guess.tag] });
+  });
+
+  it("leaves one from an image in what its prompt says, and a full or same cast as it is", () => {
+    const from = { page: "p", thumb: "t", by: null };
+    expect(takeGuess({ ...f, from }, guess).fresh).toEqual([]);
+    const had = { ...f, characters: [guess.tag] };
+    expect(takeGuess(had, guess)).toBe(had);
   });
 });

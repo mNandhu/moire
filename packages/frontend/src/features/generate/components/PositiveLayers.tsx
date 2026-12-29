@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { BookA, Eraser } from "lucide-react";
 import { Badge, Button, Card, Tooltip } from "@/components/ui";
 import { CharacterLayer } from "./CharacterBlock";
+import { CharacterGuesses } from "./CharacterGuesses";
 import { StyleLayer } from "./StyleLayer";
 import { PromptRepeats } from "./PromptRepeats";
 import { promptTerms } from "../lib/prompt/promptOutline";
@@ -13,7 +14,7 @@ import { AddLayer, EmbeddingLayer, LayerRow, NegativeLayer, PresetControl, TextL
 import { PromptBoard, type BoardLayer } from "./PromptBoard";
 import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
 import { insertBlock, presetText, removeBlock, toggleLoraOff, updateBlock, type GenerateForm } from "@/features/generate/lib/generateForm";
-import { setCharacters, setOutfitPick, toggleIdentityOff } from "@/features/generate/lib/composerEdits";
+import { setCharacters, setOutfitPick, takeGuess, toggleIdentityOff } from "@/features/generate/lib/composerEdits";
 import { prefixRepeats } from "@/features/generate/lib/prompt/promptRepeats";
 import { cleanPrompt, cleanupWords } from "@/features/generate/lib/prompt/promptCleanup";
 import { aliasSwapWords, swapAliases } from "@/features/generate/lib/prompt/promptAliases";
@@ -130,25 +131,28 @@ export function PositiveLayers({
               <PresetControl kind="positive" value={form.prefix} onChange={(v) => set("prefix", v)} presets={presets} label="Prefix preset" />
             </LayerRow>
           ) : blk.kind === "character" ? (
-            <CharacterLayer
-              flat={part === "Characters"}
-              value={form.characters}
-              onChange={(tags) => setForm((f) => setCharacters(f, tags))}
-              outfits={form.outfits}
-              onOutfit={(tag, pick) => setForm((f) => setOutfitPick(f, tag, pick))}
-              identityOff={form.identityOff}
-              onIdentityOff={(character, tag) => setForm((f) => toggleIdentityOff(f, character, tag))}
-              base={base}
-              loraOff={form.loraOff}
-              loraBlocked={bar.loras ? undefined : noLoras}
-              onLoraOff={(character) => setForm((f) => toggleLoraOff(f, character))}
-              prompt={form.prompt}
-              onPrompt={(v) => set("prompt", v)}
-              adding={addingCharacter}
-              onAdded={() => setAddingCharacter(false)}
-              installedLoras={models?.loras ?? NO_STRINGS}
-              rejectedLoras={rejectedLoras}
-            />
+            <>
+              <CharacterLayer
+                flat={part === "Characters"}
+                value={form.characters}
+                onChange={(tags) => setForm((f) => setCharacters(f, tags))}
+                outfits={form.outfits}
+                onOutfit={(tag, pick) => setForm((f) => setOutfitPick(f, tag, pick))}
+                identityOff={form.identityOff}
+                onIdentityOff={(character, tag) => setForm((f) => toggleIdentityOff(f, character, tag))}
+                base={base}
+                loraOff={form.loraOff}
+                loraBlocked={bar.loras ? undefined : noLoras}
+                onLoraOff={(character) => setForm((f) => toggleLoraOff(f, character))}
+                prompt={form.prompt}
+                onPrompt={(v) => set("prompt", v)}
+                adding={addingCharacter}
+                onAdded={() => setAddingCharacter(false)}
+                installedLoras={models?.loras ?? NO_STRINGS}
+                rejectedLoras={rejectedLoras}
+              />
+              <CharacterGuesses prompt={form.prompt} picked={form.characters} onTake={(g) => setForm((f) => takeGuess(f, g))} />
+            </>
           ) : blk.kind === "prompt" && part ? (
             <>
               <div className="mt-3 [&_textarea]:block [&_textarea]:min-h-[2lh] [&_textarea]:max-h-[10lh] [&_textarea]:[field-sizing:content]">

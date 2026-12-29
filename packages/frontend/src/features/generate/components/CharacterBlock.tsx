@@ -213,9 +213,12 @@ function CharacterRow({
         <div className="mt-2 space-y-4 border-t border-line pb-2 pt-3">
           <RecipeEditor recipe={recipe} label={name} installedLoras={installedLoras} rejectedLoras={rejectedLoras} off={off} />
           {outfit && onOutfit && <OutfitFold character={value} outfit={outfit} onOutfit={onOutfit} />}
-          <Link to={characterHref(value)} className="inline-block text-xs text-muted hover:text-neutral-100">
-            {plural(recipe.count, "image")} · character page
-          </Link>
+          {/* One only the tagger knows has no page yet. */}
+          {entry && (
+            <Link to={characterHref(value)} className="inline-block text-xs text-muted hover:text-neutral-100">
+              {plural(recipe.count, "image")} · character page
+            </Link>
+          )}
         </div>
       )}
       {recipe && (
@@ -224,7 +227,7 @@ function CharacterRow({
           onClose={() => setEditing(false)}
           title={name}
           titleAction={
-            <ButtonLink to={characterHref(value)} variant="ghost" size="sm" className="-mr-2" onClick={() => setEditing(false)}>
+            entry && <ButtonLink to={characterHref(value)} variant="ghost" size="sm" className="-mr-2" onClick={() => setEditing(false)}>
               Open character page
               <ArrowUpRight size={14} />
             </ButtonLink>

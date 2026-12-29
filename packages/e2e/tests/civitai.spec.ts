@@ -276,6 +276,38 @@ test("an image's prompt, models and settings go to Generate, a model not install
   await expect(page.getByRole("switch", { name: "Use Ink Wash v1" })).toBeChecked();
 });
 
+test("an image's prompt alone brings the character it names, in place of the one picked", async ({ page, request }) => {
+  await turn(request, true);
+  await filter(request, "general");
+  for (const [tag, name] of [["e2e_keeper", "Keeper"], ["e2e_sailor", "Sailor"]]) {
+    const made = await request.post(`${API}/tags/characters`, { data: { tag, name } });
+    expect([200, 409]).toContain(made.status());
+  }
+  await page.goto("/generate");
+  const prompt = page.getByRole("combobox", { name: "Prompt", exact: true });
+  const offers = page.getByRole("list", { name: "Suggested characters" });
+
+  // Typed: offered, and picked with a click, their name leaving the prompt.
+  await prompt.fill("e2e sailor, harbour");
+  await expect(offers).toContainText("In the prompt: Sailor");
+  await offers.getByRole("button", { name: "Use Sailor" }).click();
+  await expect(prompt).toHaveValue(/harbour/);
+  await expect(prompt).not.toHaveValue(/sailor/);
+  await expect(offers).toHaveCount(0);
+  const positive = page.getByLabel("Positive prompt");
+  await expect(positive.getByText("Sailor", { exact: true })).toBeVisible();
+
+  await page.goto("/models/civitai/1");
+  const image = page.getByRole("button", { name: "Image by painter_3", exact: true });
+  await image.scrollIntoViewIfNeeded();
+  await image.click();
+  await page.getByRole("button", { name: "Use prompt only" }).click();
+  await expect(prompt).toHaveValue(/lighthouse, take 3/);
+  await expect(prompt).not.toHaveValue(/keeper/);
+  await expect(positive.getByText("Keeper", { exact: true })).toBeVisible();
+  await expect(positive.getByText("Sailor", { exact: true })).toHaveCount(0);
+});
+
 test("a model that isn't installed is used from its page all the same", async ({ page, request }) => {
   await turn(request, true);
   await filter(request, "general");
