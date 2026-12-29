@@ -7,11 +7,9 @@ import { Button, Picker } from "@/components/ui";
 import { FoldChevron } from "@/components/ui/Disclosure";
 import { ImageFrame } from "./ImageFrame";
 import { cn } from "@/lib/cn";
-import { AddLayer } from "./Layers";
-import { insertBlock, type GenerateForm } from "../lib/generateForm";
+import type { GenerateForm } from "../lib/generateForm";
 import type { ComfyModels, Generator } from "../lib/generate";
 import { runBarOf } from "../lib/generatorRunBar";
-import { MAX_CHARACTERS } from "../lib/generationLimits";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { SAMPLING_KEYS } from "../lib/generatorSetup";
 import { useModelBook, usePickCheckpoint } from "../hooks/useModelBook";
@@ -77,7 +75,7 @@ export function ConversationRecipe({
     </div>
   );
   const tags = promptTerms(form.prompt).filter(t => t.kind !== "noise").map(t => tagKey(t.name));
-  const extraCount = form.blocks.filter(b => "id" in b).length;
+  const extraCount = form.blocks.filter(b => b.kind === "text" || b.kind === "preset").length;
   const nameOf = useModelName();
   const styles = form.loras.filter(l => !l.off).map(l => nameOf("lora", l.name));
   const noNegative = !form.negativePreset && !form.negative.trim();
@@ -128,12 +126,6 @@ export function ConversationRecipe({
             <Tooltip content={<span className="line-clamp-4 font-mono text-xs">{fill.text}</span>}>
               <Button size="sm" variant="ghost" onClick={fill.run}>Use your usual</Button>
             </Tooltip>
-          )}
-          {at === "Extras" && (
-            <AddLayer header
-              onAdd={kind => patch({ blocks: insertBlock(form.blocks, form.blocks.length, kind) })}
-              onCharacter={form.characters.length < MAX_CHARACTERS ? () => setTab("Characters") : undefined}
-            />
           )}
           {at === "Settings" && bar.sampling && SAMPLING_KEYS.some(k => form.sampling[k] !== start[k]) && (
             <Button size="sm" variant="ghost" onClick={() => patch({ sampling: { ...start } })}>Reset sampling</Button>

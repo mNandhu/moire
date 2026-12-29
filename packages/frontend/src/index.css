@@ -156,6 +156,30 @@ body {
 .run-settings {
   container-type: inline-size;
 }
+.run-settings-column {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  align-items: start;
+  gap: 0.75rem;
+}
+/* A line each, but size and seed, which share one. */
+.run-settings-column > * {
+  grid-column: span 2;
+}
+.run-settings-column > .run-settings-half {
+  grid-column: span 1;
+}
+/* The batch name reads on its label's own line. */
+.run-settings-column > :last-child {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.run-settings-column > :last-child > :first-child {
+  flex-shrink: 0;
+  margin-bottom: 0;
+}
 .run-settings-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -1,6 +1,7 @@
 import { plural } from "@/lib/format";
 import { useContext, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
+import { AddLabel, PartHead } from "./ModelParts";
 import { FlatLayers, LayerFrame } from "./LayerFrame";
 import { Button } from "@/components/ui";
 import { Switch } from "@/components/ui/Switch";
@@ -181,7 +182,7 @@ function LoraRow({
   // Off, it stays as set but isn't sent: dimmed, still editable.
   const dim = cn("transition-opacity", !on && "opacity-40");
   const name = (
-    <div className="flex w-40 min-w-20 flex-col max-sm:w-auto max-sm:flex-1">
+    <div className="flex w-40 min-w-20 flex-col [@container_(max-width:35.9rem)]:w-auto [@container_(max-width:35.9rem)]:flex-1">
       <Tooltip content={invalid ? "Not installed in ComfyUI" : undefined} bubble className={cn("min-w-0", dim)}>
         <span className={cn("w-full truncate font-mono text-xs", invalid ? "text-red-300" : "text-neutral-100")}>{shown}</span>
       </Tooltip>
@@ -193,12 +194,12 @@ function LoraRow({
     <div className="flex items-center gap-2.5 border-t border-line py-1.5 first:border-t-0 flex-wrap gap-y-1.5">
       <Switch on={on} onChange={(v) => onChange({ ...lora, off: v ? undefined : true })} aria-label={`Use ${shown}`} />
       {picked?.thumb && <img src={picked.thumb} alt="" referrerPolicy="no-referrer" className={cn("h-11 w-8 shrink-0 rounded object-cover", dim)} />}
-      {/* On a phone the preset and the strength go on a second line, under the name. */}
-      <div className="flex min-w-0 flex-1 items-center gap-2.5 max-sm:contents">
+      {/* In a narrow place (a phone, the column) the preset and the strength go on a second line, under the name. */}
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 [@container_(max-width:35.9rem)]:contents">
       {name}
       {/* The preset and its Edit side by side, the words it adds after. */}
-      <span aria-hidden className="order-1 basis-full sm:hidden" />
-      <div className={cn("flex w-48 min-w-24 items-center gap-1 max-sm:order-1 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1", dim)}>
+      <span aria-hidden className="order-1 basis-full [@container_(min-width:36rem)]:hidden" />
+      <div className={cn("flex w-48 min-w-24 items-center gap-1 [@container_(max-width:35.9rem)]:order-1 [@container_(max-width:35.9rem)]:w-auto [@container_(max-width:35.9rem)]:min-w-0 [@container_(max-width:35.9rem)]:flex-1", dim)}>
         <div className="min-w-0 flex-1">
           <PresetPicker
             aria-label={`${shown} preset`}
@@ -211,6 +212,7 @@ function LoraRow({
             noneLabel="No preset"
             noneDetail="LoRA only"
             showText
+            portal
           />
         </div>
         {/* New is in the picker; Edit only once one is picked. */}
@@ -220,7 +222,7 @@ function LoraRow({
           </Button>
         )}
       </div>
-      <span className="min-w-0 flex-1 max-sm:hidden" />
+      <span className="min-w-0 flex-1 [@container_(max-width:35.9rem)]:hidden" />
       <input
         type="range"
         min={0}
@@ -229,9 +231,9 @@ function LoraRow({
         value={Math.min(Math.max(lora.strength, 0), 2)}
         onChange={(e) => onChange({ ...lora, strength: Number(e.target.value) })}
         aria-label={`${shown} strength`}
-        className={cn("w-24 min-w-10 accent-brand-500 max-sm:hidden", dim)}
+        className={cn("w-24 min-w-10 accent-brand-500 [@container_(max-width:35.9rem)]:hidden", dim)}
       />
-      <div className={cn("shrink-0 max-sm:order-1", dim)}>
+      <div className={cn("shrink-0 [@container_(max-width:35.9rem)]:order-1", dim)}>
         <NumberStepper
           label={`${shown} strength value`}
           value={lora.strength}
@@ -254,7 +256,7 @@ function LoraRow({
       </button>
       {/* All of them, on a line of their own: which to leave out is up to the scene. */}
       {all.length > 0 && (
-        <div className={cn("order-2 basis-full pb-1 sm:pl-12", dim)}>
+        <div className={cn("order-2 basis-full pb-1 [@container_(min-width:36rem)]:pl-12", dim)}>
           <StrikeList wrap tags={all} struck={(w) => !!lora.struck?.includes(w)} onToggle={(w) => onChange(toggleWord(lora, w))} />
         </div>
       )}
@@ -277,7 +279,7 @@ function LoraRow({
 /**
  * The Style layer: the style LoRAs, each with an activation preset (the words
  * it wants in the prompt, added where this layer sits) and a strength. Folds
- * to one line.
+ * to one line, but in the column, which is there to show them.
  */
 export function StyleLayer({
   value,
@@ -287,6 +289,7 @@ export function StyleLayer({
   usage,
   invalid,
   presets,
+  column,
 }: {
   value: StyleLora[];
   onChange: (v: StyleLora[]) => void;
@@ -298,6 +301,8 @@ export function StyleLayer({
   /** LoRA names ComfyUI rejected. */
   invalid: ReadonlySet<string>;
   presets: readonly LoraPreset[] | undefined;
+  /** In the column of its own, not a row of the sheet. */
+  column?: boolean;
 }) {
   const flat = useContext(FlatLayers);
   const { data: profiles } = useModelProfiles();
@@ -341,36 +346,38 @@ export function StyleLayer({
       return l.off ? `${nameOf("lora", l.name)} off` : `${nameOf("lora", l.name)} ${l.strength}${p ? ` ${p.name}` : ""}`;
     })
     .join(" · ");
+  const adder = (
+    <Picker
+      aria-label="Add LoRA"
+      value=""
+      options={opts}
+      onChange={add}
+      searchable
+      align="right"
+      portal
+      trigger={() => <AddLabel>LoRA</AddLabel>}
+    />
+  );
   return (
     <LayerFrame>
-      <div className="flex min-h-[2.25rem] items-center gap-3">
-        {!flat && <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Style</span>}
-        <span className="min-w-0 flex-1 truncate text-sm text-neutral-200">
-          {open || !value.length ? (
-            <span className="text-xs text-muted">
-              {value.length ? plural(value.length, "LoRA") : "No style LoRAs"}
-            </span>
-          ) : (
-            summary
-          )}
-        </span>
-        <Picker
-          aria-label="Add LoRA"
-          value=""
-          options={opts}
-          onChange={add}
-          searchable
-          align="right"
-          trigger={() => (
-            <span className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted hover:bg-line hover:text-neutral-100">
-              <Plus size={14} /> LoRA
-            </span>
-          )}
-        />
-        {!flat && value.length > 0 && <ExpandButton open={open} onToggle={() => setOpen((v) => !v)} />}
-      </div>
-      {open && value.length > 0 && (
-        <div className="mt-1.5 border-t border-line pt-0.5">
+      {column ? (
+        <PartHead label="LoRAs" column count={value.length}>{adder}</PartHead>
+      ) : (
+        <div className="flex min-h-[2.25rem] items-center gap-3">
+          {!flat && <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">LoRAs</span>}
+          <span className="min-w-0 flex-1 truncate text-sm text-neutral-200">
+            {open || !value.length ? (
+              <span className="text-xs text-muted">{value.length ? plural(value.length, "LoRA") : "None"}</span>
+            ) : (
+              summary
+            )}
+          </span>
+          {adder}
+          {!flat && value.length > 0 && <ExpandButton open={open} onToggle={() => setOpen((v) => !v)} />}
+        </div>
+      )}
+      {(open || column) && value.length > 0 && (
+        <div className={cn("[container-type:inline-size]", !column && "mt-1.5 border-t border-line pt-0.5")}>
           {value.map((l, i) => (
             <LoraRow
               key={l.name}

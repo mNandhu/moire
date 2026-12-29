@@ -227,7 +227,7 @@ test("an embedding's page puts it in the prompt", async ({ page, request }) => {
   await expect(page.getByRole("heading", { name: embeddings[0], level: 1 })).toBeVisible();
   await page.getByRole("button", { name: "Use in Generate" }).click();
   await expect(page).toHaveURL(/\/generate/);
-  await expect(page.getByRole("button", { name: "Embedding", exact: true })).toHaveText(embeddings[0]);
+  await expect(page.getByRole("region", { name: "Embeddings" })).toContainText(embeddings[0]);
 });
 
 test("a checkpoint its images were made with and ComfyUI no longer has is under Not installed", async ({ page, request }) => {

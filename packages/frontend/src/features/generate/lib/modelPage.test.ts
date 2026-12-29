@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowFamily } from "@/features/metadata/lib/workflows";
-import { DEFAULT_FORM, withEmbedding } from "./generateForm";
 import { modelHref, nextStop, shapeOf, shareText, shownVersions, strengthBins, withoutCopies } from "./modelPage";
 
 describe("modelHref", () => {
@@ -57,20 +56,6 @@ describe("strengthBins", () => {
     const bins = strengthBins([at(-1, 1), at(0.5, 5), at(2, 2)]);
     expect(bins).toHaveLength(31);
     expect(bins.reduce((n, b) => n + b.count, 0)).toBe(8);
-  });
-});
-
-describe("withEmbedding", () => {
-  it("goes at the end of the negative, once", () => {
-    const f = withEmbedding({ ...DEFAULT_FORM, negative: "blurry, " }, "neat", true);
-    expect(f.negative).toBe("blurry, embedding:neat");
-    expect(withEmbedding(f, "neat", true)).toBe(f);
-    expect(withEmbedding(DEFAULT_FORM, "neat", true).negative).toBe("embedding:neat");
-  });
-  it("is a layer of its own in the prompt, once", () => {
-    const f = withEmbedding(DEFAULT_FORM, "neat", false);
-    expect(f.blocks[f.blocks.length - 1]).toMatchObject({ kind: "embedding", name: "neat" });
-    expect(withEmbedding(f, "neat", false)).toBe(f);
   });
 });
 

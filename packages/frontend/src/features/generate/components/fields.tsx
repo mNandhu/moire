@@ -111,12 +111,13 @@ export function FixedValue({
 export type Size = { width: number; height: number };
 
 /** Single pick of the gallery's size presets (shape + its usual pixels). */
-export function SizePicker({ value, onChange, trigger, className }: {
+export function SizePicker({ value, onChange, trigger, className, side = "up" }: {
   value: Size;
   onChange: (s: Size) => void;
   /** A custom trigger (a chip) in place of the labelled field, as wide as `className` makes it. */
   trigger?: (open: boolean) => React.ReactNode;
   className?: string;
+  side?: "up" | "down";
 }) {
   const presets = useSizePresets();
   const key = `${value.width}x${value.height}`;
@@ -149,7 +150,7 @@ export function SizePicker({ value, onChange, trigger, className }: {
         onChange={pick}
         searchable
         className="w-full"
-        side="up"
+        side={side}
       />
     </div>
   );

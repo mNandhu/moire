@@ -1,5 +1,4 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { Card } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 export const TagLocks = createContext<{
@@ -8,10 +7,10 @@ export const TagLocks = createContext<{
   toggle: (key: string) => void;
 } | null>(null);
 
+/** In Conversation's recipe: a part on its own, with no label or fold. */
 export const FlatLayers = createContext(false);
 
+/** A layer: a row of Manual's sheet, or a part of Conversation's recipe. */
 export function LayerFrame({ children, className }: { children: ReactNode; className?: string }) {
-  return useContext(FlatLayers)
-    ? <div className={cn("py-2", className)}>{children}</div>
-    : <Card className={cn("px-3.5 py-2", className)}>{children}</Card>;
+  return <div className={cn("py-2", !useContext(FlatLayers) && "px-4", className)}>{children}</div>;
 }

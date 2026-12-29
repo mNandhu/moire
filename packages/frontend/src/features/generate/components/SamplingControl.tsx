@@ -24,6 +24,7 @@ export function SamplingControl({
   schedulers,
   onChange,
   invalid,
+  side = "up",
 }: {
   value: Sampling;
   defaults: Sampling;
@@ -33,6 +34,7 @@ export function SamplingControl({
   schedulers: readonly string[];
   onChange: (s: Sampling) => void;
   invalid?: string | null;
+  side?: "up" | "down";
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -94,7 +96,7 @@ export function SamplingControl({
         </button>
       </Tooltip>
       {open && (
-        <div className="absolute bottom-full left-0 z-50 mb-1 w-80 max-w-[90vw] space-y-3 rounded-lg border border-line-strong bg-raised p-3 shadow-panel">
+        <div className={cn("absolute left-0 z-50 w-80 max-w-[90vw] space-y-3 rounded-lg border border-line-strong bg-raised p-3 shadow-panel", side === "up" ? "bottom-full mb-1" : "top-full mt-1")}>
           {"sampler" in defaults && (
             <div>
               <FieldLabel>Sampler</FieldLabel>
@@ -105,7 +107,7 @@ export function SamplingControl({
                 onChange={(v) => patch({ sampler: v })}
                 searchable
                 className="w-full"
-                side="up"
+                side={side}
               />
             </div>
           )}
@@ -118,7 +120,7 @@ export function SamplingControl({
                 options={options(schedulers, shown.scheduler, (n) => n.replace(/_/g, " "))}
                 onChange={(v) => patch({ scheduler: v })}
                 className="w-full"
-                side="up"
+                side={side}
               />
             </div>
           )}

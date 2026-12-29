@@ -2,8 +2,9 @@
  * The Generate composer's state and its request body.
  *
  * The positive prompt is an ordered list of layers: Prefix (a preset),
- * Character, Prompt (the main text), Style (the style LoRAs) and any the user
- * adds with "+" (free text, another preset, an embedding). The negative is a preset plus text.
+ * Character, Prompt (the main text), Style (the style LoRAs), and in older
+ * drafts and batches free text, another preset or an embedding of their own.
+ * The negative is a preset plus text.
  * A preset is referenced with a snapshot of its text, so a deleted preset
  * still sends what it said.
  */
@@ -32,8 +33,6 @@ export type Block =
   | { kind: "text"; id: string; text: string }
   | { kind: "preset"; id: string; preset: PresetRef }
   | { kind: "embedding"; id: string; name: string };
-
-export type AddedKind = "text" | "preset" | "embedding";
 
 export type GenerateForm = {
   /** The workflow (Generator id) this page runs. */
@@ -132,20 +131,6 @@ export function freshForm(): GenerateForm {
 export function replaceCharacter(tags: readonly string[], i: number, tag: string | null): string[] {
   if (tag === null) return tags.filter((_, j) => j !== i);
   return tags.map((x, j) => (j === i ? tag : x)).filter((x, j) => x !== tag || j === i);
-}
-
-let nextId = 0;
-const newId = () => `b${Date.now().toString(36)}${(nextId++).toString(36)}`;
-
-/** A new layer of `kind` inserted before position `at`. */
-export function insertBlock(blocks: readonly Block[], at: number, kind: AddedKind): Block[] {
-  const b: Block =
-    kind === "text"
-      ? { kind, id: newId(), text: "" }
-      : kind === "preset"
-        ? { kind, id: newId(), preset: null }
-        : { kind, id: newId(), name: "" };
-  return [...blocks.slice(0, at), b, ...blocks.slice(at)];
 }
 
 export function updateBlock(blocks: readonly Block[], id: string, patch: Partial<Block>): Block[] {
@@ -320,15 +305,4 @@ function composerState(f: GenerateForm): Record<string, unknown> {
     // are held against.
     ...(f.remix?.fixes?.length ? { remix: { image: f.remix.image, fixes: f.remix.fixes } } : {}),
   };
-}
-
-/** The form with an installed embedding in one of its prompts, once. */
-export function withEmbedding(f: GenerateForm, name: string, negative: boolean): GenerateForm {
-  const word = embeddingWord(name);
-  if (negative) {
-    if (f.negative.split(",").some((w) => w.trim() === word)) return f;
-    return { ...f, negative: [f.negative.replace(/[\s,]+$/, ""), word].filter(Boolean).join(", ") };
-  }
-  if (f.blocks.some((b) => b.kind === "embedding" && b.name === name)) return f;
-  return { ...f, blocks: [...f.blocks, { kind: "embedding", id: newId(), name }] };
 }

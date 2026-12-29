@@ -11,7 +11,8 @@ import { startOnCheckpoint, startWithLora } from "../../lib/composerEdits";
 import { PROFILES_KEY, loraPresetsQuery, useComfyModels, useGenerators, useModelProfiles, usePresets, type Generator, type ModelPageData, type ModelProfiles } from "../../lib/generate";
 import { usePickVersion } from "@/features/civitai/lib/civitai";
 import { loadDraft, saveDraft } from "../../lib/generateDraft";
-import { withEmbedding, type GenerateForm } from "../../lib/generateForm";
+import { withEmbedding } from "../../lib/embeddings";
+import type { GenerateForm } from "../../lib/generateForm";
 
 const LORA_STRENGTH = 0.7;
 
@@ -56,7 +57,7 @@ export function UseInGenerate({ kind, file, page, pick, second }: {
     const next: Record<typeof kind, () => { form: GenerateForm; to?: Generator }> = {
       checkpoint: () => startOnCheckpoint(draft, file, all, installed, book),
       lora: () => startWithLora(draft, file, page?.strength?.usual ?? LORA_STRENGTH, used, all, installed, book),
-      embedding: () => ({ form: withEmbedding(draft, file, !!page?.sides && page.sides.negative > page.sides.positive) }),
+      embedding: () => ({ form: withEmbedding(draft, file, page?.sides && page.sides.negative > page.sides.positive ? "negative" : "positive") }),
     };
     const { form, to } = next[kind]();
     saveDraft(form);

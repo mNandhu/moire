@@ -3,7 +3,7 @@ import { AppliedEditContext } from "@/features/generate/lib/appliedEdit";
 import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeftRight, ArrowUpRight, Ban, CircleAlert, Pencil, UserRound, X } from "lucide-react";
-import { Badge, Button, Card } from "@/components/ui";
+import { Badge, Button } from "@/components/ui";
 import { Dialog } from "@/components/ui/Dialog";
 import { ButtonLink } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -99,17 +99,16 @@ function CharacterRow({
   const { data: profiles } = useModelProfiles();
   const setStrength = useLoraStrength(value ?? "");
   const genderPatch = useRecipePatch(value ?? "");
-  const Frame = flat ? "div" : Card;
   const label = !flat && <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Character</span>;
 
   if (!value) {
     return (
-      <Frame className={flat ? "py-1" : "flex min-h-[3.25rem] items-center gap-3 px-3.5 py-2"}>
+      <div className={flat ? "py-1" : "flex min-h-[3.25rem] items-center gap-3 px-4 py-2"}>
         {label}
         <div className="w-72 max-w-full">
           <CharacterPicker value={null} onChange={onChange} defaultOpen={open} onClose={onPickerClose} taken={taken} />
         </div>
-      </Frame>
+      </div>
     );
   }
   const { name } = displayName(entry ?? { tag: value });
@@ -117,7 +116,7 @@ function CharacterRow({
   const { lora, misfit } = recipe ? loraFor(recipe, base, profiles) : { lora: null, misfit: null };
   const ownLine = cn(OWN_LINE, !flat && UNDER_NAME);
   return (
-    <Frame className={flat ? "py-2" : "px-3.5 py-2 hover:border-line-strong"}>
+    <div className={flat ? "py-2" : "px-4 py-2"}>
       {/* The same row open or folded, so the chevron stays under the mouse. A
           click on it toggles; its own buttons and the picker keep theirs. */}
       <div
@@ -238,7 +237,7 @@ function CharacterRow({
           </div>
         </Dialog>
       )}
-    </Frame>
+    </div>
   );
 }
 
@@ -459,7 +458,7 @@ function SaveStarter({
 /**
  * The Character layer: one row per picked character, in prompt order, each
  * unfolding its recipe below. With none, just the picker.
- * `adding` (from the "+" between layers) shows one more row with the picker
+ * `adding` (from Add character under them) shows one more row with the picker
  * open; `onAdded` is called when it closes, picked or not.
  */
 export function CharacterLayer({
@@ -518,7 +517,7 @@ export function CharacterLayer({
     );
   }
   return (
-    <div className={flat ? "divide-y divide-line" : "space-y-1.5"}>
+    <div className="divide-y divide-line">
       {value.map((tag, i) => (
         <CharacterRow flat={flat}
           key={tag}

@@ -6,7 +6,6 @@ import {
   DEFAULT_FORM,
   defaultCount,
   freshForm,
-  insertBlock,
   previewText,
   removeBlock,
   toParts,
@@ -17,6 +16,7 @@ import {
   loraWords,
   wordsOf,
   fullNegative,
+  type Block,
   type GenerateForm,
 } from "./generateForm";
 import { loadDraft, validLoras } from "./generateDraft";
@@ -52,9 +52,7 @@ describe("layers", () => {
   };
 
   it("sends parts in layer order, presets at their current text", () => {
-    let blocks = insertBlock(form.blocks, 2, "embedding");
-    const emb = blocks[2] as { id: string };
-    blocks = blocks.map((b) => ("id" in b && b.id === emb.id ? { ...b, name: "pos/aesthetic" } : b));
+    const blocks: Block[] = [...form.blocks.slice(0, 2), { kind: "embedding", id: "e", name: "pos/aesthetic" }, ...form.blocks.slice(2)];
     const { positive, negative } = toParts({ ...form, blocks }, presets);
     expect(positive).toEqual([
       { kind: "text", role: "prefix", label: "Quality", text: "masterpiece, best quality" },
@@ -67,7 +65,7 @@ describe("layers", () => {
     expect(previewText(positive, [["hu_tao_(genshin_impact)"]])).toBe(
       "masterpiece, best quality, hu_tao_\\(genshin_impact\\), embedding:pos/aesthetic, (smile:1.2), swing",
     );
-    expect(removeBlock(blocks, emb.id)).toEqual(DEFAULT_BLOCKS);
+    expect(removeBlock(blocks, "e")).toEqual(DEFAULT_BLOCKS);
   });
 });
 

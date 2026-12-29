@@ -19,6 +19,7 @@ export function PresetPicker<P extends PresetLike>({
   noneDetail,
   showText,
   trigger,
+  portal,
 }: {
   presets: readonly P[];
   loaded: boolean;
@@ -37,6 +38,8 @@ export function PresetPicker<P extends PresetLike>({
   showText?: boolean;
   /** As `Picker`'s, filling the picker's width. */
   trigger?: ComponentProps<typeof Picker>["trigger"];
+  /** As `Picker`'s, inside something that clips. */
+  portal?: boolean;
 }) {
   return (
     <Picker
@@ -53,6 +56,7 @@ export function PresetPicker<P extends PresetLike>({
       }}
       className="w-full"
       trigger={trigger}
+      portal={portal}
       fill={!!trigger}
     />
   );

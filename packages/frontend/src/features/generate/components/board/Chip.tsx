@@ -8,6 +8,8 @@ import type { Cover, Placed } from "@/features/generate/lib/promptBoard";
 import { formatWeight } from "@/features/tags/lib/tags";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
 import { Tooltip } from "@/components/ui";
+import { displayWord } from "../../lib/compose";
+import { EmbeddingIcon, EmbeddingPreview } from "../ModelParts";
 import { TagPreview } from "./TagPreview";
 import { TONE } from "./tone";
 
@@ -25,7 +27,8 @@ export function Chip({
   swap?: { label: string; run: () => void };
 }) {
   const applied = useContext(AppliedEditContext);
-  const label = term.kind === "lora" ? term.name.replace(/^<lora:|>$/g, "").split(":")[0] : term.written;
+  const embedding = term.kind === "embedding";
+  const label = term.kind === "lora" ? term.name.replace(/^<lora:|>$/g, "").split(":")[0] : embedding ? displayWord(term.name) : term.written;
   const locks = useContext(TagLocks);
   const key = "tag:" + tagKey(term.name);
   const locked = locks?.locked.has(key);
@@ -42,7 +45,9 @@ export function Chip({
     );
   }
   return (
-    <Tooltip content={<TagPreview term={term} count={counts.get(term.place?.alias_of ?? term.name)} swap={swap} />}>
+    // Prose and a LoRA have nothing to add to what the chip says.
+    <Tooltip content={embedding ? <EmbeddingPreview name={label} />
+      : term.kind === "tag" ? <TagPreview term={term} count={counts.get(term.place?.alias_of ?? term.name)} swap={swap} /> : undefined}>
       <span
         tabIndex={0}
         className={cn(
@@ -54,6 +59,7 @@ export function Chip({
         )}
       >
         {locked && <Lock size={11} aria-label="Locked" />}
+        {embedding && <EmbeddingIcon />}
         {label}
         {term.weight != null && <span className="text-[10px] opacity-70">{formatWeight(term.weight)}</span>}
         {onRemove && (

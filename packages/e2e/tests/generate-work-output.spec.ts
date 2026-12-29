@@ -241,7 +241,7 @@ test("on a phone every layer stays inside its card, and a character's LoRA stren
   });
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto("/generate");
-  const layers = page.getByLabel("Positive prompt");
+  const layers = page.getByRole("group", { name: "Composer" });
   const strength = layers.getByRole("spinbutton", { name: "flat_color_xl strength", exact: true });
   await expect(strength).toHaveValue("0.7");
   const style = layers.getByRole("spinbutton", { name: "flat_color_xl strength value" });

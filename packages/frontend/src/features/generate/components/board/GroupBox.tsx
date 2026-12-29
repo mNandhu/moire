@@ -101,7 +101,7 @@ export function GroupBox({
         flat ? "border-b last:border-b-0" : "rounded-lg border px-3",
         addable && "cursor-text hover:border-line-strong",
         flat ? (open ? "border-brand-400" : tone ? "border-amber-500/40" : "border-line") :
-        open ? "border-brand-600/70 bg-canvas/80" : (tone ?? cn("border-line bg-canvas/60", missing && "border-dashed")),
+        open ? "border-brand-600/70 bg-canvas/80" : (tone ?? cn("bg-canvas/60", missing ? "border-dashed border-line" : "border-transparent")),
       )}
       onMouseDown={(e) => {
         if (!addable || (e.target as HTMLElement).closest("button, input, [tabindex]")) return;

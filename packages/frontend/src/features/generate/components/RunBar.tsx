@@ -204,8 +204,8 @@ function RunButton({ blocked, ready, connected, pending, justQueued, onQueue, es
   );
 }
 
-/** The settings card and the Queue button. One button, two places: in the
- * settings card from lg, pinned to the bottom of the screen on phones so it
+/** The settings and the Queue button: a card under the sheet, or a column at
+ * its side (`column`). The button is in the card from lg, pinned to the bottom of the screen on phones so it
  * never sits a long scroll away. */
 export function RunBar({
   gen,
@@ -226,6 +226,7 @@ export function RunBar({
   onDismissRejected,
   writing,
   run,
+  column,
 }: {
   gen: Generator | undefined;
   bar: RunBarSlots;
@@ -249,7 +250,11 @@ export function RunBar({
   writing: boolean;
   /** The Queue button's state; the rest it reads from the form. */
   run: Omit<RunButtonProps, "count" | "countMode">;
+  /** The LoRAs and embeddings: given, all of it is a column at the sheet's
+   * side, with them between the settings and Queue. */
+  column?: React.ReactNode;
 }) {
+  const side = column ? "down" : "up";
   const set = <K extends keyof GenerateForm>(k: K, v: GenerateForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   const { ready, connected } = run;
   const pickCheckpoint = usePickCheckpoint(gen, setForm);
@@ -258,84 +263,103 @@ export function RunBar({
   const hasSampling = bar.sampling;
   const ownBatchSize = bar.batchSize;
   const runButton = <RunButton {...run} count={form.count} countMode={countMode} />;
+  const settings = (
+    <div className="run-settings" role="group" aria-label="Run settings">
+    <div
+      className={column ? "run-settings-column" : "run-settings-grid"}
+      style={{
+        "--columns": ownBatchSize ? 4 : 3,
+        "--row": hasSampling
+          ? "minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,0.7fr) minmax(0,1.6fr) auto minmax(0,0.9fr)"
+          : "minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.6fr) auto minmax(0,0.9fr)",
+      } as CSSProperties}
+    >
+      {bar.checkpoint ? (
+        <CheckpointPicker
+          value={form.checkpoint}
+          options={models?.checkpoints}
+          onChange={pickCheckpoint}
+          bases={gen?.bases}
+          prompt={form.prompt}
+          workflow={form.workflow}
+          side={side}
+          invalid={flagged.checkpoint ? "Not in ComfyUI's checkpoint list" : null}
+        />
+      ) : (
+        <FixedValue
+          label="Checkpoint"
+          value={gen?.fixed.checkpoint ? nameOf("checkpoint", gen.fixed.checkpoint) : null}
+          why={`${gen?.name ?? "This workflow"} loads its checkpoint itself. To choose one here, map its checkpoint in the workflow's setup.`}
+          fix={setupLink}
+        />
+      )}
+      {gen && hasSampling && (
+        <SamplingControl
+          value={form.sampling}
+          defaults={gen.sampling}
+          start={sampling}
+          samplers={models?.samplers ?? NO_STRINGS}
+          schedulers={models?.schedulers ?? NO_STRINGS}
+          onChange={(v) => set("sampling", v)}
+          side={side}
+          invalid={flagged.sampling ? "ComfyUI refused these sampler settings" : null}
+        />
+      )}
+      {bar.size ? (
+        <div className="run-settings-half"><SizePicker side={side} value={{ width: form.width, height: form.height }} onChange={(sz) => setForm((f) => ({ ...f, ...sz }))} /></div>
+      ) : (
+        <FixedValue
+          label="Size"
+          value={gen?.fixed.size?.replace("x", "×")}
+          why={`${gen?.name ?? "This workflow"} sets its own image size. To choose it here, map its width and height in the workflow's setup.`}
+          fix={setupLink}
+        />
+      )}
+      <div className={bar.size ? "run-settings-half" : undefined}><SeedControl last={lastSeed} value={form.seed} onChange={(v) => set("seed", v)} /></div>
+      <CountStepper
+        value={form.count}
+        onChange={(v) => set("count", v)}
+        mode={countMode}
+        className={ownBatchSize ? "run-settings-count" : undefined}
+        batchSize={
+          ownBatchSize ? { value: form.perRequest, default: defaultPerRequest, onChange: (n) => set("perRequest", n) } : null
+        }
+      />
+      <BatchName auto={autoName} custom={form.name} onChange={(v) => set("name", v)} />
+    </div>
+    </div>
+  );
+  const testRun = gen && !ready && (
+    <TestRunCard gen={gen} checkpoint={bar.checkpoint ? form.checkpoint : null} awaited={awaited} disabled={!connected} />
+  );
+  const refused = rejected && (
+    <RejectedBox errors={rejected} onRefresh={onRefresh} onDismiss={onDismissRejected} refreshing={refreshing} />
+  );
+  if (column) {
+    return (
+      // Over the output beside it: a field's panel can be wider than this.
+      <div className="sticky top-[5.5rem] z-[5] flex max-h-[calc(100dvh-7rem)] flex-col">
+        <div className="relative z-10 space-y-3 p-4">
+          {testRun}
+          {settings}
+        </div>
+        {/* The one part that grows; the settings and Queue stay put. */}
+        <div className="min-h-[7rem] divide-y divide-line overflow-y-auto border-t border-line [scrollbar-width:thin]">{column}</div>
+        <div className="space-y-3 border-t border-line p-4">
+          {refused}
+          {runButton}
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       {/* Solid up to the card's top edge: the layers scroll under it unseen. */}
       <div className="lg:sticky bottom-0 z-[5] -mx-2 bg-gradient-to-t from-canvas from-[calc(100%-0.75rem)] to-transparent px-2 pb-4 pt-3">
         <Card className="space-y-3 p-4 shadow-panel">
-          {gen && !ready && (
-            <TestRunCard gen={gen} checkpoint={bar.checkpoint ? form.checkpoint : null} awaited={awaited} disabled={!connected} />
-          )}
-          <div className="run-settings" role="group" aria-label="Run settings">
-          <div
-            className="run-settings-grid"
-            style={{
-              "--columns": ownBatchSize ? 4 : 3,
-              "--row": hasSampling
-                ? "minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,0.7fr) minmax(0,1.6fr) auto minmax(0,0.9fr)"
-                : "minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.6fr) auto minmax(0,0.9fr)",
-            } as CSSProperties}
-          >
-            {bar.checkpoint ? (
-              <CheckpointPicker
-                value={form.checkpoint}
-                options={models?.checkpoints}
-                onChange={pickCheckpoint}
-                bases={gen?.bases}
-                prompt={form.prompt}
-                workflow={form.workflow}
-                invalid={flagged.checkpoint ? "Not in ComfyUI's checkpoint list" : null}
-              />
-            ) : (
-              <FixedValue
-                label="Checkpoint"
-                value={gen?.fixed.checkpoint ? nameOf("checkpoint", gen.fixed.checkpoint) : null}
-                why={`${gen?.name ?? "This workflow"} loads its checkpoint itself. To choose one here, map its checkpoint in the workflow's setup.`}
-                fix={setupLink}
-              />
-            )}
-            {gen && hasSampling && (
-              <SamplingControl
-                value={form.sampling}
-                defaults={gen.sampling}
-                start={sampling}
-                samplers={models?.samplers ?? NO_STRINGS}
-                schedulers={models?.schedulers ?? NO_STRINGS}
-                onChange={(v) => set("sampling", v)}
-                invalid={flagged.sampling ? "ComfyUI refused these sampler settings" : null}
-              />
-            )}
-            {bar.size ? (
-              <SizePicker value={{ width: form.width, height: form.height }} onChange={(sz) => setForm((f) => ({ ...f, ...sz }))} />
-            ) : (
-              <FixedValue
-                label="Size"
-                value={gen?.fixed.size?.replace("x", "×")}
-                why={`${gen?.name ?? "This workflow"} sets its own image size. To choose it here, map its width and height in the workflow's setup.`}
-                fix={setupLink}
-              />
-            )}
-            <SeedControl last={lastSeed} value={form.seed} onChange={(v) => set("seed", v)} />
-            <CountStepper
-              value={form.count}
-              onChange={(v) => set("count", v)}
-              mode={countMode}
-              className={ownBatchSize ? "run-settings-count" : undefined}
-              batchSize={
-                ownBatchSize ? { value: form.perRequest, default: defaultPerRequest, onChange: (n) => set("perRequest", n) } : null
-              }
-            />
-            <BatchName auto={autoName} custom={form.name} onChange={(v) => set("name", v)} />
-          </div>
-          </div>
-          {rejected && (
-            <RejectedBox
-              errors={rejected}
-              onRefresh={onRefresh}
-              onDismiss={onDismissRejected}
-              refreshing={refreshing}
-            />
-          )}
+          {testRun}
+          {settings}
+          {refused}
           <div className="hidden lg:block">{runButton}</div>
         </Card>
       </div>

@@ -2,17 +2,19 @@ import { MODEL_NAMES_KEY, useModelNames } from "@/features/metadata/lib/modelNam
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { useLastSeed } from "@/features/generate/hooks/useLastSeed";
 import { AssistantProvider } from "@/features/generate/components/AssistantProvider";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessagesSquare, SlidersHorizontal, Sparkles, Wand2 } from "lucide-react";
 import { Conversation } from "@/features/generate/components/Conversation";
+import { cn } from "@/lib/cn";
 import { Button, ButtonLink, EmptyState } from "@/components/ui";
 import { MobileNavContext, PageBody, PageHeader } from "@/app/components/PageHeader";
 import { bareTagPool } from "@/features/tags/lib/tags";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
 import { useNarrowPage } from "@/hooks/useNarrowPage";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { WorkflowPicker } from "@/features/generate/components/WorkflowPicker";
 import { useCivitaiOn } from "@/features/civitai/lib/civitai";
 import { FromCivitai } from "@/features/civitai/components/FromCivitai";
@@ -31,7 +33,7 @@ import { withPicked } from "@/features/generate/lib/runs";
 import { runHref } from "@/features/generate/lib/runHref";
 import { QueueDeck } from "@/features/generate/components/QueueDeck";
 import { OutputFeed } from "@/features/generate/components/OutputFeed";
-import { PositiveLayers, type InspectorPart } from "@/features/generate/components/PositiveLayers";
+import { ModelLayers, PositiveLayers, type InspectorPart } from "@/features/generate/components/PositiveLayers";
 import { RunBar } from "@/features/generate/components/RunBar";
 import { autoBatchName } from "@/features/generate/lib/batchName";
 import {
@@ -492,6 +494,8 @@ export default function GeneratePage() {
 
   const openNav = useContext(MobileNavContext);
   const phone = useNarrowPage();
+  // Room for the models and settings in a column beside the prompt.
+  const roomy = useMediaQuery("(min-width: 1440px)");
   const conversation = inConversation;
   const setConversation = (enabled: boolean) => {
     const next = new URLSearchParams(window.location.search);
@@ -587,22 +591,30 @@ export default function GeneratePage() {
       )}
     </div>
   );
-  const hasExtras = form.blocks.some(block => "id" in block);
+  const hasExtras = form.blocks.some(block => block.kind === "text" || block.kind === "preset");
+  const modelLayers = (column?: boolean) => (
+    <ModelLayers column={column} form={form} setForm={setForm} bar={bar} models={models} base={base} usage={usage}
+      rejectedLoras={flagged.loras} loraPresets={loraPresets} presets={presets} setupLink={setupLink} />
+  );
+  const sources = (
+    <>
+      {form.remix && <RemixStrip remix={form.remix} seed={form.seed} onClear={() => set("remix", null)} />}
+      {form.from && <FromCivitai from={form.from} onClear={() => set("from", null)} />}
+    </>
+  );
   const layers = (part?: InspectorPart) => (
     <>
-      {(!part || part === "Prompt") && form.remix && <RemixStrip remix={form.remix} seed={form.seed} onClear={() => set("remix", null)} />}
-      {(!part || part === "Prompt") && form.from && <FromCivitai from={form.from} onClear={() => set("from", null)} />}
+      {part === "Prompt" && sources}
       {(part !== "Extras" || hasExtras) && <PositiveLayers
         part={part}
+        modelLayers={part || !roomy ? modelLayers() : null}
         form={form}
         setForm={setForm}
         gen={gen}
         bar={bar}
         presets={presets}
-        loraPresets={loraPresets}
         models={models}
         base={base}
-        usage={usage}
         pool={pool}
         rejected={rejected}
         rejectedLoras={flagged.loras}
@@ -615,7 +627,7 @@ export default function GeneratePage() {
         setAddingCharacter={setAddingCharacter}
       />}
       {!part && (
-        <details className="rounded-lg border border-line bg-neutral-950/40 px-4 py-2.5 text-sm">
+        <details className="mt-auto border-t border-line px-4 py-2.5 text-sm">
           <summary className="cursor-pointer text-muted">Prompt as sent</summary>
           {sentPreview}
         </details>
@@ -627,6 +639,39 @@ export default function GeneratePage() {
         </section>
       )}
     </>
+  );
+
+  const runBar = (column?: ReactNode) => (
+    <RunBar
+      column={column}
+      gen={gen}
+      bar={bar}
+      form={form}
+      setForm={setForm}
+      models={models}
+      flagged={flagged}
+      awaited={awaited.some((f) => f.kind === "checkpoint")}
+      setupLink={setupLink}
+      countMode={countMode}
+      defaultPerRequest={defaultPerRequest}
+      lastSeed={lastSeed}
+      autoName={autoName}
+      rejected={rejected}
+      onRefresh={() => refresh.mutate()}
+      refreshing={refresh.isPending}
+      onDismissRejected={() => setRejected(null)}
+      writing={writing}
+      run={{
+        blocked,
+        ready,
+        connected,
+        pending: queueing,
+        download,
+        justQueued,
+        onQueue: press,
+        estimate,
+      }}
+    />
   );
 
   return (
@@ -685,44 +730,20 @@ export default function GeneratePage() {
         body={(checkpoint) => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}><PageBody width="wide" className="pb-0">
         {/* The output gives way first: the settings need 24rem, more than an
             open sidebar leaves them beside a full column on a small laptop. */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(24rem,1fr)_minmax(0,30rem)] lg:items-start">
+        <div className={cn("grid grid-cols-1 gap-5 lg:items-start", roomy ? "grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)]" : "lg:grid-cols-[minmax(24rem,1fr)_minmax(0,30rem)]")}>
           {/* From lg the run bar pins to the bottom of the view; long layers scroll above it. A phone has no room to spare for it. */}
           <div
-            className="flex min-w-0 flex-col gap-4 lg:min-h-[calc(100dvh-5.5rem)]"
+            className={cn("flex min-w-0 flex-col gap-4 lg:min-h-[calc(100dvh-5.5rem)]", roomy && "pb-6")}
             onFocus={(e) => setWriting((e.target as HTMLElement).matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]"))}
             onBlur={() => setWriting(false)}
           >
-            {layers()}
-            <div className="flex-1" />
-            <RunBar
-              gen={gen}
-              bar={bar}
-              form={form}
-              setForm={setForm}
-              models={models}
-              flagged={flagged}
-              awaited={awaited.some((f) => f.kind === "checkpoint")}
-              setupLink={setupLink}
-              countMode={countMode}
-              defaultPerRequest={defaultPerRequest}
-              lastSeed={lastSeed}
-              autoName={autoName}
-              rejected={rejected}
-              onRefresh={() => refresh.mutate()}
-              refreshing={refresh.isPending}
-              onDismissRejected={() => setRejected(null)}
-              writing={writing}
-              run={{
-                blocked,
-                ready,
-                connected,
-                pending: queueing,
-                download,
-                justQueued,
-                onQueue: press,
-                estimate,
-              }}
-            />
+            {sources}
+            {/* One sheet under everything the image is made from. */}
+            <div role="group" aria-label="Composer" className={cn("rounded-2xl border border-white/[0.07] bg-surface shadow-panel", roomy && "grid flex-1 grid-cols-[minmax(0,1fr)_20rem]")}>
+              <div className="flex min-w-0 flex-col">{layers()}</div>
+              {roomy && <div className="min-w-0 rounded-r-2xl border-l border-line bg-canvas/40">{runBar(modelLayers(true))}</div>}
+            </div>
+            {!roomy && <><div className="flex-1" />{runBar()}</>}
           </div>
 
           <aside

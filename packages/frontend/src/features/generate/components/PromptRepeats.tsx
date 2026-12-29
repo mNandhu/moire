@@ -8,7 +8,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 
 /** Under a layer (the Prefix, a character): the prompt's tags that layer
  * already sends, with a way to take them out of the prompt (Undo in the
- * toast). Closed, it stays closed for those same tags. */
+ * toast). A line of the layer, under its value. Closed, it stays closed for those same tags. */
 export function PromptRepeats({
   repeats,
   prompt,
@@ -40,8 +40,8 @@ export function PromptRepeats({
     });
   };
   return (
-    <div className="mb-1 mt-1.5 flex items-center gap-2.5 rounded-lg border border-amber-700/40 bg-amber-950/20 px-2.5 py-1.5 text-xs text-neutral-300">
-      <span className="min-w-0 flex-1 truncate">
+    <div className="flex min-h-7 items-center gap-2 text-xs text-muted sm:pl-[5.25rem]">
+      <span className="min-w-0 truncate">
         Also in the prompt:{" "}
         {repeats.map((r, i) => (
           <span key={r}>
