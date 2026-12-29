@@ -1,4 +1,5 @@
 import { plural } from "@/lib/format";
+import { TAKE_PARTS } from "../lib/takeRecipe";
 import { switchWorkflow } from "../lib/composerEdits";
 import { SavedMemory } from "./ConversationMemory";
 import { useChatMemorySave, useMemory, previewTurnMemory } from "@/features/llm/lib/memoryApi";
@@ -269,7 +270,7 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
       const shot = numbered(n);
       if (!shot && !load(n)) { setError("That image isn’t in this conversation."); return; }
       setError("");
-      if (shot) takeImage(shot, true, message);
+      if (shot) takeImage(shot, TAKE_PARTS, message);
       else setJumping({ thread: thread.id, n, message });
       return;
     }
@@ -281,7 +282,7 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
   useEffect(() => {
     if (!jumping || !jumpShot || busy) return;
     setJumping(undefined);
-    takeImage(jumpShot, true, jumping.message);
+    takeImage(jumpShot, TAKE_PARTS, jumping.message);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once the shot is there
   }, [jumpShot, busy]);
 
@@ -310,7 +311,7 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
     setForm(f => withPicked(f, values, runBarOf(recipe.gen).checkpoint ? checkpoint : null));
   /** The image the draft still is the recipe of: the active one, or the
    * one the branch builds from. */
-  const builtFrom = () => [active, shots.find(s => s.image._id === branch.baseline)].find(s => s && sameRecipe(takenForm(s, true), form));
+  const builtFrom = () => [active, shots.find(s => s.image._id === branch.baseline)].find(s => s && sameRecipe(takenForm(s), form));
   /** Whether a run would start from anything of a private turn: the recipe,
    * or the image it still is the recipe of. One of a run's own images has no
    * turn, and no run is private. */
@@ -358,7 +359,7 @@ export default function ConversationView({ kept, visible, draftPrivate = false, 
         nextImage={Math.max(thread.top ?? 0, ...Object.values(numbers)) + 1}
         opened={s => { const shot = shotOf(s.image_id); if (shot) select(shot); }}
         ready={id => !!shotOf(id)}
-        takeStep={busy ? undefined : s => { const shot = shotOf(s.image_id); if (shot) takeImage(shot, true, "", true); }}
+        takeStep={busy ? undefined : s => { const shot = shotOf(s.image_id); if (shot) takeImage(shot, TAKE_PARTS, "", true); }}
         continueFrom={busy ? undefined : s => { const shot = shotOf(s.image_id); if (shot) build(shot); }}
         canUseWorkflow={id => !generators || generators.some(g => g._id === id)}
         takePicked={busy ? undefined : (values, checkpoint, id) => {

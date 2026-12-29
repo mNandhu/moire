@@ -36,7 +36,7 @@ test("with the caret on a group's own weight, the group is weighed", async ({ pa
 
 test("Ctrl+Up weighs in a preset's text too", async ({ page }) => {
   await page.goto("/generate");
-  await page.getByLabel("Prefix preset").click();
+  await page.getByLabel("Prefix preset", { exact: true }).click();
   await page.getByRole("option", { name: "New preset" }).click();
   const text = page.getByLabel("Preset text");
   await text.fill("(masterpiece, best quality:1.1), smile");

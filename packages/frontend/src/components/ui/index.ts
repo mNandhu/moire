@@ -4,6 +4,7 @@ export { Input } from "./Input";
 export { Checkbox } from "./Checkbox";
 export { Badge } from "./Badge";
 export { EmptyState } from "./EmptyState";
+export { ResizeHandle } from "./ResizeHandle";
 export { ProgressBar } from "./ProgressBar";
 export { DropdownMenu } from "./DropdownMenu";
 export type { DropdownItem } from "./DropdownMenu";

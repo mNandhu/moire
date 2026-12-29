@@ -2,18 +2,19 @@ import { MODEL_NAMES_KEY, useModelNames } from "@/features/metadata/lib/modelNam
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { useLastSeed } from "@/features/generate/hooks/useLastSeed";
 import { AssistantProvider } from "@/features/generate/components/AssistantProvider";
-import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessagesSquare, SlidersHorizontal, Sparkles, Wand2 } from "lucide-react";
 import { Conversation } from "@/features/generate/components/Conversation";
 import { cn } from "@/lib/cn";
-import { Button, ButtonLink, EmptyState } from "@/components/ui";
+import { Button, ButtonLink, EmptyState, ResizeHandle } from "@/components/ui";
 import { MobileNavContext, PageBody, PageHeader } from "@/app/components/PageHeader";
 import { bareTagPool } from "@/features/tags/lib/tags";
 import { stemOf } from "@/features/metadata/lib/modelNames";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
 import { useNarrowPage } from "@/hooks/useNarrowPage";
+import { useLocalPref } from "@/hooks/useLocalPref";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { WorkflowPicker } from "@/features/generate/components/WorkflowPicker";
 import { useCivitaiOn } from "@/features/civitai/lib/civitai";
@@ -33,8 +34,9 @@ import { withPicked } from "@/features/generate/lib/runs";
 import { runHref } from "@/features/generate/lib/runHref";
 import { QueueDeck } from "@/features/generate/components/QueueDeck";
 import { OutputFeed } from "@/features/generate/components/OutputFeed";
+import type { HeldLoras } from "@/features/generate/components/StyleLayer";
 import { ModelLayers, PositiveLayers, type InspectorPart } from "@/features/generate/components/PositiveLayers";
-import { RunBar } from "@/features/generate/components/RunBar";
+import { RunBar, RunButton } from "@/features/generate/components/RunBar";
 import { autoBatchName } from "@/features/generate/lib/batchName";
 import {
   MODELS_KEY,
@@ -54,12 +56,14 @@ import {
   useLoraPresets,
   usePresets,
   useRecipes,
+  type Batch,
   type CharacterInput,
+  type GenRequest,
   type NodeError,
   type Recipe,
 } from "@/features/generate/lib/generate";
 import { nameWords, onLoras, previewText, toParts, toEstimateBody, toQueueBody, type GenerateForm } from "@/features/generate/lib/generateForm";
-import { draftIsPrivate, loadDraft, rekeyCast, rekeyModels } from "@/features/generate/lib/generateDraft";
+import { draftIsPrivate, loadDraft, markDraftPrivate, rekeyCast, rekeyModels } from "@/features/generate/lib/generateDraft";
 import { sentLora, switchCheckpoint } from "@/features/generate/lib/baseModels";
 import { useFollowDefaults, useModelBook } from "@/features/generate/hooks/useModelBook";
 import { settleFresh, switchWorkflow } from "@/features/generate/lib/composerEdits";
@@ -76,6 +80,11 @@ import { characterInput, characterTags } from "@/features/generate/lib/recipe";
 import { outfitInput, pickOf, wornTags, type OutfitPick } from "@/features/characters/lib/outfit";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useToast } from "@/components/ui/Toasts";
+import { TakeOutputContext } from "@/features/generate/lib/takeOutput";
+import { partsText, takeParts, type TakePart } from "@/features/generate/lib/takeRecipe";
+import { formFromBatch } from "@/features/generate/lib/remixForm";
+import { batchMadePrivately } from "@/features/generate/lib/trials";
+import { readThreads } from "@/features/generate/lib/threadStore";
 import { useUndoHistory } from "@/features/generate/hooks/useUndoHistory";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { undoKey } from "@/lib/undoKey";
@@ -90,6 +99,8 @@ const NO_STRINGS: string[] = [];
 function andList(names: readonly string[]): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
+
+const castOf = (f: GenerateForm) => f.characters.join("\n");
 
 export default function GeneratePage() {
   useDocumentTitle("Generate");
@@ -120,9 +131,12 @@ export default function GeneratePage() {
   // recipe answered with (see the rename below). Undo and redo go through
   // it too, so a step back never brings the old name back.
   const aliases = useRef(new Map<string, string>());
+  // How many changes the user has made: whether a note's Undo is still theirs.
+  const edits = useRef(0);
   const history = useUndoHistory(form, setForm, {
     restore: (f) => rekeyCast(f.fresh.length ? { ...f, fresh: [] } : f, (tag) => aliases.current.get(tag) ?? tag),
     onChange: (newStep) => {
+      edits.current++;
       timeline.current = newStep ? pushStep(timeline.current, { kind: "form" }) : dropFuture(timeline.current);
     },
   });
@@ -186,8 +200,12 @@ export default function GeneratePage() {
   // One for a new conversation is Conversation's to start.
   const remixed = remix?.conversation ? undefined : remix?.remixForm;
   const forChat = useMemo(() => remix?.remixForm && remix.conversation && { form: remix.remixForm, private: remix.conversation.private }, [remix]);
+  // A cast that came with its prompt (a recipe taken whole): its count tags
+  // are as they were written, not to follow the characters.
+  const cameWith = useRef<string | null>(null);
   useEffect(() => {
     if (!remixed) return;
+    cameWith.current = castOf(remixed);
     // A new start: nothing before it to undo to, the column's steps included.
     history.quietly();
     history.reset();
@@ -365,8 +383,11 @@ export default function GeneratePage() {
       if (Object.keys(form.outfits).length) void qc.invalidateQueries({ queryKey: [...OUTFITS_KEY, "list"] });
     },
     onError: (e) => {
-      if (e instanceof RejectedError) setRejected(e.nodeErrors);
-      else if (!plan) toast.push(e.message, "error");
+      if (e instanceof RejectedError) {
+        setRejected(e.nodeErrors);
+        // Queued from the header: what was refused is said by the settings.
+        if (queueAway) queueButton?.scrollIntoView({ block: "center" });
+      } else if (!plan) toast.push(e.message, "error");
     },
   });
   // What has to be downloaded first is asked about, once.
@@ -420,8 +441,10 @@ export default function GeneratePage() {
     const after = castKey ? castKey.split(",") : [];
     const before = lastCast.current;
     lastCast.current = after;
+    const asWritten = cameWith.current === castOf(form);
+    cameWith.current = null;
     // The page opening on a saved draft isn't a change of cast.
-    if (before == null) return;
+    if (before == null || asWritten) return;
     const was = form.prompt;
     const next = followCast(was, before, after);
     if (next == null) return;
@@ -496,6 +519,44 @@ export default function GeneratePage() {
   const phone = useNarrowPage();
   // Room for the models and settings in a column beside the prompt.
   const roomy = useMediaQuery("(min-width: 1440px)");
+  // The settings in a column of their own need about 1300px beside the
+  // sidebar; with less they are the foot of the first one.
+  const [navFolded] = useLocalPref("sidebar:collapsed", false);
+  const wide = useMediaQuery(`(min-width: ${navFolded ? 1440 : 1600}px)`);
+  // Folded to a strip, the first column leaves them that room anywhere (and
+  // has no foot to hold them).
+  const [aroundFolded, setAroundFolded] = useLocalPref("moire.generate.aroundFolded", false);
+  const four = roomy && (wide || aroundFolded);
+  // Dragged widths, in px; none is the layout's own. Held in CSS to what
+  // leaves the other columns room, so one picked on a wider screen still fits.
+  const [aroundWidth, setAroundWidth] = useLocalPref("moire.generate.aroundWidth", 0);
+  const [outputWidth, setOutputWidth] = useLocalPref("moire.generate.outputWidth", 0);
+  const split = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const output = useRef<HTMLElement>(null);
+  const measureAround = useCallback(() => parseFloat(getComputedStyle(sheet.current!).gridTemplateColumns), []);
+  const measureOutput = useCallback(() => output.current!.offsetWidth, []);
+  const splitStyle = {
+    "--output": outputWidth ? `${outputWidth}px` : roomy ? "max(20rem, 26%)" : "30rem",
+    "--split": `minmax(0, 1fr) clamp(16rem, var(--output), calc(100% - 1.25rem - ${!roomy ? "24rem" : !four ? "38rem" : aroundFolded ? "41.25rem" : "56rem"}))`,
+  } as React.CSSProperties;
+  const sheetStyle = {
+    "--around-width": aroundWidth ? `${aroundWidth}px` : four ? "min(28%, 23rem)" : "22rem",
+    "--around": aroundFolded && four ? "3.25rem" : `clamp(18rem, var(--around-width), calc(100% - ${four ? "38rem" : "20rem"}))`,
+    gridTemplateColumns: `var(--around) minmax(0, 1fr)${four ? " 18rem" : ""}`,
+  } as React.CSSProperties;
+  // Its Queue button scrolls away over a long board: the header has one then.
+  const [queueButton, setQueueButton] = useState<HTMLElement | null>(null);
+  const [queueAway, setQueueAway] = useState(false);
+  useEffect(() => {
+    if (!queueButton) return;
+    const seen = new IntersectionObserver(([e]) => setQueueAway(!e.isIntersecting), { rootMargin: "-64px 0px 0px" });
+    seen.observe(queueButton);
+    return () => {
+      seen.disconnect();
+      setQueueAway(false);
+    };
+  }, [queueButton]);
   const conversation = inConversation;
   const setConversation = (enabled: boolean) => {
     const next = new URLSearchParams(window.location.search);
@@ -548,7 +609,7 @@ export default function GeneratePage() {
       onChange={(v) => set("prompt", v)}
       suggestions={pool}
       embeddings={models?.embeddings ?? NO_STRINGS}
-      rows={conversation ? 3 : 6}
+      rows={conversation ? 3 : roomy && !four ? 9 : 6}
       placeholder="Scene, pose, lighting"
       // The card is already outlined; no focus ring inside it.
       className="text-[15px] leading-relaxed focus-visible:shadow-none"
@@ -562,6 +623,11 @@ export default function GeneratePage() {
   const sentLoras = [...(characters ?? []).flatMap((c) => (c.lora ? [c.lora] : [])), ...onLoras(form)].filter(
     (l, i, all) => all.findIndex((x) => stemOf(x.name) === stemOf(l.name)) === i,
   );
+  // A style LoRA a character brings too goes once, at the character's strength.
+  const heldLoras: HeldLoras = new Map();
+  (characters ?? []).forEach((c, i) => {
+    if (c.lora && !heldLoras.has(stemOf(c.lora.name))) heldLoras.set(stemOf(c.lora.name), { by: labels[i], strength: c.lora.strength });
+  });
   const ready = !!gen?.ready;
   const blocked = blockedReason({
     connected,
@@ -580,6 +646,33 @@ export default function GeneratePage() {
   const takePicked = (values: Picked, checkpoint: string | null) =>
     setForm((f) => withPicked(f, values, bar.checkpoint ? checkpoint : null));
 
+  /** Parts of an output's recipe into the draft. */
+  const takeOutput = (batch: Batch, req: GenRequest, parts: readonly TakePart[]) => {
+    const recipe: GenerateForm = { ...formFromBatch(batch.inputs, null, batch.generator._id), seed: { mode: "fixed", value: req.seed } };
+    const before = form;
+    const next = takeParts(recipe, form, parts);
+    const taken = edits.current + 1;
+    if (castOf(next) !== castOf(form)) cameWith.current = castOf(next);
+    setForm(next);
+    // What a private turn made stays private in the next batch.
+    if (batchMadePrivately(readThreads(form), batch)) {
+      markDraftPrivate(true);
+      setSecret(true);
+    }
+    toast.push(`Using this image's ${partsText(parts)}`, {
+      action: {
+        label: "Undo",
+        // Changed since: only an untouched draft is put back.
+        onClick: () => {
+          // Later changes aren't this note's to take back.
+          if (edits.current !== taken) return toast.push("The draft has changed since. Ctrl+Z takes back one change at a time.");
+          if (castOf(next) !== castOf(before)) cameWith.current = castOf(before);
+          setForm(before);
+        },
+      },
+    });
+  };
+
   const sentPreview = (
     <div className="mt-2 space-y-2 font-mono text-xs text-neutral-300 break-words">
       <p>{positive || "(empty)"}</p>
@@ -591,9 +684,15 @@ export default function GeneratePage() {
       )}
     </div>
   );
+  const asSent = (
+    <details className="mt-auto border-t border-line px-4 py-2.5 text-sm">
+      <summary className="cursor-pointer text-muted">Prompt as sent</summary>
+      {sentPreview}
+    </details>
+  );
   const hasExtras = form.blocks.some(block => block.kind === "text" || block.kind === "preset");
   const modelLayers = (column?: boolean) => (
-    <ModelLayers column={column} form={form} setForm={setForm} bar={bar} models={models} base={base} usage={usage}
+    <ModelLayers held={heldLoras} column={column} form={form} setForm={setForm} bar={bar} models={models} base={base} usage={usage}
       rejectedLoras={flagged.loras} loraPresets={loraPresets} presets={presets} setupLink={setupLink} />
   );
   const sources = (
@@ -607,7 +706,8 @@ export default function GeneratePage() {
       {part === "Prompt" && sources}
       {(part !== "Extras" || hasExtras) && <PositiveLayers
         part={part}
-        modelLayers={part || !roomy ? modelLayers() : null}
+        columns={!part && roomy ? { around: four ? null : runBar("foot"), prompt: asSent, settings: four && runBar("column"), folded: aroundFolded, onFold: setAroundFolded } : undefined}
+        modelLayers={modelLayers(!part && roomy)}
         form={form}
         setForm={setForm}
         gen={gen}
@@ -626,12 +726,7 @@ export default function GeneratePage() {
         addingCharacter={addingCharacter}
         setAddingCharacter={setAddingCharacter}
       />}
-      {!part && (
-        <details className="mt-auto border-t border-line px-4 py-2.5 text-sm">
-          <summary className="cursor-pointer text-muted">Prompt as sent</summary>
-          {sentPreview}
-        </details>
-      )}
+      {!part && !roomy && asSent}
       {part === "Extras" && (
         <section className={hasExtras ? "border-t border-line py-3 text-sm" : "text-sm"}>
           <h4 className="font-medium">Prompt as sent</h4>
@@ -641,9 +736,12 @@ export default function GeneratePage() {
     </>
   );
 
-  const runBar = (column?: ReactNode) => (
+  const run = { blocked, ready, connected, pending: queueing, download, justQueued, onQueue: press, estimate };
+  const runBar = (place?: "column" | "foot") => (
     <RunBar
-      column={column}
+      workflow={!!generators?.length && <WorkflowPicker plain generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />}
+      place={place}
+      buttonRef={setQueueButton}
       gen={gen}
       bar={bar}
       form={form}
@@ -661,25 +759,17 @@ export default function GeneratePage() {
       refreshing={refresh.isPending}
       onDismissRejected={() => setRejected(null)}
       writing={writing}
-      run={{
-        blocked,
-        ready,
-        connected,
-        pending: queueing,
-        download,
-        justQueued,
-        onQueue: press,
-        estimate,
-      }}
+      run={run}
     />
   );
 
   return (
     <AssistantProvider form={form} setForm={setForm} layers={boardLayers}>
       <div className={conversation ? "flex h-full flex-col" : "contents"}>
-      {/* On the right: which Generator this page runs, then one status, with
-          ComfyUI's state and the Generator's test run folded into a word. */}
-      {!(phone && conversation) && <PageHeader title="Generate" width={conversation ? "full" : "wide"}
+      {/* On the right: one status, with ComfyUI's state and the Generator's
+          test run folded into a word. Before it in Conversation, which
+          Generator it runs: Manual has that over its checkpoint. */}
+      {!(phone && conversation) && <PageHeader title="Generate" width="full"
         // On a phone the mode switch sits where Conversation's own header has it.
         className="max-sm:[&>div]:py-1.5 max-sm:[&>div]:gap-y-1">
         {/* The toolbar slot, not actions: on a phone it is a row of its own,
@@ -688,7 +778,7 @@ export default function GeneratePage() {
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
           {modes}
           <div className="flex-1 max-sm:hidden" />
-          {generators && generators.length > 0 ? (
+          {!conversation ? <div className="flex-1 sm:hidden" /> : generators && generators.length > 0 ? (
             <div className="flex min-w-0 justify-end max-sm:flex-1 max-sm:basis-32">
               <WorkflowPicker generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
             </div>
@@ -698,6 +788,7 @@ export default function GeneratePage() {
             </span>
           )}
           <ComfyStatusLine short ready={gen ? ready : undefined} />
+          {!conversation && queueAway && <RunButton {...run} count={form.count} countMode={countMode} small />}
         </div>
       </PageHeader>}
       {phone && conversation && status?.configured && !status.connected && (
@@ -717,6 +808,7 @@ export default function GeneratePage() {
           history.reset();
           timeline.current = emptyTimeline();
           setRejected(null);
+          cameWith.current = castOf(draft);
           setForm(draft);
         }}
         remix={forChat || undefined} remixStarted={() => {
@@ -727,26 +819,33 @@ export default function GeneratePage() {
         gen={gen} models={models} autoName={autoName} defaultPerRequest={defaultPerRequest} />
       {!conversation && <CalibrationHost workflow={gen?._id ?? "builtin"} checkpoints={known.fitting(checkpoints)} thread={null} private={secret} blocked={blocked}
         where={(thread) => (thread ? "a conversation" : undefined)} use={takePicked} started={(run) => navigate(runHref(run.id, null), { replace: true })}
-        body={(checkpoint) => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}><PageBody width="wide" className="pb-0">
+        body={(checkpoint) => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}><PageBody width="full" className="pb-0">
         {/* The output gives way first: the settings need 24rem, more than an
             open sidebar leaves them beside a full column on a small laptop. */}
-        <div className={cn("grid grid-cols-1 gap-5 lg:items-start", roomy ? "grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)]" : "lg:grid-cols-[minmax(24rem,1fr)_minmax(0,30rem)]")}>
+        <div ref={split} style={splitStyle} className="grid grid-cols-1 gap-5 lg:grid-cols-[var(--split)] lg:items-start">
           {/* From lg the run bar pins to the bottom of the view; long layers scroll above it. A phone has no room to spare for it. */}
           <div
-            className={cn("flex min-w-0 flex-col gap-4 lg:min-h-[calc(100dvh-5.5rem)]", roomy && "pb-6")}
+            className={cn("relative flex min-w-0 flex-col gap-4 lg:min-h-[calc(100dvh-5.5rem)]", roomy && "pb-6")}
             onFocus={(e) => setWriting((e.target as HTMLElement).matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]"))}
             onBlur={() => setWriting(false)}
           >
             {sources}
             {/* One sheet under everything the image is made from. */}
-            <div role="group" aria-label="Composer" className={cn("rounded-2xl border border-white/[0.07] bg-surface shadow-panel", roomy && "grid flex-1 grid-cols-[minmax(0,1fr)_20rem]")}>
-              <div className="flex min-w-0 flex-col">{layers()}</div>
-              {roomy && <div className="min-w-0 rounded-r-2xl border-l border-line bg-canvas/40">{runBar(modelLayers(true))}</div>}
+            <div role="group" aria-label="Composer" ref={sheet} style={roomy ? sheetStyle : undefined}
+              className={cn("relative rounded-2xl border border-white/[0.07] bg-surface shadow-panel", roomy && "grid flex-1", four && "grid-rows-[auto_1fr]")}>
+              {roomy ? layers() : <div className="flex min-w-0 flex-col">{layers()}</div>}
+              {roomy && !aroundFolded && (
+                <ResizeHandle key={four ? "four" : "three"} label="Left column width" before measure={measureAround} onResize={(px) => setAroundWidth(px ?? 0)}
+                  preview={(px) => sheet.current?.style.setProperty("--around-width", `${px}px`)} className="left-[calc(var(--around)-0.375rem)] z-[4] w-3" />
+              )}
             </div>
             {!roomy && <><div className="flex-1" />{runBar()}</>}
+            <ResizeHandle label="Output column width" measure={measureOutput} onResize={(px) => setOutputWidth(px ?? 0)}
+              preview={(px) => split.current?.style.setProperty("--output", `${px}px`)} className="-right-5 w-5 max-lg:hidden" />
           </div>
 
           <aside
+            ref={output}
             // Scrolls without a bar: it sat over the batches' edge.
             className="space-y-4 pb-6 [scrollbar-width:none] lg:sticky lg:top-[5.5rem] lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto [&::-webkit-scrollbar]:hidden"
             aria-label="Output"
@@ -758,7 +857,9 @@ export default function GeneratePage() {
             }} />
             <QueueDeck />
             <UndoActionContext.Provider value={pushAction}>
-              <OutputFeed />
+              <TakeOutputContext.Provider value={takeOutput}>
+                <OutputFeed />
+              </TakeOutputContext.Provider>
             </UndoActionContext.Provider>
           </aside>
         </div>

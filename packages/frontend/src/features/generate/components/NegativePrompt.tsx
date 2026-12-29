@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useContext, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Tags, TextCursorInput, X } from "lucide-react";
 import { Button, Tooltip } from "@/components/ui";
@@ -12,7 +12,8 @@ import type { Preset } from "../lib/generate";
 import type { PresetRef } from "../lib/generateForm";
 import { appendPiece, promptTerms, removeTerms, type PromptTerm } from "../lib/prompt/promptOutline";
 import { PresetControl } from "./Layers";
-import { EmbeddingIcon, EmbeddingPreview } from "./ModelParts";
+import { NarrowLayers } from "./LayerFrame";
+import { AddLabel, EmbeddingIcon, EmbeddingPreview, PartHead } from "./ModelParts";
 import { PromptInput } from "./PromptInput";
 
 /** The negative prompt: a preset, then its own words as chips to scan, take
@@ -29,6 +30,10 @@ export function NegativePrompt({ preset, onPreset, presets, value, onChange, poo
   invalid?: boolean;
 }) {
   const [asText, setAsText] = useState(false);
+  const narrow = useContext(NarrowLayers);
+  // In the column an empty one is just its heading, as the LoRAs are.
+  const [opened, setOpened] = useState(false);
+  const folded = narrow && !opened && !preset && !value.trim();
   const well = useRef<HTMLDivElement>(null);
   const openText = (at?: PromptTerm) => {
     flushSync(() => setAsText(true));
@@ -36,20 +41,43 @@ export function NegativePrompt({ preset, onPreset, presets, value, onChange, poo
     area?.focus();
     if (at) area?.setSelectionRange(at.nameStart, at.nameEnd);
   };
+  const presetRow = (
+    <div className={cn("flex min-w-0 flex-1 items-center gap-2.5", narrow && "-mr-2")}>
+      <PresetControl kind="negative" value={preset} onChange={onPreset} presets={presets} label="Negative preset" />
+    </div>
+  );
+  const asTextButton = (
+    <Tooltip content={asText ? "Show as tags" : "Edit as text"} bubble>
+      <Button size="iconSm" variant="ghost" aria-label={asText ? "Show the negative as tags" : "Edit the negative as text"}
+        onClick={() => (asText ? setAsText(false) : openText())}>
+        {asText ? <Tags size={14} /> : <TextCursorInput size={14} />}
+      </Button>
+    </Tooltip>
+  );
+  if (folded) {
+    return (
+      <section aria-label="Negative" className="px-4 py-2">
+        <PartHead label="Negative" part="negative" column>
+          <button type="button" aria-label="Add a negative prompt" onClick={() => {
+            flushSync(() => setOpened(true));
+            well.current?.querySelector("input")?.focus();
+          }}><AddLabel>Negative</AddLabel></button>
+        </PartHead>
+      </section>
+    );
+  }
   return (
-    <section aria-label="Negative" className="px-4 pb-4 pt-2.5">
-      <div className="flex min-h-[2.25rem] items-center gap-3">
-        <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Negative</span>
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <PresetControl kind="negative" value={preset} onChange={onPreset} presets={presets} label="Negative preset" />
+    // Emptied while in use, it stays: only one left empty shows as a heading.
+    <section aria-label="Negative" onFocus={() => setOpened(true)} className={cn("px-4 pb-4", narrow ? "pt-2" : "pt-2.5")}>
+      {narrow ? (
+        <PartHead label="Negative" part="negative" column picked={presetRow}>{asTextButton}</PartHead>
+      ) : (
+        <div className="flex min-h-[2.25rem] items-center gap-3">
+          <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Negative</span>
+          {presetRow}
+          {asTextButton}
         </div>
-        <Tooltip content={asText ? "Show as tags" : "Edit as text"} bubble>
-          <Button size="iconSm" variant="ghost" aria-label={asText ? "Show the negative as tags" : "Edit the negative as text"}
-            onClick={() => (asText ? setAsText(false) : openText())}>
-            {asText ? <Tags size={14} /> : <TextCursorInput size={14} />}
-          </Button>
-        </Tooltip>
-      </div>
+      )}
       <div ref={well} className={cn(WELL, "mt-1.5", invalid && "border-red-700")}>
         {asText ? (
           <PromptInput label="Negative prompt" value={value} onChange={onChange} suggestions={pool} embeddings={embeddings}

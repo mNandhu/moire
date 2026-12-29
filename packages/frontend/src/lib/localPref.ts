@@ -20,6 +20,9 @@
  *   moire.imageView.score        useScoreOnImage: a score on the image ("always"/"brief")
  *   viewer:outfits-open          WornOutfits: panel open ("1"/"0")
  *   moire.generate.boardFolded   PromptBoard: board folded ("1"/"0")
+ *   moire.generate.aroundFolded  Generate: the column before the prompt folded to a strip ("1"/"0")
+ *   moire.generate.aroundWidth   Generate: that column's dragged width, in px (0: its own)
+ *   moire.generate.outputWidth   Generate: the output column's, the same
  *   moire.generate.assistantFolded  DescribeBox: prompt assistant folded ("1"/"0")
  *   moire.generate.defaultCount  Settings: Images a new Generate draft starts with
  *   moire.generate.calibration   Generate: the calibration last started outside a conversation (its id)
@@ -27,6 +30,7 @@
  *   moire.generate.draftDefaults  useFollowDefaults: the checkpoint defaults the draft last followed (JSON)
  *   moire.generate.lastSeed      Generate: the last batch queued and its seed, for Fixed
  *   moire.generate.remixInto     Remix: where it opens ("manual"/"conversation")
+ *   moire.generate.takeParts     Use image: the parts last taken (JSON array; none stored, all of them)
  *   moire.generate.threadsFolded Conversation: the list beside it folded away ("1"/"0")
  *   generate:output-cleared-at   OutputFeed: newest batch's created_at when cleared, and the queued ones kept (JSON)
  *   libraries:collapsedFolders   LibrariesPage: JSON array of folder keys

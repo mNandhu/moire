@@ -1,42 +1,29 @@
 /**
  * Every Danbooru alias in a prompt swapped for its tag in one go
  * (`eyes_closed` is `closed_eyes`), as the board's swap does one at a time: only
- * the name changes (weight, emphasis and grouping stay), and an alias whose
- * tag is already in goes instead, as the board's Remove duplicate does. Pure.
+ * the name changes (weight, emphasis and grouping stay). An alias whose tag is
+ * already in is a repeated tag: left to Clean up (promptCleanup). Pure.
  */
 import { plural } from "@/lib/format";
-import { promptTerms, removeTerms, replaceName } from "./promptOutline";
+import { promptTerms, replaceName } from "./promptOutline";
+import { aliasOf, repeatedTerms, type Places } from "./promptCleanup";
+import type { PromptChange } from "./promptChange";
+import { formatTag } from "@/features/tags/lib/tags";
 
-export type AliasSwap = { text: string; swapped: number };
-
-type Places = Readonly<Record<string, { alias_of?: string }>>;
-
-const aliasOf = (name: string, places: Places) => {
-  const tag = places[name]?.alias_of;
-  return tag && tag !== name ? tag : null;
-};
+export type AliasSwap = { text: string; changes: PromptChange[] };
 
 export function swapAliases(text: string, places: Places | undefined): AliasSwap {
-  if (!places) return { text, swapped: 0 };
-  const tags = promptTerms(text).filter((t) => t.kind === "tag");
-  const hits = tags.filter((t) => aliasOf(t.name, places));
-  if (!hits.length) return { text, swapped: 0 };
-  // The tag written as itself, or by an alias swapped earlier: the rest go.
-  const present = new Set(tags.filter((t) => !aliasOf(t.name, places)).map((t) => t.name));
-  const drop = hits.filter((t) => {
-    const tag = aliasOf(t.name, places)!;
-    if (present.has(tag)) return true;
-    present.add(tag);
-    return false;
-  });
-  let out = drop.length ? removeTerms(text, drop) : text;
+  if (!places) return { text, changes: [] };
+  const { drop, respell } = repeatedTerms(text, places);
+  const repeats = new Set([...drop, ...respell].map((t) => t.start));
+  const hits = promptTerms(text).filter((t) => t.kind === "tag" && aliasOf(t.name, places) && !repeats.has(t.start));
   // From the end, so the offsets before each one still hold.
-  const left = promptTerms(out).filter((t) => t.kind === "tag" && aliasOf(t.name, places));
-  for (const t of [...left].reverse()) out = replaceName(out, t, aliasOf(t.name, places)!);
-  return { text: out, swapped: hits.length };
+  let out = text;
+  for (const t of [...hits].reverse()) out = replaceName(out, t, aliasOf(t.name, places)!);
+  return { text: out, changes: hits.map((t) => ({ from: text.slice(t.nameStart, t.nameEnd), to: formatTag(aliasOf(t.name, places)!) })) };
 }
 
-/** The button's tooltip, null when there is nothing to swap. */
-export function aliasSwapWords(s: AliasSwap): string | null {
-  return s.swapped ? `Swap ${plural(s.swapped, "alias", "aliases")} for ${s.swapped === 1 ? "its tag" : "their tags"}` : null;
+/** What the button does, in a few words; null when there is nothing to do. */
+export function aliasSwapWords({ changes: { length: n } }: Pick<AliasSwap, "changes">): string | null {
+  return n ? `Swap ${plural(n, "alias", "aliases")} for ${n === 1 ? "its tag" : "their tags"}` : null;
 }

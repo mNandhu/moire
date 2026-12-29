@@ -1,9 +1,11 @@
-import { Children, type ReactNode } from "react";
+import { Children, useState, type ReactNode } from "react";
 import { ArrowUpDown, ExternalLink, Plus, Puzzle, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Tooltip } from "@/components/ui";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import { Picker } from "@/components/ui/Picker";
+import { BreakableName } from "./BreakableName";
+import { PartMark, type PartKey } from "./partMarks";
 import { smallThumb } from "@/lib/media";
 import { plural } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -51,30 +53,37 @@ const NEGATIVE_NAME = /neg|bad|worst|unrealistic|ugly/i;
 function EmbeddingRow({ use, onChange }: { use: EmbeddingUse; onChange: (edit: (f: GenerateForm) => GenerateForm) => void }) {
   const shown = useModelName()("embedding", use.name);
   const installed = useInstalled(use.name);
-  const side = use.side === "positive" ? "Positive" : "Negative";
+  const side = (
+    <span className={use.side === "positive" ? "text-emerald-300" : "text-rose-300"}>{use.side === "positive" ? "Positive" : "Negative"}</span>
+  );
+  // Few are ever weighed, so its stepper shows once one is, and stays when
+  // stepped back through 1.
+  const [weighed, setWeighed] = useState(use.weight !== 1);
+  if (!weighed && use.weight !== 1) setWeighed(true);
   return (
     <li className="flex items-center gap-2 py-1.5">
       <div className="min-w-0 flex-1">
         <Tooltip content={<EmbeddingPreview name={use.name} />} className="max-w-full">
-          <span className={cn("truncate font-mono text-xs", installed === false ? "text-red-300" : "text-neutral-100")}>{shown}</span>
+          <span className={cn("font-mono text-xs [overflow-wrap:anywhere]", installed === false ? "text-red-300" : "text-neutral-100")}><BreakableName name={shown} /></span>
         </Tooltip>
         {use.at.in === "preset" ? (
           <div className="truncate text-xs text-faint">{side}{use.at.preset && `, in ${use.at.preset}`}</div>
         ) : (
           <button type="button" onClick={() => onChange((f) => moveEmbedding(f, use))}
             aria-label={`Move ${shown} to the ${use.side === "positive" ? "negative" : "positive"} prompt`}
-            className="-ml-1 flex items-center gap-1 rounded px-1 text-xs text-muted hover:bg-line hover:text-neutral-100">
-            {side}<ArrowUpDown size={11} aria-hidden className="text-faint" />
+            className={cn("mt-1 flex items-center gap-1 rounded-full px-2 py-0.5 text-xs [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:px-3",
+              use.side === "positive" ? "bg-emerald-400/10 hover:bg-emerald-400/20" : "bg-rose-400/10 hover:bg-rose-400/20")}>
+            {side}<ArrowUpDown size={11} aria-hidden className={use.side === "positive" ? "text-emerald-300/60" : "text-rose-300/60"} />
           </button>
         )}
       </div>
-      {use.at.in === "text" && (
+      {weighed && use.at.in === "text" && (
         <NumberStepper label={`${shown} weight`} value={use.weight} onChange={(n) => onChange((f) => weighEmbedding(f, use, n))}
           step={0.05} min={0} max={2} small hideLabel />
       )}
       {use.at.in !== "preset" && (
         <button type="button" onClick={() => onChange((f) => withoutEmbedding(f, use))} aria-label={`Remove ${shown}`}
-          className="shrink-0 rounded p-1 text-muted hover:bg-line hover:text-neutral-100">
+          className="shrink-0 rounded p-1 text-muted hover:bg-line hover:text-neutral-100 [@media(pointer:coarse)]:p-3">
           <X size={14} />
         </button>
       )}
@@ -97,14 +106,14 @@ export function EmbeddingsPart({ form, setForm, presets, installed, column }: {
   return (
     <LayerFrame>
     <section aria-label="Embeddings">
-      <PartHead label="Embeddings" column={column} count={uses.length}>
+      <PartHead label="Embeddings" part="embeddings" column={column} count={uses.length}>
         <Picker
           aria-label="Add embedding"
           value=""
           options={installed.map((n) => ({ value: n, label: nameOf("embedding", n), keywords: n }))}
           onChange={(n) => setForm((f) => withEmbedding(f, n, NEGATIVE_NAME.test(n) ? "negative" : "positive"))}
           searchable
-          align="right"
+          align={column ? "left" : "right"}
           portal
           trigger={() => <AddLabel>Embedding</AddLabel>}
         />
@@ -120,11 +129,15 @@ export function EmbeddingsPart({ form, setForm, presets, installed, column }: {
 }
 
 /** A models part's heading: its name, how many, and its Add button. */
-export function PartHead({ label, column, count, children }: { label: string; column?: boolean; count?: number; children: ReactNode }) {
+export function PartHead({ label, part, column, count, picked, children }: { label: string; part: PartKey; column?: boolean; count?: number; /** After the name, in place of how many. */ picked?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-h-[2.25rem] items-center gap-3">
-      <span className={cn("shrink-0 text-xs font-medium text-muted", !column && "w-[4.5rem]")}>{label}</span>
-      <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-faint">{count ? count : null}</span>
+    <div className={cn("flex min-h-[2.25rem] items-center", picked ? "gap-2" : "gap-3")}>
+      {column ? (
+        <span className="flex shrink-0 items-center gap-2 text-[13px] font-semibold text-neutral-100"><PartMark part={part} />{label}</span>
+      ) : (
+        <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">{label}</span>
+      )}
+      {picked ?? <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-faint">{count ? count : null}</span>}
       {Children.toArray(children)}
     </div>
   );

@@ -521,7 +521,7 @@ test("a LoRA comes with its trigger words, each left out of a batch on a click",
   await page.goto("/models/civitai/4");
   await page.getByRole("button", { name: /^Use in Generate/ }).click();
   await expect(page).toHaveURL(/\/generate/);
-  await expect(page.getByRole("combobox", { name: "Ink Wash v1 preset" }).or(page.getByRole("button", { name: "Ink Wash v1 preset" }))).toContainText("Trigger words");
+  await expect(page.getByRole("combobox", { name: "Ink Wash v1 preset", exact: true }).or(page.getByRole("button", { name: "Ink Wash v1 preset", exact: true }))).toContainText("Trigger words");
   const word = page.getByRole("button", { name: "wet paper", exact: true });
   await expect(word).toHaveAttribute("aria-pressed", "true");
   await word.click();

@@ -1,10 +1,12 @@
 import { plural } from "@/lib/format";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useToast } from "@/components/ui/Toasts";
 import { displayWord } from "@/features/generate/lib/compose";
 import { withoutTerms } from "@/features/generate/lib/prompt/promptRepeats";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { cn } from "@/lib/cn";
+import { NarrowLayers } from "./LayerFrame";
 
 /** Under a layer (the Prefix, a character): the prompt's tags that layer
  * already sends, with a way to take them out of the prompt (Undo in the
@@ -20,6 +22,7 @@ export function PromptRepeats({
   onPrompt: (text: string) => void;
 }) {
   const toast = useToast();
+  const narrow = useContext(NarrowLayers);
   const [closed, setClosed] = useState<string | null>(null);
   // The prompt as it stands when Undo is clicked, not when the toast opened.
   const latest = useRef(prompt);
@@ -40,7 +43,7 @@ export function PromptRepeats({
     });
   };
   return (
-    <div className="flex min-h-7 items-center gap-2 text-xs text-muted sm:pl-[5.25rem]">
+    <div className={cn("flex min-h-7 items-center gap-2 text-xs text-muted", !narrow && "sm:pl-[5.25rem]")}>
       <span className="min-w-0 truncate">
         Also in the prompt:{" "}
         {repeats.map((r, i) => (

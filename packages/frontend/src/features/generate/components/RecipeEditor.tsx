@@ -82,7 +82,7 @@ function LoraRowEdit({ row, recipe, installed, invalid, label, onPick, onStrengt
       <div className="flex items-center gap-2">
         <div className={cn("min-w-0 flex-1", invalid && "rounded-lg ring-1 ring-red-700", picked && !picked.file && "[&_button>span]:line-through")}>
           <Picker aria-label={`LoRA for ${name}`} value={picked ? (picked.file ?? picked.stem) : lora ? NO_LORA : ""} options={opts}
-            placeholder={picked?.stem ?? "Choose a LoRA"} onChange={(v) => onPick(v === NO_LORA ? "" : v)} searchable portal className="w-full" />
+            placeholder={picked ? nameOf("lora", picked.stem) : "Choose a LoRA"} onChange={(v) => onPick(v === NO_LORA ? "" : v)} searchable portal className="w-full" />
         </div>
         {picked?.file && <NumberStepper label={`LoRA strength for ${name}`} value={picked.strength} onChange={(n) => onStrength(n, picked)} step={0.05} min={-4} max={4} small hideLabel />}
       </div>

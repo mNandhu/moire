@@ -163,23 +163,27 @@ type RunButtonProps = {
   countMode: CountMode;
 };
 
-function RunButton({ blocked, ready, connected, pending, justQueued, onQueue, estimate, download, count, countMode }: RunButtonProps) {
+export function RunButton({ blocked, ready, connected, pending, justQueued, onQueue, estimate, download, count, countMode, small }: RunButtonProps & {
+  /** In the page's header, not across its column. */
+  small?: boolean;
+}) {
+  const size = small ? "h-9 whitespace-nowrap" : "w-full h-11 text-[15px]";
   const canQueue = !blocked && !pending;
   return blocked ? (
     <Tooltip
       content={!ready && connected ? "Use Test run above: one image proves the checkpoint and the output folder" : undefined}
-      className="flex w-full"
+      className={cn("flex", !small && "w-full")}
     >
-      <Button className="w-full h-11 text-[15px]" disabled>
+      <Button className={size} disabled>
         {blocked === "Run the test first" ? <FlaskConical size={16} /> : <Lock size={16} />}
         {blocked}
       </Button>
     </Tooltip>
   ) : (
-    <Tooltip content={download == null ? queueTitle(estimate) : undefined} bubble className="flex w-full">
+    <Tooltip content={download == null ? queueTitle(estimate) : undefined} bubble className={cn("flex", !small && "w-full")}>
       <Button
         variant="primary"
-        className="w-full h-11 text-[15px]"
+        className={size}
         disabled={!canQueue}
         onClick={onQueue}
       >
@@ -205,8 +209,8 @@ function RunButton({ blocked, ready, connected, pending, justQueued, onQueue, es
 }
 
 /** The settings and the Queue button: a card under the sheet, or a column at
- * its side (`column`). The button is in the card from lg, pinned to the bottom of the screen on phones so it
- * never sits a long scroll away. */
+ * its side (`column`). The card is pinned under the sheet from xl; narrower it
+ * would hide most of the sheet, so only the button is. */
 export function RunBar({
   gen,
   bar,
@@ -226,8 +230,12 @@ export function RunBar({
   onDismissRejected,
   writing,
   run,
-  column,
+  place = "card",
+  buttonRef,
+  workflow,
 }: {
+  /** The workflow's picker: what every setting here goes by, so it leads. */
+  workflow: React.ReactNode;
   gen: Generator | undefined;
   bar: RunBarSlots;
   form: GenerateForm;
@@ -250,11 +258,13 @@ export function RunBar({
   writing: boolean;
   /** The Queue button's state; the rest it reads from the form. */
   run: Omit<RunButtonProps, "count" | "countMode">;
-  /** The LoRAs and embeddings: given, all of it is a column at the sheet's
-   * side, with them between the settings and Queue. */
-  column?: React.ReactNode;
+  /** A card under the sheet, a column at its side, or the foot of the column
+   * before the prompt. */
+  place?: "card" | "column" | "foot";
+  /** The column's Queue button: it scrolls away with the settings. */
+  buttonRef?: React.Ref<HTMLDivElement>;
 }) {
-  const side = column ? "down" : "up";
+  const side = place === "column" ? "down" : "up";
   const set = <K extends keyof GenerateForm>(k: K, v: GenerateForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   const { ready, connected } = run;
   const pickCheckpoint = usePickCheckpoint(gen, setForm);
@@ -266,16 +276,17 @@ export function RunBar({
   const settings = (
     <div className="run-settings" role="group" aria-label="Run settings">
     <div
-      className={column ? "run-settings-column" : "run-settings-grid"}
+      className={place === "column" ? cn("run-settings-column", hasSampling && "run-settings-paired") : cn("run-settings-grid", hasSampling && (place === "foot" ? "run-settings-two" : "run-settings-led"))}
       style={{
-        "--columns": ownBatchSize ? 4 : 3,
+        "--columns": !ownBatchSize ? "repeat(3, minmax(0,1fr))" : "repeat(4, minmax(0,1fr))",
         "--row": hasSampling
-          ? "minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,0.7fr) minmax(0,1.6fr) auto minmax(0,0.9fr)"
+          ? "minmax(0,1.5fr) minmax(0,1.2fr) minmax(0,0.7fr) minmax(0,1.6fr) auto minmax(0,0.9fr)"
           : "minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.6fr) auto minmax(0,0.9fr)",
       } as CSSProperties}
     >
       {bar.checkpoint ? (
         <CheckpointPicker
+          before={workflow}
           value={form.checkpoint}
           options={models?.checkpoints}
           onChange={pickCheckpoint}
@@ -287,6 +298,7 @@ export function RunBar({
         />
       ) : (
         <FixedValue
+          before={workflow}
           label="Checkpoint"
           value={gen?.fixed.checkpoint ? nameOf("checkpoint", gen.fixed.checkpoint) : null}
           why={`${gen?.name ?? "This workflow"} loads its checkpoint itself. To choose one here, map its checkpoint in the workflow's setup.`}
@@ -306,7 +318,7 @@ export function RunBar({
         />
       )}
       {bar.size ? (
-        <div className="run-settings-half"><SizePicker side={side} value={{ width: form.width, height: form.height }} onChange={(sz) => setForm((f) => ({ ...f, ...sz }))} /></div>
+        <SizePicker side={side} value={{ width: form.width, height: form.height }} onChange={(sz) => setForm((f) => ({ ...f, ...sz }))} />
       ) : (
         <FixedValue
           label="Size"
@@ -315,12 +327,13 @@ export function RunBar({
           fix={setupLink}
         />
       )}
-      <div className={bar.size ? "run-settings-half" : undefined}><SeedControl last={lastSeed} value={form.seed} onChange={(v) => set("seed", v)} /></div>
+      <SeedControl last={lastSeed} value={form.seed} onChange={(v) => set("seed", v)} />
       <CountStepper
         value={form.count}
         onChange={(v) => set("count", v)}
         mode={countMode}
         className={ownBatchSize ? "run-settings-count" : undefined}
+        tight={place !== "card"}
         batchSize={
           ownBatchSize ? { value: form.perRequest, default: defaultPerRequest, onChange: (n) => set("perRequest", n) } : null
         }
@@ -335,35 +348,43 @@ export function RunBar({
   const refused = rejected && (
     <RejectedBox errors={rejected} onRefresh={onRefresh} onDismiss={onDismissRejected} refreshing={refreshing} />
   );
-  if (column) {
+  if (place === "foot") {
     return (
-      // Over the output beside it: a field's panel can be wider than this.
-      <div className="sticky top-[5.5rem] z-[5] flex max-h-[calc(100dvh-7rem)] flex-col">
-        <div className="relative z-10 space-y-3 p-4">
+      <>
+        {/* The room the fade takes at the end of the column, over no part of it. */}
+        <div className="min-h-6 flex-1" />
+        <div className="sticky bottom-0 z-[5] space-y-3 rounded-bl-2xl border-t border-line-strong bg-surface p-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-[calc(100%+1px)] before:h-6 before:bg-gradient-to-t before:from-surface before:to-transparent">
           {testRun}
           {settings}
-        </div>
-        {/* The one part that grows; the settings and Queue stay put. */}
-        <div className="min-h-[7rem] divide-y divide-line overflow-y-auto border-t border-line [scrollbar-width:thin]">{column}</div>
-        <div className="space-y-3 border-t border-line p-4">
           {refused}
           {runButton}
         </div>
+      </>
+    );
+  }
+  if (place === "column") {
+    return (
+      // Over the output beside it: a field's panel can be wider than this.
+      <div className="relative z-[5] space-y-3 p-3.5">
+        {testRun}
+        {settings}
+        {refused}
+        <div ref={buttonRef}>{runButton}</div>
       </div>
     );
   }
   return (
     <>
       {/* Solid up to the card's top edge: the layers scroll under it unseen. */}
-      <div className="lg:sticky bottom-0 z-[5] -mx-2 bg-gradient-to-t from-canvas from-[calc(100%-0.75rem)] to-transparent px-2 pb-4 pt-3">
+      <div className="xl:sticky bottom-0 z-[5] -mx-2 bg-gradient-to-t from-canvas from-[calc(100%-0.75rem)] to-transparent px-2 pb-4 pt-3">
         <Card className="space-y-3 p-4 shadow-panel">
           {testRun}
           {settings}
           {refused}
-          <div className="hidden lg:block">{runButton}</div>
+          <div className="hidden xl:block">{runButton}</div>
         </Card>
       </div>
-      <div className={cn("lg:hidden -mx-2 px-2 pb-3 pt-4", !writing && "sticky bottom-0 z-[5] bg-gradient-to-t from-canvas from-60% to-transparent")}>
+      <div className={cn("xl:hidden -mx-2 px-2 pb-3 pt-4", !writing && "sticky bottom-0 z-[5] bg-gradient-to-t from-canvas from-60% to-transparent")}>
         {runButton}
       </div>
     </>

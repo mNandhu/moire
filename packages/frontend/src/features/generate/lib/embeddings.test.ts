@@ -35,6 +35,12 @@ describe("embeddings of a draft", () => {
     expect(weighEmbedding(heavy, embeddingsOf(heavy, [])[0], 1).negative).toBe(f.negative);
   });
 
+  it("keeps the weight of one moved out of a weighted group", () => {
+    const f = form({ prompt: "1girl", negative: "(bad, embedding:lazyneg:1.2)" });
+    const moved = moveEmbedding(f, embeddingsOf(f, [])[0]);
+    expect([moved.prompt, moved.negative]).toEqual(["1girl, (embedding:lazyneg:1.2)", "(bad:1.2)"]);
+  });
+
   it("moves an old layer into the text", () => {
     const f = form({ blocks: [...DEFAULT_BLOCKS, { kind: "embedding", id: "x", name: "old" }] });
     const moved = moveEmbedding(f, embeddingsOf(f, [])[0]);

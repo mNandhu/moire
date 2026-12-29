@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ArrowUp, ChevronDown, ChevronUp, Columns3, FilePenLine, ImagePlus, Sparkles, Square, X } from "lucide-react";
+import { useUndrawn } from "@/hooks/useUndrawn";
 import { cn } from "@/lib/cn";
 import { GENERATE } from "@/lib/shortcuts";
 import { useLocalPref } from "@/hooks/useLocalPref";
@@ -45,9 +46,6 @@ function Attached({ image, remove }: { image: string; remove?: () => void }) {
   );
 }
 
-/** The model on a line of its own where the card is too narrow for one row. */
-const OWN_LINE = "[@container_(max-width:29.9rem)]:order-last [@container_(max-width:29.9rem)]:basis-full [@container_(max-width:29.9rem)]:justify-start [@container_(max-width:29.9rem)]:px-1.5";
-
 const MODES = [
   ["write", Sparkles, "Write", "Write new"],
   ["edit", FilePenLine, "Edit", "Edit prompt"],
@@ -63,21 +61,13 @@ function ModeButton({ mode: [, Icon, word, label], active, waits, why, busy, onC
   why?: string;
   busy: boolean; onClick: () => void;
 }) {
-  const text = useRef<HTMLSpanElement>(null);
-  const [bare, setBare] = useState(false);
-  useEffect(() => {
-    const group = text.current?.closest('[role="group"]');
-    if (!group || typeof ResizeObserver === "undefined") return;
-    const seen = new ResizeObserver(() => setBare(!text.current?.getClientRects().length));
-    seen.observe(group);
-    return () => seen.disconnect();
-  }, []);
+  const [bare, wordRef] = useUndrawn<HTMLSpanElement>();
   return (
     <Tooltip bubble content={why ?? (bare ? label : undefined)}>
       <Button size="sm" variant="ghost" className="relative h-7 gap-1.5 px-2.5 max-md:h-8 [@container_(max-width:15rem)]:px-2" aria-label={label} active={active} aria-pressed={active}
         disabled={!!why || busy} onClick={onClick}>
         <Icon size={14} />
-        <span ref={text} className="[@container_(max-width:17.9rem)]:hidden">{word}</span>
+        <span ref={wordRef} className="[@container_(max-width:29.9rem)]:hidden">{word}</span>
         {waits && <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-brand-400" />}
       </Button>
     </Tooltip>
@@ -262,7 +252,7 @@ export function DescribeBox({
         </div>
         {error && <p role="alert" className="px-3 pt-1 text-xs text-red-300">{error}</p>}
         {note && <p role="status" className="px-3 pt-1 text-xs text-muted">{note}</p>}
-        <div className="flex flex-wrap items-center gap-1 p-2 pt-1.5">
+        <div className="flex items-center gap-1 p-2 pt-1.5">
           <div role="group" aria-label="Prompt assistant" className="flex shrink-0 rounded-lg bg-canvas/70 p-0.5">
             {MODES.map((mode) => (
               <ModeButton key={mode[0]} mode={mode} active={kind === mode[0]} waits={kind !== mode[0] && !!desk.open[mode[0]]}
@@ -283,10 +273,10 @@ export function DescribeBox({
             trigger={() => (
               <span className={cn("flex h-8 items-center gap-1 rounded-lg px-1.5 text-xs hover:bg-raised hover:text-neutral-100 max-md:h-9", variants > 1 ? "text-brand-200" : "text-muted")}>
                 <Columns3 size={14} />{variants}
-                <span className="[@container_(max-width:23.9rem)]:hidden">draft{variants > 1 && "s"}</span>
+                <span className="[@container_(max-width:29.9rem)]:hidden">draft{variants > 1 && "s"}</span>
               </span>
             )} />
-          <ModelSwitch className={cn("flex-1 basis-0 justify-end max-md:[&_button]:min-h-8", OWN_LINE)} disabled={!!asking} checking={state.kind === "checking"} />
+          <ModelSwitch providerClassName="[@container_(max-width:23.9rem)]:hidden" className="flex-1 basis-0 justify-end px-1 max-md:[&_button]:min-h-8" disabled={!!asking} checking={state.kind === "checking"} />
           {asking ? (
             <Tooltip bubble content="Stop" className="ml-auto shrink-0">
               <Button aria-label="Stop" size="iconSm" variant="primary" className="max-md:size-9" onClick={store.stop}>

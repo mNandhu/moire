@@ -74,10 +74,10 @@ test("The prompt assistant's edits: parts, refining, a prefix set meanwhile, a c
   await message.fill("Make it outdoors");
   await send.click();
   await expect(page.getByText("Thinking…")).toBeVisible();
-  await page.getByRole("button", { name: "Prefix preset" }).click();
+  await page.getByRole("button", { name: "Prefix preset", exact: true }).click();
   await page.getByRole("option", { name: /Assistant prefix/ }).click();
   await expect(open.getByRole("button", { name: "+ snow" })).toBeEnabled({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: "Prefix preset" })).toContainText("Assistant prefix");
+  await expect(page.getByRole("button", { name: "Prefix preset", exact: true })).toContainText("Assistant prefix");
   await request.delete(`${API}/generate/presets/${encodeURIComponent(preset._id)}`);
   await request.post(`${FAKE_LLM}/fake/reset`);
   await message.fill("frost instead");
@@ -155,17 +155,22 @@ test("The prompt assistant fits its card, with the model switch in it", async ({
     await expect(message).toBeVisible();
     const model = page.getByRole("button", { name: /^Model: / });
     await expect(model).toBeVisible();
-    // Send on the mode's row, all inside the card and none over another. Read
+    // Its provider beside it, but for a phone's width, where the model's menu has them.
+    const provider = page.getByRole("button", { name: /^Provider: / });
+    if (width === 1280) await expect(provider).toBeVisible();
+    if (width < 400) await expect(provider).toBeHidden();
+    // The model and Send on the mode's row, all inside the card and none over another. Read
     // in one frame, once the page has settled at the new width.
     const card = message.locator("xpath=ancestor::div[2]");
     await expect(async () => {
       const wrong = await card.evaluate((el) => {
         const at = (name: string) => el.querySelector(`[aria-label="${name}"], [aria-label^="${name}: "]`)!.getBoundingClientRect();
         const box = el.getBoundingClientRect();
-        const all = ["Prompt assistant", "Remove attached image", "Drafts", "Model", "Send"].map((name) => ({ name, r: at(name) }));
+        const all = ["Prompt assistant", "Remove attached image", "Drafts", "Provider", "Model", "Send"].map((name) => ({ name, r: at(name) }))
+          .filter(({ r }) => r.width > 0);
         const middle = (r: DOMRect) => r.top + r.height / 2;
         return [
-          ...(Math.abs(middle(all[0].r) - middle(all[4].r)) > 4 ? ["Send on another row"] : []),
+          ...all.slice(3).filter(({ r }) => Math.abs(middle(all[0].r) - middle(r)) > 4).map(({ name }) => `${name} on another row`),
           ...all.filter(({ r }) => r.left < box.left || r.right > box.right).map(({ name }) => `${name} outside`),
           ...all.flatMap((a, i) => all.slice(i + 1)
             .filter((b) => a.r.right > b.r.left + 1 && b.r.right > a.r.left + 1 && a.r.bottom > b.r.top + 1 && b.r.bottom > a.r.top + 1)
@@ -183,7 +188,7 @@ test("The prompt assistant fits its card, with the model switch in it", async ({
   // the words, no tip repeats them.
   const { editMode, writeNew, prompt } = parts(page);
   const tip = page.getByRole("tooltip");
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1920, height: 1000 });
   await writeNew.hover();
   await page.waitForTimeout(500);
   await expect(tip).toHaveCount(0);

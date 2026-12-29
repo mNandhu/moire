@@ -216,7 +216,7 @@ function misfits(group: Locator) {
     const seen = (what: string) => [...el.querySelectorAll(what)].filter(e => e.getBoundingClientRect().width > 2);
     const controls = seen("button, input, label");
     const found = seen("button, input, label, span").flatMap((e) => {
-      const grid = e.closest(".grid, .run-settings-grid");
+      const grid = e.closest(".grid, .run-settings-grid, .run-settings-column");
       const cell = grid && [...grid.children].find(c => c.contains(e));
       const cut = e.closest(".truncate") || e.querySelector(".truncate");
       const edge = cut ? e.getBoundingClientRect().right : right(e);
@@ -228,6 +228,10 @@ function misfits(group: Locator) {
       if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > 2 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 2)
         found.push(`${name(a)} over ${name(b)}`);
     }));
+    // A cell can grow with what is in it, so the group's own edge counts too.
+    controls.forEach((e) => {
+      if (e.getBoundingClientRect().right > el.getBoundingClientRect().right + 1) found.push(`${name(e)} past the group`);
+    });
     if (el.getBoundingClientRect().right > innerWidth) found.push("group past the window");
     return found;
   });
@@ -238,15 +242,28 @@ test("Generate's settings fit beside an open or folded sidebar on a small laptop
   for (const [mode, name] of [["manual", "Run settings"], ["conversation", "Quick settings"]]) {
     for (const folded of [false, true]) {
       await page.goto("/overview");
-      await page.evaluate(f => localStorage.setItem("sidebar:collapsed", f ? "1" : "0"), folded);
+      await page.evaluate(f => {
+        localStorage.setItem("sidebar:collapsed", f ? "1" : "0");
+        // An image made before: its long seed shows beside Fixed.
+        localStorage.setItem("moire.generate.lastSeed", JSON.stringify({ batch: 0, seed: 976712345678901 }));
+      }, folded);
       await page.goto(`/generate?mode=${mode}`);
       const group = page.getByRole("group", { name, exact: true });
       // The last cell to come, once the workflow is read.
       await expect(group.getByText("Per request", { exact: true })).toBeVisible();
-      for (const width of [1024, 1100, 1280, 1440]) {
+      for (const width of [1024, 1100, 1280, 1440, 1920]) {
         await page.setViewportSize({ width, height: 800 });
         await expect.poll(() => misfits(group), { message: `${mode} at ${width}, sidebar ${folded ? "folded" : "open"}` }).toEqual([]);
       }
+      if (mode !== "manual") continue;
+      // A fixed seed can be read, not just fit.
+      await group.getByRole("button", { name: /^Fixed/ }).click();
+      for (const width of [1024, 1300, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect.poll(async () => (await group.getByRole("spinbutton", { name: "Seed", exact: true }).boundingBox())?.width, { message: `seed at ${width}` }).toBeGreaterThan(50);
+        expect(await misfits(group)).toEqual([]);
+      }
+      await group.getByRole("button", { name: "Random", exact: true }).click();
     }
   }
 });

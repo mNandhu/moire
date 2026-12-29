@@ -177,3 +177,14 @@ export async function giveImage(page: Page, how: "paste" | "drop", image: Buffer
     }, data);
   }
 }
+
+/** Leaves only `parts` on in the open Use image panel, and takes them. */
+export async function takeParts(page: Page, ...parts: string[]) {
+  const panel = page.getByRole("dialog", { name: "Use image" });
+  for (const chip of await panel.locator("[aria-pressed]").all()) {
+    if ((await chip.getAttribute("aria-pressed")) === "true") await chip.click();
+  }
+  await expect(panel.getByRole("button", { name: "Use", exact: true })).toBeDisabled();
+  for (const part of parts) await panel.getByRole("button", { name: part, exact: true }).click();
+  await panel.getByRole("button", { name: "Use", exact: true }).click();
+}

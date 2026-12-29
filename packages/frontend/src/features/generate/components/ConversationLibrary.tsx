@@ -1,13 +1,14 @@
 import { SaveExample } from "./ConversationMemory";
+import { UseImage } from "./UseImage";
+import type { TakePart } from "../lib/takeRecipe";
 import { useLocation } from "react-router-dom";
 import { ImageLink } from "@/features/images/components/ImageLink";
 import { withBackgroundLocation } from "@/lib/backgroundLocation";
-import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useThumbUrl } from "@/features/images/lib/queries";
 import { imageHref } from "@/features/images/lib/imageFilter";
 
-type Take = (id: string, withPrompt: boolean) => void;
+type Take = (id: string, parts: readonly TakePart[]) => void;
 
 function Shot({ id, n, take }: { id: string; n: number; take?: Take }) {
   const url = useThumbUrl(id);
@@ -22,10 +23,7 @@ function Shot({ id, n, take }: { id: string; n: number; take?: Take }) {
       </ImageLink>
       {take && <SaveExample image={id} />}
       {take && (
-        <DropdownMenu variant="link" size="sm" label="Use image" aria-label={`Use library image ${n}`} items={[
-          { label: "Settings and seed", onClick: () => take(id, false) },
-          { label: "Settings, seed and prompt", onClick: () => take(id, true) },
-        ]} />
+        <UseImage name={`Use library image ${n}`} onTake={(parts) => take(id, parts)} />
       )}
     </div>
   );

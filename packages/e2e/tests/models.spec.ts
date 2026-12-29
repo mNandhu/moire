@@ -147,7 +147,7 @@ test("a base model is set right on the tile; a checkpoint's prefix is a preset p
     // Generate starts it on that text.
     await page.getByRole("button", { name: "Use in Generate" }).click();
     await expect(page).toHaveURL(/\/generate/);
-    await expect(page.getByRole("button", { name: "Prefix preset" })).toContainText("hazel_mix_v2");
+    await expect(page.getByRole("button", { name: "Prefix preset", exact: true })).toContainText("hazel_mix_v2");
   } finally {
     await put(request, "checkpoint", "hazel_mix_v2", { ...clear, prefix_text: "", bases: null });
     await request.delete(`${API}/generate/presets/${shared._id}`);

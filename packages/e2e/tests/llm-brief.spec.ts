@@ -125,7 +125,7 @@ test("Phone: an output's verdict, Continue from this and the brief fit a narrow 
   await expect(page.getByText("Continuing from this")).toBeVisible();
 
   await page.getByRole("button", { name: "Use image", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Save visual example", exact: true }).click();
+  await page.getByRole("dialog", { name: "Use image" }).getByRole("button", { name: "Save visual example" }).click();
   await page.getByRole("button", { name: "Example facet" }).click();
   await page.getByRole("option", { name: "Light", exact: true }).click();
   await page.getByRole("textbox", { name: "What worked?" }).fill("Soft window light");

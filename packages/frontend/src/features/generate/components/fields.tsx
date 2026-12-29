@@ -2,7 +2,7 @@ import { FieldLabel } from "@/components/ui/FieldLabel";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import { useRef } from "react";
 import { Link } from "react-router-dom";
-import { Dices, Download } from "lucide-react";
+import { ChevronRight, Dices, Download } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { countHint, countLabel, randomSeed, type CountMode } from "@/features/generate/lib/requests";
 import { ShapeIcon, SIZE_GROUP } from "@/features/images/components/SizeFilter";
@@ -27,6 +27,7 @@ export function CheckpointPicker({
   prompt,
   workflow,
   bases,
+  before,
 }: {
   value: string | null;
   /** Undefined: not known yet. */
@@ -41,11 +42,13 @@ export function CheckpointPicker({
   workflow?: string;
   /** The base models the workflow runs: others are listed apart. */
   bases?: readonly string[];
+  /** On the label's line, before it: the workflow that loads it. */
+  before?: React.ReactNode;
 }) {
   const picked = usePicked(value ? [value] : [], options).get(value ?? "");
   return (
     <div>
-      <div className="flex justify-between gap-2"><FieldLabel>Checkpoint</FieldLabel>{picked?.size && (
+      <div className="flex justify-between gap-2"><Under of={before}><FieldLabel>Checkpoint</FieldLabel></Under>{picked?.size && (
         <Tooltip content={`${formatBytes(picked.size)} to download`} bubble><span className="text-muted"><Download size={13} aria-hidden /><span className="sr-only">Not installed, {formatBytes(picked.size)}</span></span></Tooltip>
       )}</div>
       <Tooltip content={invalid} className="flex w-full">
@@ -67,6 +70,18 @@ export function CheckpointPicker({
   );
 }
 
+/** A field's label after what it belongs to: `Built-in > Checkpoint`. */
+function Under({ of, children }: { of: React.ReactNode; children: React.ReactNode }) {
+  if (!of) return children;
+  return (
+    <div className="flex min-w-0 items-start gap-1.5">
+      {of}
+      <ChevronRight size={12} aria-hidden className="mt-0.5 shrink-0 text-faint" />
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
 /** A value the workflow sets itself: shown, not editable, with a tip on why
  * and where to change that. */
 export function FixedValue({
@@ -74,8 +89,11 @@ export function FixedValue({
   value,
   why,
   fix,
+  before,
 }: {
   label: string;
+  /** On the label's line, before it. */
+  before?: React.ReactNode;
   value: React.ReactNode;
   why: string;
   /** Where to make it Moiré's: a link to the workflow's setup. */
@@ -83,7 +101,7 @@ export function FixedValue({
 }) {
   return (
     <div className="min-w-0">
-      <FieldLabel>{label}</FieldLabel>
+      <Under of={before}><FieldLabel>{label}</FieldLabel></Under>
       <Tooltip
         className="w-full"
         content={
@@ -180,7 +198,7 @@ export function SeedControl({ value, onChange, last, hideLabel }: {
     requestAnimationFrame(() => inputRef.current?.select());
   };
   return (
-    <div>
+    <div className="seed-field">
       {!hideLabel && <FieldLabel htmlFor="seed-value">Seed</FieldLabel>}
       <div className="flex h-9 items-stretch gap-0.5 rounded-lg border border-line bg-canvas p-0.5 focus-within:border-brand-500/70 transition-colors">
         <button
@@ -225,11 +243,13 @@ export function SeedControl({ value, onChange, last, hideLabel }: {
             <button
               type="button"
               aria-pressed={false}
+              // The number is hidden where it doesn't fit.
+              aria-label={next != null ? `Fixed ${next}` : undefined}
               onClick={toFixed}
               className="flex w-full min-w-0 items-center justify-center gap-2 rounded-md px-2.5 text-xs text-muted hover:text-neutral-100"
             >
               Fixed
-              {next != null && <span className="truncate tabular-nums text-faint">{next}</span>}
+              {next != null && <span className="seed-last truncate tabular-nums text-faint">{next}</span>}
             </button>
           </Tooltip>
         )}
@@ -245,6 +265,7 @@ export function CountStepper({
   mode,
   batchSize,
   className,
+  tight,
 }: {
   value: number;
   onChange: (n: number) => void;
@@ -252,14 +273,16 @@ export function CountStepper({
   /** Images per run, set here when the Generator takes it; null is the setting's. */
   batchSize?: { value: number | null; default: number; onChange: (n: number | null) => void } | null;
   className?: string;
+  /** The runs on the steppers' own line, where they fit. */
+  tight?: boolean;
 }) {
   const label = mode.kind === "images" ? "Images" : "Runs";
   return (
-    <div className={className}>
+    <div className={cn(className, tight && "flex flex-wrap items-end gap-x-2")}>
       <div className="flex items-start gap-2">
         <NumberStepper label={label} value={value} onChange={onChange} step={1} min={1} max={COUNT_MAX} compact />
         {batchSize && (
-          <div className="w-[6.5rem] shrink-0">
+          <div className={cn("shrink-0", tight ? "w-[5.5rem]" : "w-[6.5rem]")}>
             <NumberStepper
               label="Per request"
               value={batchSize.value ?? batchSize.default}
@@ -271,7 +294,7 @@ export function CountStepper({
           </div>
         )}
       </div>
-      <Tooltip content={countHint(value, mode)} className="mt-1">
+      <Tooltip content={countHint(value, mode)} className={tight ? "mb-2.5 mt-1.5" : "mt-1"}>
         <span className="whitespace-nowrap text-xs tabular-nums text-muted">{countLabel(value, mode)}</span>
       </Tooltip>
     </div>

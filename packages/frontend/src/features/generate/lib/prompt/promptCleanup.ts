@@ -5,13 +5,18 @@
  * and commas with nothing between them, or before the first term, or after
  * the last, go. What promptRepeats leaves alone stays (a LoRA, a side of a
  * prompt edit, a group in an `AND` prompt), as do escaped commas (`\,`).
+ * An alias and its tag are one tag written twice (`eyes_closed, closed_eyes`),
+ * and the tag's own spelling is the copy kept.
  * Pure.
  */
 import { removeTerms } from "./promptOutline";
 import { topTerms } from "./promptRepeats";
+import type { PromptChange } from "./promptChange";
 import { formatWeight } from "@/features/tags/lib/tags";
 
-export type PromptCleanup = { text: string; repeats: number; commas: number };
+type Term = ReturnType<typeof topTerms>[number];
+
+export type PromptCleanup = { text: string; repeats: number; commas: number; changes: PromptChange[] };
 
 /** Where each `BREAK` / `AND` sits: a repeat across one is on purpose
  * (each chunk or region is read on its own). */
@@ -19,33 +24,53 @@ const SPLITS = /\b(?:BREAK|AND)\b/g;
 
 type Span = { start: number; end: number };
 
+/** What the board knows of the prompt's tags: the tag an alias stands for. */
+export type Places = Readonly<Record<string, { alias_of?: string }>>;
+
+export const aliasOf = (name: string, places: Places | undefined) => {
+  const tag = places?.[name]?.alias_of;
+  return tag && tag !== name ? tag : null;
+};
+
 /** The prompt's tags written again in the same chunk: the copies to drop,
  * and where the kept one is rewritten to carry a heavier copy's weight. The
  * first place stays; when it sits in a group (whose weight it shares) the
  * heaviest copy stays instead. */
-function repeatedTerms(text: string): { drop: Span[]; reweigh: (Span & { text: string })[] } {
+export function repeatedTerms(text: string, places?: Places): { drop: (Span & { why?: string })[]; reweigh: (Span & { text: string })[]; respell: (Span & { text: string })[] } {
   const splits = [...text.matchAll(SPLITS)].map((m) => m.index);
   const chunk = (at: number) => splits.filter((s) => s < at).length;
-  const copies = new Map<string, ReturnType<typeof topTerms>>();
+  const copies = new Map<string, Term[]>();
   for (const t of topTerms(text)) {
     if (!t.key || t.kind !== "tag") continue;
-    const k = `${chunk(t.start)}:${t.key}`;
+    const k = `${chunk(t.start)}:${aliasOf(t.key, places) ?? t.key}`;
     copies.set(k, [...(copies.get(k) ?? []), t]);
   }
-  const drop: Span[] = [];
+  const drop: (Span & { why?: string })[] = [];
   const reweigh: (Span & { text: string })[] = [];
-  for (const [first, ...rest] of copies.values()) {
-    if (!rest.length) continue;
+  // An alias kept, for its weight, over the tag itself: under the tag's name.
+  const respell: (Span & { text: string })[] = [];
+  const written = (t: Term) => text.slice(t.nameStart, t.nameEnd);
+  for (const same of copies.values()) {
+    if (same.length < 2) continue;
+    // In the order written, but for aliases, after the tag's own spelling.
+    const [first, ...rest] = [...same.filter((t) => !aliasOf(t.key!, places)), ...same.filter((t) => aliasOf(t.key!, places))];
+    const out = (kept: Term, gone: Term[]) =>
+      drop.push(...gone.map(({ start, end, key }) => ({ start, end, ...(key !== kept.key && { why: `same as ${written(kept)}` }) })));
     const heaviest = rest.reduce((a, b) => (b.weight > a.weight ? b : a));
-    if (heaviest.weight <= first.weight) drop.push(...rest);
-    else if (first.grouped) drop.push(first, ...rest.filter((t) => t !== heaviest));
+    if (heaviest.weight <= first.weight) out(first, rest);
+    else if (first.grouped) {
+      out(heaviest, [first, ...rest.filter((t) => t !== heaviest)]);
+      if (aliasOf(heaviest.key!, places) && !aliasOf(first.key!, places)) {
+        const { start, end, nameStart, nameEnd } = heaviest;
+        respell.push({ start, end, text: text.slice(start, nameStart) + written(first) + text.slice(nameEnd, end) });
+      }
+    }
     else {
-      drop.push(...rest);
-      const name = text.slice(first.nameStart, first.nameEnd);
-      reweigh.push({ start: first.start, end: first.end, text: `(${name}:${formatWeight(heaviest.weight)})` });
+      out(first, rest);
+      reweigh.push({ start: first.start, end: first.end, text: `(${written(first)}:${formatWeight(heaviest.weight)})` });
     }
   }
-  return { drop, reweigh };
+  return { drop, reweigh, respell };
 }
 
 // A comma that isn't escaped.
@@ -80,23 +105,27 @@ function tidyCommas(text: string): { text: string; commas: number } {
 }
 
 /** `text` tidied, with what changed; the same text when nothing would. */
-export function cleanPrompt(text: string): PromptCleanup {
+export function cleanPrompt(text: string, places?: Places): PromptCleanup {
   // The kept copies take their weight first (from the end, so the earlier
   // offsets hold); read again, nothing is heavier than its first place.
   let weighed = text;
-  for (const r of repeatedTerms(text).reweigh.sort((a, b) => b.start - a.start)) {
+  const changes: PromptChange[] = [];
+  const kept = repeatedTerms(text, places);
+  for (const r of [...kept.reweigh, ...kept.respell].sort((a, b) => b.start - a.start)) {
+    changes.unshift({ from: text.slice(r.start, r.end), to: r.text });
     weighed = weighed.slice(0, r.start) + r.text + weighed.slice(r.end);
   }
-  const repeats = repeatedTerms(weighed).drop;
+  const repeats = repeatedTerms(weighed, places).drop;
+  changes.push(...[...repeats].sort((a, b) => a.start - b.start).map((r) => ({ from: weighed.slice(r.start, r.end), ...(r.why && { why: r.why }) })));
   const deduped = repeats.length ? removeTerms(weighed, repeats) : weighed;
   // removeTerms takes each term's own separator, so what's left over is
   // the writer's own strays.
   const { text: tidied, commas } = tidyCommas(deduped);
-  return tidied === text ? { text, repeats: 0, commas: 0 } : { text: tidied, repeats: repeats.length, commas };
+  return tidied === text ? { text, repeats: 0, commas: 0, changes: [] } : { text: tidied, repeats: repeats.length, commas, changes };
 }
 
 /** What a cleanup would do, in a few words; null when there's nothing. */
-export function cleanupWords(c: PromptCleanup, changed: boolean): string | null {
+export function cleanupWords(c: Omit<PromptCleanup, "changes">, changed: boolean): string | null {
   if (!changed) return null;
   const parts = [
     c.repeats && `${c.repeats} repeated ${c.repeats === 1 ? "tag" : "tags"}`,

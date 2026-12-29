@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
-import { LayerFrame } from "./LayerFrame";
-import { Button } from "@/components/ui";
+import { LayerFrame, NarrowLayers } from "./LayerFrame";
+import { PartMark, type PartKey } from "./partMarks";
 import {
   PRESETS_KEY,
   createPreset,
@@ -11,7 +11,8 @@ import {
 } from "@/features/generate/lib/generate";
 import { presetText, type PresetRef } from "@/features/generate/lib/generateForm";
 import { PresetDialogShell } from "./PresetDialogShell";
-import { PresetPicker } from "./PresetPicker";
+import { EditPreset, PresetPicker } from "./PresetPicker";
+import { cn } from "@/lib/cn";
 import { onWeightKey } from "./weightKeys";
 
 /** A one-line layer: label, controls, and an optional remove button. */
@@ -21,17 +22,27 @@ export function LayerRow({
   onRemove,
   className,
   footer,
+  part,
 }: {
   label: string;
+  /** One of the column's parts: its label is a heading there. */
+  part?: PartKey;
   children: React.ReactNode;
   onRemove?: () => void;
   className?: string;
   /** Under the row, inside the card. */
   footer?: React.ReactNode;
 }) {
+  const narrow = useContext(NarrowLayers);
+  // Its heading and what is picked, on one line.
+  const headed = narrow && part;
   const row = (
     <>
-      <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">{label}</span>
+      {headed ? (
+        <span className="flex shrink-0 items-center gap-2 text-[13px] font-semibold text-neutral-100"><PartMark part={part} />{label}</span>
+      ) : (
+        <span className={cn("shrink-0 text-xs font-medium text-muted", narrow ? "w-full" : "w-[4.5rem]")}>{label}</span>
+      )}
       <div className="flex min-w-0 flex-1 items-center gap-2.5">{children}</div>
       {onRemove && (
         <button
@@ -47,7 +58,7 @@ export function LayerRow({
   );
   return (
     <LayerFrame className={className}>
-      <div className="flex min-h-[2.25rem] items-center gap-3">{row}</div>
+      <div className={cn("flex min-h-[2.25rem] items-center gap-3", headed ? cn("gap-2 pt-0", part === "prefix" && "pr-8") : narrow && "flex-wrap gap-y-1.5 pt-1")}>{row}</div>
       {footer}
     </LayerFrame>
   );
@@ -123,13 +134,14 @@ export function PresetControl({
   presets: readonly Preset[] | undefined;
   label: string;
 }) {
+  const narrow = useContext(NarrowLayers);
   const [dialog, setDialog] = useState<"edit" | "new" | null>(null);
   const mine = (presets ?? []).filter((p) => p.kind === kind);
   const current = value ? (mine.find((p) => p._id === value.id) ?? null) : null;
   const text = presetText(value, presets);
   return (
     <>
-      <div className="min-w-0 flex-1 sm:w-48 sm:flex-none">
+      <div className="min-w-0 max-w-full">
         <PresetPicker
           aria-label={label}
           presets={mine}
@@ -137,15 +149,14 @@ export function PresetControl({
           value={value?.id}
           onPick={(p) => onChange(p ? { id: p._id, text: p.text } : null)}
           onNew={() => setDialog("new")}
+          plain
         />
       </div>
-      {/* On a phone the picker takes the row: Edit shows the text. */}
-      <span className="hidden min-w-0 flex-1 truncate font-mono text-xs text-faint sm:block">{text}</span>
-      {current && (
-        <Button size="sm" variant="ghost" onClick={() => setDialog("edit")}>
-          Edit
-        </Button>
-      )}
+      {current && <span className="-ml-2.5 shrink-0"><EditPreset of={label} onClick={() => setDialog("edit")} /></span>}
+      {/* Its text, where there is room beside it. */}
+      <span className={cn("room-for-words hidden min-w-0 flex-1 font-mono text-xs text-faint", !narrow && "sm:block")}>
+        <span className="block truncate">{text}</span>
+      </span>
       {dialog && (
         <PresetDialog
           onClose={() => setDialog(null)}

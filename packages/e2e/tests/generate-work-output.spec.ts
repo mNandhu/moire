@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { API, COMFY_PORT } from "./helpers";
+import { API, COMFY_PORT, takeParts } from "./helpers";
 
 // docs/dev/e2e-scenarios.md, "Generate: output column and LoRA switches". Runs
 // after generate-run.spec.ts (named to sort after it), which sets the output
@@ -89,6 +89,87 @@ test("Fixed keeps the last image's seed, and the image view copies it", async ({
   await seed.click();
   await expect(tip).toContainText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(String(made.seed));
+});
+
+test("Use image takes any parts of an earlier image into the draft, with Undo", async ({ page, request }) => {
+  await settled(request);
+  await page.goto("/generate");
+  await emptyColumn(page);
+  const prompt = page.getByLabel("Prompt", { exact: true });
+  const seed = page.getByRole("spinbutton", { name: "Seed", exact: true });
+  const id = await queue(page, 1, "1girl, garden, hat");
+  await settled(request);
+  const made = (await (await request.get(`${API}/generate/batches/${id}`)).json()).requests[0];
+  const mine = "1girl, beach";
+  await prompt.fill(mine);
+  await page.getByRole("button", { name: "Random", exact: true }).click();
+
+  const panel = page.getByRole("dialog", { name: "Use image" });
+  const use = async (...parts: string[]) => {
+    await page.getByRole("complementary", { name: "Output" }).getByRole("button", { name: "Use image" }).click();
+    await takeParts(page, ...parts);
+  };
+  await use("Prompt");
+  await expect(prompt).toHaveValue("1girl, garden, hat");
+  await expect(seed).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(prompt).toHaveValue(mine);
+
+  // What was changed since isn't lost to it.
+  await use("Prompt");
+  await expect(prompt).toHaveValue("1girl, garden, hat");
+  await page.getByRole("button", { name: "More Images" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByText("The draft has changed since.")).toBeVisible();
+  await expect(prompt).toHaveValue("1girl, garden, hat");
+  await prompt.fill(mine);
+
+  // The parts taken last are on the next time.
+  await page.getByRole("complementary", { name: "Output" }).getByRole("button", { name: "Use image" }).click();
+  await expect(panel.getByRole("button", { name: "Prompt" })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("button", { name: "Seed" })).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Size", exact: true }).click();
+  await page.getByRole("option").last().click();
+  const size = page.getByRole("button", { name: "Size", exact: true });
+  const picked = await size.textContent();
+  await use("Seed");
+  await expect(size).toHaveText(picked!);
+  await expect(seed).toHaveValue(String(made.seed));
+  await expect(prompt).toHaveValue(mine);
+  await page.getByRole("button", { name: "Random", exact: true }).click();
+  await use("Prompt", "Seed", "Size");
+  await expect(prompt).toHaveValue("1girl, garden, hat");
+  await expect(seed).toHaveValue(String(made.seed));
+  await page.getByRole("button", { name: "Random", exact: true }).click();
+});
+
+test("a prompt taken from an image keeps its count tags, though the characters go", async ({ page, request }) => {
+  await settled(request);
+  const tag = "e2e_count_girl";
+  expect([200, 409]).toContain((await request.post(`${API}/tags/characters`, { data: { tag, name: "Count girl" } })).status());
+  expect((await request.put(`${API}/generate/recipes/${tag}`, { data: { gender: "girl" } })).ok()).toBeTruthy();
+  await page.goto("/generate");
+  await emptyColumn(page);
+  const prompt = page.getByLabel("Prompt", { exact: true });
+  const written = "1girl, solo, garden, scarf";
+  await queue(page, 1, written);
+  await settled(request);
+  await expect(page.getByRole("complementary", { name: "Output" }).getByRole("button", { name: "Use image" })).toBeVisible();
+  // Another draft, with a character: theirs are the same count tags.
+  await page.evaluate(([t]) => {
+    const key = "moire.generate.draft";
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), characters: [t], prompt: "1girl, solo, beach" }));
+  }, [tag]);
+  await page.reload();
+  await expect(prompt).toHaveValue("1girl, solo, beach");
+  await expect(page.getByText("Count girl").first()).toBeVisible();
+  await page.getByRole("complementary", { name: "Output" }).getByRole("button", { name: "Use image" }).click();
+  await takeParts(page, "Prompt", "Characters");
+  await expect(prompt).toHaveValue(written);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(prompt).toHaveValue("1girl, solo, beach");
 });
 
 test("a tag's panel names the workflow Moiré made its images with, and its chip shows them", async ({ page, request }) => {
@@ -244,14 +325,18 @@ test("on a phone every layer stays inside its card, and a character's LoRA stren
   const layers = page.getByRole("group", { name: "Composer" });
   const strength = layers.getByRole("spinbutton", { name: "flat_color_xl strength", exact: true });
   await expect(strength).toHaveValue("0.7");
-  const style = layers.getByRole("spinbutton", { name: "flat_color_xl strength value" });
-  await expect(style).toHaveValue("0.8");
+  // Picked as a style too, it goes once: at the character's strength, said in place of its own.
+  await expect(layers.getByRole("spinbutton", { name: "flat_color_xl strength value" })).toHaveCount(0);
+  await expect(layers.getByText("Sent once, at Lora girl's 0.7")).toBeVisible();
   for (const width of [320, 360, 412]) {
     await page.setViewportSize({ width, height: 780 });
-    // The mode switch and the workflow share one row under the title.
-    const [mode, workflow] = await Promise.all(["Conversation", "Workflow"].map(async (name) =>
-      (await page.getByRole("button", { name, exact: name === "Conversation" }).first().boundingBox())!));
-    expect(Math.abs(mode.y + mode.height / 2 - workflow.y - workflow.height / 2)).toBeLessThanOrEqual(4);
+    // The workflow is on the line over the checkpoint it loads, its name whole.
+    const settings = page.getByRole("group", { name: "Run settings" });
+    const workflow = settings.getByRole("button", { name: "Workflow", exact: true });
+    const [over, checkpoint] = await Promise.all([workflow, settings.getByRole("button", { name: "Checkpoint", exact: true })].map(async (b) => (await b.boundingBox())!));
+    expect(checkpoint.y - over.y - over.height).toBeGreaterThanOrEqual(0);
+    expect(checkpoint.y - over.y - over.height).toBeLessThanOrEqual(12);
+    expect(await workflow.locator(".truncate").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await expect(async () => {
       const right = await layers.evaluate((el) => Math.max(...[...el.querySelectorAll("button, input, textarea")].map((c) => c.getBoundingClientRect().right)));
       expect(right).toBeLessThanOrEqual(width - 16);

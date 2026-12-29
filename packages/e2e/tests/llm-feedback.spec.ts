@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { API, FAKE_LLM, SANDBOX_DIR, connectFakeLlm, fakeLlmCalls, resetLlm, imageByPath, sandbox, viewOpened, viewerUrl } from "./helpers";
+import { takeParts, API, FAKE_LLM, SANDBOX_DIR, connectFakeLlm, fakeLlmCalls, resetLlm, imageByPath, sandbox, viewOpened, viewerUrl } from "./helpers";
 
 // The image view's AI Insights tab against the fake LLM server
 // (servers/fake_llm_server.py): of the prompted tags the tagger missed, it
@@ -299,7 +299,7 @@ test("Conversation reviews a draft, queues it manually and reopens the output fo
     // Its words stay once applied.
     await expect(history.getByText("I took out the smile, as asked.").last()).toBeVisible();
     await page.getByRole("button", { name: "Use image", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Settings, seed and prompt" }).click();
+    await takeParts(page, "Prompt", "Characters", "LoRAs", "Negative", "Checkpoint", "Sampling", "Size", "Seed");
     await expect(prompt).toHaveValue(/smile/);
     // The model can look in the library and show what it found.
     await message.fill("Show me my best image");
@@ -313,7 +313,7 @@ test("Conversation reviews a draft, queues it manually and reopens the output fo
     await expect(page).toHaveURL(/\/generate\?mode=conversation/);
     await expect(page.getByText("Here is your best one.")).toBeVisible();
     await page.getByRole("button", { name: "Use library image 1" }).click();
-    await page.getByRole("menuitem", { name: "Settings and seed" }).click();
+    await takeParts(page, "Checkpoint", "Sampling", "Size", "Seed");
     await expect(page.getByText("Using the settings and seed of this image")).toBeVisible();
     // The last message can be taken back to edit; its answer goes with it.
     await message.fill("Remove the smil");

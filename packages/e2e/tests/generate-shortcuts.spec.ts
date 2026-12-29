@@ -120,11 +120,39 @@ test("Clean up takes out repeated tags and stray commas, and Ctrl+Z brings them 
   const messy = "1girl,, smile, red hair, smile ,";
   await prompt.fill(messy);
   const clean = page.getByRole("button", { name: "Clean up" });
+  // What it would do, before it does.
+  await clean.hover();
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toContainText("Remove 1 repeated tag and 2 stray commas");
+  await expect(tip.getByRole("listitem")).toHaveText(["smile"]);
   await clean.click();
   await expect(prompt).toHaveValue("1girl, smile, red hair");
   await expect(clean).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
   await expect(prompt).toHaveValue(messy);
+});
+
+test("On a touch screen, Clean up shows what it would do and waits for Apply", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.goto("/generate");
+  const prompt = page.getByLabel("Prompt", { exact: true });
+  const messy = "1girl,, smile, red hair, smile ,";
+  await prompt.fill(messy);
+  const clean = page.getByRole("button", { name: "Clean up" });
+  await clean.tap();
+  const preview = page.getByRole("dialog", { name: "Clean up" });
+  await expect(preview.getByRole("listitem")).toHaveText(["smile"]);
+  await expect(prompt).toHaveValue(messy);
+  // Away from it, nothing changes.
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  await expect(prompt).toHaveValue(messy);
+  await clean.tap();
+  await preview.getByRole("button", { name: "Apply" }).tap();
+  await expect(prompt).toHaveValue("1girl, smile, red hair");
+  await expect(preview).toHaveCount(0);
+  await context.close();
 });
 
 test("Use canonical tags swaps every alias in the Prompt, and Ctrl+Z brings them back", async ({ page }) => {
@@ -145,11 +173,24 @@ test("Use canonical tags swaps every alias in the Prompt, and Ctrl+Z brings them
   const written = "1girl, (eyes_closed:1.2), longhair";
   await prompt.fill(written);
   const swap = page.getByRole("button", { name: "Use canonical tags" });
+  await swap.hover();
+  await expect(page.getByRole("tooltip").getByRole("listitem")).toHaveText(["eyes_closedclosed eyes", "longhairlong hair"]);
   await swap.click();
   await expect(prompt).toHaveValue("1girl, (closed eyes:1.2), long hair");
   await expect(swap).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
   await expect(prompt).toHaveValue(written);
+
+  // An alias beside its tag is a repeated tag: Clean up's, not a swap.
+  await prompt.fill("1girl, eyes_closed, closed_eyes");
+  const clean = page.getByRole("button", { name: "Clean up" });
+  // It stands where the pointer already is.
+  await page.mouse.move(0, 0);
+  await clean.hover();
+  await expect(page.getByRole("tooltip").getByRole("listitem")).toHaveText(["eyes_closedsame as closed_eyes"]);
+  await expect(swap).toHaveCount(0);
+  await clean.click();
+  await expect(prompt).toHaveValue("1girl, closed_eyes");
 });
 
 test("after a click on + the arrow keys go on stepping", async ({ page }) => {

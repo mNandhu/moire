@@ -151,6 +151,36 @@ body {
   }
 }
 
+/* Words that only help once there is room for a few of them: not a sliver. */
+.room-for-words {
+  container-type: inline-size;
+}
+@container (max-width: 4.5rem) {
+  .room-for-words > * {
+    display: none;
+  }
+}
+.seed-field {
+  container-type: inline-size;
+}
+@container (max-width: 14rem) {
+  .seed-last {
+    display: none;
+  }
+}
+
+/* The parts before the prompt: one unbroken column, each part starting at a
+   line and a wash of its own colour (partMarks.tsx) behind its heading. */
+.part-sections > * {
+  border-top: 1px solid theme("colors.line.strong");
+  background: linear-gradient(rgb(var(--part, 255 255 255) / 0.1), transparent 3.5rem);
+}
+.part-sections > :has([data-part="prefix"]) { --part: 110 231 183; }
+.part-sections > :has([data-part="character"]) { --part: 125 211 252; }
+.part-sections > :has([data-part="loras"]) { --part: 253 186 116; }
+.part-sections > :has([data-part="embeddings"]) { --part: 167 139 250; }
+.part-sections > :has([data-part="negative"]) { --part: 253 164 175; }
+
 /* Generate's settings, in as many columns as the card has room for: beside
    the output and an open sidebar it is far narrower than the window. */
 .run-settings {
@@ -158,27 +188,33 @@ body {
 }
 .run-settings-column {
   display: grid;
-  grid-template-columns: 2fr 3fr;
-  align-items: start;
-  gap: 0.75rem;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 0.625rem 0.5rem;
 }
-/* A line each, but size and seed, which share one. */
 .run-settings-column > * {
-  grid-column: span 2;
+  grid-column: 1 / -1;
 }
-.run-settings-column > .run-settings-half {
-  grid-column: span 1;
+/* The sampling and the size share a line. */
+.run-settings-paired > :nth-child(2),
+.run-settings-paired > :nth-child(3) {
+  grid-column: auto;
 }
 /* The batch name reads on its label's own line. */
-.run-settings-column > :last-child {
+.run-settings-column > :last-child,
+.run-settings-two > :last-child {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   min-width: 0;
 }
-.run-settings-column > :last-child > :first-child {
+.run-settings-column > :last-child > :first-child,
+.run-settings-two > :last-child > :first-child {
   flex-shrink: 0;
   margin-bottom: 0;
+}
+.run-settings-column > :last-child > :last-child,
+.run-settings-two > :last-child > :last-child {
+  height: 1.75rem;
 }
 .run-settings-grid {
   display: grid;
@@ -205,23 +241,91 @@ body {
   }
 }
 @container (min-width: 28rem) {
-  .run-settings-grid {
-    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  .run-settings-grid:not(.run-settings-two) {
+    grid-template-columns: var(--columns);
   }
-  .run-settings-grid > *,
-  .run-settings-grid > .run-settings-count + * {
+  .run-settings-grid:not(.run-settings-two) > *,
+  .run-settings-grid:not(.run-settings-two) > .run-settings-count + * {
     grid-column: auto;
   }
-  .run-settings-grid > .run-settings-count {
+  .run-settings-grid:not(.run-settings-two) > .run-settings-count,
+  .run-settings-grid:not(.run-settings-two) > .run-settings-count + * {
     grid-column: span 2;
   }
 }
 @container (min-width: 44rem) {
-  .run-settings-grid {
+  .run-settings-grid:not(.run-settings-two) {
     grid-template-columns: var(--row);
   }
-  .run-settings-grid > .run-settings-count {
+  .run-settings-grid:not(.run-settings-two) > .run-settings-count,
+  .run-settings-grid:not(.run-settings-two) > .run-settings-count + * {
     grid-column: auto;
+  }
+}
+
+/* At a column's foot: the checkpoint, the seed and the batch name take a line
+   each, whole. */
+.run-settings-grid.run-settings-two {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.run-settings-grid.run-settings-two > * {
+  grid-column: span 6;
+}
+.run-settings-grid.run-settings-two > :nth-child(2) {
+  grid-column: span 4;
+}
+.run-settings-grid.run-settings-two > :nth-child(3) {
+  grid-column: span 2;
+}
+
+/* A card's checkpoint has the workflow's name on its label's line: narrow, it
+   takes a line whole; wider, two rows filled as they fit, as the card is
+   pinned over the sheet and every row of it hides one. */
+@container (max-width: 27.99rem) {
+  .run-settings-grid.run-settings-led {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .run-settings-grid.run-settings-led > * {
+    grid-column: span 6;
+  }
+  .run-settings-grid.run-settings-led > :nth-child(2) {
+    grid-column: span 4;
+  }
+  .run-settings-grid.run-settings-led > :nth-child(3) {
+    grid-column: span 2;
+  }
+}
+@container (min-width: 19.5rem) and (max-width: 27.99rem) {
+  .run-settings-grid.run-settings-led > .run-settings-count {
+    grid-column: span 4;
+  }
+  .run-settings-grid.run-settings-led > .run-settings-count + * {
+    grid-column: span 2;
+  }
+}
+@container (min-width: 28rem) and (max-width: 43.99rem) {
+  .run-settings-grid.run-settings-led {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .run-settings-grid.run-settings-led > * {
+    flex: 1 1 6rem;
+    min-width: 0;
+  }
+  .run-settings-grid.run-settings-led > :nth-child(1) {
+    flex-basis: 10rem;
+  }
+  .run-settings-grid.run-settings-led > :nth-child(2) {
+    flex-basis: 7.5rem;
+  }
+  .run-settings-grid.run-settings-led > :nth-child(4) {
+    flex-basis: 8.5rem;
+  }
+  .run-settings-grid.run-settings-led > :nth-child(5) {
+    flex: 0 0 12.5rem;
+  }
+  .run-settings-grid.run-settings-led > :nth-child(6) {
+    flex-basis: 5rem;
   }
 }
 

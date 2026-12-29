@@ -1,10 +1,9 @@
 import { plural } from "@/lib/format";
 import { useContext, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
+import { BreakableName } from "./BreakableName";
 import { AddLabel, PartHead } from "./ModelParts";
 import { FlatLayers, LayerFrame } from "./LayerFrame";
-import { Button } from "@/components/ui";
-import { Switch } from "@/components/ui/Switch";
 import { Picker, type PickerOption } from "@/components/ui/Picker";
 import { cn } from "@/lib/cn";
 import {
@@ -21,7 +20,7 @@ import { basesText, fits, loraBases } from "@/features/generate/lib/baseModels";
 import { loraWords, presetsOf, toggleWord, wordsOf } from "@/features/generate/lib/generateForm";
 import { toPromptText } from "@/features/tags/lib/tags";
 import { PresetDialogShell } from "./PresetDialogShell";
-import { PresetPicker } from "./PresetPicker";
+import { EditPreset, PresetPicker } from "./PresetPicker";
 import { StrikeList } from "./CharacterBlock";
 import { ExpandButton } from "./Layers";
 import { NumberStepper } from "@/components/ui/NumberStepper";
@@ -32,6 +31,9 @@ import { usePicked } from "@/features/civitai/hooks/usePicked";
 import type { VersionInfo } from "@/features/civitai/lib/civitai";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { NewMark } from "./NewMark";
+
+/** The LoRAs a picked character brings, by stem: sent once, at its strength. */
+export type HeldLoras = Map<string, { by: string; strength: number }>;
 
 const DEFAULT_STRENGTH = 0.7;
 
@@ -148,7 +150,7 @@ export function LoraPresetDialog({
   );
 }
 
-/** One style LoRA: on or off, its preset, the words it adds, its strength. */
+/** One style LoRA: on or off (a click on its name, as a character's), its preset, the words it adds, its strength. */
 function LoraRow({
   lora,
   onChange,
@@ -157,6 +159,7 @@ function LoraRow({
   invalid,
   misfit,
   picked,
+  held,
 }: {
   lora: StyleLora;
   onChange: (l: StyleLora) => void;
@@ -167,6 +170,8 @@ function LoraRow({
   misfit: string | null;
   /** On CivitAI and not installed: what it is. */
   picked?: VersionInfo | null;
+  /** A character brings it too, and its strength is the one sent. */
+  held?: { by: string; strength: number };
 }) {
   const shown = useModelName()("lora", lora.name);
   // Edit holds the preset it opened on: the list refetching without it
@@ -183,16 +188,20 @@ function LoraRow({
   const dim = cn("transition-opacity", !on && "opacity-40");
   const name = (
     <div className="flex w-40 min-w-20 flex-col [@container_(max-width:35.9rem)]:w-auto [@container_(max-width:35.9rem)]:flex-1">
-      <Tooltip content={invalid ? "Not installed in ComfyUI" : undefined} bubble className={cn("min-w-0", dim)}>
-        <span className={cn("w-full truncate font-mono text-xs", invalid ? "text-red-300" : "text-neutral-100")}>{shown}</span>
+      <Tooltip content={invalid ? "Not installed in ComfyUI" : on ? undefined : "Off for this batch"} bubble className="min-w-0">
+        <button type="button" role="switch" aria-checked={on} aria-label={`Use ${shown}`} onClick={() => onChange({ ...lora, off: on ? true : undefined })}
+          className={cn("-ml-1 max-w-full rounded-md px-1 py-0.5 text-left font-mono [overflow-wrap:anywhere] text-xs hover:bg-line/60 [@media(pointer:coarse)]:min-h-10",
+            on ? "underline decoration-faint decoration-dotted underline-offset-4 hover:decoration-current" : "line-through", !on ? "text-faint" : invalid ? "text-red-300" : "text-neutral-100")}>
+          <BreakableName name={shown} />
+        </button>
       </Tooltip>
       {picked?.size && <DownloadSize bytes={picked.size} className="text-xs text-muted" />}
-      {misfit && <span className="truncate text-xs text-amber-300">{misfit}</span>}
+      {misfit && <span className="text-xs text-amber-300">{misfit}</span>}
+      {held && <span className="text-xs text-amber-300">Sent once, at {held.by}'s {held.strength}</span>}
     </div>
   );
   return (
     <div className="flex items-center gap-2.5 border-t border-line py-1.5 first:border-t-0 flex-wrap gap-y-1.5">
-      <Switch on={on} onChange={(v) => onChange({ ...lora, off: v ? undefined : true })} aria-label={`Use ${shown}`} />
       {picked?.thumb && <img src={picked.thumb} alt="" referrerPolicy="no-referrer" className={cn("h-11 w-8 shrink-0 rounded object-cover", dim)} />}
       {/* In a narrow place (a phone, the column) the preset and the strength go on a second line, under the name. */}
       <div className="flex min-w-0 flex-1 items-center gap-2.5 [@container_(max-width:35.9rem)]:contents">
@@ -200,8 +209,9 @@ function LoraRow({
       {/* The preset and its Edit side by side, the words it adds after. */}
       <span aria-hidden className="order-1 basis-full [@container_(min-width:36rem)]:hidden" />
       <div className={cn("flex w-48 min-w-24 items-center gap-1 [@container_(max-width:35.9rem)]:order-1 [@container_(max-width:35.9rem)]:w-auto [@container_(max-width:35.9rem)]:min-w-0 [@container_(max-width:35.9rem)]:flex-1", dim)}>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0">
           <PresetPicker
+            plain
             aria-label={`${shown} preset`}
             presets={mine}
             loaded={!!presets}
@@ -216,14 +226,10 @@ function LoraRow({
           />
         </div>
         {/* New is in the picker; Edit only once one is picked. */}
-        {current && (
-          <Button size="sm" variant="ghost" onClick={() => current && setDialog({ edit: current })}>
-            Edit
-          </Button>
-        )}
+        {current && <EditPreset of={`${shown} preset`} onClick={() => setDialog({ edit: current })} />}
       </div>
       <span className="min-w-0 flex-1 [@container_(max-width:35.9rem)]:hidden" />
-      <input
+      {!held && <input
         type="range"
         min={0}
         max={2}
@@ -232,8 +238,8 @@ function LoraRow({
         onChange={(e) => onChange({ ...lora, strength: Number(e.target.value) })}
         aria-label={`${shown} strength`}
         className={cn("w-24 min-w-10 accent-brand-500 [@container_(max-width:35.9rem)]:hidden", dim)}
-      />
-      <div className={cn("shrink-0 [@container_(max-width:35.9rem)]:order-1", dim)}>
+      />}
+      {!held && <div className={cn("shrink-0 [@container_(max-width:35.9rem)]:order-1", dim)}>
         <NumberStepper
           label={`${shown} strength value`}
           value={lora.strength}
@@ -244,19 +250,19 @@ function LoraRow({
           small
           hideLabel
         />
-      </div>
+      </div>}
       </div>
       <button
         type="button"
         onClick={onRemove}
         aria-label={`Remove ${shown}`}
-        className="shrink-0 rounded p-1 text-muted hover:bg-line hover:text-neutral-100"
+        className="shrink-0 rounded p-1 text-muted hover:bg-line hover:text-neutral-100 [@media(pointer:coarse)]:p-3"
       >
         <X size={14} />
       </button>
       {/* All of them, on a line of their own: which to leave out is up to the scene. */}
       {all.length > 0 && (
-        <div className={cn("order-2 basis-full pb-1 [@container_(min-width:36rem)]:pl-12", dim)}>
+        <div className={cn("order-2 basis-full pb-1", dim)}>
           <StrikeList wrap tags={all} struck={(w) => !!lora.struck?.includes(w)} onToggle={(w) => onChange(toggleWord(lora, w))} />
         </div>
       )}
@@ -290,7 +296,9 @@ export function StyleLayer({
   invalid,
   presets,
   column,
+  held,
 }: {
+  held?: HeldLoras;
   value: StyleLora[];
   onChange: (v: StyleLora[]) => void;
   installed: readonly string[];
@@ -353,7 +361,7 @@ export function StyleLayer({
       options={opts}
       onChange={add}
       searchable
-      align="right"
+      align={column ? "left" : "right"}
       portal
       trigger={() => <AddLabel>LoRA</AddLabel>}
     />
@@ -361,7 +369,7 @@ export function StyleLayer({
   return (
     <LayerFrame>
       {column ? (
-        <PartHead label="LoRAs" column count={value.length}>{adder}</PartHead>
+        <PartHead label="LoRAs" part="loras" column count={value.length}>{adder}</PartHead>
       ) : (
         <div className="flex min-h-[2.25rem] items-center gap-3">
           {!flat && <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">LoRAs</span>}
@@ -386,6 +394,7 @@ export function StyleLayer({
               invalid={invalid.has(l.name)}
               misfit={misfit(l.name)}
               picked={picked.get(l.name)}
+              held={held?.get(stemOf(l.name))}
               onChange={(next) => onChange(value.map((x, j) => (j === i ? next : x)))}
               onRemove={() => onChange(value.filter((_, j) => j !== i))}
             />

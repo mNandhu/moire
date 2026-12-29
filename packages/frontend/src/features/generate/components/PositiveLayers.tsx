@@ -1,18 +1,20 @@
 import { AppliedEditContext, type AppliedEdit } from "../lib/appliedEdit";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DescribeBox } from "@/features/generate/components/DescribeBox";
 import { Link } from "react-router-dom";
-import { BookA, Eraser, Plus } from "lucide-react";
+import { BookA, Eraser, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { Badge, Button, Tooltip } from "@/components/ui";
 import { CharacterLayer } from "./CharacterBlock";
 import { CharacterGuesses } from "./CharacterGuesses";
-import { StyleLayer } from "./StyleLayer";
+import { AroundStrip } from "./AroundStrip";
+import { StyleLayer, type HeldLoras } from "./StyleLayer";
+import { PromptChangeButton } from "./PromptChanges";
 import { PromptRepeats } from "./PromptRepeats";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { PromptInput, type PromptFlash } from "./PromptInput";
 import { LayerRow, PresetControl, TextLayer } from "./Layers";
-import { LayerFrame } from "./LayerFrame";
-import { EmbeddingsPart } from "./ModelParts";
+import { LayerFrame, NarrowLayers } from "./LayerFrame";
+import { AddLabel, EmbeddingsPart, PartHead } from "./ModelParts";
 import { NegativePrompt, WELL } from "./NegativePrompt";
 import { PromptBoard, type BoardLayer } from "./PromptBoard";
 import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
@@ -29,14 +31,14 @@ import type { TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import type { Section } from "../lib/conversationLocks";
 
 const NO_STRINGS: string[] = [];
-
 /** A part of the prompt shown on its own: a Conversation recipe tab but
  * Settings. */
 export type InspectorPart = Exclude<Section, "Settings">;
 
 /** The models a prompt is made with: its style LoRAs and its embeddings, in
  * the column of their own or as rows of the sheet. */
-export function ModelLayers({ form, setForm, bar, models, base, usage, rejectedLoras, loraPresets, presets, setupLink, column }: {
+export function ModelLayers({ form, setForm, bar, models, base, usage, rejectedLoras, loraPresets, presets, setupLink, column, held }: {
+  held?: HeldLoras;
   form: GenerateForm;
   setForm: React.Dispatch<React.SetStateAction<GenerateForm>>;
   bar: RunBar;
@@ -54,6 +56,7 @@ export function ModelLayers({ form, setForm, bar, models, base, usage, rejectedL
     <>
       {bar.loras ? (
         <StyleLayer
+          held={held}
           column={column}
           value={form.loras}
           onChange={(loras) => setForm((f) => ({ ...f, loras }))}
@@ -64,7 +67,7 @@ export function ModelLayers({ form, setForm, bar, models, base, usage, rejectedL
           presets={loraPresets}
         />
       ) : (
-        <LayerRow label="LoRAs">
+        <LayerRow label="LoRAs" part="loras">
           <Tooltip content={<NoLoras setupLink={setupLink} />}>
             <span tabIndex={0} className="rounded-md"><Badge>Off for this workflow</Badge></span>
           </Tooltip>
@@ -92,6 +95,7 @@ function NoLoras({ setupLink }: { setupLink: { text: string; to: string } | unde
  * or one `part` of them in Conversation. */
 export function PositiveLayers({
   part,
+  columns,
   modelLayers,
   form,
   setForm,
@@ -112,6 +116,10 @@ export function PositiveLayers({
   setAddingCharacter,
 }: {
   part?: InspectorPart;
+  /** The prompt in a column of its own, all that goes with it in one before
+   * it: what ends each. With `settings`, those have one after it and the
+   * board runs under both. */
+  columns?: { around: React.ReactNode; prompt: React.ReactNode; settings: React.ReactNode; folded: boolean; onFold: (folded: boolean) => void };
   /** The LoRAs and embeddings; null where they have a column of their own. */
   modelLayers: React.ReactNode;
   form: GenerateForm;
@@ -134,6 +142,7 @@ export function PositiveLayers({
   addingCharacter: boolean;
   setAddingCharacter: (adding: boolean) => void;
 }) {
+  const foldButton = useRef<HTMLButtonElement>(null);
   const [applied, setApplied] = useState<AppliedEdit | null>(null);
   useEffect(() => {
     if (!applied) return;
@@ -141,27 +150,27 @@ export function PositiveLayers({
     return () => clearTimeout(timer);
   }, [applied]);
   const set = <K extends keyof GenerateForm>(k: K, v: GenerateForm[K]) => setForm((f) => ({ ...f, [k]: v }));
-  // Repeated tags and stray commas, taken out in one click (Ctrl+Z brings them back).
-  const cleanup = useMemo(() => cleanPrompt(form.prompt), [form.prompt]);
-  const cleanupTitle = cleanupWords(cleanup, cleanup.text !== form.prompt);
-  // Danbooru aliases written in the Prompt, each swapped for its tag (the
-  // board's read of the tags: one request for both).
+  // The board's read of the tags, for both below: one request.
   const [places, setPlaces] = useState<TagPlaces["names"]>();
+  // Repeated tags (an alias beside its tag is one) and stray commas, taken out
+  // in one click (Ctrl+Z brings them back).
+  const cleanup = useMemo(() => cleanPrompt(form.prompt, places), [form.prompt, places]);
+  const cleanupTitle = cleanupWords(cleanup, cleanup.text !== form.prompt);
+  // Danbooru aliases written in the Prompt, each swapped for its tag.
   const aliases = useMemo(() => swapAliases(form.prompt, places), [form.prompt, places]);
   const aliasTitle = aliasSwapWords(aliases);
   const sections: Record<GenerateForm["blocks"][number]["kind"], InspectorPart> = {
     character: "Characters", prompt: "Prompt", style: "Style", prefix: "Style",
     embedding: "Extras", preset: "Extras", text: "Extras",
   };
-  return (
-    <AppliedEditContext.Provider value={applied}>
-    <div className={cn("flex flex-col", !part && "divide-y divide-line")}>
-    <div className={cn("flex flex-col", !part && "divide-y divide-line")} aria-label="Positive prompt">
-      {form.blocks.map((blk) => blk.kind === "embedding" || (part ? sections[blk.kind] !== part : blk.kind === "style") ? null : (
+  const blocks = (only?: "prompt" | "around") => (
+    <div className={cn("flex flex-col", only === "around" ? "part-sections contents [&>*:first-child]:rounded-tl-2xl [&>*:first-child]:border-t-0" : !part && "divide-y divide-line", only === "prompt" && "grow [&>div]:flex [&>div]:grow [&>div]:flex-col")} aria-label={only === "around" ? "Around the prompt" : "Positive prompt"}>
+      {form.blocks.map((blk) => blk.kind === "embedding" || (only && (blk.kind === "prompt") !== (only === "prompt")) || (part ? sections[blk.kind] !== part : blk.kind === "style") ? null : (
         <div key={"id" in blk ? blk.id : blk.kind}>
           {blk.kind === "prefix" ? (
             <LayerRow
               label="Prefix"
+              part="prefix"
               footer={
                 <PromptRepeats
                   repeats={prefixRepeats(presetText(form.prefix, presets), form.prompt)}
@@ -174,6 +183,15 @@ export function PositiveLayers({
             </LayerRow>
           ) : blk.kind === "character" ? (
             <>
+            {only && (
+              <div className="px-4 pt-2 [&+*]:pt-0">
+                <PartHead label={form.characters.length > 1 ? "Characters" : "Character"} part="character" column>
+                  {form.characters.length > 0 && form.characters.length < MAX_CHARACTERS && !addingCharacter && (
+                    <button type="button" aria-label="Add character" onClick={() => setAddingCharacter(true)}><AddLabel>Character</AddLabel></button>
+                  )}
+                </PartHead>
+              </div>
+            )}
             <CharacterLayer
               flat={part === "Characters"}
               value={form.characters}
@@ -193,7 +211,7 @@ export function PositiveLayers({
               installedLoras={models?.loras ?? NO_STRINGS}
               rejectedLoras={rejectedLoras}
             />
-            {!part && form.characters.length > 0 && form.characters.length < MAX_CHARACTERS && !addingCharacter && (
+            {!part && !only && form.characters.length > 0 && form.characters.length < MAX_CHARACTERS && !addingCharacter && (
               <button type="button" onClick={() => setAddingCharacter(true)}
                 className="mb-2 ml-3 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs text-muted hover:bg-line hover:text-neutral-100 sm:ml-[5.75rem]">
                 <Plus size={13} /> Add character
@@ -211,23 +229,17 @@ export function PositiveLayers({
               <PromptBoard prompt={form.prompt} onPrompt={v => set("prompt", v)} layers={boardLayers} pool={pool} />
             </>
           ) : blk.kind === "prompt" ? (
-            <section className="px-4 pb-3 pt-3.5">
+            <section className={cn("px-4 pb-3 pt-3.5", only && "flex grow flex-col")}>
               <div className="mb-1.5 flex items-center gap-2">
                 <span className="text-sm font-semibold text-neutral-50">Prompt</span>
                 <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
                   {aliasTitle && (
-                    <Tooltip content={aliasTitle} bubble>
-                      <Button size="sm" variant="ghost" onClick={() => set("prompt", aliases.text)}>
-                        <BookA size={13} /> Use canonical tags
-                      </Button>
-                    </Tooltip>
+                    <PromptChangeButton label="Use canonical tags" icon={<BookA size={13} />} title={aliasTitle}
+                      changes={aliases.changes} onApply={() => set("prompt", aliases.text)} />
                   )}
                   {cleanupTitle && (
-                    <Tooltip content={cleanupTitle} bubble>
-                      <Button size="sm" variant="ghost" onClick={() => set("prompt", cleanup.text)}>
-                        <Eraser size={13} /> Clean up
-                      </Button>
-                    </Tooltip>
+                    <PromptChangeButton label="Clean up" icon={<Eraser size={13} />} title={cleanupTitle}
+                      changes={cleanup.changes} onApply={() => set("prompt", cleanup.text)} />
                   )}
                   {gen?.defaults?.base && form.prompt.trim() !== gen.defaults.base.trim() && (
                     <Button
@@ -252,7 +264,7 @@ export function PositiveLayers({
                 const ranges = promptTerms(next).filter((t) => !t.inEdit && t.kind === "tag" && added.includes(t.name));
                 onFlash({ key, ranges, added: true });
               }} />
-              <div className={cn(WELL, "[&_textarea]:block", rejected?.some((e) => e.field === "positive") && "border-red-700")}>{promptEditor}</div>
+              <div className={cn(WELL, "[&_textarea]:block", only && "flex grow flex-col [&>div]:flex [&>div]:grow [&>div]:flex-col [&_textarea]:grow", rejected?.some((e) => e.field === "positive") && "border-red-700")}>{promptEditor}</div>
             </section>
           ) : blk.kind === "style" ? (
             modelLayers
@@ -276,30 +288,95 @@ export function PositiveLayers({
         </div>
       ))}
     </div>
+  );
+  const negative = (
+    <NegativePrompt
+      preset={form.negativePreset}
+      onPreset={(v) => set("negativePreset", v)}
+      presets={presets}
+      value={form.negative}
+      onChange={(v) => set("negative", v)}
+      pool={pool}
+      embeddings={models?.embeddings ?? NO_STRINGS}
+      invalid={rejected?.some((e) => e.field === "negative")}
+    />
+  );
+  const board = (
+    <div className="px-4 pb-3">
+      <PromptBoard
+        prompt={form.prompt}
+        onPrompt={(v) => set("prompt", v)}
+        layers={boardLayers}
+        pool={pool}
+        glow={boardGlow != null ? { key: boardGlow, box: "subject" } : null}
+        onPlaces={setPlaces}
+        wide={!!columns?.settings}
+      />
+    </div>
+  );
+  if (columns) {
+    return (
+      <AppliedEditContext.Provider value={applied}>
+        <div className={cn("flex min-w-0 flex-col rounded-l-2xl border-r border-line", columns.settings && "row-span-2")}>
+          {/* One button either way, so it keeps the focus. Open, it sits on the first label's line. */}
+          <div className={cn(columns.folded ? "sticky top-16 flex flex-col items-center gap-1 py-2" : "relative")}>
+            <button ref={foldButton} type="button" aria-expanded={!columns.folded} aria-label="Models, character and negative"
+              onClick={() => columns.onFold(!columns.folded)}
+              className={cn("grid place-items-center rounded-lg text-faint hover:bg-line hover:text-neutral-100", columns.folded ? "h-9 w-9" : "absolute right-3 top-3 z-[1] h-7 w-7")}>
+              {columns.folded ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            </button>
+            {columns.folded && (
+              <AroundStrip form={form} presets={presets} layers={boardLayers} noLoras={!bar.loras}
+                refused={{ loras: rejectedLoras.size > 0, negative: !!rejected?.some((e) => e.field === "negative") }}
+                onOpen={() => {
+                  columns.onFold(false);
+                  foldButton.current?.focus();
+                }} />
+            )}
+          </div>
+          {!columns.folded && (
+            <NarrowLayers.Provider value>
+              <div className={"part-sections flex flex-col"}>
+                {blocks("around")}
+                {modelLayers}
+                {negative}
+              </div>
+            </NarrowLayers.Provider>
+          )}
+          {columns.around}
+        </div>
+        {columns.settings ? (
+          <>
+            {/* As tall as the settings, whichever it takes. */}
+            <div className="flex min-w-0 flex-col">{blocks("prompt")}</div>
+            <div className="min-w-0 border-l border-line">{columns.settings}</div>
+            <div className="col-span-2 flex min-w-0 flex-col border-t border-line">
+              {board}
+              {columns.prompt}
+            </div>
+          </>
+        ) : (
+          <div className="flex min-w-0 flex-col">
+            <div className="flex flex-col divide-y divide-line">
+              {blocks("prompt")}
+              {board}
+            </div>
+            {columns.prompt}
+          </div>
+        )}
+      </AppliedEditContext.Provider>
+    );
+  }
+  return (
+    <AppliedEditContext.Provider value={applied}>
+    <div className={cn("flex flex-col", !part && "divide-y divide-line")}>
+      {blocks()}
       {!part ? (
         <>
-        <NegativePrompt
-          preset={form.negativePreset}
-          onPreset={(v) => set("negativePreset", v)}
-          presets={presets}
-          value={form.negative}
-          onChange={(v) => set("negative", v)}
-          pool={pool}
-          embeddings={models?.embeddings ?? NO_STRINGS}
-          invalid={rejected?.some((e) => e.field === "negative")}
-        />
+        {negative}
         {modelLayers}
         {/* Last, however long it gets: the negative stays right under the prompt. */}
-        <div className="px-4 pb-3">
-          <PromptBoard
-            prompt={form.prompt}
-            onPrompt={(v) => set("prompt", v)}
-            layers={boardLayers}
-            pool={pool}
-            glow={boardGlow != null ? { key: boardGlow, box: "subject" } : null}
-            onPlaces={setPlaces}
-          />
-        </div>
+        {board}
         </>
       ) : part === "Negative" && (
         <LayerFrame>

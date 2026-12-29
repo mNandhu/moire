@@ -194,7 +194,8 @@ test("not from what a private batch made, though no conversation here knows it: 
   };
   await expect.poll(image, { timeout: 60_000 }).not.toBe("");
   await page.goto(viewerUrl(await image()));
-  await page.getByRole("button", { name: /^Remix/ }).click();
+  // "Remix" alone until the image's own workflow is known.
+  await page.getByRole("button", { name: "Remix with" }).click();
   await page.getByRole("option").first().click();
   await expect(page.getByText("Remixing an image")).toBeVisible();
   await refused(page);

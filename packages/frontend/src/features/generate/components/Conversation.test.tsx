@@ -10,6 +10,7 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { preloadCalibration } from "./Calibration";
 import { Conversation, preloadConversation } from "./Conversation";
 import { PROFILES_KEY } from "@/features/generate/lib/generate";
+import { TAKE_LABELS, TAKE_PARTS, type TakePart } from "../lib/takeRecipe";
 import { DEFAULT_FORM, toQueueBody } from "../lib/generateForm";
 import type { Batch } from "../lib/generate";
 import { newThread } from "../lib/conversationState";
@@ -113,10 +114,10 @@ it("reviews grounded proposals, queues only on demand and keeps outputs with the
   send("Make it cloudy");
   fireEvent.click(await screen.findByText("Apply changes"));
   fireEvent.click(screen.getByRole("button", { name: "Use image" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Settings and seed" }));
+  take(["checkpoint", "sampling", "size", "seed"]);
   expect(screen.getByRole("status")).toHaveTextContent("clouds");
   fireEvent.click(screen.getByRole("button", { name: "Use image" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Settings, seed and prompt" }));
+  take(TAKE_PARTS);
   expect(screen.getByRole("status")).toHaveTextContent("sky");
   fireEvent.click(screen.getByText("New conversation"));
   expect(screen.queryByLabelText("Select image #1")).toBeNull();
@@ -128,6 +129,16 @@ it("reviews grounded proposals, queues only on demand and keeps outputs with the
   expect(screen.getAllByText("47s").length).toBeGreaterThan(0);
 // A long walk through the whole view: near the default limit on a busy machine.
 }, 15_000);
+
+/** Switches the open Use image panel to `parts`, and takes them. */
+const take = (parts: readonly TakePart[]) => {
+  const panel = within(screen.getByRole("dialog", { name: "Use image" }));
+  for (const part of TAKE_PARTS) {
+    const chip = panel.getByRole("button", { name: new RegExp(`^${TAKE_LABELS[part]}$`, "i") });
+    if ((chip.getAttribute("aria-pressed") === "true") !== parts.includes(part)) fireEvent.click(chip);
+  }
+  fireEvent.click(panel.getByRole("button", { name: "Use" }));
+};
 
 const sendAs = (value: string) => {
   fireEvent.change(screen.getByLabelText("Message"), { target: { value } });
@@ -528,7 +539,7 @@ it("shows library images the model found and takes one into the recipe", async (
   // Nothing to apply: an answer that shows images is just a reply.
   expect(screen.queryByText("Apply changes")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Use library image 1" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Settings, seed and prompt" }));
+  take(TAKE_PARTS);
   expect(await screen.findByText("Using the prompt, settings and seed of this image")).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("lighthouse, dusk");
   await waitFor(() => expect(readThreads(DEFAULT_FORM)[0].draft).toMatchObject({
@@ -1323,7 +1334,7 @@ it("reads a library image into the thread it was asked in, holding the rest mean
   sendAs("fetch one of my best images");
   await screen.findByText("Here is your best one.");
   fireEvent.click(screen.getByRole("button", { name: "Use library image 1" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Settings, seed and prompt" }));
+  take(TAKE_PARTS);
   await waitFor(() => expect(reading).toBeDefined());
   for (const b of screen.getAllByRole("button", { name: "New conversation" })) expect(b).toBeDisabled();
   reading!.release(remix);
@@ -1692,7 +1703,7 @@ it("keeps the recipe of a library image another conversation made privately out 
   await act(() => new Promise(done => setTimeout(done, 50)));
   fireEvent.click(use);
   expect(heard).toHaveBeenLastCalledWith(false);
-  fireEvent.click(screen.getByRole("menuitem", { name: "Settings, seed and prompt" }));
+  take(TAKE_PARTS);
   expect(await screen.findByText("Using the prompt, settings and seed of this image")).toBeInTheDocument();
   await waitFor(() => expect(heard).toHaveBeenLastCalledWith(true));
 });

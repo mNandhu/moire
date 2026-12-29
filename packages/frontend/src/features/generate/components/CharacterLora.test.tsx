@@ -1,8 +1,16 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderBare, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import { CharacterLora } from "./CharacterBlock";
 
+vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), api: vi.fn(() => new Promise(() => {})) }));
+
 afterEach(cleanup);
+const render = (ui: ReactElement) => {
+  const client = new QueryClient();
+  return renderBare(ui, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+};
 const lora = { stem: "her_lora", file: "her_lora.safetensors", strength: 0.7, images: 3, bases: [], edited: false };
 
 it("steps the strength from the card", () => {

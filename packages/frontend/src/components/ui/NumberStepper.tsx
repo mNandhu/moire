@@ -48,7 +48,7 @@ export function NumberStepper({
         className={cn(
           "items-center",
           bare ? "-mx-1 inline-flex h-6" : "rounded-lg border border-line",
-          !bare && (small ? "inline-flex h-7" : "h-9"),
+          !bare && (small ? "inline-flex h-7 [@media(pointer:coarse)]:h-10" : "h-9"),
           !bare && !small && (compact ? "inline-flex" : "flex"),
         )}
         // After a click on - or +, the arrows go on stepping (the field
@@ -62,7 +62,7 @@ export function NumberStepper({
           set((value ?? min) + by * step);
         }}
       >
-        <button type="button" aria-label={`${less} ${label}`} onClick={() => set((value ?? min) - step)} className={cn("text-muted hover:text-neutral-100", bare ? "rounded px-0.5 py-0.5 text-faint hover:bg-raised" : "px-1.5", !bare && (small ? "py-1" : "py-2"))}>
+        <button type="button" aria-label={`${less} ${label}`} onClick={() => set((value ?? min) - step)} className={cn("text-muted hover:text-neutral-100", bare ? "rounded px-0.5 py-0.5 text-faint hover:bg-raised" : "px-1.5", !bare && (small ? "py-1 [@media(pointer:coarse)]:px-3 [@media(pointer:coarse)]:py-3" : "py-2"))}>
           <Minus size={14} />
         </button>
         <input
@@ -91,7 +91,7 @@ export function NumberStepper({
             !small && !bare && (compact ? "w-8" : "w-full min-w-0"),
           )}
         />
-        <button type="button" aria-label={`More ${label}`} onClick={() => set((value ?? min) + step)} className={cn("text-muted hover:text-neutral-100", bare ? "rounded px-0.5 py-0.5 text-faint hover:bg-raised" : "px-1.5", !bare && (small ? "py-1" : "py-2"))}>
+        <button type="button" aria-label={`More ${label}`} onClick={() => set((value ?? min) + step)} className={cn("text-muted hover:text-neutral-100", bare ? "rounded px-0.5 py-0.5 text-faint hover:bg-raised" : "px-1.5", !bare && (small ? "py-1 [@media(pointer:coarse)]:px-3 [@media(pointer:coarse)]:py-3" : "py-2"))}>
           <Plus size={14} />
         </button>
       </div>

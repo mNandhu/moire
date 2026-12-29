@@ -1,5 +1,5 @@
 import { Locations } from "./Locations";
-import { Fragment, Suspense, useContext, useState } from "react";
+import { Fragment, Suspense, useContext, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchImage, imageDocKey } from "@/features/images/lib/imageApi";
 import type { RemixFix } from "@/features/generate/lib/generateForm";
@@ -19,12 +19,18 @@ import type { Results as ResultsView } from "./FeedbackPanel";
 /** The whole report, read when one is first unfolded. */
 const { Page: Results } = preloadablePage<Parameters<typeof ResultsView>[0]>(() => import("./FeedbackPanel").then(m => ({ default: m.Results })));
 
-export function OutputInsights({ id, fixes = [] }: { id: string; fixes?: RemixFix[] }) {
+export function OutputInsights({ id, fixes = [], first }: {
+  id: string;
+  fixes?: RemixFix[];
+  /** Heads the row, there without an LLM too. */
+  first?: ReactNode;
+}) {
   const assistant = useContext(AssistantContext);
-  if (!assistant?.settings) return null;
+  if (!assistant?.settings) return first ? <div className="mt-1.5 flex">{first}</div> : null;
   const { attach, reference, settings, form } = assistant;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted">
+      {first}
       {!form.remix && (
         <Button size="sm" variant="ghost" active={reference === id} aria-pressed={reference === id}
           onClick={() => attach(reference === id ? null : id)}>

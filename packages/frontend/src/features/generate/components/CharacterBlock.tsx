@@ -11,6 +11,7 @@ import { CharacterAvatar } from "@/features/characters/components/CharacterAvata
 import { CharacterPicker } from "@/features/characters/components/CharacterPicker";
 import { useCharacterLookup, useCharacters } from "@/features/characters/lib/queries";
 import { cn } from "@/lib/cn";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { characterHref, displayName } from "@/features/characters/lib/character";
 import { displayWord } from "@/features/generate/lib/compose";
 import { basesText, loraFor } from "@/features/generate/lib/baseModels";
@@ -18,6 +19,8 @@ import { recipeStuck, useModelProfiles, useRecipe, useStarterOutfits, type Outfi
 import { isNotFound } from "@/lib/api";
 import { characterTags } from "@/features/generate/lib/recipe";
 import { tagRepeats } from "@/features/generate/lib/prompt/promptRepeats";
+import { BreakableName } from "./BreakableName";
+import { NarrowLayers } from "./LayerFrame";
 import { PromptRepeats } from "./PromptRepeats";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { NumberStepper } from "@/components/ui/NumberStepper";
@@ -99,7 +102,8 @@ function CharacterRow({
   const { data: profiles } = useModelProfiles();
   const setStrength = useLoraStrength(value ?? "");
   const genderPatch = useRecipePatch(value ?? "");
-  const label = !flat && <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Character</span>;
+  const narrow = useContext(NarrowLayers);
+  const label = !flat && !narrow && <span className="w-[4.5rem] shrink-0 text-xs font-medium text-muted">Character</span>;
 
   if (!value) {
     return (
@@ -148,7 +152,7 @@ function CharacterRow({
               ) : (
                 <UserRound size={18} className="text-faint" />
               )}
-              <span className="min-w-0 truncate font-semibold text-neutral-50">{name}</span>
+              <span className="min-w-0 text-left font-semibold leading-snug [overflow-wrap:anywhere] text-neutral-50">{name}</span>
               <ArrowLeftRight size={13} className="shrink-0 text-faint touch:hidden opacity-0 transition-opacity group-hover/pick:opacity-100" />
             </span>
           )}
@@ -165,7 +169,7 @@ function CharacterRow({
               {isNotFound(error) ? "Not found" : "Didn't load"}
             </span>
           </span>
-        ) : expanded ? (
+        ) : expanded || narrow ? (
           <span className="min-w-0 flex-1 max-sm:hidden" />
         ) : off && recipe ? (
           <StrikeList
@@ -286,28 +290,33 @@ export function CharacterLora({
   /** Why this workflow takes no LoRAs, when it doesn't. */
   blocked?: ReactNode;
 }) {
-  const name = "min-w-0 truncate font-mono text-xs";
+  const name = "min-w-0 text-left font-mono text-xs [overflow-wrap:anywhere]";
+  const shown = useModelName()("lora", lora.file ?? lora.stem ?? "");
   return (
     <div className="flex min-h-[2.25rem] min-w-0 items-center gap-3">
       <span className={cn("w-[4.5rem] shrink-0 text-xs font-medium text-muted", blocked && "opacity-60")}>LoRA</span>
       {blocked ? (
         <>
-          <span className={cn(name, "flex-1 text-faint opacity-60")}>{lora.stem}</span>
+          <span className={cn(name, "flex-1 text-faint opacity-60")}><BreakableName name={shown} /></span>
           <Tooltip content={blocked} className="shrink-0">
             <span tabIndex={0} className="rounded-md"><Badge>Off for this workflow</Badge></span>
           </Tooltip>
         </>
       ) : misfit ? (
         <>
-          <span className={cn(name, "text-faint line-through")}>{lora.stem}</span>
-          <span className="shrink-0 text-xs text-amber-300">For {basesText(misfit)}, not used</span>
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className={cn(name, "text-faint line-through")}><BreakableName name={shown} /></span>
+            <span className="shrink-0 text-xs text-amber-300">For {basesText(misfit)}, not used</span>
+          </span>
         </>
       ) : !lora.file ? (
         <Tooltip content="This ComfyUI doesn't have this LoRA, so it is left out of the prompt" bubble className="min-w-0">
-          <span className={cn(WARN_BADGE, "max-w-full whitespace-nowrap")}>
+          <span className={cn(WARN_BADGE, "max-w-full")}>
             <Ban size={12} className="shrink-0" />
-            <span className="min-w-0 truncate font-mono line-through">{lora.stem}</span>
-            not used
+            <span className="flex min-w-0 items-baseline gap-1.5">
+              <span className="min-w-0 font-mono line-through"><BreakableName name={shown} /></span>
+              <span className="shrink-0">not used</span>
+            </span>
           </span>
         </Tooltip>
       ) : (
@@ -319,19 +328,19 @@ export function CharacterLora({
                   type="button"
                   onClick={switched.toggle}
                   aria-pressed={!switched.off}
-                  aria-label={`Use ${lora.stem}`}
+                  aria-label={`Use ${shown}`}
                   className={cn(name, "-ml-1 rounded-md px-1 py-0.5 hover:bg-line/60", switched.off ? "text-faint line-through" : "text-neutral-300")}
                 >
-                  {lora.stem}
+                  <BreakableName name={shown} />
                 </button>
               </Tooltip>
             ) : (
-              <span className={cn(name, "text-neutral-300")}>{lora.stem}</span>
+              <span className={cn(name, "text-neutral-300")}><BreakableName name={shown} /></span>
             )}
             {refused && !switched?.off && <span className="shrink-0 text-xs text-red-300">Refused by ComfyUI</span>}
           </span>
           <span className={cn("shrink-0 transition-opacity", switched?.off && "opacity-40")}>
-            <NumberStepper label={`${lora.stem} strength`} value={lora.strength} onChange={onStrength} step={0.05} min={-4} max={4} small hideLabel />
+            <NumberStepper label={`${shown} strength`} value={lora.strength} onChange={onStrength} step={0.05} min={-4} max={4} small hideLabel />
           </span>
         </>
       )}
@@ -356,7 +365,8 @@ export function StrikeList({
   wrap?: boolean;
 }) {
   return (
-    <span className={cn("min-w-0 flex-1 text-xs text-faint", wrap ? "leading-relaxed [overflow-wrap:anywhere]" : "truncate", className)}>
+    <span className={cn("min-w-0 flex-1 text-xs text-faint", !wrap && "room-for-words", className)}>
+    <span className={wrap ? "leading-relaxed [overflow-wrap:anywhere]" : "block truncate"}>
       {tags.map((tag, i) => (
         <span key={tag}>
           {i > 0 && ", "}
@@ -370,6 +380,7 @@ export function StrikeList({
           </button>
         </span>
       ))}
+    </span>
     </span>
   );
 }
@@ -501,6 +512,7 @@ export function CharacterLayer({
   adding?: boolean;
   onAdded?: () => void;
 }) {
+  const narrow = useContext(NarrowLayers);
   const add = (tag: string) => {
     if (!value.includes(tag)) onChange([...value, tag]);
   };
@@ -517,7 +529,8 @@ export function CharacterLayer({
     );
   }
   return (
-    <div className="divide-y divide-line">
+    // In the column a line across is a new part's: between two of this one it stops short.
+    <div className={narrow ? "[&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:inset-x-4 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-line/60" : "divide-y divide-line"}>
       {value.map((tag, i) => (
         <CharacterRow flat={flat}
           key={tag}

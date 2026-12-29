@@ -30,6 +30,7 @@ import type { TagPlaces } from "@/features/generate/lib/queries";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { descriptionKey, formatTag } from "@/features/tags/lib/tags";
 import { useToast } from "@/components/ui/Toasts";
+import { cn } from "@/lib/cn";
 import { GroupBox } from "@/features/generate/components/board/GroupBox";
 
 export type { BoardLayer, BoxKey } from "@/features/generate/lib/promptBoard";
@@ -57,6 +58,7 @@ export function PromptBoard({
   pool,
   glow,
   onPlaces,
+  wide,
 }: {
   prompt: string;
   onPrompt: (v: string) => void;
@@ -68,6 +70,8 @@ export function PromptBoard({
   glow?: { key: number; box: BoxKey } | null;
   /** Where each tag goes, as the board read it (the Prompt card's alias swap). */
   onPlaces?: (names: TagPlaces["names"] | undefined) => void;
+  /** Across the prompt's column and the settings': more boxes a row. */
+  wide?: boolean;
 }) {
   const boilerplate = useBoilerplate();
   const { push } = useToast();
@@ -179,6 +183,8 @@ export function PromptBoard({
   const unknown = byBox.get("unknown")?.length ?? 0;
   const library = byBox.get("library")?.length ?? 0;
   const shown = BOXES.filter((b) => b.expected || b.always || byBox.has(b.key) || theirs.some((l) => l.terms.some((t) => t.box === b.key)));
+  // LoRAs are picked, not written: one is here only as a tag typed in a text.
+  const typedLora = [...mine, ...theirs.flatMap((l) => l.terms)].some((t) => t.kind === "lora");
   // A fresh prompt isn't a list of gaps: parts are called missing once
   // there's something to go on.
   const blank = !mine.length && !theirs.some((l) => l.terms.some((t) => !t.dropped));
@@ -203,7 +209,7 @@ export function PromptBoard({
             </span>
             {unknown > 0 && <span className="text-red-300">{unknown} not known</span>}
             {library > 0 && <span className="text-amber-300">{library} only in your library</span>}
-            {missing.length > 0 && <span className="truncate">Missing {missing.map((b) => b.label).join(", ")}</span>}
+            {missing.length > 0 && <span className="truncate">{missing.length > 2 ? `${missing.length} parts missing` : `Missing ${missing.map((b) => b.label).join(", ")}`}</span>}
           </span>
         )}
       </button>}
@@ -211,7 +217,7 @@ export function PromptBoard({
         <div className="mt-1.5 space-y-2">
           {unknown > 0 && box("unknown", `Not a known tag (${unknown})`, "border-red-500/40 bg-red-500/5")}
           {library > 0 && box("library", `Only in your library (${library})`, "border-amber-500/40 bg-amber-500/5")}
-          <div className="grid gap-2 sm:grid-cols-2">{shown.map((b) => box(b.key, b.label))}</div>
+          <div className={cn("grid gap-2", wide ? "grid-cols-3 min-[2200px]:grid-cols-4" : "sm:grid-cols-2")}>{shown.map((b) => box(b.key, b.key === "resources" && !typedLora ? "Embeddings" : b.label))}</div>
         </div>
       )}
     </div>

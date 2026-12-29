@@ -1,6 +1,8 @@
 import { VERDICT_FACETS } from "@/features/llm/lib/limits";
 import { formatTag } from "@/features/tags/lib/tags";
 import { Locations } from "@/features/llm/components/Locations";
+import { UseImage } from "./UseImage";
+import type { TakePart } from "../lib/takeRecipe";
 import { SaveExample } from "./ConversationMemory";
 import { Tilde } from "./Tilde";
 import { TOUCH } from "@/lib/screen";
@@ -150,7 +152,7 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
   image: StepItem; number: number; active: boolean; select: () => void;
   vision: boolean; fix: (message: string) => void;
   /** Takes the output's settings and seed into the draft, its prompt too when asked. */
-  take?: (withPrompt: boolean) => void;
+  take?: (parts: readonly TakePart[]) => void;
   /** The batch's other outputs, under the image. */
   strip?: ReactNode;
   /** Build the conversation from this output: `baseline`, it already is. */
@@ -185,11 +187,7 @@ export function ConversationOutput({ image, number, active, select, vision, fix,
             <p className="text-faint">{image.width} × {image.height}</p>
           </div>
           {/* As tall as the button beside it, so the two sit on one line. */}
-          {take && <div className="flex h-8 items-center"><DropdownMenu variant="link" size="sm" label="Use image" items={[
-            { label: "Settings and seed", onClick: () => take(false) },
-            { label: "Settings, seed and prompt", onClick: () => take(true) },
-            { label: "Save visual example", onClick: () => setSaveExample(true) },
-          ]} /></div>}
+          {take && <div className="flex h-8 items-center"><UseImage onTake={take} more={{ label: "Save visual example", onClick: () => setSaveExample(true) }} /></div>}
         </div>
         {(build || compare || seeds) && <div className="flex flex-wrap items-center gap-x-4">
           {build && (build.baseline

@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { durationWords } from "@/lib/format";
+import type { TakePart } from "../lib/takeRecipe";
 import type { Batch } from "../lib/generate";
 import { batchProgress } from "../lib/batches";
 import { useLiveQueue } from "../hooks/useLiveQueue";
@@ -26,7 +27,7 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
   vision: boolean;
   select: (shot: Shot) => void;
   fix: (message: string) => void;
-  take?: (shot: Shot, withPrompt: boolean) => void;
+  take?: (shot: Shot, parts: readonly TakePart[]) => void;
   /** Build from an output (`baseline`, the one built from now). */
   build?: { baseline?: string; run?: (shot: Shot) => void };
   /** Compare an output with another of the thread's. */
@@ -67,7 +68,7 @@ export function ConversationBatch({ id, batch, loading, group, active, selected,
       {picked && (
         <ConversationOutput key={picked.image._id} image={picked.image} number={number(picked)}
           vision={vision} active={active === picked} select={() => select(picked)} fix={fix}
-          take={take && (withPrompt => take(picked, withPrompt))}
+          take={take && (parts => take(picked, parts))}
           build={build && { baseline: build.baseline === picked.image._id, run: build.run && (() => build.run!(picked)) }}
           compare={compare?.(picked)}
           seeds={seeds && { run: count => seeds.run(picked, count), pending: seeds.pending }}

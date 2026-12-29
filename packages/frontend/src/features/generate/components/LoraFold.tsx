@@ -2,6 +2,7 @@ import { useId, type ReactNode } from "react";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { FoldButton } from "@/components/ui/Disclosure";
 import { cn } from "@/lib/cn";
+import { useModelName } from "@/features/civitai/hooks/useModelName";
 import type { Recipe } from "../lib/generate";
 
 /** A character's LoRAs behind a heading, folded until asked for: there may be
@@ -19,6 +20,7 @@ export function LoraFold({ recipe, at, title, refused, className, children }: {
   children: ReactNode;
 }) {
   const id = useId();
+  const nameOf = useModelName();
   const [open, setOpen] = useLocalPref(`moire.character.loras.${at}`, false);
   const own = recipe.loras.filter((l) => l.stem !== null);
   const gone = own.filter((l) => !l.file).length;
@@ -29,7 +31,7 @@ export function LoraFold({ recipe, at, title, refused, className, children }: {
           <span className="ml-auto flex min-w-0 items-center gap-2">
             {refused && <span className="shrink-0 text-red-300">Refused by ComfyUI</span>}
             {gone > 0 && <span className="shrink-0 text-amber-200">{own.length > 1 ? `${gone} not installed` : "Not installed"}</span>}
-            <span className={cn("min-w-0 truncate text-muted", own.length === 1 && "font-mono")}>{own.length === 1 ? own[0].stem : own.length || "None"}</span>
+            <span className={cn("min-w-0 truncate text-muted", own.length === 1 && "font-mono")}>{own.length === 1 ? nameOf("lora", own[0].stem!) : own.length || "None"}</span>
           </span>
         )}>
         <span className={cn("shrink-0 group-hover:text-neutral-100", className)}>{title}</span>

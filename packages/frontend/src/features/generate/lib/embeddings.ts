@@ -3,6 +3,7 @@
  * there (`embedding:name`) is one here, and adding, removing, weighing or
  * moving one is an edit to that text. Pure.
  */
+import { formatWeight } from "@/features/tags/lib/tags";
 import { embeddingWord } from "./compose";
 import type { Preset } from "./generate";
 import { presetText, removeBlock, type GenerateForm } from "./generateForm";
@@ -65,7 +66,9 @@ export function withoutEmbedding(f: GenerateForm, e: EmbeddingUse): GenerateForm
 export function moveEmbedding(f: GenerateForm, e: EmbeddingUse): GenerateForm {
   if (e.at.in === "preset") return f;
   const to = FIELD[e.side === "positive" ? "negative" : "positive"];
-  const piece = e.at.in === "text" ? f[FIELD[e.side]].slice(e.at.start, e.at.end) : embeddingWord(e.name);
+  const written = e.at.in === "text" ? f[FIELD[e.side]].slice(e.at.start, e.at.end) : embeddingWord(e.name);
+  // Weighed by a group it leaves (`(bad, embedding:x:1.2)`): its own now.
+  const piece = read(written)[0]?.weight === e.weight ? written : `(${embeddingWord(e.name)}:${formatWeight(e.weight)})`;
   const rest = withoutEmbedding(f, e);
   return { ...rest, [to]: appendPiece(rest[to], piece) };
 }

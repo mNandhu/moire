@@ -25,6 +25,24 @@ describe("cleanPrompt", () => {
     expect(cleanPrompt("(smile, sky:1.1), (smile:1.3)").text).toBe("(sky:1.1), (smile:1.3)");
   });
 
+  it("lists what changes, as written: the weights taken, then the copies gone", () => {
+    expect(cleanPrompt("1girl, smile, red hair, (smile:1.3), red_hair,").changes).toEqual([
+      { from: "smile", to: "(smile:1.3)" }, { from: "(smile:1.3)" }, { from: "red_hair" },
+    ]);
+    expect(cleanPrompt("1girl, smile").changes).toEqual([]);
+  });
+
+  it("counts an alias beside its tag as a repeat, keeping the tag's spelling", () => {
+    const places = { eyes_closed: { alias_of: "closed_eyes" }, eye_closed: { alias_of: "closed_eyes" } };
+    const c = cleanPrompt("eyes_closed, solo, closed_eyes", places);
+    expect(c).toMatchObject({ text: "solo, closed_eyes", repeats: 1, changes: [{ from: "eyes_closed", why: "same as closed_eyes" }] });
+    expect(cleanPrompt("closed eyes, (eyes_closed:1.2)", places).text).toBe("(closed eyes:1.2)");
+    expect(cleanPrompt("eye_closed, solo, eyes_closed", places).text).toBe("eye_closed, solo");
+    // The alias is the heavier copy: it stays, under the tag's name.
+    expect(cleanPrompt("(smile, closed eyes:0.9), eyes closed", places).text).toBe("(smile:0.9), closed eyes");
+    expect(cleanPrompt("eyes_closed, solo, closed_eyes").repeats).toBe(0);
+  });
+
   it("leaves grouped repeats in an AND prompt and prompt edits alone", () => {
     const text = "smile, (eula, smile) AND (furina, smile)";
     expect(cleanPrompt(text).text).toBe(text);
@@ -62,7 +80,7 @@ describe("cleanPrompt", () => {
   });
 
   it("changes nothing on a tidy prompt", () => {
-    expect(cleanPrompt("1girl, smile")).toEqual({ text: "1girl, smile", repeats: 0, commas: 0 });
+    expect(cleanPrompt("1girl, smile")).toEqual({ text: "1girl, smile", repeats: 0, commas: 0, changes: [] });
   });
 });
 

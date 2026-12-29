@@ -1,5 +1,5 @@
 import { OutputInsights } from "@/features/llm/components/OutputInsights";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { EyeOff, ImageOff, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
 import { remixFixes } from "@/features/generate/lib/generateDraft";
 import { cellTitle, failureLabel, isHiddenSlot, resultGrid, resultSlots, shownSlot, slotKey, slotWhy, stepIndex, type ResultSlot } from "@/features/generate/lib/batches";
@@ -7,7 +7,9 @@ import { useRetryRequest } from "@/features/generate/hooks/useBatchActions";
 import type { Batch, GenRequest } from "@/features/generate/lib/generate";
 import { cn } from "@/lib/cn";
 import { smallThumb } from "@/lib/media";
+import { TakeOutputContext } from "@/features/generate/lib/takeOutput";
 import { ResultTile } from "./ResultTile";
+import { UseImage } from "./UseImage";
 import { WaitingCell } from "./RunningCell";
 
 function FailedCell({
@@ -151,6 +153,7 @@ function PanelResults({
   const keys = slots.map(slotKey);
   const at = shownSlot(slots, picked);
   const s = slots[at];
+  const take = useContext(TakeOutputContext);
   if (!s) return null;
   const many = slots.length > 1;
   const step = (d: number) => setPicked(keys[stepIndex(at, d, slots.length)]);
@@ -170,7 +173,11 @@ function PanelResults({
         <SlotCell batch={batch} s={s} ratio={ratio} onChanged={onChanged} />
       </div>
       {s.kind === "image" && s.out.in_library && !s.out.hidden && (
-        <OutputInsights key={s.out.image_id} id={s.out.image_id} fixes={batchFixes(batch)} />
+        <OutputInsights key={s.out.image_id} id={s.out.image_id} fixes={batchFixes(batch)} first={take && (
+          <div className="flex h-8 items-center px-2">
+            <UseImage onTake={(parts) => take(batch, s.req, parts)} />
+          </div>
+        )} />
       )}
       {many && (
         <div className="mt-2 flex flex-wrap justify-center gap-1.5" role="tablist" aria-label="Images in this batch">

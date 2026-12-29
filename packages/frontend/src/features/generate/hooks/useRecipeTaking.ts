@@ -9,7 +9,7 @@ import { fetchRemix, remixKey, useGenerators, type BatchInputs } from "../lib/ge
 import { restore } from "../lib/generateDraft";
 import type { GenerateForm } from "../lib/generateForm";
 import { formFromBatch, formFromRemix } from "../lib/remixForm";
-import { takeRecipe } from "../lib/takeRecipe";
+import { partsText, TAKE_PARTS, takeParts, type TakePart } from "../lib/takeRecipe";
 import { imageMadePrivately, restoreBaseline } from "../lib/trials";
 import { fetchBaseline } from "../lib/trialsApi";
 import type { Shot } from "./useConversationRuns";
@@ -53,18 +53,17 @@ export function useRecipeTaking({ threads, thread, updateThread, form, setForm, 
   const update = (patch: ThreadPatch) => updateThread(thread.id, patch);
   const branch = activeBranch(thread);
   const branches = branchesOf(thread);
-  /** Take an output's settings and seed into the draft, and its prompt too
-   * when asked. Count and batch size stay as they are. */
-  function takenForm(shot: Shot, withPrompt: boolean) {
+  /** Take parts of an output's recipe into the draft. Count and batch size stay as they are. */
+  function takenForm(shot: Shot, parts: readonly TakePart[] = TAKE_PARTS) {
     const recipe = restore(shot.run.recipe);
     const seed = seeds.get(shot.image._id);
-    return takeRecipe(recipe, seed != null ? { mode: "fixed", value: seed } : recipe.seed, form, withPrompt);
+    return takeParts(seed != null ? { ...recipe, seed: { mode: "fixed", value: seed } } : recipe, form, parts);
   }
-  function takeImage(shot: Shot, withPrompt: boolean, message = "", keepText = false) {
-    const next = takenForm(shot, withPrompt);
+  function takeImage(shot: Shot, parts: readonly TakePart[], message = "", keepText = false) {
+    const next = takenForm(shot, parts);
     setForm(next);
     const n = number(shot);
-    const took = { message, recipe: true, took: shot.image._id, reply: withPrompt ? `Using the prompt, settings and seed of #${n}` : `Using the settings and seed of #${n}` };
+    const took = { message, recipe: true, took: shot.image._id, reply: `Using the ${partsText(parts)} of #${n}` };
     update(t => ({ ...(keepText ? {} : { text: "" }), ...selection(shot)(t), ...logged(took, next, edits)(t) }));
   }
   /** Go back to branch `id`: the draft it was left with (its image's
@@ -74,7 +73,7 @@ export function useRecipeTaking({ threads, thread, updateThread, form, setForm, 
     const target = branches.find(b => b.id === id);
     if (busy || !target || target.id === branch.id) return;
     const shot = target.baseline ? shots.find(s => s.image._id === target.baseline) : undefined;
-    const next = target.draft ? restore(target.draft) : shot ? takenForm(shot, true) : form;
+    const next = target.draft ? restore(target.draft) : shot ? takenForm(shot) : form;
     setForm(next);
     const name = target.baseline ? label(target.baseline) ?? "an earlier image" : "";
     const took: Turn = { message: "", recipe: true, reply: target.baseline ? `Back to ${name}` : "Back to the start" };
@@ -87,7 +86,7 @@ export function useRecipeTaking({ threads, thread, updateThread, form, setForm, 
     const existing = branches.find(b => b.baseline === shot.image._id);
     if (existing) return openBranch(existing.id);
     if (busy) return;
-    const next = takenForm(shot, true);
+    const next = takenForm(shot);
     setForm(next);
     const took: Turn = { message: "", recipe: true, took: shot.image._id, reply: `Continuing from #${number(shot)}` };
     update(t => ({ ...buildFrom(t, shot.image._id, form), ...selection(shot)(t), ...logged(took, next, edits)(t) }));
@@ -142,7 +141,7 @@ export function useRecipeTaking({ threads, thread, updateThread, form, setForm, 
   /** The same from a library image the model showed: read as Remix reads
    * it, on its own workflow when set up (the same seed where that repeats
    * it), else the built-in. */
-  async function takeLibrary(id: string, withPrompt: boolean) {
+  async function takeLibrary(id: string, parts: readonly TakePart[]) {
     if (busy || takingRef.current) return;
     takingRef.current = true;
     setTaking(true);
@@ -159,12 +158,12 @@ export function useRecipeTaking({ threads, thread, updateThread, form, setForm, 
       const now = latest.current.form;
       // Asked for its seed: kept, even where another workflow may not repeat it.
       const recipe = formFromRemix(doc, remix.target, "same", now, remix.own);
-      const next = takeRecipe(recipe, recipe.seed, now, withPrompt);
+      const next = takeParts(recipe, now, parts);
       setForm(next);
       // Made privately in any conversation: no run may start from it here.
       const secret = imageMadePrivately(threads, doc);
       const took: Turn = { message: "", recipe: true, images: [id], ...(secret ? { kept: "recipe" as const } : {}),
-        reply: withPrompt ? "Using the prompt, settings and seed of this image" : "Using the settings and seed of this image" };
+        reply: `Using the ${partsText(parts)} of this image` };
       updateThread(owner, logged(took, next, latest.current.edits));
     } catch (e) {
       if (here()) setError(llmErrorText(e));

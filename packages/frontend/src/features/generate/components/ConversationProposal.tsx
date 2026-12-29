@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
+import type { TakePart } from "../lib/takeRecipe";
 import { EditDiagnostics, ModelSays } from "./ConversationReply";
 import { weightChange } from "@/features/llm/lib/promptChanges";
 import { ConversationLibrary } from "./ConversationLibrary";
@@ -39,7 +40,7 @@ export function ConversationProposal({ pending, locks, selected, form, busy, adv
   /** The checkpoints compared for the answer, under its words. */
   advice?: ReactNode;
   setPending: (pending: Pending) => void;
-  takeLibrary: (id: string, withPrompt: boolean) => void;
+  takeLibrary: (id: string, parts: readonly TakePart[]) => void;
   retry: () => void;
   finish: (apply: boolean) => void;
 }) {
