@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowRight,
   Asterisk,
@@ -17,16 +18,20 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
+import { useAnchoredPlace } from "@/hooks/useAnchoredPlace";
 import { cn } from "@/lib/cn";
 import { formatSearchTag, isManual, isPrompt } from "@/features/tags/lib/tags";
 import { resourceLabel, sourceOf, type TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import { smallThumb } from "@/lib/media";
+import { dropSide } from "@/lib/dropSide";
 import { scrollTopFor } from "@/features/tags/lib/scrollRow";
 
 /**
  * The tag autocomplete dropdown: each row a tag with its kind and image
  * count, and its cover when `thumbOf` gives one. Positioned under its input
- * by the caller's `relative` wrapper, or wherever `className`/`style` put it.
+ * by the caller's `relative` wrapper, or wherever `className`/`style` put it;
+ * with `anchor`, drawn over everything instead, on the side of that field with
+ * room, so no scroll box (a dialog's body) cuts it off.
  */
 export function TagSuggestList({
   matches,
@@ -39,6 +44,7 @@ export function TagSuggestList({
   className,
   style,
   sections,
+  anchor,
 }: {
   matches: readonly TagSuggestion[];
   active: number;
@@ -59,7 +65,10 @@ export function TagSuggestList({
     folded: readonly string[];
     onToggle: (source: string) => void;
   };
+  /** The field it opens at, for one inside something that clips. */
+  anchor?: React.RefObject<HTMLElement | null>;
 }) {
+  const place = useAnchoredPlace(!!anchor, anchor ?? NO_ANCHOR, placeAt, () => {});
   const listRef = useRef<HTMLUListElement>(null);
   // The row the pointer last made active: it is already under the cursor,
   // and scrolling then would slide the list under it and pick the next one.
@@ -151,14 +160,15 @@ export function TagSuggestList({
       </li>
     );
   };
-  return (
+  const list = (
     <ul
       ref={listRef}
       className={cn(
-        "absolute z-20 mt-1 w-full max-h-72 overflow-auto rounded-lg border border-neutral-800 bg-neutral-900 shadow-xl shadow-black/40 py-1",
+        "w-full max-h-72 overflow-auto rounded-lg border border-neutral-800 bg-neutral-900 shadow-xl shadow-black/40 py-1",
+        anchor ? "fixed z-[960]" : "absolute z-20 mt-1",
         className,
       )}
-      style={style}
+      style={anchor ? { ...(place ?? { visibility: "hidden" }), ...style } : style}
       role="listbox"
     >
       {sections
@@ -197,6 +207,22 @@ export function TagSuggestList({
         : matches.map((s, i) => row(s, i, true))}
     </ul>
   );
+  // Inside the dialog holding the field, if any, so its focus stays the dialog's.
+  return anchor ? createPortal(list, anchor.current?.closest<HTMLElement>("[role=dialog]") ?? document.body) : list;
+}
+
+const NO_ANCHOR = { current: null };
+// The list's own max-h-72.
+const LIST_HEIGHT = 288;
+const GAP = 4;
+function placeAt(r: DOMRect): React.CSSProperties {
+  const { up, max } = dropSide(r.top - GAP, window.innerHeight - r.bottom - GAP, LIST_HEIGHT);
+  return {
+    left: r.left,
+    width: r.width,
+    maxHeight: max,
+    ...(up ? { bottom: window.innerHeight - r.top + GAP } : { top: r.bottom + GAP }),
+  };
 }
 
 // Each source's section: its icon, colour and heading.

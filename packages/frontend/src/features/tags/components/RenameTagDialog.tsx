@@ -1,5 +1,5 @@
 import { plural } from "@/lib/format";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { GitMerge, Pencil } from "lucide-react";
 import { Dialog, DialogFooter } from "@/components/ui/Dialog";
@@ -30,6 +30,7 @@ export function RenameTagDialog({
   onRename: (tag: string, to: string) => Promise<boolean>;
 }) {
   const [to, setTo] = useState("");
+  const field = useRef<HTMLDivElement>(null);
   const [suggesting, setSuggesting] = useState(false);
 
   const raw = tag?._id ?? "";
@@ -108,7 +109,7 @@ export function RenameTagDialog({
       }
     >
       <div className="space-y-2">
-        <div className="relative">
+        <div ref={field}>
           <Input
             autoFocus
             value={to}
@@ -130,6 +131,7 @@ export function RenameTagDialog({
           />
           {showList && (
             <TagSuggestList
+              anchor={field}
               matches={matches}
               active={nav.active}
               onActive={nav.setActive}

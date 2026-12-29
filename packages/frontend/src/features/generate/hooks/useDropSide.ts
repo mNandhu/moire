@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
-import { dropSide } from "@/features/generate/lib/dropSide";
+import { dropSide } from "@/lib/dropSide";
 
 /**
  * dropSide for a dropdown under `field`, kept current while it is open: as
