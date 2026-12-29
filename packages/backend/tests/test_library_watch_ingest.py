@@ -182,6 +182,43 @@ def test_a_burst_is_ingested_as_one_batch(watch_thread, tmp_path):
     assert calls["after_scan"] == [{"L1:f0.png", "L1:f1.png"}]
 
 
+def test_a_new_folders_images_need_no_events_of_their_own(watch_thread, tmp_path):
+    # Moved in whole, or written before the folder was being watched.
+    start, _calls = watch_thread
+    root = tmp_path / "lib"
+    (root / "new" / "deep").mkdir(parents=True)
+    for rel in ("new/a.png", "new/deep/b.png", "new/.hidden.png"):
+        Image.new("RGB", (4, 4)).save(root / rel, "PNG")
+    (root / "new" / "notes.txt").write_text("x")
+    w = start(root)
+    w.queue.put({(library_watch.Change.added, str(root / "new"))})
+
+    assert _wait(lambda: len(_ids()) == 2)
+    assert _ids() == ["L1:new/a.png", "L1:new/deep/b.png"]
+
+
+def test_a_linked_folder_is_not_walked_as_a_scan_would_not(watch_thread, tmp_path):
+    start, _calls = watch_thread
+    root = tmp_path / "lib"
+    away = tmp_path / "away" / "deep"
+    root.mkdir()
+    away.mkdir(parents=True)
+    for p in (root / "a.png", away / "x.png"):
+        Image.new("RGB", (4, 4)).save(p, "PNG")
+    try:
+        (root / "link").symlink_to(away.parent, target_is_directory=True)
+        (root / "loop").symlink_to(root, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symlinks here")
+    w = start(root)
+    names = ("link", "link/deep", "loop", "a.png")
+    w.queue.put({(library_watch.Change.added, str(root / n)) for n in names})
+
+    assert _wait(lambda: bool(_ids()))
+    time.sleep(0.3)  # Longer than the window anything else would wait.
+    assert _ids() == ["L1:a.png"]
+
+
 def test_a_growing_file_waits_until_it_holds_still(watch_thread, tmp_path):
     start, calls = watch_thread
     root = tmp_path / "lib"

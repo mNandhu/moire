@@ -184,14 +184,38 @@ def _next_wait(pending: dict[Path, _Seen | None], window_s: float) -> float | No
     return due if due > 0 else window_s
 
 
+def _by_link(root: Path, path: Path) -> bool:
+    """Whether ``path`` is, or lies past, a symlinked folder under ``root``:
+    a scan doesn't walk into one."""
+    while path != root and path != path.parent:
+        if path.is_symlink():
+            return True
+        path = path.parent
+    return False
+
+
+def _images_in(w: _Watch, folder: Path) -> list[Path]:
+    """The images in a new folder. A file written before the folder itself was
+    watched, or moved in along with it, gets no event of its own."""
+    nested = library_nesting.nested_roots(w.library_id, w.root, fresh=False)
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = library_nesting.skip_dirs(dirpath, dirnames, nested)
+        paths = (Path(dirpath) / name for name in filenames)
+        found += [p for p in paths if thumbnailer.is_image(p)]
+    return found
+
+
 def _note_changes(
     w: _Watch, changes: set[tuple[Change, str]], pending: dict[Path, _Seen | None]
 ) -> list[str]:
     """Sort one merged batch by what is on disk now (a merged set has lost
     the events' order, so a delete-then-recreate reads as an add): files to
-    wait on go into ``pending`` (a fresh event restarts their window),
-    vanished paths come back as image ids to remove."""
+    wait on go into ``pending`` (a fresh event restarts their window), with
+    the images already in a folder that just appeared; vanished paths come
+    back as image ids to remove."""
     gone: list[str] = []
+    added = {p for c, p in changes if c == Change.added}
     for raw_path in {p for _c, p in changes}:
         path = Path(raw_path)
         if thumbnailer.is_ignored(path):
@@ -202,6 +226,10 @@ def _note_changes(
         if path.is_file():
             if thumbnailer.is_image(path):
                 pending[path] = None
+        elif path.is_dir():
+            if raw_path in added and not _by_link(w.root, path):
+                for p in _images_in(w, path):
+                    pending.setdefault(p, None)
         elif not path.exists():
             pending.pop(path, None)
             try:
