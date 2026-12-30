@@ -350,9 +350,11 @@ export function civitaiHref(model: number, version?: number, link?: LinkTarget |
   const asked = search({ version, link: link && linkText(link) }).toString();
   return `/models/civitai/${model}${asked && `?${asked}`}`;
 }
-/** The model, and version if it says, a pasted CivitAI address leads to. */
+/** The model, and version if it says, a pasted CivitAI address or URN
+ * (`urn:air:sdxl:lora:civitai:12@34`) leads to. */
 export function civitaiAddress(text: string): { model: number; version?: number } | null {
-  const [, model, version] = text.match(/civitai\.(?:com|red|green)\/models\/(\d+)(?:[^\s]*[?&]modelVersionId=(\d+))?/i) ?? [];
+  const [, model, version] = text.match(/civitai\.(?:com|red|green)\/models\/(\d+)(?:[^\s]*[?&]modelVersionId=(\d+))?/i)
+    ?? text.match(/urn:air:[^\s:]+:[^\s:]+:civitai:(\d+)(?:@(\d+))?/i) ?? [];
   return model ? { model: Number(model), ...(version ? { version: Number(version) } : {}) } : null;
 }
 /** The version a pasted download address is of. */

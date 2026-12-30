@@ -38,6 +38,9 @@ it("reads the model and version off a pasted address", () => {
   expect(civitaiAddress("civitai.red/models/12")).toEqual({ model: 12 });
   expect(civitaiAddress("https://example.com/models/12")).toBeNull();
   expect(civitaiAddress("ink wash")).toBeNull();
+  expect(civitaiAddress("urn:air:sdxl:lora:civitai:12@34+56")).toEqual({ model: 12, version: 34 });
+  expect(civitaiAddress("urn:air:sd1:checkpoint:civitai:12")).toEqual({ model: 12 });
+  expect(civitaiAddress("urn:air:sdxl:lora:huggingface:12@34")).toBeNull();
   expect(downloadAddress("https://civitai.com/api/download/models/34?type=Model")).toBe(34);
   expect(downloadAddress("https://civitai.com/models/34")).toBeNull();
 });

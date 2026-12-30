@@ -215,7 +215,7 @@ test("an installed checkpoint is found on CivitAI, then used from there", async 
   await page.getByRole("button", { name: "Link this version" }).click();
   await expect(page).toHaveURL(/\/models\/checkpoints\/illustriousxl_v01$/i);
   await expect(link).toContainText("v7.0");
-  // By its address instead, or its download's.
+  // By its address instead, its download's, or its URN.
   await link.getByRole("link", { name: "Change" }).click();
   await search(page).fill("https://civitai.com/models/1/harbour-light?modelVersionId=108");
   await expect(page.getByRole("tab", { name: "v8.0" })).toHaveAttribute("aria-selected", "true");
@@ -226,7 +226,7 @@ test("an installed checkpoint is found on CivitAI, then used from there", async 
   await expect(page.getByRole("tab", { name: "v7.0" })).toHaveAttribute("aria-selected", "true");
   await expect(linking).toContainText("illustriousXL_v01");
   await page.goBack();
-  await search(page).fill("https://civitai.com/models/1?modelVersionId=108");
+  await search(page).fill("urn:air:sdxl:lora:civitai:1@108");
   await expect(page.getByRole("button", { name: "Linked", exact: true })).toBeDisabled();
   await linking.getByRole("link", { name: "Cancel" }).click();
   await expect(link).toContainText("v8.0");
