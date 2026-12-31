@@ -8,6 +8,16 @@ import { compareHref } from "../lib/compareUrl";
  * to it, where a pasted link has nowhere to go back to. */
 export type CompareState = { compareOpened?: true };
 
+/** To the gallery, as it was left if it is the page underneath. */
+export function useToGallery(): () => void {
+  const navigate = useNavigate();
+  const location = useLocation();
+  return useCallback(() => {
+    const under = getBackgroundLocation(location);
+    navigate(under?.pathname === "/" ? under : "/");
+  }, [navigate, location]);
+}
+
 /** Opens the Compare view on `ids`, over the page it is asked for on, or over
  * the page under the image view. `steps`: what its arrows walk the last image
  * through. */

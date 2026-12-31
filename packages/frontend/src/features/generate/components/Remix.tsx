@@ -20,7 +20,7 @@ import { FIX_OP } from "@/features/llm/lib/fixOps";
 import { useLlmStatus } from "@/features/llm/lib/llmApi";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { PinButton } from "@/features/compare/components/PinButton";
-import { pinRemixed, unpinRemixed, usePinned } from "@/features/compare/lib/pin";
+import { pinRemixed, usePinned } from "@/features/compare/lib/pin";
 
 /** How Generate is told about a remix made while it is mounted (the viewer
  * can sit over it): router state, read once. */
@@ -269,7 +269,7 @@ export function RemixStrip({
           <PinButton image={{ id: remix.image, remix: true }} size={14}
             className="grid h-8 w-8 place-items-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-neutral-100" />
         )}
-        <Button size="sm" variant="ghost" onClick={() => { unpinRemixed(remix.image); onClear(); }}>
+        <Button size="sm" variant="ghost" onClick={onClear}>
           <X size={14} /> Clear
         </Button>
       </div>

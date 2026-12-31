@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 import { Columns2, PanelTop, Pin, X } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -117,7 +117,8 @@ export function FloatingPin({ current, left: restLeft = 0, bottom: restBottom = 
     aspectRatio: ratio,
   };
   const clamp = (n: number) => Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, n)));
-  const press = (run: (id: string) => void) => () => { if (!dragged.current) run(pin.id); };
+  // A key's click (no `detail`) never ends a drag.
+  const press = (run: (id: string) => void) => (e: MouseEvent) => { if (!e.detail || !dragged.current) run(pin.id); };
 
   return (
     <div ref={card} role="group" aria-label="Pinned image" style={style}

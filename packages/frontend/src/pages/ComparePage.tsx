@@ -20,7 +20,7 @@ import { CompareWith } from "@/features/compare/components/CompareWith";
 import { Letter } from "@/features/compare/components/Letter";
 import { PinButton } from "@/features/compare/components/PinButton";
 import { RecipeDiff } from "@/features/compare/components/RecipeDiff";
-import type { CompareState } from "@/features/compare/hooks/useOpenCompare";
+import { useToGallery, type CompareState } from "@/features/compare/hooks/useOpenCompare";
 import { MAX_COMPARED, compareHref, comparedIds, letterOf } from "@/features/compare/lib/compareUrl";
 import { sharedRatio } from "@/features/compare/lib/layout";
 import { usePinned } from "@/features/compare/lib/pin";
@@ -53,6 +53,7 @@ export default function ComparePage() {
   const adder = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const [, setPin] = usePinned();
+  const toGallery = useToGallery();
   const against = Math.min(picked, ids.length - 1);
   // Side by side the last one is walked; on top of each other, the one held against.
   const stepping = mode === "side" ? ids.length - 1 : against;
@@ -66,7 +67,7 @@ export default function ComparePage() {
   };
   const show = (next: readonly string[]) => navigate(compareHref(next), { replace: true, state: location.state });
 
-  const { data: recipes, isPlaceholderData } = useRecipes(ids);
+  const { data: recipes, isPlaceholderData, isError, refetch } = useRecipes(ids);
   const docs = useQueries({
     queries: ids.map((id) => ({
       queryKey: imageDocKey(id),
@@ -140,7 +141,7 @@ export default function ComparePage() {
   };
 
   return (
-    <div ref={root} role="region" aria-label="Compare images" className="fixed inset-0 flex flex-col overflow-hidden bg-canvas text-white"
+    <div ref={root} role="region" aria-label="Compare images" tabIndex={-1} className="fixed inset-0 flex flex-col overflow-hidden bg-canvas text-white outline-none"
       // A control pressed with the pointer gives the keys back: the next Space flips.
       onMouseDown={(e) => { if ((e.target as HTMLElement).closest("button")) e.preventDefault(); }}>
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-2 sm:gap-3 sm:px-3">
@@ -203,13 +204,18 @@ export default function ComparePage() {
                     onPick={(id) => show([...ids, id])}
                     onGallery={() => {
                       setPin({ id: ids[0], width: docs[0]?.width, height: docs[0]?.height });
-                      navigate("/");
+                      toGallery();
                     }} />
                 </li>
               )}
             </ul>
             <div className={cn("transition-opacity", isPlaceholderData && "opacity-50")}>
-              {recipes ? <RecipeDiff recipes={recipes} /> : <div aria-hidden className="space-y-3 px-4 py-4">{[60, 85, 45].map((w) => (
+              {recipes ? <RecipeDiff recipes={recipes} /> : isError ? (
+                <div role="alert" className="flex items-center justify-between gap-3 px-4 py-4 text-sm text-muted">
+                  Couldn't load the differences
+                  <Button size="sm" variant="secondary" onClick={() => void refetch()}>Try again</Button>
+                </div>
+              ) : <div aria-hidden className="space-y-3 px-4 py-4">{[60, 85, 45].map((w) => (
                 <div key={w} className="h-4 rounded bg-white/5 motion-safe:animate-pulse" style={{ width: `${w}%` }} />
               ))}</div>}
             </div>

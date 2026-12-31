@@ -40,8 +40,9 @@ export function pinRemixed(image: Omit<Pinned, "remix">): void {
   if (!now || (now.remix && now.id !== image.id)) write({ ...image, remix: true });
 }
 
-/** The remix of `id` is over: its pin goes, one made by hand stays. */
-export function unpinRemixed(id: string): void {
+/** The draft remixes `image`, or nothing: a pin another remix made goes, one
+ * made by hand stays. */
+export function keepRemixPin(image: string | undefined): void {
   const now = readPinned();
-  if (now?.remix && now.id === id) write(null);
+  if (now?.remix && now.id !== image) write(null);
 }

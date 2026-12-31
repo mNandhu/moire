@@ -39,6 +39,8 @@ export type RecipeTable = {
 /** A LoRA's strength on an image without it, a term's weight in a prompt
  * without it. */
 export const NONE = "none";
+/** The strength of a LoRA that was used at one its file doesn't say. */
+export const UNSTATED = "unstated";
 
 function groupBy(values: (string | null)[]): Group[] {
   const groups: Group[] = [];
@@ -77,14 +79,20 @@ function loraRows(recipes: readonly (Recipe | null)[]): Row[] {
     key: `lora:${key}`,
     label: "LoRA",
     lora: name,
-    groups: groupBy(
-      recipes.map((r) => {
-        if (!r?.loras) return null;
-        const at = r.loras.find((l) => l.name.toLowerCase() === key);
-        return at ? String(at.strength ?? 1) : NONE;
-      }),
-    ),
+    groups: groupBy(strengths(recipes, key)),
   }));
+}
+
+/** A LoRA's strength on each image. One unstated differs from its not being
+ * there, but says nothing against another strength: not recorded, then. */
+function strengths(recipes: readonly (Recipe | null)[], key: string): (string | null)[] {
+  const all = recipes.map((r) => {
+    if (!r?.loras) return null;
+    const at = r.loras.find((l) => l.name.toLowerCase() === key);
+    return at ? String(at.strength ?? UNSTATED) : NONE;
+  });
+  const comparable = !all.includes(NONE) && all.some((v) => v !== null && v !== UNSTATED);
+  return comparable ? all.map((v) => (v === UNSTATED ? null : v)) : all;
 }
 
 /** The terms of each image's prompt held against the others'. */

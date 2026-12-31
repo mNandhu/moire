@@ -43,6 +43,10 @@ test("two images picked in the gallery are compared, with where their settings d
   await page.keyboard.press("Space");
   await expect(page.getByRole("group", { name: "Image B" })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("flip.png") });
+  // The zoom slider, let go of, leaves the keys to the view.
+  await page.getByRole("slider", { name: "Zoom" }).click();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("group", { name: "Image A" })).toBeVisible();
 
   // Back is where it was opened from, the selection still there.
   await page.keyboard.press("Escape");
@@ -108,7 +112,7 @@ test("a pinned image stays on screen, and the image on screen is compared with i
 test("with nothing pinned, Compare offers the pin through the gallery", async ({ page, request }) => {
   const a = await imageByPath(request, "furina/furina_41.png");
   const b = await imageByPath(request, "frieren/frieren_31.png");
-  await page.goto("/");
+  await page.goto("/?q=blue_hair");
   await page.locator(`[data-tile-id="${a._id}"]`).click();
   // Its own keys, not those of the frame shown while its code loads.
   await expect(page.getByRole("button", { name: "Compare", exact: true })).toBeVisible();
@@ -117,8 +121,10 @@ test("with nothing pinned, Compare offers the pin through the gallery", async ({
   await expect(picker).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("picker.png") });
   await picker.getByRole("button", { name: "Pick in the gallery" }).click();
-  await expect(page).not.toHaveURL(/\/image\//);
+  // The gallery, as it was left.
+  await expect(page).toHaveURL(/\/\?q=blue_hair$/);
   await expect(pinned(page)).toBeVisible();
+  await page.goto("/");
   await page.locator(`[data-tile-id="${b._id}"]`).hover();
   await page.keyboard.press("c");
   await expect(view(page)).toBeVisible();
@@ -149,4 +155,55 @@ test("what only one image records is said to be so, not called the same", async 
   await expect(partial.getByText("Checkpoint", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Same settings" })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("partial.png") });
+});
+
+test("Compare's picker goes to the gallery from an image opened elsewhere", async ({ page }) => {
+  await page.goto("/discover");
+  await page.locator('a[href*="/image/"]').first().click();
+  await expect(page.getByRole("button", { name: "Compare", exact: true })).toBeVisible();
+  await page.keyboard.press("c");
+  await page.getByRole("dialog", { name: "Compare with" }).getByRole("button", { name: "Pick in the gallery" }).click();
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+  await expect(pinned(page)).toBeVisible();
+});
+
+test("differences that can't be read say so and are asked for again", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const ids = await Promise.all(["furina/furina_41.png", "frieren/frieren_31.png"].map((p) => imageByPath(request, p)));
+  await page.route("**/api/v1/images/compare?*", (r) => r.fulfill({ status: 500, json: { detail: "no" } }));
+  await page.goto(`/compare?${ids.map((i) => `image=${encodeURIComponent(i._id)}`).join("&")}`);
+  const diff = page.getByRole("complementary", { name: "Differences" });
+  await expect(diff.getByRole("alert")).toBeVisible({ timeout: 30_000 });
+  await page.unroute("**/api/v1/images/compare?*");
+  await diff.getByRole("button", { name: "Try again" }).click();
+  await expect(diff.getByText("Seed", { exact: true })).toBeVisible();
+});
+
+test("on Generate with no ComfyUI connected the pinned image floats", async ({ page, request }) => {
+  const a = await imageByPath(request, "furina/furina_41.png");
+  await page.addInitScript((id) => localStorage.setItem("moire.compare.pin", JSON.stringify({ id })), a._id);
+  await page.route("**/api/v1/generate/status", async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: { ...(await res.json()), configured: false } });
+  });
+  await page.goto("/generate");
+  await expect(page.getByText("Connect ComfyUI")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Pinned image" })).toBeVisible();
+});
+
+test("a remix's original leaves the screen when another recipe takes its place", async ({ page, request }) => {
+  const a = await imageByPath(request, "furina/furina_41.png");
+  await page.goto("/");
+  await page.evaluate((id) => {
+    localStorage.setItem("moire.compare.pin", JSON.stringify({ id, remix: true }));
+    localStorage.setItem("moire.generate.draft", JSON.stringify({ prompt: "1girl", remix: { image: id, seed: null } }));
+  }, a._id);
+  await page.goto("/generate");
+  const docked = page.getByRole("region", { name: "Pinned image" });
+  await expect(docked).toBeVisible();
+  // As a batch's Edit and queue leaves it.
+  await page.evaluate(() => localStorage.setItem("moire.generate.draft", JSON.stringify({ prompt: "garden" })));
+  await page.goto("/generate");
+  await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue("garden");
+  await expect(docked).toHaveCount(0);
 });

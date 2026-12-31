@@ -38,6 +38,16 @@ describe("recipeTable", () => {
     expect(row(t.changed, "lora:ink")).toMatchObject({ lora: "ink", groups: [{ value: "1", on: [0] }, { value: "none", on: [1] }] });
   });
 
+  it("takes a LoRA of unknown strength as used, at no strength it could differ from", () => {
+    const at = (strength: number | null) => recipe({ loras: [{ name: "flat", strength }] });
+    const stated = recipeTable([at(0.7), at(null)]);
+    expect(row(stated.changed, "lora:flat")).toBeUndefined();
+    expect(row(stated.same, "lora:flat")).toBeUndefined();
+    expect(stated.partial.map((p) => p.on)).toEqual([[0]]);
+    expect(row(recipeTable([at(null), recipe()]).changed, "lora:flat")).toMatchObject({ groups: [{ value: "unstated", on: [0] }, { value: "none", on: [1] }] });
+    expect(row(recipeTable([at(null), at(null)]).same, "lora:flat")).toBeTruthy();
+  });
+
   it("tells two unnamed workflows apart, and one renamed version of a named one not", () => {
     const named = recipeTable([recipe(), recipe({ workflow: { name: "Built-in", sig: "s2" } })]);
     expect(row(named.changed, "workflow")).toBeUndefined();

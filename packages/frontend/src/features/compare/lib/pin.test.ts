@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "vitest";
 import { writeLocalPref } from "@/lib/localPref";
-import { PIN_KEY, pinRemixed, readPinned, unpinRemixed } from "./pin";
+import { keepRemixPin, PIN_KEY, pinRemixed, readPinned } from "./pin";
 
 const byHand = (id: string) => writeLocalPref(PIN_KEY, JSON.stringify({ id }));
 
@@ -11,16 +11,16 @@ it("a remix pins its original until the remix is over", () => {
   expect(readPinned()).toEqual({ id: "L:a.png", width: 10, height: 20, remix: true });
   pinRemixed({ id: "L:b.png" });
   expect(readPinned()?.id).toBe("L:b.png");
-  unpinRemixed("L:a.png");
+  keepRemixPin("L:b.png");
   expect(readPinned()?.id).toBe("L:b.png");
-  unpinRemixed("L:b.png");
+  keepRemixPin(undefined);
   expect(readPinned()).toBeNull();
 });
 
 it("leaves an image pinned by hand alone", () => {
   byHand("L:mine.png");
   pinRemixed({ id: "L:a.png" });
-  unpinRemixed("L:mine.png");
+  keepRemixPin(undefined);
   expect(readPinned()).toEqual({ id: "L:mine.png" });
 });
 

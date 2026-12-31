@@ -14,6 +14,10 @@ const show = (current?: string) => render(
   </QueryClientProvider>,
 );
 
+/** jsdom has no PointerEvent. */
+const pointer = (type: string, x: number) =>
+  Object.assign(new MouseEvent(type, { clientX: x, clientY: 0, button: 0, bubbles: true }), { isPrimary: true });
+
 beforeEach(() => {
   localStorage.clear();
   press.mockClear();
@@ -23,13 +27,24 @@ beforeEach(() => {
 it("is pressed, but not by the click that ends a drag", () => {
   show("lib:b.png");
   const button = screen.getByRole("button", { name: "Compare with the pinned image, a.png" });
-  const at = (x: number) => ({ clientX: x, clientY: 0, button: 0, isPrimary: true, bubbles: true });
-  fireEvent(button, new MouseEvent("pointerdown", at(0)));
-  fireEvent(window, new MouseEvent("pointermove", at(3)));
-  fireEvent(window, new MouseEvent("pointerup", at(3)));
+  fireEvent(button, pointer("pointerdown", 0));
+  fireEvent(window, pointer("pointermove", 3));
+  fireEvent(window, pointer("pointerup", 3));
   fireEvent.click(button);
   expect(press).toHaveBeenCalledWith("lib:a.png");
   expect(localStorage.getItem("moire.compare.pinPlace")).toBeNull();
+});
+
+it("answers the keyboard after a drag, whose own click is not a press", () => {
+  show("lib:b.png");
+  const button = screen.getByRole("button", { name: "Compare with the pinned image, a.png" });
+  fireEvent(button, pointer("pointerdown", 0));
+  fireEvent(window, pointer("pointermove", 80));
+  fireEvent(window, pointer("pointerup", 80));
+  fireEvent.click(button, { detail: 1 });
+  expect(press).not.toHaveBeenCalled();
+  fireEvent.click(button, { detail: 0 });
+  expect(press).toHaveBeenCalledOnce();
 });
 
 it("isn't shown over itself, and is let go by its button", () => {

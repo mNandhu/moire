@@ -34,6 +34,7 @@ import { withPicked } from "@/features/generate/lib/runs";
 import { runHref } from "@/features/generate/lib/runHref";
 import { QueueDeck } from "@/features/generate/components/QueueDeck";
 import { DockedPin } from "@/features/compare/components/DockedPin";
+import { keepRemixPin } from "@/features/compare/lib/pin";
 import { OutputFeed } from "@/features/generate/components/OutputFeed";
 import type { HeldLoras } from "@/features/generate/components/StyleLayer";
 import { ModelLayers, PositiveLayers, type InspectorPart } from "@/features/generate/components/PositiveLayers";
@@ -215,6 +216,14 @@ export default function GeneratePage() {
     setSecret(draftIsPrivate());
     navigate(".", { replace: true, state: null });
   }, [remixed, navigate, history]);
+  // The original kept on screen goes with the remix, however it ends: cleared,
+  // or another recipe in its place, here or from another page. Not while one
+  // is on its way in, pinned before the draft is its.
+  const original = form.remix?.image;
+  const arriving = !!remix?.remixForm;
+  useEffect(() => {
+    if (!arriving) keepRemixPin(original);
+  }, [original, arriving]);
 
   // The chosen workflow; one that is gone falls back to the built-in.
   const gen = generators?.find((g) => g._id === form.workflow) ?? generators?.[0];

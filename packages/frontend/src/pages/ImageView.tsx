@@ -62,7 +62,7 @@ import { CompareWith } from "@/features/compare/components/CompareWith";
 import { FloatingPin } from "@/features/compare/components/FloatingPin";
 import { PinButton } from "@/features/compare/components/PinButton";
 import { useComparePinned } from "@/features/compare/hooks/useComparePinned";
-import { useOpenCompare } from "@/features/compare/hooks/useOpenCompare";
+import { useOpenCompare, useToGallery } from "@/features/compare/hooks/useOpenCompare";
 import { stepsAround } from "@/features/compare/lib/steps";
 import { useSteps, type StepList } from "@/lib/stepList";
 
@@ -266,17 +266,23 @@ export default function ImageView() {
   const location = useLocation();
   const { pin, toggle: togglePin } = useComparePinned();
   const openCompare = useOpenCompare();
+  const toGallery = useToGallery();
   const [comparing, setComparing] = useState(false);
   const compareButton = useRef<HTMLButtonElement>(null);
   const ownSteps = useSteps(location) ? (location.state as { steps?: StepList }).steps?.name : undefined;
-  const compareWith = (other: string) => {
-    if (id) openCompare([other, id], stepsAround(list, id, ownSteps));
+  const compareWith = (other: string, at = id) => {
+    if (at) openCompare([other, at], stepsAround(list, at, ownSteps));
   };
-  const askCompare = () => {
-    if (pin && pin.id !== id) compareWith(pin.id);
+  const askCompare = (at = id) => {
+    if (pin && pin.id !== at) compareWith(pin.id, at);
     else setComparing((v) => !v);
   };
   const pinned = { id: id ?? "", width: shown?.width ?? data?.width, height: shown?.height ?? data?.height };
+  /** The image as it is pinned, also one stepped to and not on screen yet. */
+  const pinOf = (at: string) => {
+    const item = at === id ? pinned : list.find((x) => x._id === at);
+    return { id: at, width: item?.width, height: item?.height };
+  };
 
   const copyWorkflow = useCallback(async () => {
     if (!id) return;
@@ -373,8 +379,8 @@ export default function ImageView() {
           if (!e.repeat) void feelLucky();
         },
       },
-      { ...IMAGE.pin, run: (e) => { e.preventDefault(); if (!e.repeat && id) togglePin(pinned); } },
-      { ...IMAGE.compare, run: (e) => { e.preventDefault(); if (!e.repeat) askCompare(); } },
+      { ...IMAGE.pin, run: (e) => { e.preventDefault(); if (!e.repeat) onTarget((at) => togglePin(pinOf(at))); } },
+      { ...IMAGE.compare, run: (e) => { e.preventDefault(); if (!e.repeat) onTarget((at) => askCompare(at)); } },
       // Curation: 1-5 set score, 0 or the same digit clears, X quarantines/restores.
       // It acts on the image stepped to, also while the stage still holds the
       // one before (see onTarget).
@@ -490,7 +496,7 @@ export default function ImageView() {
         <div className={`absolute top-4 right-4 z-50 flex h-[42px] items-center gap-1.5 ${infoOpen && !phone ? "sm:max-lg:right-[396px]" : ""}`}>
           <PinButton image={pinned} hint=" (P)" className={STAGE_BTN} size={17} />
           <Tooltip bubble content={pin && pin.id !== id ? "Compare with the pinned image (C)" : "Compare (C)"}>
-            <button ref={compareButton} type="button" onClick={askCompare} className={STAGE_BTN} aria-label="Compare" aria-haspopup={pin && pin.id !== id ? undefined : "dialog"} aria-expanded={pin && pin.id !== id ? undefined : comparing}>
+            <button ref={compareButton} type="button" onClick={() => askCompare()} className={STAGE_BTN} aria-label="Compare" aria-haspopup={pin && pin.id !== id ? undefined : "dialog"} aria-expanded={pin && pin.id !== id ? undefined : comparing}>
               <Columns2 size={17} />
             </button>
           </Tooltip>
@@ -501,18 +507,6 @@ export default function ImageView() {
             </button>
           )}
         </div>
-        <CompareWith
-          anchor={compareButton}
-          open={comparing}
-          onClose={() => setComparing(false)}
-          imageId={id}
-          list={list}
-          onPick={compareWith}
-          onGallery={() => {
-            if (pin?.id !== id) togglePin(pinned);
-            goBack();
-          }}
-        />
         {/* An image the sensitivity filter hides (a link to it, or the open
             image when the filter changed): said so, over the empty stage. */}
         {isHiddenBySensitivity(error) && (
@@ -857,13 +851,26 @@ export default function ImageView() {
           </>
         )}
       </aside>
+      {/* Out of the stage: a swipe over it would step the image too. */}
+      <CompareWith
+        anchor={compareButton}
+        open={comparing}
+        onClose={() => setComparing(false)}
+        imageId={id}
+        list={list}
+        onPick={(other) => compareWith(other)}
+        onGallery={() => {
+          if (pin?.id !== id) togglePin(pinned);
+          toGallery();
+        }}
+      />
       <FloatingPin
         current={id}
         bottom={stageInset}
         // A phone's details sheet goes over it.
         className={phone ? "z-[55]" : "z-[70]"}
         name="Compare with the pinned image"
-        onPress={compareWith}
+        onPress={(other) => compareWith(other)}
       />
     </div>
   );

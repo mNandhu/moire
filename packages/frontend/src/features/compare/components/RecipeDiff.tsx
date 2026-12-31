@@ -8,9 +8,10 @@ import { useTagMarks } from "@/features/tags/hooks/useTagMarks";
 import { maskWord } from "@/features/images/lib/promptRuns";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import type { Recipe, Term } from "../lib/recipes";
-import { differs, NONE, recipeTable, type Group, type Row, type TermDiff } from "../lib/recipeTable";
+import { differs, NONE, recipeTable, UNSTATED, type Group, type Row, type TermDiff } from "../lib/recipeTable";
 import { Letter, Letters } from "./Letter";
 
+const UNKNOWN_STRENGTH = "Strength not recorded";
 const HEADING = "text-[13px] font-medium text-neutral-200";
 const LINE = "grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 text-[13px] leading-5";
 const FACETS = Object.keys(FACET_LABEL) as Facet[];
@@ -96,7 +97,7 @@ const shownValue = (g: Group | undefined, show: (v: string) => string) =>
  * each value behind the images that have it. */
 function Changed({ rows, images }: { rows: readonly Row[]; images: number }) {
   const nameOf = useModelName();
-  const showOf = (row: Row) => (v: string) => (row.model ? nameOf(row.model, v) : v);
+  const showOf = (row: Row) => (v: string) => (v === UNSTATED ? UNKNOWN_STRENGTH : row.model ? nameOf(row.model, v) : v);
   const lora = (row: Row) => row.lora && <span className="block leading-5 text-neutral-300 [overflow-wrap:anywhere]">{nameOf("lora", row.lora)}</span>;
   if (images !== 2) {
     return (
@@ -151,7 +152,7 @@ function Plain({ label, rows }: { label: string; rows: readonly Row[] }) {
           <div key={row.key} className={LINE}>
             <dt className="text-muted">{row.label}</dt>
             <dd className="min-w-0 tabular-nums text-neutral-200 [overflow-wrap:anywhere]">
-              {row.lora ? `${nameOf("lora", row.lora)} ${value === NONE ? "not used" : value}` : row.model ? nameOf(row.model, value) : value}
+              {row.lora ? `${nameOf("lora", row.lora)} ${value === NONE ? "not used" : value === UNSTATED ? "(strength not recorded)" : value}` : row.model ? nameOf(row.model, value) : value}
             </dd>
           </div>
         );

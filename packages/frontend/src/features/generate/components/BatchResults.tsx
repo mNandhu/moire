@@ -117,7 +117,8 @@ export function BatchResults({
       {batch.original && (
         <div role="group" aria-label="Original" className="relative">
           <ResultTile out={batch.original} ratio={ratio} onChanged={() => onChanged()} />
-          <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs text-neutral-100">Original</span>
+          {/* Clear of the tile's own marks: Compare at the right, a rejected one's X. */}
+          <span className={cn("pointer-events-none absolute top-2 rounded-md bg-black/70 px-1.5 py-0.5 text-xs text-neutral-100", batch.original.quarantined ? "left-9" : "left-2")}>Original</span>
         </div>
       )}
       {slots.map((s, i) => (
