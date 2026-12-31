@@ -109,13 +109,16 @@ export function fitLoras(loras: StyleLora[], base: string | null, profiles: Mode
 }
 
 /** The form with another checkpoint picked: its defaults in place of the last
- * one's, and the LoRAs that work with it. */
+ * one's, and the LoRAs that work with it. On the same base model the LoRAs stay
+ * as they are: one that is on though it is made for another (a remix brought
+ * it, or the user switched it back on) works no less than before. */
 export function switchCheckpoint(f: GenerateForm, name: string, book: Book): GenerateForm {
   const { profiles } = book;
   // Not read yet: the checkpoint alone.
   if (!profiles || name === f.checkpoint) return { ...f, checkpoint: name };
   const next = followDefaults(f, defaultsOf(f.checkpoint, profiles), defaultsOf(name, profiles), book);
-  return { ...next, checkpoint: name, loras: fitLoras(f.loras, baseOf(name, profiles), profiles) };
+  const base = baseOf(name, profiles);
+  return { ...next, checkpoint: name, loras: base === baseOf(f.checkpoint, profiles) ? f.loras : fitLoras(f.loras, base, profiles) };
 }
 
 /** The form with a style LoRA added, or switched back on, on the first of `used` (the checkpoints

@@ -89,6 +89,14 @@ describe("switchCheckpoint", () => {
     expect(next.prefix?.id).toBe("own");
     expect(next.sampling).toEqual({ steps: 40, sampler: "er_sde", cfg: 4 });
   });
+  it("leaves the LoRAs alone on the same base model, one made for another included", () => {
+    const f = form({ checkpoint: "fox_il.safetensors", loras: [lora("ink"), lora("flat")] });
+    const next = switchCheckpoint(f, "hare_il.safetensors", book);
+    expect(next.loras).toEqual(f.loras);
+    // A base model of its own is another matter.
+    expect(switchCheckpoint(next, "crane_anima.safetensors", book).loras.map((l) => l.off)).toEqual([undefined, "base"]);
+    expect(switchCheckpoint(form({ ...f, checkpoint: "crane_anima.safetensors" }), "fox_il.safetensors", book).loras[0].off).toBe("base");
+  });
   it("sets nothing the workflow doesn't let Moiré set", () => {
     expect(switchCheckpoint(form(), "crane_anima.safetensors", { ...book, own: { steps: 25 } }).sampling).toEqual({});
   });
