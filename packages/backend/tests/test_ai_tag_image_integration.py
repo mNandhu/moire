@@ -67,3 +67,13 @@ async def test_tag_image_refuses_oversized_body(client, monkeypatch):
     monkeypatch.setattr(ai, "MAX_TAG_IMAGE_BYTES", 100)
     resp = await client.post("/ai/tag-image", content=b"x" * 500)
     assert resp.status_code == 413
+
+
+async def test_tag_image_says_the_graphics_card_is_full(client, monkeypatch):
+    async def full(**kw):
+        raise ai_tagger.GpuMemoryError
+
+    monkeypatch.setattr(ai_tagger.get_tagger_manager(), "predict_image", full)
+    resp = await client.post("/ai/tag-image", content=_png())
+    assert resp.status_code == 503
+    assert resp.json()["detail"].startswith("Graphics card out of memory.")

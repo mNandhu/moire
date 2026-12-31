@@ -6,6 +6,7 @@ import contextlib
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from moire.services.ai.tagger import (
     LabelIndex,
@@ -204,6 +205,9 @@ def test_start_load_same_target_in_flight_is_noop(monkeypatch):
 class _FakeSession:
     """Records the tensor it was fed; returns fixed predictions."""
 
+    def get_providers(self):
+        return ["CPUExecutionProvider"]
+
     def __init__(self) -> None:
         self.fed: list[np.ndarray] = []
 
@@ -329,3 +333,36 @@ def test_make_session_inits_cuda_context_only_on_gpu(monkeypatch):
     ai_tagger._make_session(gpu, "m.onnx")
     assert opened == list(ai_tagger._CUDART_NAMES)
     assert gpu.made_with == ["CUDAExecutionProvider", "CPUExecutionProvider"]
+
+
+ARENA = (
+    "[ONNXRuntimeError] : 6 : RUNTIME_EXCEPTION : Exception during initialization: "
+    "bfc_arena.cc:359 Failed to allocate memory for requested buffer of size 33364992"
+)
+GPU = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+
+
+@pytest.mark.parametrize(
+    "providers, said, named",
+    [
+        (GPU, ARENA, True),
+        (GPU, "CUDA error: out of memory", True),
+        (GPU, "Load model failed: File doesn't exist", False),
+        (["CPUExecutionProvider"], ARENA, False),
+    ],
+)
+def test_a_full_graphics_card_is_named(monkeypatch, providers, said, named):
+    from moire.services.ai import tagger as ai_tagger
+
+    monkeypatch.setattr(ai_tagger, "_init_cuda_context", lambda: None)
+    ort = _FakeOrt(providers)
+
+    def fail(path, **kw):
+        raise RuntimeError(said)
+
+    ort.InferenceSession = fail
+    with pytest.raises(RuntimeError) as e:
+        ai_tagger._make_session(ort, "m.onnx")
+    assert isinstance(e.value, ai_tagger.GpuMemoryError) is named
+    shown = "Graphics card out of memory. Close other apps using it"
+    assert str(e.value).startswith(shown if named else said)

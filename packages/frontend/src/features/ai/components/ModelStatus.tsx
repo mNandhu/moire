@@ -95,7 +95,7 @@ export function ModelStatusLine() {
       <div className="flex items-center justify-between gap-3 text-sm">
         <span className="inline-flex items-center gap-1.5 text-red-300 min-w-0">
           <AlertTriangle size={14} className="shrink-0" />
-          <span className="truncate">Couldn't load {name}: {loadError}</span>
+          <span className="line-clamp-3 [overflow-wrap:anywhere]">Couldn't load {name}: {loadError}</span>
         </span>
         <Button size="sm" onClick={loadModel} disabled={running}>
           Retry

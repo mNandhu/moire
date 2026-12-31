@@ -325,7 +325,8 @@ class WDTagger:
         input_name = self._session.get_inputs()[0].name
         output_name = self._session.get_outputs()[0].name
 
-        preds = self._session.run([output_name], {input_name: input_tensor})[0][0]
+        with _naming_gpu_memory(self._session.get_providers()):
+            preds = self._session.run([output_name], {input_name: input_tensor})[0][0]
 
         return select_tags(self._labels, preds, params)
 
@@ -373,6 +374,40 @@ def _init_cuda_context() -> None:
             continue
 
 
+class GpuMemoryError(RuntimeError):
+    """The graphics card had no room for the tagger. Its text is shown as is."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Graphics card out of memory. Close other apps using it, like a "
+            "game or ComfyUI, then try again."
+        )
+
+
+# How onnxruntime, CUDA and cuDNN say it (lowercased).
+_NO_GPU_MEMORY = (
+    "failed to allocate memory",
+    "out of memory",
+    "out_of_memory",
+    "cudnn_status_alloc_failed",
+)
+
+
+@contextlib.contextmanager
+def _naming_gpu_memory(providers: list[str]):
+    """Raise :class:`GpuMemoryError` in place of onnxruntime's own words when
+    a call on the graphics card fails for want of memory."""
+    try:
+        yield
+    except Exception as e:
+        said = str(e).lower()
+        if "CUDAExecutionProvider" in providers and any(
+            words in said for words in _NO_GPU_MEMORY
+        ):
+            raise GpuMemoryError from e
+        raise
+
+
 def _make_session(ort, onnx_path: str):
     """An inference session on the GPU when the optional ``gpu`` dependency
     group is installed (onnxruntime-gpu plus the CUDA 12 pip wheels), else on
@@ -394,7 +429,10 @@ def _make_session(ort, onnx_path: str):
     opts = ort.SessionOptions()
     opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
     opts.add_session_config_entry("session.inter_op.allow_spinning", "0")
-    session = ort.InferenceSession(onnx_path, sess_options=opts, providers=providers)
+    with _naming_gpu_memory(providers):
+        session = ort.InferenceSession(
+            onnx_path, sess_options=opts, providers=providers
+        )
     logger.info("Tagger session providers: %s", session.get_providers())
     return session
 

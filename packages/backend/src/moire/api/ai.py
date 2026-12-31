@@ -26,6 +26,7 @@ from ..services.ai import estimate as ai_estimate
 from ..services.ai.jobs import get_ai_job_manager
 from ..services.ai.optional_model import OptionalModel
 from ..services.ai.tagger import (
+    GpuMemoryError,
     TagParams,
     decode_image,
     get_tagger_manager,
@@ -233,12 +234,15 @@ async def _tag_bytes(body: bytes) -> dict:
         ) from None
     settings = await get_ai_settings()
     repo, cache_dir = resolved_model_target(settings)
-    result = await get_tagger_manager().predict_image(
-        image=img,
-        model_repo=repo,
-        cache_dir=cache_dir,
-        params=TagParams.from_settings(settings),
-    )
+    try:
+        result = await get_tagger_manager().predict_image(
+            image=img,
+            model_repo=repo,
+            cache_dir=cache_dir,
+            params=TagParams.from_settings(settings),
+        )
+    except GpuMemoryError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from None
     general = result.get("general_tags") or []
     return {
         "identity": [tag for tag, _p in general if attire.is_identity(tag)],
