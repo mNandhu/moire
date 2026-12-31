@@ -1,7 +1,7 @@
 """Workflow signatures seen in the library, and the names and saved files that
 label their families.
 
-The Rules page's signature picker reads :func:`list_signatures`; naming a
+The workflow list and a workflow's Rules read :func:`list_signatures`; naming a
 family and importing saved workflow files write the two label tables here.
 Family membership and labelling rules live in :mod:`services.metadata.workflow_family`.
 """
@@ -25,6 +25,9 @@ from ..library import thumb_version
 from ..tags import index as tag_index
 from . import workflow_family, workflow_identity
 
+#: How many of a version's best images stand for it in a list.
+_PICTURES = 3
+
 
 async def list_signatures() -> list[dict[str, Any]]:
     """Workflow signatures seen in the library, with image counts, how many still
@@ -35,26 +38,29 @@ async def list_signatures() -> list[dict[str, Any]]:
     cache (no visibility filter applies: quarantined images count too). Its
     inputs invalidate it: scans, deletes and reprojection (the ``gen``
     columns), and here a ruleset, a family name or an imported file. So are
-    the pictures: each version's best image (never a quarantined one, whatever
+    the pictures: each version's best images (never a quarantined one, whatever
     the sample is). A new Score is no invalidation: the picture follows once
     the view is past its TTL. Their URLs are added per request, versioned as
     they are now."""
     rows = await tag_index.cached("views", "signatures", _signatures)
     best = await tag_index.cached("views", "signature_covers", _covers)
-    thumbs = await thumb_version.urls(best.values())
-    return [
-        {
-            **r,
-            "sample_thumb_url": thumbs.get(best.get(r["workflow_sig"])),
+    thumbs = await thumb_version.urls(i for ids in best.values() for i in ids)
+
+    def _pictures(sig: str) -> dict[str, Any]:
+        urls = [u for i in best.get(sig, []) if (u := thumbs.get(i))]
+        return {
+            "sample_thumb_url": urls[0] if urls else None,
+            "sample_thumb_urls": urls,
         }
-        for r in rows
-    ]
+
+    return [{**r, **_pictures(r["workflow_sig"])} for r in rows]
 
 
-async def _covers() -> dict[str, str]:
+async def _covers() -> dict[str, list[str]]:
     async with async_conn() as conn:
-        best = await covers.best(conn, t.images.c.gen_workflow_sig, t.images)
-    return {sig: ids[0] for sig, ids in best.items()}
+        return await covers.best(
+            conn, t.images.c.gen_workflow_sig, t.images, limit=_PICTURES
+        )
 
 
 async def _signatures() -> list[dict[str, Any]]:

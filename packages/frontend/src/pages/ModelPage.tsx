@@ -1,7 +1,8 @@
 import { plural } from "@/lib/format";
 import { useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Boxes, ExternalLink, Settings2, Wand2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/app/components/PageHeader";
 import { Button, ButtonLink, Tooltip } from "@/components/ui";
 import { Segmented } from "@/components/ui/Segmented";
@@ -17,8 +18,9 @@ import { term, termText } from "@/features/images/lib/query";
 import { useToast } from "@/components/ui/Toasts";
 import { useModelNames, useSetModelName } from "@/features/metadata/lib/modelNamesApi";
 import { ckptKey, modelKey, stemOf } from "@/features/metadata/lib/modelNames";
-import { useSignatures } from "@/features/metadata/lib/rules";
-import { groupWorkflows, type WorkflowFamily } from "@/features/metadata/lib/workflows";
+import { RULES_SIGNATURES_KEY, useSignatures } from "@/features/metadata/lib/rules";
+import { NO_FAMILY, groupWorkflows, putWorkflowName, type WorkflowFamily } from "@/features/metadata/lib/workflows";
+import { WorkflowRules } from "@/features/metadata/components/WorkflowRules";
 import { PinnableGallery } from "@/features/tags/components/stats/PinnableGallery";
 import { generatorFor } from "@/features/generate/components/InGenerate";
 import { SetBase } from "@/features/generate/components/models/BasePickers";
@@ -41,7 +43,7 @@ import { baseOf, loraBases } from "@/features/generate/lib/baseModels";
 import { useComfyModels, useGenerators, useModelPage, useModelProfiles, type Generator } from "@/features/generate/lib/generate";
 import { useDrafts, draftKey } from "@/features/generate/lib/profileDrafts";
 import { testState } from "@/features/generate/lib/generatorRunBar";
-import { shownVersions, withoutCopies, type ModelPageKind } from "@/features/generate/lib/modelPage";
+import { modelHref, shownVersions, withoutCopies, type ModelPageKind } from "@/features/generate/lib/modelPage";
 
 type Kind = "checkpoint" | "lora" | "embedding" | "workflow";
 const BEST = 24;
@@ -55,7 +57,7 @@ const TABS: Record<Kind, { label: string; to: string }> = {
 
 /** What a page is of: one of Generate's workflows or one found in the images
  * by the same address, a model by its file where it is installed. */
-type Subject = { kind: ModelPageKind | null; title: string; file?: string; unsure?: boolean; gen?: Generator; family?: WorkflowFamily; ready: boolean };
+type Subject = { kind: ModelPageKind | null; title: string; file?: string; unsure?: boolean; gen?: Generator; family?: WorkflowFamily; families?: WorkflowFamily[]; ready: boolean };
 
 function useSubject(kind: Kind, name: string): Subject {
   const { data: models, isPending: modelsPending } = useComfyModels();
@@ -66,7 +68,7 @@ function useSubject(kind: Kind, name: string): Subject {
     const gen = generators?.find((g) => g._id === name);
     const source = gen?.source?.kind === "image" ? gen.source.family : null;
     const family = families.find((f) => f.id !== null && f.id === (gen ? source : name));
-    return { kind: generatorsPending ? null : gen ? "workflow" : "family", title: gen?.name ?? family?.name ?? "Workflow", gen, family, ready: !generatorsPending && !sigsPending };
+    return { kind: generatorsPending ? null : gen ? "workflow" : "family", title: gen?.name ?? family?.name ?? "Workflow", gen, family, families, ready: !generatorsPending && !sigsPending };
   }
   const match = kind === "lora" ? models?.matching.find((m) => m.stem === name) : undefined;
   // Two files of its name, and no telling which.
@@ -90,8 +92,51 @@ const filtersOf = (kind: ModelPageKind | null, id: string, name: string | null |
 /** An installed model or a workflow, by its address. */
 export default function ModelPage({ kind = "checkpoint" }: { kind?: Kind }) {
   const { name = "" } = useParams();
+  if (kind === "workflow" && name === NO_FAMILY) return <OtherWorkflows />;
   return <InstalledModel key={`${kind}:${name}`} kind={kind} name={name} />;
 }
+
+/** The rules shown, and which version's, both in the address. */
+function useRulesView() {
+  const [params, setParams] = useSearchParams();
+  const put = (change: Record<string, string | null>) => setParams((p) => {
+    for (const [k, v] of Object.entries(change)) if (v) p.set(k, v); else p.delete(k);
+    return p;
+  }, { replace: true });
+  return { on: params.get("view") === "rules", sig: params.get("sig"), show: (on: boolean) => put({ view: on ? "rules" : null, sig: null }), pick: (sig: string) => put({ sig }) };
+}
+
+/** What the images were made with that has no workflow id: no workflow of its
+ * own to have a page, only versions with rules. A version that has one after
+ * all goes to its workflow's. */
+function OtherWorkflows() {
+  const { data: sigs, isPending } = useSignatures();
+  const families = useMemo(() => groupWorkflows(sigs ?? []), [sigs]);
+  const { sig, pick } = useRulesView();
+  const of = families.find((f) => f.versions.some((v) => v.row.workflow_sig === sig));
+  if (of?.id) return <Navigate replace to={`${modelHref("workflow", of.id)}?view=rules&sig=${encodeURIComponent(sig!)}`} />;
+  const versions = families.find((f) => f.id === null)?.versions ?? [];
+  const title = "Images without a workflow";
+  return (
+    <>
+      <PageHeader title={versions.length || isPending ? title : "Models"} width="wide" />
+      <div className="mx-auto max-w-screen-2xl px-4 py-6 md:px-6">
+        <Breadcrumb tab={TABS.workflow} title={title} />
+        {isPending ? <Skeleton className="h-96 w-full rounded-xl" />
+          : versions.length ? <WorkflowRules versions={versions} sig={sig} onSig={pick} />
+          : <EmptyState icon={Boxes} title="No such workflow" actions={<ButtonLink to={TABS.workflow.to}>Back to Models</ButtonLink>} />}
+      </div>
+    </>
+  );
+}
+
+const Breadcrumb = ({ tab, title }: { tab: { label: string; to: string }; title: string }) => (
+  <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-faint">
+    <Link to={tab.to} className="text-muted hover:text-neutral-100">{tab.label}</Link>
+    <span className="mx-1.5">/</span>
+    <span aria-current="page">{title}</span>
+  </nav>
+);
 
 /** The version of CivitAI's a model is; `pick` goes to another. */
 type OfCivitai = { model: CivitaiModel; version: CivitaiVersion; pick: (version: number) => void };
@@ -113,7 +158,7 @@ export function InstalledModel({ kind, name, civitai, back }: { kind: Kind; name
   useFreshModels();
   const { data: models } = useComfyModels();
   const subject = useSubject(kind, name);
-  const { file, unsure, gen, family, ready } = subject;
+  const { file, unsure, gen, family, families, ready } = subject;
   const { data: page, isError } = useModelPage(subject.kind, name);
   const { data: profiles } = useModelProfiles();
   const { data: generators } = useGenerators();
@@ -151,6 +196,16 @@ export function InstalledModel({ kind, name, civitai, back }: { kind: Kind; name
   useAmbientTint(useMemo(() => (light ? ambientPalette([light]) : []), [light]));
   // Generate's workflows load checkpoints alone: it has no settings there.
   const diffusion = kind === "checkpoint" && !!file && !models?.checkpoints.includes(file);
+  // One of Generate's has the versions its images were made with, too.
+  const versions = useMemo(() => {
+    const made = new Set(page?.workflows.map((w) => w.sig));
+    return kind !== "workflow" ? [] : (families ?? []).flatMap((f) => (f === family ? f.versions : gen ? f.versions.filter((v) => made.has(v.row.workflow_sig)) : []));
+  }, [kind, families, family, gen, page?.workflows]);
+  const view = useRulesView();
+  const rules = view.on && versions.length > 0;
+  const qc = useQueryClient();
+  const nameWorkflow = (label: string | null) => void putWorkflowName(name, label ?? "")
+    .then(() => qc.invalidateQueries({ queryKey: RULES_SIGNATURES_KEY }), (e: Error) => push(`Rename failed: ${e.message}`, "error"));
   const gone = kind === "workflow" && ready && !gen && !family;
 
   const bases = kind === "lora" ? loraBases(name, profiles) : kind === "checkpoint" ? [baseOf(file ?? null, profiles) ?? ""].filter(Boolean) : (gen?.bases ?? []);
@@ -201,11 +256,7 @@ export function InstalledModel({ kind, name, civitai, back }: { kind: Kind; name
       />
       <div className="mx-auto max-w-screen-2xl px-4 py-6 md:px-6">
         {!gone && !joined && (
-          <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-faint">
-            <Link to={tab.to} className="text-muted hover:text-neutral-100">{tab.label}</Link>
-            <span className="mx-1.5">/</span>
-            <span aria-current="page">{title}</span>
-          </nav>
+          <Breadcrumb tab={tab} title={title} />
         )}
         {isError || gone ? (
           <EmptyState icon={Boxes} title={gone ? "No such workflow" : "Couldn't load this model"} actions={<ButtonLink to={tab.to}>Back to Models</ButtonLink>} />
@@ -216,10 +267,12 @@ export function InstalledModel({ kind, name, civitai, back }: { kind: Kind; name
             <div>
             <Intro title={title} page={page} lead={lead} by={of?.model.creator && <Maker kind={of.model.kind} creator={of.model.creator} />}
               figures={of && <Metrics stats={of.model.stats} large />}
-              rename={kind === "workflow" ? undefined : { original: plain, save: saveName }} />
+              rename={kind === "workflow" ? (family && !gen ? { label: "workflow", original: family.fallback, blank: !family.versions.some((v) => v.row.file_name), save: nameWorkflow } : undefined) : { original: plain, save: saveName }} />
             {renaming && <RenamingFile {...renaming} busy={rename.isPending} again={() => saveName(title)} />}
             {of ? <VersionTabs kind={of.model.kind} versions={of.model.versions} at={of.version} onPick={of.pick} /> : joined && <div className="mb-5 mt-3 h-14 border-b border-line" />}
+            {versions.length > 0 && <Views rules={rules} unmapped={versions.reduce((n, v) => n + v.row.needs_mapping, 0)} onChange={view.show} />}
             </div>
+            {rules ? <WorkflowRules versions={versions} sig={view.sig} onSig={view.pick} /> : <>
             {/* Laid out as a character's page: the panel over the right edge,
                 the images flowing round it. */}
             <div className="relative flex flex-col gap-8" style={{ minHeight: sidebarHeight || undefined }}>
@@ -263,10 +316,25 @@ export function InstalledModel({ kind, name, civitai, back }: { kind: Kind; name
               {!joined && more && <PinnableGallery filters={filters} context={title} count={page.images} beside={sidebarRef} />}
             </div>
             {joined && <AllImages version={of?.version.id} yours={more ? page.images : 0} filters={filters} context={title} />}
+            </>}
           </div>
         )}
       </div>
     </>
+  );
+}
+
+/** A workflow's page, or its rules in place of it. */
+function Views({ rules, unmapped, onChange }: { rules: boolean; unmapped: number; onChange: (rules: boolean) => void }) {
+  return (
+    <div role="tablist" aria-label="Workflow" className="mt-2 flex gap-6 border-b border-line">
+      {[false, true].map((r) => (
+        <button key={String(r)} type="button" role="tab" aria-selected={r === rules} onClick={() => { if (r !== rules) onChange(r); }}
+          className={cn("-mb-px h-11 border-b-2 text-sm transition-colors", r === rules ? "border-brand-500 text-neutral-50" : "border-transparent text-muted hover:text-neutral-100")}>
+          {r ? "Rules" : "Overview"}{r && unmapped > 0 && <span className="ml-1.5 text-xs tabular-nums text-amber-300">{unmapped.toLocaleString()} unmapped</span>}
+        </button>
+      ))}
+    </div>
   );
 }
 

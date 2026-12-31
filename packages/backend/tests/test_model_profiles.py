@@ -243,6 +243,8 @@ async def test_a_quarantined_image_is_no_workflow_picture(client, seed):
     rows = (await client.get("/rules/signatures")).json()
     urls = {r["workflow_sig"]: r["sample_thumb_url"] for r in rows}
     assert "a.png" in urls["s"] and urls["q"] is None
+    more = {r["workflow_sig"]: len(r["sample_thumb_urls"]) for r in rows}
+    assert more == {"s": 1, "q": 0}
 
 
 async def test_a_checkpoints_own_text_is_a_preset_of_its_own(client):

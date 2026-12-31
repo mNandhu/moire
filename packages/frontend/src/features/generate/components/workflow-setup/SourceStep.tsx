@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import type { GeneratorSourceIn } from "@/features/generate/lib/generate";
 
 /** Where a new workflow comes from: an Export (API) file, or a workflow
- * family from the extraction rules. */
+ * found in the images. */
 export function SourceStep({ onSource, error }: { onSource: (s: GeneratorSourceIn) => void; error: string | null }) {
   const input = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
@@ -54,7 +54,7 @@ export function SourceStep({ onSource, error }: { onSource: (s: GeneratorSourceI
         <span className="h-px flex-1 bg-line" />
       </div>
       <div className="text-center">
-        <ButtonLink to="/models/rules" size="sm">
+        <ButtonLink to="/models?tab=workflows" size="sm">
           Pick a workflow from your images
         </ButtonLink>
       </div>

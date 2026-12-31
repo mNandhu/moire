@@ -17,31 +17,22 @@ export function generatorFor(
 }
 
 /**
- * "In Generate": this workflow (family) is set up to run. The tip says which
- * version it was set up from, so an older one shows, and opens it.
+ * "In Generate": this workflow (family) is set up to run. The tip opens it.
  */
 export function InGenerateBadge({
   generators,
   family,
-  versions,
 }: {
   generators: readonly Generator[] | undefined;
   family: string;
-  /** The family's version signatures, newest last. */
-  versions?: readonly string[];
 }) {
   const gen = generatorFor(generators, { family });
   if (!gen || gen.source?.kind !== "image") return null;
-  const sig = gen.source.workflow_sig;
-  const at = versions && sig ? versions.indexOf(sig) : -1;
   return (
     <Tooltip
       content={
         <div className="space-y-1.5">
-          <p>
-            Set up to run in Generate
-            {at >= 0 && versions ? `, from version ${at + 1} of ${versions.length}` : ""}.
-          </p>
+          <p>Set up to run in Generate.</p>
           <Link to={`/generate?workflow=${encodeURIComponent(gen._id)}`} className="text-brand-300 hover:text-brand-200">
             Use this workflow
           </Link>

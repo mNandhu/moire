@@ -29,7 +29,6 @@ const AITaggingPage = lazyPage(() => import("@/pages/AITaggingPage"));
 const ModelsPage = lazyPage(() => import("@/pages/ModelsPage"));
 const ModelPage = lazyPage(() => import("@/pages/ModelPage"));
 const CivitaiModelPage = lazyPage(() => import("@/pages/CivitaiModelPage"));
-const RulesPage = lazyPage(() => import("@/pages/RulesPage"));
 const GeneratePage = lazyPage(() => import("@/pages/GeneratePage"));
 const GenerationsPage = lazyPage(() => import("@/pages/GenerationsPage"));
 const OutfitsPage = lazyPage(() => import("@/pages/OutfitsPage"));
@@ -107,7 +106,6 @@ export default function RootRoutes() {
           <Route path="models/embeddings/:name" element={<ModelPage key="embedding" kind="embedding" />} />
           <Route path="models/workflows/:name" element={<ModelPage key="workflow" kind="workflow" />} />
           <Route path="models/civitai/:id" element={<CivitaiModelPage />} />
-          <Route path="models/rules" element={<RulesPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="generate" element={<GeneratePage />} />
           <Route path="generate/workflows/new" element={<WorkflowSetupPage />} />

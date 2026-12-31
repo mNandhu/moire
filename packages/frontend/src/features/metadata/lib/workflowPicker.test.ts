@@ -14,6 +14,7 @@ const fam = (id: string | null, name: string, versions: WorkflowVersion[]): Work
   id,
   name,
   unnamed: false,
+  fallback: name,
   images: versions.reduce((n, v) => n + v.row.count, 0),
   versions,
 });

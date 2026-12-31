@@ -23,8 +23,11 @@ export function InlineRename({
   iconSize = 14,
   startEditing = false,
   onDone,
+  from,
 }: {
   value: string;
+  /** What the edit starts from, when not the name itself (a stand-in for one). */
+  from?: string;
   /** How the name is drawn while it isn't edited, when not as plain text. */
   view?: ReactNode;
   onCommit: (name: string) => void;
@@ -39,7 +42,7 @@ export function InlineRename({
   onDone?: () => void;
 }) {
   const [editing, setEditing] = useState(startEditing);
-  const [draft, setDraft] = useState(value);
+  const [draft, setDraft] = useState(from ?? value);
   // Enter, Escape or the tick closes the edit, and its blur on unmount must
   // not commit a second time (or after an Escape).
   const closed = useRef(false);
@@ -121,7 +124,7 @@ export function InlineRename({
         aria-label={`Rename ${label}`}
         onClick={() => {
           closed.current = false;
-          setDraft(value);
+          setDraft(from ?? value);
           setEditing(true);
         }}
         className={icon}

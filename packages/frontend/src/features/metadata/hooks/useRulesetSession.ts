@@ -36,7 +36,7 @@ export type RulesetSession = {
   /**
    * The ruleset failed to load. The editor is empty, not the server's state,
    * so saving would overwrite the real ruleset; save is refused until a
-   * reload (clicking the signature again) succeeds.
+   * reload (`selectSig` with the same row) succeeds.
    */
   loadFailed: boolean;
   /** The selected signature's ruleset is still loading; save is refused. */
@@ -192,7 +192,7 @@ export function useRulesetSession({
     // so saving now would wipe it.
     if (loading) return;
     if (loadFailed) {
-      notify("Ruleset didn't load. Click the signature to retry before saving", "error");
+      notify("These rules didn't load. Try again before saving", "error");
       return;
     }
     const sig = selected.workflow_sig;

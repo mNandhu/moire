@@ -103,7 +103,7 @@ test("mid-word, Enter takes the tag and Shift+Enter every tag holding the text",
   await expect.poll(() => qOf(page)).toBe("*whit*");
 });
 
-test("a workflow, named on the Rules page, is found by its name and filters the gallery", async ({ page, request }) => {
+test("a workflow, given a name, is found by its name and filters the gallery", async ({ page, request }) => {
   // flow/flow.png's editor workflow (servers/start_backend.py FLOW_ID).
   const id = "e2e-flow-0001";
   const name = (n: string) => request.put(`${API}/rules/workflows/${id}/name`, { data: { name: n } });

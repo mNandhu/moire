@@ -37,7 +37,7 @@ belongs in this file.
   `services/tags/rules.py` (reads, `apply_rules`); `/tags/rules` in the API,
   `useTagRules` in the frontend. Code never calls these *aliases* (that word
   is a Danbooru alias or a character's bare name). Not to be confused with a
-  **Ruleset**: what the Workflow rules page (`/models/rules`, `gen_rulesets`) edits, one
+  **Ruleset**: what the Rules tab of a workflow's page (`gen_rulesets`) edits, one
   workflow signature's extraction rules saying where its prompt and fields
   are. Merge rules live on the Tags page.
 - **Suggested merge**: a merge or split rule for a prompt tag that isn't a
@@ -380,10 +380,14 @@ belongs in this file.
   as a picture. A **cover** is the best image it made: highest Score, newest
   among equals, a landscape one only where there is no other, never a quarantined one or one the sensitivity filter hides
   (`services/images/covers.py`).
+- **Workflows tab** (`/models?tab=workflows`): workflows as rows, not pictures,
+  as most have no name: what each does, when it was used, what is unmapped.
+  Images with no workflow id share the page `/models/workflows/other`.
 - **Model page** (`/models/{checkpoints,loras,embeddings,workflows}/…`,
   `services/generate/model_pages.py`): one checkpoint's, LoRA's, embedding's or
   workflow's settings and what the library made with it. A workflow is one of
-  Generate's or one found in the images, by the same address. **Used for** lists the tags that set its
+  Generate's or one found in the images, by the same address, with its versions'
+  extraction rules in a Rules tab (`?view=rules&sig=`, `rulesHref`). **Used for** lists the tags that set its
   prompts apart: more common than in the rest of the library, counted by
   prompt (a batch counts once), boilerplate left out.
   Its settings are read until Edit; what isn't saved is a draft kept while

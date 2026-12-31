@@ -33,7 +33,7 @@ const isJson = (name: string) => /\.json$/i.test(name);
 /**
  * Step 2, both parts optional. The address is saved and checked the way
  * Settings › ComfyUI does it. Saved workflows are read in the browser (only
- * each file's id, name and node types are sent), as on the Rules page.
+ * each file's id, name and node types are sent), as on the Workflows tab.
  */
 export function ComfyStep({
   comfy,

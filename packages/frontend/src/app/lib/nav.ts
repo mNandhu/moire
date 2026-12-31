@@ -54,6 +54,6 @@ export const SETTINGS_PAGE: NavPage = { label: "Settings", path: "/settings", ic
 export const NAV_PAGES: NavPage[] = [
   ...NAV.flatMap((g) => g.items),
   SETTINGS_PAGE,
-  { label: "Workflow rules", path: "/models/rules", icon: Workflow, detail: "Models" },
+  { label: "Workflows and rules", path: "/models?tab=workflows", icon: Workflow, detail: "Models" },
   { label: "New workflow", path: "/generate/workflows/new", icon: Plus, detail: "Generate" },
 ];

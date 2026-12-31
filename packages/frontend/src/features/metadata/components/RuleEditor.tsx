@@ -109,7 +109,7 @@ export function RuleEditor({
         <Button onClick={onPreview} disabled={busy}>
           <Play size={14} /> Preview
         </Button>
-        <Tooltip content={loadFailed ? "Ruleset didn't load. Click the signature to retry" : undefined} bubble>
+        <Tooltip content={loadFailed ? "These rules didn't load" : undefined} bubble>
           <Button variant="primary" onClick={onSave} disabled={busy || loading || loadFailed}>
             <Save size={14} /> Save
             {isDirty && (

@@ -69,6 +69,8 @@ export type SignatureRow = {
   has_ruleset: boolean;
   /** Human summary (added server-side; absent from older backends). */
   sample_thumb_url?: string;
+  /** Its best few, the best first. */
+  sample_thumb_urls?: string[];
   model?: string | null;
   node_count?: number;
   /** Node types this workflow has beyond what every workflow shares. */
@@ -108,7 +110,7 @@ export const signaturesQuery = {
 };
 
 /** Every workflow signature with its counts and ruleset flag; one cache for
- * the gallery, tag and character pages and the Rules page. */
+ * the gallery, tag and character pages, and the workflows' own. */
 export function useSignatures({ enabled = true, staleTime = signaturesQuery.staleTime } = {}) {
   return useQuery({ ...signaturesQuery, staleTime, enabled });
 }

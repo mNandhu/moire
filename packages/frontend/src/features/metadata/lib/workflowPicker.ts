@@ -2,7 +2,7 @@ import type { WorkflowFamily } from "./workflows";
 
 /**
  * The gallery's workflow filter picker: a family (every version, new ones
- * included) or one version, named as on the Rules page. Values are
+ * included) or one version, named as on the Workflows tab. Values are
  * `w:<family id>`, `s:<signature>` or `g:<Generator id>`; "" is any workflow.
  */
 export type WorkflowPickerOption<H> = {

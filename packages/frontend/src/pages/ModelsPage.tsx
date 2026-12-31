@@ -19,7 +19,9 @@ import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
 import { useSignatures } from "@/features/metadata/lib/rules";
 import { groupWorkflows } from "@/features/metadata/lib/workflows";
+import { ImportWorkflows } from "@/features/metadata/components/ImportWorkflows";
 import { SET_BASE, SetBase } from "@/features/generate/components/models/BasePickers";
+import { WorkflowList } from "@/features/generate/components/models/WorkflowList";
 import { DefaultsFields, ModelPanel } from "@/features/generate/components/models/ModelPanel";
 import { ModelTile, TILES } from "@/features/generate/components/models/ModelTile";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
@@ -38,7 +40,6 @@ import {
 } from "@/features/generate/lib/generate";
 import { modelHref } from "@/features/generate/lib/modelPage";
 import { isChanged, useDrafts, draftKey } from "@/features/generate/lib/profileDrafts";
-import { testState } from "@/features/generate/lib/generatorRunBar";
 
 const TABS = [
   { id: "checkpoints", label: "Checkpoints" },
@@ -51,7 +52,7 @@ const CIVITAI_KINDS: Record<Exclude<Tab, "workflows">, CivitaiKind> = { checkpoi
 const SOURCES = [{ value: "", label: "Installed" }, { value: "civitai", label: "CivitAI" }];
 
 /** Filters beside the base models' own names. */
-const ALL = "", UNSET = "unset", ABSENT = "absent", IN_GENERATE = "generate", FROM_IMAGES = "images";
+const ALL = "", UNSET = "unset", ABSENT = "absent";
 
 /** One tile: what it is filed under, and the page it opens. */
 type Item = {
@@ -105,7 +106,7 @@ export default function ModelsPage() {
   const { data: profiles } = useModelProfiles();
   const { data: covers } = useModelCovers();
   const { data: generators } = useGenerators();
-  const { data: sigs } = useSignatures({ enabled: tab === "workflows" });
+  const { data: sigs, isPending: sigsPending } = useSignatures({ enabled: tab === "workflows" });
   const drafts = useDrafts();
   const nameOf = useModelName();
   // CivitAI's own models, in place of the installed ones. It has no workflows.
@@ -149,35 +150,17 @@ export default function ModelsPage() {
         ...absent("embedding", covers?.embeddings, new Set(installed.map(ckptKey))),
       ];
     }
-    return [
-      ...(generators ?? []).map((g): Item => ({
-        id: g._id, name: g.name, go: modelHref("workflow", g._id), line: g.bases.join(", ") || "Any base model", cover: covers?.workflows[g._id], under: [IN_GENERATE],
-        todo: ["untested", "failed"].includes(testState(g)) ? (testState(g) === "failed" ? "Test failed" : "Needs a test run") : undefined,
-      })),
-      ...families.map((f): Item => {
-        const unmapped = f.versions.reduce((n, v) => n + v.row.needs_mapping, 0);
-        const thumb_url = f.versions.map((v) => v.row.sample_thumb_url).find(Boolean) ?? null;
-        return {
-          id: `family:${f.id ?? ""}`, name: f.name, line: f.versions.length === 1 ? null : `${f.versions.length} versions`,
-          todo: unmapped ? `${unmapped} unmapped` : undefined,
-          cover: { name: f.name, images: f.images, thumb_url }, under: [FROM_IMAGES],
-          // What has no workflow of its own is a pile of versions, for the rules.
-          go: f.id ? modelHref("workflow", f.id) : `/models/rules?sig=${encodeURIComponent(f.versions[0].row.workflow_sig)}`,
-        };
-      }),
-    ];
-  }, [tab, models, profiles, covers, generators, families, nameOf]);
+    return [];
+  }, [tab, models, profiles, covers, nameOf]);
 
   // In the order the server lists base models, then what is left to do.
   const count = (u: string) => items.filter((i) => i.under.includes(u)).length;
-  const filters = (tab === "workflows"
-    ? [{ id: IN_GENERATE, label: "In Generate" }, { id: FROM_IMAGES, label: "From your images" }]
-    : [...(profiles?.bases ?? []).map((b) => ({ id: b.name, label: b.name })), { id: UNSET, label: "No base model" }, { id: ABSENT, label: "Not installed" }]
-  ).map((f) => ({ ...f, n: count(f.id) })).filter((f) => f.n > 0);
+  const filters = [...(profiles?.bases ?? []).map((b) => ({ id: b.name, label: b.name })), { id: UNSET, label: "No base model" }, { id: ABSENT, label: "Not installed" },
+  ].map((f) => ({ ...f, n: count(f.id) })).filter((f) => f.n > 0);
   const at = filters.some((f) => f.id === filter) ? filter : ALL;
   const listed = items.filter((i) => (at === ALL ? !i.apart : i.under.includes(at)));
   const q = query.trim();
-  const shown = q ? fuzzyRank(q, listed, (i) => `${i.name} ${i.line ?? ""} ${tab === "workflows" ? "" : stemOf(i.id)}`, listed.length) : listed;
+  const shown = q ? fuzzyRank(q, listed, (i) => `${i.name} ${i.line ?? ""} ${stemOf(i.id)}`, listed.length) : listed;
   const close = () => put({ open: null });
   // A base model's own defaults: offered while its checkpoints are listed.
   const base = tab === "checkpoints" && ![ALL, UNSET, ABSENT].includes(at) ? at : null;
@@ -185,7 +168,7 @@ export default function ModelsPage() {
     setQuery("");
     setParams({ ...(from ? { from } : {}), ...(tab === "checkpoints" || (from && !kind) ? {} : { tab }) }, { replace: true });
   };
-  const loading = tab === "workflows" ? !generators : isPending;
+  const loading = tab === "workflows" ? !generators || sigsPending : isPending;
   const top = useReturnScroll(!browsing && !loading);
 
   return (
@@ -221,16 +204,25 @@ export default function ModelsPage() {
             </button>
           ))}
             {base && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => put({ open: `base:${base}` })}><Pencil size={13} /> {base} defaults</Button>}
-            {tab === "workflows" && <ButtonLink size="sm" variant="ghost" className="ml-auto" to="/generate/workflows/new"><Plus size={14} /> Set up a workflow</ButtonLink>}
+            {tab === "workflows" && (
+              <div className="ml-auto flex items-center gap-2">
+                <ImportWorkflows />
+                <ButtonLink size="sm" variant="ghost" to="/generate/workflows/new"><Plus size={14} /> Set up a workflow</ButtonLink>
+              </div>
+            )}
         </div>
-        {loading ? (
+        {loading && tab === "workflows" ? (
+          <div className="space-y-2" aria-busy="true" aria-label="Loading">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-16 w-full" />)}</div>
+        ) : tab === "workflows" ? (
+          <div ref={top}><WorkflowList generators={generators ?? []} families={families} covers={covers?.workflows} query={query} /></div>
+        ) : loading ? (
           <div className={TILES} aria-busy="true" aria-label="Loading">
             {Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="aspect-[2/3] rounded-none" />)}
           </div>
         ) : shown.length ? (
           <div ref={top} className={TILES}>
             {shown.map((i) => {
-              const changed = isChanged(drafts.get(draftKey(tab === "checkpoints" ? "checkpoint" : tab === "loras" ? "lora" : "workflow", i.id)));
+              const changed = isChanged(drafts.get(draftKey(tab === "checkpoints" ? "checkpoint" : "lora", i.id)));
               const unset = profiles && !changed ? i.unset : undefined;
               return <ModelTile key={i.id} name={i.name} src={i.cover?.thumb_url} to={i.go}
                 action={unset && <SetBase kind={unset} file={i.id} name={i.name} />}

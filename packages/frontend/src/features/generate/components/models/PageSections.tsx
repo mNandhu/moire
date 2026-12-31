@@ -12,7 +12,7 @@ import { allOf, term, type Term } from "@/features/images/lib/query";
 import { useDropped } from "@/features/llm/lib/adviceApi";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { stemOf } from "@/features/metadata/lib/modelNames";
-import { formatUsedRange, type WorkflowFamily } from "@/features/metadata/lib/workflows";
+import { formatUsedRange, type WorkflowFamily, rulesHref } from "@/features/metadata/lib/workflows";
 import { MonthChart } from "@/features/tags/components/stats/MonthChart";
 import { useTagWorkflows } from "@/features/tags/hooks/useTagWorkflows";
 import { useBoilerplate } from "@/features/tags/lib/settingsQueries";
@@ -35,15 +35,15 @@ export const Heading = ({ children }: { children: ReactNode }) => <h2 className=
 
 /** Its name, large, and what there is of it. `figures`: beside
  * the name; `by`: who made it. */
-export function Intro({ title, page, lead, figures, by, rename }: { title: string; page: ModelPageData; lead: ReactNode; figures?: ReactNode; by?: ReactNode; rename?: { original: string; save: (label: string | null) => void } }) {
+export function Intro({ title, page, lead, figures, by, rename }: { title: string; page: ModelPageData; lead: ReactNode; figures?: ReactNode; by?: ReactNode; rename?: { original: string; /** What it is, when not a model. */ label?: string; /** `original` is no name, only a stand-in. */ blank?: boolean; save: (label: string | null) => void } }) {
   const { average } = page.scored;
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
       <h2 className="min-w-0 text-3xl font-semibold leading-tight tracking-tight text-neutral-50 [overflow-wrap:anywhere]">
-        {rename ? <InlineRename value={title} label="model" view={<Breakable name={title} />} iconSize={16}
+        {rename ? <InlineRename value={title} label={rename.label ?? "model"} from={rename.blank && title === rename.original ? "" : undefined} view={<Breakable name={title} />} iconSize={16}
           reset={title !== rename.original ? { label: `Back to ${rename.original}`, onReset: () => rename.save(null) } : null}
-          onCommit={(name) => { if (name !== title) rename.save(name && name !== rename.original ? name : null); }} /> : <Breakable name={title} />}
+          onCommit={(name) => { if (name !== title && (name || title !== rename.original)) rename.save(name && name !== rename.original ? name : null); }} /> : <Breakable name={title} />}
       </h2>
       {figures}
       </div>
@@ -329,7 +329,7 @@ export function Versions({ family, page }: { family: WorkflowFamily; page: Model
       const said = [v.note, v.file].filter(Boolean).join(" · ");
       const unmapped = v.row.needs_mapping;
       return {
-        name: v.title, detail: plural(count, "image"), to: `/models/rules?sig=${encodeURIComponent(v.row.workflow_sig)}`,
+        name: v.title, detail: plural(count, "image"), to: rulesHref(family.id, v.row.workflow_sig),
         under: (said || unmapped > 0) && <>{said}{unmapped > 0 && <span className="text-amber-300">{said && " · "}{unmapped.toLocaleString()} unmapped</span>}</>,
       };
     })} />

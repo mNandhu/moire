@@ -117,8 +117,8 @@ export function PromptGuessPart({
                 } a guessed prompt. To be certain for a workflow, pin its prompt on the `}
             {settings.guessed_images > 0 && (
               <>
-                <Link to="/models/rules" className="text-brand-300 hover:text-brand-200">
-                  Rules page
+                <Link to="/models?tab=workflows" className="text-brand-300 hover:text-brand-200">
+                  Workflows tab
                 </Link>
                 .
               </>

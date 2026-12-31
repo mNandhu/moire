@@ -196,7 +196,7 @@ export type TagWorkflow = {
 /**
  * A tag's per-signature counts as workflows. The images Moiré queued go by
  * their Generator, which it recorded; a signature is only node types, shared
- * by unlike workflows. The rest are named the way the Rules page names them:
+ * by unlike workflows. The rest are named the way their pages name them:
  * signatures of one family add up, and one outside every known family stands
  * alone under the fallback name. Each counts what its gallery filter shows,
  * so a family that made some of the images counts Moiré's of its signatures

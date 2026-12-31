@@ -143,6 +143,8 @@ export type WorkflowFamily = {
   name: string;
   /** True when `name` is a fallback the user hasn't confirmed. */
   unnamed: boolean;
+  /** What it is called without a name of the user's. */
+  fallback: string;
   images: number;
   versions: WorkflowVersion[];
 };
@@ -199,8 +201,8 @@ export function groupWorkflows(
       .filter((f): f is string => !!f)
       .sort();
     const named = members.find((m) => m.workflow_name)?.workflow_name;
-    const name =
-      named ?? files[files.length - 1] ?? (id ? UNNAMED : "Other images");
+    const fallback = files[files.length - 1] ?? (id ? UNNAMED : "Other images");
+    const name = named ?? fallback;
     // A version's file only earns a line when it differs from the name in
     // the group header; repeating the header under every row is noise.
     for (const v of versions) {
@@ -210,6 +212,7 @@ export function groupWorkflows(
       id,
       name,
       unnamed: !named,
+      fallback,
       images: members.reduce((n, m) => n + m.count, 0),
       versions,
     });
@@ -236,6 +239,40 @@ export function searchWorkflows(
   });
 }
 
+/** The address of what has no workflow id (`WorkflowFamily.id` null). */
+export const NO_FAMILY = "other";
+
+/** A workflow version's extraction rules, on its workflow's page. Without the
+ * family's id, that page finds whose version it is: what an image must do, as
+ * its own workflow id may not be the one its version is filed under. */
+export const rulesHref = (family: string | null | undefined, sig: string): string =>
+  `/models/workflows/${encodeURIComponent(family || NO_FAMILY)}?view=rules&sig=${encodeURIComponent(sig)}`;
+
+/** What a workflow does, by the version most of its images were made with. */
+export const familyLabel = (family: Pick<WorkflowFamily, "versions">): string =>
+  versionLabel(family.versions.reduce((a, b) => (b.row.count > a.row.count ? b : a)).row);
+
+/** When any of its versions was in use. */
+export function familyRange(family: Pick<WorkflowFamily, "versions">, now?: Date): string | null {
+  const times = family.versions.flatMap((v) => [v.row.first_used, v.row.last_used]).filter((t): t is number => t != null);
+  return times.length ? formatUsedRange(Math.min(...times), Math.max(...times), now) : null;
+}
+
+/** The first pictures of its versions, one of each in turn, the most used
+ * version's before the others'. */
+export function familyPictures(family: Pick<WorkflowFamily, "versions">, count: number): string[] {
+  const each = [...family.versions].sort((a, b) => b.row.count - a.row.count).map((v) => v.row.sample_thumb_urls ?? []);
+  const deep = Math.max(0, ...each.map((u) => u.length));
+  return Array.from({ length: deep }, (_, i) => each.flatMap((u) => u.slice(i, i + 1))).flat().slice(0, count);
+}
+
+/** The version rules are most wanted for: one with images missing a prompt,
+ * then one with guessed prompts, else the newest (`versions` go oldest first). */
+export const versionToMap = (versions: readonly WorkflowVersion[]): WorkflowVersion | undefined => {
+  const most = (n: (v: WorkflowVersion) => number) => versions.reduce<WorkflowVersion | undefined>((a, b) => (n(b) > (a ? n(a) : 0) ? b : a), undefined);
+  return most((v) => v.row.needs_mapping) ?? most((v) => v.row.guessed ?? 0) ?? versions[versions.length - 1];
+};
+
 /** What a Generator that has since been deleted is called. */
 const REMOVED_WORKFLOW = "Removed workflow";
 
@@ -259,28 +296,6 @@ export function workflowFilterName(
     if (v) return fam.versions.length > 1 ? `${fam.name} · ${v.title}` : fam.name;
   }
   return undefined;
-}
-
-/**
- * The Rules page picker's search: versions matching `q` by title, note, file
- * or signature; a workflow whose own name matches keeps all its versions.
- * Families left with no version drop out.
- */
-export function filterFamilies(families: WorkflowFamily[], q: string): WorkflowFamily[] {
-  const wfq = q.trim().toLowerCase();
-  if (!wfq) return families;
-  return families
-    .map((f) =>
-      f.name.toLowerCase().includes(wfq)
-        ? f
-        : {
-            ...f,
-            versions: f.versions.filter((v) =>
-              [v.title, v.note, v.file, v.row.workflow_sig].some((x) => x?.toLowerCase().includes(wfq)),
-            ),
-          },
-    )
-    .filter((f) => f.versions.length);
 }
 
 /** What a workflow-file import says: files imported, how many workflows in

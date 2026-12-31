@@ -2,7 +2,7 @@
 
 A family is every signature whose *sample image* embeds an editor graph with
 the same top-level ``id`` (ComfyUI keeps it across edits, copies and Save As).
-The Rules page groups signatures by it and the gallery filters by it; both go
+The Workflows tab groups signatures by it and the gallery filters by it; both go
 through this module so the two can never disagree about what a family holds.
 """
 

@@ -183,17 +183,14 @@ test("a LoRA made for another base model is switched off, and comes back with a 
   await expect(use).toBeVisible();
 });
 
-test("workflows sit beside the models: one of Generate opens its page, one from the images its versions, and those their rules", async ({ page }) => {
+test("workflows are listed beside the models: one of Generate opens its page, one from the images its versions, and those their rules", async ({ page }) => {
   await page.goto("/models");
   await page.getByRole("tab", { name: "Workflows" }).click();
-  const builtin = tile(page, "^Built-in");
-  await builtin.click();
+  await page.getByRole("region", { name: "In Generate" }).getByRole("link", { name: /^Built-in/ }).click();
   await expect(page.getByRole("heading", { name: "Built-in", level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: "Use in Generate" })).toBeVisible();
   await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Workflows" }).click();
-  await page.getByRole("button", { name: /^From your images/ }).click();
-  await expect(builtin).toHaveCount(0);
-  await page.getByRole("link", { name: /\d images?$/ }).first().click();
+  await page.getByRole("region", { name: "From your images" }).getByRole("link").first().click();
   await expect(page).toHaveURL(/\/models\/workflows\//);
   await expect(page.getByRole("link", { name: "Set up for Generate" })).toBeVisible();
   const versions = page.getByRole("region", { name: "Versions" });
@@ -203,10 +200,64 @@ test("workflows sit beside the models: one of Generate opens its page, one from 
   await page.reload();
   await versions.getByRole("button", { name: "Versions" }).click();
   await versions.getByRole("link").first().click();
-  await expect(page).toHaveURL(/\/models\/rules\?sig=/);
-  await expect(page.getByRole("heading", { name: "Workflow rules" })).toBeVisible();
-  await page.getByRole("link", { name: "Workflows", exact: true }).click();
+  await expect(page).toHaveURL(/view=rules&sig=/);
+  await expect(page.getByRole("tab", { name: /^Rules/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "Rules" }).getByRole("button", { name: "Preview" })).toBeVisible();
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await expect(versions).toBeVisible();
+  await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Workflows" }).click();
   await expect(page.getByRole("tab", { name: "Workflows" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("a workflow from the images is named on its page, and leaving unsaved rules asks first", async ({ page, request }) => {
+  const id = "e2e-flow-0001"; // servers/start_backend.py FLOW_ID
+  const list = (await (await request.get(`${API}/rules/signatures`)).json()) as { workflow_id: string | null; workflow_sig: string; sample_image_id: string }[];
+  const { workflow_sig, sample_image_id } = list.find((r) => r.workflow_id === id)!;
+  try {
+    // An image's link doesn't say whose version it is: the page finds that.
+    await page.goto(`/image/${encodeURIComponent(sample_image_id)}`);
+    await page.getByRole("link", { name: "Edit rule" }).click();
+    await expect(page).toHaveURL(new RegExp(`/models/workflows/${id}\\?view=rules&sig=${workflow_sig}`));
+    await page.getByRole("button", { name: "Rename workflow" }).click();
+    const field = page.getByRole("textbox", { name: "Workflow name" });
+    await expect(field).toHaveValue("");
+    await field.fill("Harbour flow");
+    await field.press("Enter");
+    await expect(page.getByRole("heading", { name: "Harbour flow", level: 1 })).toBeVisible();
+
+    const rules = page.getByRole("region", { name: "Rules" });
+    await rules.getByPlaceholder(/^Find a node/).fill("KSampler");
+    await rules.getByRole("button", { name: /^Pin / }).first().click();
+    await expect(rules.getByText("Unsaved changes")).toBeVisible();
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(rules.getByText("Unsaved changes")).toBeVisible();
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Leave" }).click();
+    await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+
+    await page.goto("/models?tab=workflows&q=harbour");
+    await expect(page.getByRole("link", { name: /^Harbour flow/ })).toBeVisible();
+  } finally {
+    await request.put(`${API}/rules/workflows/${id}/name`, { data: { name: "" } });
+  }
+});
+
+test("on a narrow screen the rules open on the editor, their versions in one control", async ({ page }) => {
+  // The sandbox has one version without a workflow: given twenty more like it.
+  await page.route("**/api/v1/rules/signatures", async (route) => {
+    const res = await route.fetch();
+    const rows = (await res.json()) as { workflow_id: string | null }[];
+    const loose = rows.find((r) => !r.workflow_id);
+    await route.fulfill({ response: res, json: [...rows, ...Array.from({ length: 20 }, (_, i) => ({ ...loose, workflow_sig: `copy${i}` }))] });
+  });
+  await page.setViewportSize({ width: 800, height: 1200 });
+  await page.goto(`/models/workflows/other?view=rules&sig=copy3`);
+  await expect(page.getByRole("button", { name: "Preview" })).toBeInViewport();
+  await page.getByRole("button", { name: /^Version:/ }).click();
+  await page.getByRole("option", { selected: false }).first().click();
+  await expect(page).not.toHaveURL(/sig=copy3/);
+  await expect(page.getByRole("button", { name: "Preview" })).toBeInViewport();
 });
 
 test("a checkpoint's page leads with its best images, which open in the viewer", async ({ page, request }) => {

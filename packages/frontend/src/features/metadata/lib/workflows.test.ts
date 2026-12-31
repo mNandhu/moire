@@ -2,12 +2,16 @@ import { describe, it, expect, vi } from "vitest";
 import type { SignatureRow } from "./rules";
 import {
   fileStem,
-  filterFamilies,
+  familyLabel,
+  familyPictures,
+  familyRange,
   formatUsedRange,
   groupWorkflows,
   importSummary,
   parseWorkflowFile,
   readWorkflowFiles,
+  rulesHref,
+  versionToMap,
   type WorkflowFile,
   versionLabel,
   searchWorkflows,
@@ -218,30 +222,30 @@ describe("readWorkflowFiles", () => {
   });
 });
 
-describe("filterFamilies", () => {
-  const version = (sig: string, title: string, note: string | null = null, file: string | null = null) => ({
-    row: row({ workflow_sig: sig }),
-    title,
-    note,
-    file,
+describe("a workflow in a list", () => {
+  const [fam] = groupWorkflows([
+    row({ workflow_sig: "a", count: 2, first_used: 1000, last_used: 2000, node_types: { EmptyLatentImage: 1 }, sample_thumb_urls: ["a1", "a2"] }),
+    row({ workflow_sig: "b", count: 9, first_used: 90000, last_used: 200000, node_types: { FaceDetailer: 1 }, sample_thumb_urls: ["b1"] }),
+  ]);
+  it("goes by its most used version, over every version's dates", () => {
+    expect(fam.fallback).toBe("Unnamed workflow");
+    expect(familyLabel(fam)).toBe("Face fix");
+    expect(familyRange(fam, new Date(0))).toBe(formatUsedRange(1000, 200000, new Date(0)));
   });
-  const fams = [
-    { id: "A", name: "Remote", unnamed: false, images: 2, versions: [version("s1", "Upscale"), version("s2", "Plain", "Oct 3")] },
-    { id: "B", name: "Local", unnamed: false, images: 1, versions: [version("s3", "Inpaint", null, "inpaintV2")] },
-  ];
-  it("returns every family for a blank query", () => {
-    expect(filterFamilies(fams, "  ")).toBe(fams);
+  it("shows one picture of each version before a second of any", () => {
+    expect(familyPictures(fam, 3)).toEqual(["b1", "a1", "a2"]);
+    expect(familyPictures(fam, 2)).toEqual(["b1", "a1"]);
   });
-  it("keeps all versions of a family whose name matches", () => {
-    expect(filterFamilies(fams, "REMOTE").map((f) => f.versions.length)).toEqual([2]);
+  it("starts rules on the version missing most, then guessing most, then the newest", () => {
+    const at = (over: Partial<SignatureRow>[]) => versionToMap(over.map((o, i) => ({ row: row({ workflow_sig: `s${i}`, ...o }), title: "", note: null, file: null })))?.row.workflow_sig;
+    expect(at([{ needs_mapping: 1 }, { guessed: 5 }, {}])).toBe("s0");
+    expect(at([{}, { guessed: 5 }, {}])).toBe("s1");
+    expect(at([{}, {}])).toBe("s1");
+    expect(at([])).toBeUndefined();
   });
-  it("narrows to versions matching by title, note, file or signature", () => {
-    expect(filterFamilies(fams, "oct").map((f) => f.versions.map((v) => v.row.workflow_sig))).toEqual([["s2"]]);
-    expect(filterFamilies(fams, "inpaintv2").map((f) => f.id)).toEqual(["B"]);
-    expect(filterFamilies(fams, "s1").map((f) => f.versions.map((v) => v.row.workflow_sig))).toEqual([["s1"]]);
-  });
-  it("drops families with no matching version", () => {
-    expect(filterFamilies(fams, "nothing")).toEqual([]);
+  it("links a version whose workflow isn't known to the page that finds it", () => {
+    expect(rulesHref("W 1", "s")).toBe("/models/workflows/W%201?view=rules&sig=s");
+    expect(rulesHref(null, "s")).toBe("/models/workflows/other?view=rules&sig=s");
   });
 });
 

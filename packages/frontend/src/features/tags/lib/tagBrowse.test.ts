@@ -117,7 +117,7 @@ describe("tagWorkflows", () => {
     workflow_id,
     workflow_name: name ?? null,
   });
-  it("adds a family's versions up and names them like the Rules page", () => {
+  it("adds a family's versions up and names them as their pages do", () => {
     const families = groupWorkflows([sig("s1", "W", "Upscale"), sig("s2", "W"), sig("s3", "V")]);
     const got = tagWorkflows(
       [

@@ -192,7 +192,7 @@ export function GalleryFilterPanel({
               Workflow
             </label>
             {/* A family (every version, new ones included) or one
-                version; named as on the Rules page. */}
+                version; named as on the Workflows tab. */}
             <Picker
               aria-label="Workflow filter"
               value={workflowPickerValue(filters)}
