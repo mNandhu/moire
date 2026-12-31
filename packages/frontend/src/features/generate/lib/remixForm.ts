@@ -3,8 +3,8 @@
  * an image to remix, or a character or outfit picked on another page.
  */
 import { batchCast } from "./batches";
-import { compose } from "./compose";
-import type { BatchInputs, Generator, RemixDoc, Sampling, StyleLora } from "./generate";
+import { compose, composeParts, embeddingWord } from "./compose";
+import type { BatchInputs, Generator, PromptPart, RemixDoc, Sampling, StyleLora } from "./generate";
 import { DEFAULT_FORM, freshForm, type GenerateForm, type PresetRef } from "./generateForm";
 import { composerFrom, keepLoraOff, keepOff, presetRef, struckOf, unescapeCast, validLoras } from "./generateDraft";
 import { MAX_CHARACTERS } from "./generationLimits";
@@ -35,6 +35,11 @@ function withLorasOff(sent: StyleLora[], off: unknown, composer: Record<string, 
   return out;
 }
 
+/** The words of the parts a batch sent, in order; its characters come back as
+ * their own blocks. Null when it has none (from before the layered composer). */
+const partsWords = (parts: readonly PromptPart[] | null | undefined): string | null =>
+  parts?.length ? composeParts(parts.map((p) => (p.kind === "text" ? (p.text ?? "") : p.kind === "embedding" && p.name ? embeddingWord(p.name) : ""))) : null;
+
 /** A batch's inputs back in the composer ("Edit and queue"). A typed name
  * stays; an auto name is picked again. A character queued under a
  * prompt-escaped name comes back under the one it has now. */
@@ -43,9 +48,10 @@ export function formFromBatch(i: BatchInputs, name: string | null, workflow = "b
   const chars = batchCast(i);
   return unescapeCast({
     ...freshForm(),
+    // Queued through the API, a batch has parts and no composer.
     ...(c ?? {
-      prompt: compose(i.base ?? "", i.extra ?? []),
-      negative: compose(i.negative_base ?? "", i.negative_extra ?? []),
+      prompt: partsWords(i.positive) ?? compose(i.base ?? "", i.extra ?? []),
+      negative: partsWords(i.negative) ?? compose(i.negative_base ?? "", i.negative_extra ?? []),
     }),
     checkpoint: i.checkpoint,
     sampling: { ...i.sampling },

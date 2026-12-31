@@ -147,6 +147,18 @@ describe("formFromBatch", () => {
     expect(f).toMatchObject({ prompt: "b, x", negative: "n", count: 8, seed: { mode: "fixed", value: 5 }, name: null });
   });
 
+  it("brings back the parts of a batch queued without a composer", () => {
+    const inputs = {
+      ...base, base: "", extra: [], negative_base: "", composer: null,
+      positive: [{ kind: "text", role: "prefix", text: "masterpiece" }, { kind: "character" }, { kind: "embedding", name: "glow" }, { kind: "text", role: "prompt", text: "(swing, forest:1.1)" }],
+      negative: [{ kind: "text", role: "prompt", text: "blurry" }],
+    } as BatchInputs;
+    const batch = { id: 1, name: "b", auto_name: false, generator_id: "builtin", inputs, seed: 5, images: 1, index: 0 };
+    const text = { prompt: "masterpiece, embedding:glow, (swing, forest:1.1)", negative: "blurry", prefix: null, negativePreset: null };
+    expect(formFromBatch(inputs, null)).toMatchObject(text);
+    expect(formFromRemix({ ...doc, batch }, builtin, "same", current)).toMatchObject(text);
+  });
+
   it("brings back every character, or the one an older batch had", () => {
     const one = { tag: "a", label: "A", tags: ["a"], lora: null };
     const two = { tag: "b", label: "B", tags: ["b"], lora: null };
