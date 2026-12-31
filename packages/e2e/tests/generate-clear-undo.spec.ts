@@ -118,15 +118,26 @@ test("a part keeps a character's and a LoRA's tags apart from the Prompt's, and 
   await expect(hers.getByText("gloves")).toHaveCount(0);
   await expect(board.getByText("Prompt", { exact: true }).first()).toBeVisible();
 
-  // The Prompt's own chip says who else sends it, wherever it is.
-  await expect(board.getByText("also in Frieren")).toBeVisible();
-  await expect(board.getByText("also in LoRAs")).toHaveCount(2);
+  // Hovered, the Prompt's own chip says who else sends it, wherever it is.
+  await board.getByRole("button", { name: "Remove e2e_word" }).hover();
+  await expect(page.getByRole("tooltip")).toContainText(/also in LoRAs/i);
+  await page.mouse.move(0, 0);
   await board.scrollIntoViewIfNeeded();
   await board.screenshot({ path: test.info().outputPath("board.png") });
   await page.setViewportSize({ width: 390, height: 844 });
   if (!(await hers.isVisible())) await board.getByRole("button", { name: /Tags by part/ }).click();
   await expect(hers).toBeVisible();
   await board.screenshot({ path: test.info().outputPath("board-phone.png") });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Clean up takes those out of the Prompt, and says where each one still is;
+  // one struck from the character is the Prompt's alone.
   await hers.getByRole("button", { name: "Remove white capelet" }).click();
-  await expect(board.getByText("also in Frieren")).toHaveCount(0);
+  const clean = page.getByRole("button", { name: "Clean up" });
+  await clean.hover();
+  await expect(page.getByRole("tooltip").getByRole("listitem")).toHaveText(["(flat color:1.1)also in LoRAs", "(e2e_word:1.1)also in LoRAs"]);
+  await page.screenshot({ path: test.info().outputPath("clean.png") });
+  await clean.click();
+  await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue("1girl, smile, gloves, (white capelet:1.1), short hair, shiny hair");
+  await expect(clean).toHaveCount(0);
 });

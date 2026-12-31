@@ -7,6 +7,8 @@
  * prompt edit, a group in an `AND` prompt), as do escaped commas (`\,`).
  * An alias and its tag are one tag written twice (`eyes_closed, closed_eyes`),
  * and the tag's own spelling is the copy kept.
+ * A tag another layer sends (a LoRA's words, a character, the Prefix) goes from
+ * the Prompt, whatever its weight here, as it does by those layers' own buttons.
  * Pure.
  */
 import { removeTerms } from "./promptOutline";
@@ -73,6 +75,19 @@ export function repeatedTerms(text: string, places?: Places): { drop: (Span & { 
   return { drop, reweigh, respell };
 }
 
+/** Who else sends a tag, as said beside it. */
+export const alsoIn = (who: readonly string[]) => `also in ${who.join(", ")}`;
+
+/** The prompt's tags in `sent`, each with who else sends it. None in a prompt
+ * split by `BREAK` or `AND`: said again there, it is for its own part. */
+function sentTerms(text: string, sent: ReadonlyMap<string, readonly string[]> | undefined, places?: Places): (Span & { why: string })[] {
+  if (!sent?.size || text.search(SPLITS) >= 0) return [];
+  return topTerms(text).flatMap((t) => {
+    const who = t.key && t.kind === "tag" ? sent.get(aliasOf(t.key, places) ?? t.key) : undefined;
+    return who ? [{ start: t.start, end: t.end, why: alsoIn(who) }] : [];
+  });
+}
+
 // A comma that isn't escaped.
 const COMMA = String.raw`(?<!\\),`;
 const DOUBLED = new RegExp(String.raw`${COMMA}(?:[ \t]*${COMMA})+`, "g");
@@ -104,12 +119,16 @@ function tidyCommas(text: string): { text: string; commas: number } {
   return { text: next, commas: count(text) - count(next) };
 }
 
-/** `text` tidied, with what changed; the same text when nothing would. */
-export function cleanPrompt(text: string, places?: Places): PromptCleanup {
+/** `text` tidied, with what changed; the same text when nothing would. `sent`:
+ * the tags other layers send, with their names. */
+export function cleanPrompt(written: string, places?: Places, sent?: ReadonlyMap<string, readonly string[]>): PromptCleanup {
+  const elsewhere = sentTerms(written, sent, places);
+  const text = elsewhere.length ? removeTerms(written, elsewhere) : written;
   // The kept copies take their weight first (from the end, so the earlier
   // offsets hold); read again, nothing is heavier than its first place.
   let weighed = text;
   const changes: PromptChange[] = [];
+  const gone = elsewhere.map((t) => ({ from: written.slice(t.start, t.end), why: t.why }));
   const kept = repeatedTerms(text, places);
   for (const r of [...kept.reweigh, ...kept.respell].sort((a, b) => b.start - a.start)) {
     changes.unshift({ from: text.slice(r.start, r.end), to: r.text });
@@ -121,7 +140,8 @@ export function cleanPrompt(text: string, places?: Places): PromptCleanup {
   // removeTerms takes each term's own separator, so what's left over is
   // the writer's own strays.
   const { text: tidied, commas } = tidyCommas(deduped);
-  return tidied === text ? { text, repeats: 0, commas: 0, changes: [] } : { text: tidied, repeats: repeats.length, commas, changes };
+  return tidied === written ? { text: written, repeats: 0, commas: 0, changes: [] }
+    : { text: tidied, repeats: gone.length + repeats.length, commas, changes: [...gone, ...changes] };
 }
 
 /** What a cleanup would do, in a few words; null when there's nothing. */

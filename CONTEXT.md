@@ -250,7 +250,8 @@ belongs in this file.
   A name in neither list is **unknown**. The aliases serve the board only:
   library tags never go through them. A box sets the tags of the other layers
   (a character, the Prefix, the LoRAs' words) apart from the Prompt's own, and
-  a tag sent more than once says who else sends it.
+  a tag sent more than once says on hover who else sends it, and Clean up takes
+  it out of the Prompt.
   (`services/generate/prompt_board.py`,
   `features/generate/lib/prompt/promptOutline.ts`, `features/generate/components/PromptBoard.tsx`)
 - **Outfit**: a named set of attire tags saved from an image (that image is

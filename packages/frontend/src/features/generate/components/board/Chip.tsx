@@ -11,7 +11,7 @@ import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { Tooltip } from "@/components/ui";
 import { displayWord } from "../../lib/compose";
 import { EmbeddingIcon, EmbeddingPreview } from "../ModelParts";
-import { TagPreview } from "./TagPreview";
+import { RepeatNote, TagPreview } from "./TagPreview";
 import { TONE } from "./tone";
 
 /** The file a `<lora:name:0.7>` names. */
@@ -55,6 +55,8 @@ function TermChip({
   const key = "tag:" + tagKey(term.name);
   const locked = locks?.locked.has(key);
   const alias = !!term.place?.alias_of;
+  const file = term.kind === "lora" && loraFile(term.name) !== label && loraFile(term.name);
+  const why = repeated && <RepeatNote text={repeated} />;
   if (locks?.selecting && !term.dropped) {
     return (
       <button type="button" aria-pressed={locked} aria-label={`${locked ? "Unlock" : "Lock"} ${label}`}
@@ -68,9 +70,9 @@ function TermChip({
   }
   return (
     // Prose has nothing to add to what the chip says; a LoRA, its file.
-    <Tooltip content={embedding ? <EmbeddingPreview name={label} />
+    <Tooltip content={embedding ? <><EmbeddingPreview name={label} />{why}</>
       : term.kind === "tag" ? <TagPreview term={term} count={counts.get(term.place?.alias_of ?? term.name)} swap={swap} repeated={repeated} />
-      : term.kind === "lora" && loraFile(term.name) !== label ? <span className="[overflow-wrap:anywhere]">{loraFile(term.name)}</span> : undefined}>
+      : file || why ? <>{file && <span className="[overflow-wrap:anywhere]">{file}</span>}{why}</> : undefined}>
       <span
         tabIndex={0}
         className={cn(
@@ -86,7 +88,6 @@ function TermChip({
         {embedding && <EmbeddingIcon />}
         <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
         {term.weight != null && <span className="text-[10px] opacity-70">{formatWeight(term.weight)}</span>}
-        {repeated && !brought && <span className="shrink-0 text-[10px] text-amber-300">{repeated}</span>}
         {onRemove && (
           <button
             type="button"

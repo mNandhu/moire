@@ -43,6 +43,16 @@ describe("cleanPrompt", () => {
     expect(cleanPrompt("eyes_closed, solo, closed_eyes").repeats).toBe(0);
   });
 
+  it("takes out what another layer sends, saying which", () => {
+    const sent = new Map([["trigger_word", ["LoRAs"]], ["closed_eyes", ["Eula", "Prefix"]]]);
+    const c = cleanPrompt("(trigger_word, best quality:1.1), 1girl, eyes_closed", { eyes_closed: { alias_of: "closed_eyes" } }, sent);
+    expect(c).toMatchObject({ text: "(best quality:1.1), 1girl", repeats: 2 });
+    expect(c.changes).toEqual([{ from: "trigger_word", why: "also in LoRAs" }, { from: "eyes_closed", why: "also in Eula, Prefix" }]);
+    // Its own repeats and commas still go; a part of its own keeps its tags.
+    expect(cleanPrompt("trigger_word,, smile, smile", undefined, sent)).toMatchObject({ text: "smile", repeats: 2 });
+    expect(cleanPrompt("trigger_word, 1girl BREAK sky", undefined, sent).changes).toEqual([]);
+  });
+
   it("leaves grouped repeats in an AND prompt and prompt edits alone", () => {
     const text = "smile, (eula, smile) AND (furina, smile)";
     expect(cleanPrompt(text).text).toBe(text);

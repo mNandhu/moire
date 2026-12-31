@@ -3,8 +3,9 @@
  * other layers) sits in, which tags repeat, what each box suggests. Pure;
  * `features/generate/components/PromptBoard.tsx` draws it.
  */
+import { alsoIn } from "./prompt/promptCleanup";
 import type { CharacterEntry } from "@/features/characters/lib/character";
-import type { PromptTerm } from "@/features/generate/lib/prompt/promptOutline";
+import { promptTerms, type PromptTerm } from "@/features/generate/lib/prompt/promptOutline";
 import { formatTag } from "@/features/tags/lib/tags";
 import type { BoardSection, TagPlace } from "./queries";
 
@@ -87,6 +88,25 @@ export function placeTerms(
   });
 }
 
+/** What a layer says, term by term. */
+export const termsOf = (l: BoardLayer): (PromptTerm & Pick<Placed, "dropped" | "self" | "onToggle">)[] =>
+  l.tags ? l.tags.map(layerTerm) : promptTerms(l.text ?? "");
+
+/** The tags the layers send beside the Prompt (an alias as its tag), each with
+ * the names of those that do. */
+export function sentTags(layers: readonly BoardLayer[], places: Record<string, TagPlace> | undefined): Map<string, string[]> {
+  const sent = new Map<string, string[]>();
+  for (const l of layers) {
+    for (const t of termsOf(l)) {
+      if (t.kind !== "tag" || t.dropped || t.inEdit) continue;
+      const tag = places?.[t.name]?.alias_of ?? t.name;
+      const by = sent.get(tag) ?? [];
+      if (!by.includes(l.label)) sent.set(tag, [...by, l.label]);
+    }
+  }
+  return sent;
+}
+
 /** Whose tags a chip is one of, as named on it. */
 export const PROMPT_LABEL = "Prompt";
 
@@ -108,7 +128,7 @@ export function repeatText(repeats: ReadonlyMap<string, readonly string[]>, t: P
   const who = t.dropped ? undefined : repeats.get(tagOf(t));
   if (!who) return undefined;
   const others = [...new Set(who)].filter((w) => w !== owner);
-  return others.length ? `also in ${others.join(", ")}` : "twice";
+  return others.length ? alsoIn(others) : "twice";
 }
 
 export function groupByBox(placed: readonly Placed[]): Map<BoxKey, Placed[]> {

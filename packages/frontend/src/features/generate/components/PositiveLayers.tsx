@@ -21,6 +21,7 @@ import { MAX_CHARACTERS } from "@/features/generate/lib/generationLimits";
 import { presetText, removeBlock, toggleLoraOff, updateBlock, type GenerateForm } from "@/features/generate/lib/generateForm";
 import { setCharacters, setOutfitPick, takeGuess, toggleIdentityOff } from "@/features/generate/lib/composerEdits";
 import { prefixRepeats } from "@/features/generate/lib/prompt/promptRepeats";
+import { sentTags } from "@/features/generate/lib/promptBoard";
 import { cleanPrompt, cleanupWords } from "@/features/generate/lib/prompt/promptCleanup";
 import { aliasSwapWords, swapAliases } from "@/features/generate/lib/prompt/promptAliases";
 import type { TagPlaces } from "@/features/generate/lib/queries";
@@ -152,9 +153,13 @@ export function PositiveLayers({
   const set = <K extends keyof GenerateForm>(k: K, v: GenerateForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   // The board's read of the tags, for both below: one request.
   const [places, setPlaces] = useState<TagPlaces["names"]>();
-  // Repeated tags (an alias beside its tag is one) and stray commas, taken out
-  // in one click (Ctrl+Z brings them back).
-  const cleanup = useMemo(() => cleanPrompt(form.prompt, places), [form.prompt, places]);
+  // Repeated tags (an alias beside its tag is one, and so is what another layer
+  // sends) and stray commas, taken out in one click (Ctrl+Z brings them back).
+  // The layers are new every render: read again when what they send changes.
+  const sent = sentTags(boardLayers, places);
+  const sentKey = JSON.stringify([...sent]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const cleanup = useMemo(() => cleanPrompt(form.prompt, places, sent), [form.prompt, places, sentKey]);
   const cleanupTitle = cleanupWords(cleanup, cleanup.text !== form.prompt);
   // Danbooru aliases written in the Prompt, each swapped for its tag.
   const aliases = useMemo(() => swapAliases(form.prompt, places), [form.prompt, places]);

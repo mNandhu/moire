@@ -11,6 +11,7 @@ import {
   rankOptions,
   repeatedTags,
   repeatText,
+  sentTags,
   type BoardLayer,
   type Cover,
 } from "./promptBoard";
@@ -55,6 +56,16 @@ describe("repeatedTags", () => {
     const repeats = repeatedTags(mine, [{ layer: { key: "a", label: "LoRAs" }, terms: words }]);
     expect(mine.map((t) => repeatText(repeats, t, "Prompt"))).toEqual(["also in LoRAs", undefined]);
     expect(repeatText(repeats, words[0], "LoRAs")).toBe("also in Prompt");
+  });
+});
+
+describe("sentTags", () => {
+  it("names who sends each tag, an alias as its tag and a struck one not", () => {
+    const sent = sentTags([
+      { key: "a", label: "Eula", tags: [{ tag: "hair_long" }, { tag: "smile", dropped: true }] },
+      { key: "b", label: "LoRAs", text: "(long hair:1.1), <lora:flat:1>" },
+    ], { hair_long: place("hair", "long_hair") });
+    expect([...sent]).toEqual([["long_hair", ["Eula", "LoRAs"]]]);
   });
 });
 

@@ -10,12 +10,12 @@ import {
   groupByBox,
   coversOf,
   isClearable,
-  layerTerm,
   liveStrikes,
   placeTerms,
   rankOptions,
   repeatedTags,
   tagOf,
+  termsOf,
   type BoardLayer,
   type BoxKey,
   type Placed,
@@ -86,7 +86,7 @@ export function PromptBoard({
     .map((l) => [l.key, l.label, l.character?.thumb_url ?? "", l.text ?? "", ...(l.tags ?? []).map((t) => `${t.tag}${t.dropped ? "-" : ""}`)].join("\u0000"))
     .join("\u0001");
   const layerTerms = useMemo(
-    () => layers.map((l) => ({ layer: l, terms: l.tags ? l.tags.map(layerTerm) : promptTerms(l.text ?? "") })),
+    () => layers.map((l) => ({ layer: l, terms: termsOf(l) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [layersKey],
   );
