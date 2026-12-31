@@ -12,6 +12,8 @@ export type GenMeta = {
   sampler?: string | null;
   steps?: number | null;
   cfg?: number | null;
+  /** Counted as ComfyUI does: -2 is A1111's 2. */
+  clip_skip?: number | null;
   prompt_terms?: string[];
   /** Each prompt term's weight, as the source tool read its emphasis; only
    * terms not at 1 (services/metadata/gen_metadata.py prompt_weights). */

@@ -13,7 +13,7 @@ import { runBarOf } from "../lib/generatorRunBar";
 import { promptTerms } from "../lib/prompt/promptOutline";
 import { SAMPLING_KEYS } from "../lib/generatorSetup";
 import { useModelBook, usePickCheckpoint } from "../hooks/useModelBook";
-import { samplerLabel } from "../lib/sampling";
+import { clipSkipLabel, clipSkips, samplerLabel } from "../lib/sampling";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { BatchName } from "./fields";
@@ -68,6 +68,13 @@ export function ConversationRecipe({
                 .map(v => ({ value: v, label: k === "sampler" ? samplerLabel(v) : v.replace(/_/g, " ") }))} />
           </div>
         ))}
+        {gen?.sampling.clip_skip != null && (
+          <div className="min-w-0">
+            <FieldLabel>Clip skip</FieldLabel>
+            <Picker aria-label="Clip skip" className="w-full" value={`${sample.clip_skip}`} onChange={v => sampling("clip_skip", v === "0" && !start.clip_skip ? undefined : Number(v))}
+              options={clipSkips(gen.sampling.clip_skip, sample.clip_skip).map(n => ({ value: `${n}`, label: clipSkipLabel(n) }))} />
+          </div>
+        )}
       </> : <p className="col-span-2 text-muted">Sampling is set by this workflow.</p>}
       <div className="col-span-2 min-w-0">
         <BatchName auto={autoName} custom={form.name} onChange={name => patch({ name })} />
@@ -95,7 +102,7 @@ export function ConversationRecipe({
     Style: [form.prefix ? "Prefix" : "No prefix", ...styles].join(" · "),
     Negative: [form.negativePreset?.text, form.negative].filter(Boolean).join(", ") || "Not set",
     // Size, steps, CFG and seed are in the quick row: not said twice.
-    Settings: [sample.sampler && samplerLabel(sample.sampler), sample.scheduler?.replace(/_/g, " ")].filter(Boolean).join(" · ") || form.name || autoName,
+    Settings: [sample.sampler && samplerLabel(sample.sampler), sample.scheduler?.replace(/_/g, " "), sample.clip_skip && `clip skip ${sample.clip_skip}`].filter(Boolean).join(" · ") || form.name || autoName,
     Extras: extraCount ? extraCount + " added" : "",
   };
   const lock = (key: string) => {

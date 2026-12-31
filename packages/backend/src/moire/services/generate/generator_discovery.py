@@ -361,7 +361,7 @@ def _latent_slots(graph: Graph, sampler: str) -> dict[str, Any]:
 def _sampling_slots(graph: Graph, sampler: str) -> dict[str, Any]:
     """The sampler's literal sampling inputs."""
     slots: dict[str, Any] = {}
-    for key in SAMPLING:
+    for key in SAMPLING_INPUTS:
         kind = (int, float) if key == "cfg" else int if key == "steps" else str
         path = _literal_path(graph, sampler, SAMPLING_INPUTS[key], kind)
         if path:
@@ -477,7 +477,7 @@ def base_settings(graph: Graph) -> dict[str, Any]:
         elif isinstance(inp.get("ratio_selected"), str):
             out["size"] = inp["ratio_selected"]
     inputs = node_inputs(graph, sampler)
-    for key in SAMPLING:
+    for key in SAMPLING_INPUTS:
         v = inputs.get(SAMPLING_INPUTS[key])
         if v is not None and not isinstance(v, (bool, list)):
             out["sampling"][key] = v

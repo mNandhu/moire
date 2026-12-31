@@ -31,7 +31,7 @@ from ..tags import index as tag_index
 from . import new_models
 from .comfy_client import ComfyClient, ComfyError, ComfyUnreachable
 from .generator_graph import SAMPLING
-from .limits import CFG_RANGE, STEPS_RANGE
+from .limits import CFG_RANGE, CLIP_SKIP_RANGE, STEPS_RANGE
 from .preset_store import PresetError, clean_text
 
 log = logging.getLogger(__name__)
@@ -112,6 +112,7 @@ def clean(kind: str, patch: dict[str, Any]) -> dict[str, Any]:
     for k, (low, high), whole in (
         ("steps", STEPS_RANGE, True),
         ("cfg", CFG_RANGE, False),
+        ("clip_skip", CLIP_SKIP_RANGE, True),
     ):
         if k in patch:
             v = patch[k]

@@ -142,6 +142,8 @@ export type GeneratorSlots = Partial<{
   scheduler: SlotPath;
   steps: SlotPath;
   cfg: SlotPath;
+  /** Only where Moiré can't find it itself. */
+  clip_skip: SlotPath;
   lora_model: OutputRef;
   lora_clip: OutputRef | null;
   /** No insertion point: LoRAs go into the positive prompt as `<lora:name:strength>`. */
@@ -206,6 +208,8 @@ export type GeneratorSetup = {
     };
     /** Whether tag weights count as read when the user hasn't said. */
     reads_weights?: boolean;
+    /** Whether Generate can set a clip skip. */
+    clip_skip?: boolean;
   };
   text_inputs: TextInput[];
   seeds: SeedGroup[];
@@ -223,7 +227,9 @@ export type GeneratorSetup = {
 };
 
 /** Sampler settings; one left out stays as the Generator's graph has it. */
-export type Sampling = Partial<{ sampler: string; scheduler: string; steps: number; cfg: number }>;
+export type Sampling = Partial<{ sampler: string; scheduler: string; steps: number; cfg: number;
+  /** As ComfyUI counts: -2 is the last layer but one; 0 the model's own. */
+  clip_skip: number }>;
 
 type RequestState =
   | "pending"

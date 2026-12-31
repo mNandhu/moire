@@ -12,6 +12,14 @@ test("the Tags tab shows prompt weights", async ({ page, request }) => {
   await expect(panel.getByRole("link", { name: "smile", exact: true })).toBeVisible();
 });
 
+test("clip skip shows with the other metadata, counted as ComfyUI does", async ({ page, request }) => {
+  // The file says A1111's "Clip skip: 2".
+  const { _id } = await imageByPath(request, "weighted/weighted.png");
+  await page.goto(viewerUrl(_id));
+  await expect(page.getByRole("button", { name: "CFG 7", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clip skip -2", exact: true })).toBeVisible();
+});
+
 test("an image without generation data keeps its tabs, opening on Tags", async ({ page, request }) => {
   const { _id } = await imageByPath(request, "weighted/weighted.png");
   await page.route(`**${API}/images/${encodeURIComponent(_id)}`, async (route) => {

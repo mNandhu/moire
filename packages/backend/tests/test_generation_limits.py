@@ -24,13 +24,14 @@ def _const(name: str) -> str:
 
 
 def _range(name: str) -> tuple[int, int]:
-    lo, hi = re.fullmatch(r"\[(\d+), (\d+)\] as const", _const(name)).groups()
+    lo, hi = re.fullmatch(r"\[(-?\d+), (\d+)\] as const", _const(name)).groups()
     return int(lo), int(hi)
 
 
 def test_ranges_match():
     assert _range("STEPS_RANGE") == limits.STEPS_RANGE
     assert _range("CFG_RANGE") == limits.CFG_RANGE
+    assert _range("CLIP_SKIP_RANGE") == limits.CLIP_SKIP_RANGE
 
 
 def test_scalars_match():

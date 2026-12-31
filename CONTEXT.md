@@ -316,8 +316,16 @@ belongs in this file.
   CivitAI's for the version it is linked to, else read from the file's header
   and name, else (a LoRA) from the checkpoints the library used it with. Unknown is never held against anything, and a
   mismatch switches a style LoRA off or warns, but never blocks a batch.
+- **Clip skip**: which of the text encoder's last layers the prompt is read
+  from, counted as ComfyUI does (-2 is A1111's 2; `services/generate/clip_skip.py`).
+  A sampling setting like CFG, but it needs no slot: Moiré writes the workflow's
+  own `CLIPSetLastLayer`, or puts one in after the CLIP its prompts read when a
+  value is asked for. 0 is the **model's own** (already -2 for SDXL). Only a
+  workflow that runs elsewhere names its input as the `clip_skip` slot.
+  Read from an image's metadata too (`gen.clip_skip`, empty for the model's own;
+  an extraction rule pins it for a workflow that runs elsewhere).
 - **Model defaults**: the prefix and negative presets, sampler, scheduler,
-  steps and CFG Generate starts a checkpoint on; each missing one is its base
+  steps, CFG and clip skip Generate starts a checkpoint on; each missing one is its base
   model's (`model_profiles`, put together by `features/generate/lib/baseModels.ts`).
   Picking another checkpoint swaps them, but for what the user changed by hand.
   Its prefix and negative are a shared preset or its **own preset**: text

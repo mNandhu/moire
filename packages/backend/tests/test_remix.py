@@ -65,6 +65,7 @@ def test_graph_settings_reads_the_latent_not_the_output():
         "scheduler": "normal",
         "steps": 40,
         "cfg": 5.0,
+        "clip_skip": -2,
     }
 
 

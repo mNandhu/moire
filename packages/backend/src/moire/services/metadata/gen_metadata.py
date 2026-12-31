@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 from . import comfy_text, prompt_guess, workflow_identity
 from .model_names import model_stem, name_now
 from .prompt_parse import EMBEDDING_TOKEN, parse_prompt
+from ..generate import clip_skip
 from ..tags.names import canonical_name
 from ..tags.rules import apply_rule_weights, apply_rules
 
@@ -111,6 +112,7 @@ _EMPTY: dict[str, Any] = {
     "sampler": None,
     "steps": None,
     "cfg": None,
+    "clip_skip": None,
     "prompt_terms": [],
     "prompt_weights": {},
     "loras": [],
@@ -253,6 +255,13 @@ def _to_float(v: Any) -> float | None:
         return f if math.isfinite(f) else None
     except (ValueError, TypeError):
         return None
+
+
+def _to_clip_skip(v: Any) -> int | None:
+    """Counted as ComfyUI does (-2 is A1111's 2). 0, the model's own layer, is
+    no clip skip."""
+    n = _to_int(v)
+    return -abs(n) if n else None
 
 
 # --- Tokenisation & grouping (pure) ------------------------------------------
@@ -466,6 +475,17 @@ def _find_sampler(prompt_json: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def comfy_clip_skip(prompt_json: dict[str, Any]) -> int | None:
+    """The clip skip the graph's base sampler read its prompt with."""
+    graph = {
+        k: n
+        for k, n in prompt_json.items()
+        if isinstance(n, dict) and isinstance(n.get("inputs"), dict)
+    }
+    at = clip_skip.find(graph).get("clip_skip")
+    return _to_clip_skip(graph[at[0]]["inputs"][at[1]]) if at else None
+
+
 def parse_comfyui(
     prompt_json: dict[str, Any] | None, workflow_json: Any = None
 ) -> dict[str, Any]:
@@ -493,6 +513,7 @@ def parse_comfyui(
             prompt_json, inp.get("negative"), shown=shown
         )
         g["model"] = comfy_text.resolve_ckpt(prompt_json, inp.get("model"))
+    g["clip_skip"] = comfy_clip_skip(prompt_json)
     g["loras"] = comfy_loras(prompt_json)
 
     # Class fallback for the checkpoint when the sampler walk missed it.
@@ -590,6 +611,8 @@ def parse_a1111(text: str | None) -> dict[str, Any]:
             g["steps"] = _to_int(v)
         elif k == "cfg scale":
             g["cfg"] = _to_float(v)
+        elif k == "clip skip":
+            g["clip_skip"] = _to_clip_skip(v)
     g["loras"] = prompt_loras(g["prompt"])
     return g
 
@@ -606,7 +629,7 @@ def parse_a1111(text: str | None) -> dict[str, Any]:
 _INT_FIELDS = frozenset({"seed", "steps"})
 _FLOAT_FIELDS = frozenset({"cfg"})
 _RULE_FIELDS = frozenset(
-    {"prompt", "negative", "seed", "model", "sampler", "steps", "cfg"}
+    {"prompt", "negative", "seed", "model", "sampler", "steps", "cfg", "clip_skip"}
 )
 
 
@@ -672,6 +695,8 @@ def _coerce_field(field: str, value: Any) -> Any:
         return None
     if field in _INT_FIELDS:
         return _to_int(value)
+    if field == "clip_skip":
+        return _to_clip_skip(value)
     if field in _FLOAT_FIELDS:
         return _to_float(value)
     # String fields accept only strings; a link (list) or node (dict) is a miss

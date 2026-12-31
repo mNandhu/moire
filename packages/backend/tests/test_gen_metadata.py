@@ -102,6 +102,48 @@ def test_comfyui_model_via_lora_passthrough():
     assert g["model"] == "sdxl.safetensors"
 
 
+def _with_layer(layer):
+    """COMFY with a CLIPSetLastLayer between its checkpoint and its prompts."""
+    graph = {
+        **COMFY,
+        "9": {
+            "class_type": "CLIPSetLastLayer",
+            "inputs": {"stop_at_clip_layer": layer, "clip": ["4", 1]},
+        },
+    }
+    for nid in ("6", "7"):
+        inputs = {**COMFY[nid]["inputs"], "clip": ["9", 0]}
+        graph[nid] = {**COMFY[nid], "inputs": inputs}
+    return graph
+
+
+def test_clip_skip_is_read_in_comfyui_counting():
+    assert gm.parse_comfyui(COMFY)["clip_skip"] is None
+    assert gm.parse_comfyui(_with_layer(-2))["clip_skip"] == -2
+    # Set by a link: decided at run time.
+    assert gm.parse_comfyui(_with_layer(["5", 0]))["clip_skip"] is None
+    # A1111 counts the same layer up from 1.
+    assert gm.parse_a1111(A1111_FULL)["clip_skip"] is None
+    g = gm.parse_a1111(A1111_FULL + ", Clip skip: 2")
+    assert (g["clip_skip"], g["model"]) == (-2, "realisticVision_v5")
+
+
+@pytest.mark.parametrize("held, read", [("-2", -2), (2, -2), ("0", None), ("x", None)])
+def test_clip_skip_can_be_pinned(held, read):
+    """A remote workflow holds it as text on a node of its own; 0 is the
+    model's own layer."""
+    raw = {
+        "source": "comfyui",
+        "prompt": {
+            **COMFY,
+            "94": {"class_type": "KeyWrite", "inputs": {"new_value_str": held}},
+        },
+    }
+    pins = {"clip_skip": ["prompt.94.inputs.new_value_str"]}
+    assert gm.clean_rule_fields(pins) == pins
+    assert gm.extract(raw, {"fields": pins})["clip_skip"] == read
+
+
 # --- Signature ---------------------------------------------------------------
 
 

@@ -517,6 +517,7 @@ export function GenPanel({
         </div>
         <div className="flex flex-wrap gap-1.5">
           <MetaChip label="CFG" value={gen.cfg} />
+          <MetaChip label="Clip skip" value={gen.clip_skip} />
           <MetaChip label="Steps" value={gen.steps} />
           <MetaChip label="Sampler" value={gen.sampler} />
           <MetaChip label="Seed" value={gen.seed} />

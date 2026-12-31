@@ -20,6 +20,7 @@ export const RULE_FIELDS = [
   "sampler",
   "steps",
   "cfg",
+  "clip_skip",
 ] as const;
 export type RuleField = (typeof RULE_FIELDS)[number];
 export type RuleFields = Partial<Record<RuleField, string[]>>;
@@ -32,6 +33,7 @@ export const FIELD_LABEL: Record<RuleField, string> = {
   sampler: "Sampler",
   steps: "Steps",
   cfg: "CFG",
+  clip_skip: "Clip skip",
 };
 
 /**

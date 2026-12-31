@@ -52,7 +52,7 @@ export function SetupForm({
 
   // Only what needs a look: the rest is as expected.
   const issues = items.filter((i) => !i.ok || i.note);
-  const inGenerate = [...(slots.width && slots.height ? ["size"] : []), ...SAMPLING_KEYS.filter((k) => slots[k])];
+  const inGenerate = [...(slots.width && slots.height ? ["size"] : []), ...SAMPLING_KEYS.filter((k) => slots[k] || (k === "clip_skip" && setup.found.clip_skip)).map((k) => k.replace("_", " "))];
 
   return (
     <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">

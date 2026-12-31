@@ -17,6 +17,7 @@ from ...services.generate.errors import Invalid, Unavailable
 from ...services.generate.jobs import get_generation_manager
 from ...services.generate.limits import (
     CFG_RANGE,
+    CLIP_SKIP_RANGE,
     PER_REQUEST_MAX,
     STEPS_RANGE,
 )
@@ -72,6 +73,7 @@ class SamplingIn(BaseModel):
     scheduler: str | None = Field(None, max_length=200)
     steps: int | None = Field(None, ge=STEPS_RANGE[0], le=STEPS_RANGE[1])
     cfg: float | None = Field(None, ge=CFG_RANGE[0], le=CFG_RANGE[1])
+    clip_skip: int | None = Field(None, ge=CLIP_SKIP_RANGE[0], le=CLIP_SKIP_RANGE[1])
 
 
 class BatchIn(BaseModel):

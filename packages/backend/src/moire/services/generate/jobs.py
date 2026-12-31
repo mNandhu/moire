@@ -54,6 +54,7 @@ from .comfy_history import (
     run_seconds,
 )
 from .. import activity
+from .clip_skip import with_clip_skip
 from .compose import batch_name
 from .downloads import Downloads
 from .file_renames import FileRenames
@@ -772,7 +773,9 @@ class GenerationManager:
             **(inputs.get("sampling") or {}),
         }
         try:
-            graph = build_prompt(gen["graph"], gen["slots"], values)
+            graph = build_prompt(
+                gen["graph"], with_clip_skip(gen["graph"], gen["slots"]), values
+            )
         except GraphError as e:
             raise GraphInvalid(str(e)) from e
         source = None

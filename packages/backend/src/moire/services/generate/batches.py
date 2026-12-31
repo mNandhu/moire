@@ -15,6 +15,7 @@ from ...database import schema as t
 from . import estimate as generation_estimate, generator_setup, model_profiles
 from ..images import visibility as image_visibility
 from ..library import thumb_version
+from .clip_skip import with_clip_skip
 from .generator_discovery import fixed_values
 from .generator_graph import sampling_defaults, slot_value
 from .states import FAILED, HIDDEN, UNFINISHED
@@ -435,7 +436,9 @@ async def generator_view(
         "source": generator_setup.public_source(source) or None,
         "defaults": source.get("defaults"),
         # What each exposed sampling setting is when left alone.
-        "sampling": sampling_defaults(gen["graph"], gen["slots"]),
+        "sampling": sampling_defaults(
+            gen["graph"], with_clip_skip(gen["graph"], gen["slots"])
+        ),
         # What the workflow sets itself where there's no slot (shown read-only).
         "fixed": fixed,
         # What a remix into it, and its test run, start on.

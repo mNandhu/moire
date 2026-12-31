@@ -116,6 +116,7 @@ async def test_profiles_are_set_and_unset(client):
         ("checkpoint", {"bases": ["SDXL", "Anima"]}),
         ("checkpoint", {"steps": 0}),
         ("checkpoint", {"cfg": "7"}),
+        ("checkpoint", {"clip_skip": 1}),
         ("base", {"bases": ["SDXL"]}),
         ("lora", {"bases": [""]}),
     ],

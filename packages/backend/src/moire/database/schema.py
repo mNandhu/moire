@@ -501,6 +501,7 @@ model_profiles = sa.Table(
     sa.Column("scheduler", sa.Text),
     sa.Column("steps", sa.Integer),
     sa.Column("cfg", sa.Float),
+    sa.Column("clip_skip", sa.Integer),
     sa.Column("updated_at", sa.Float),
 )
 

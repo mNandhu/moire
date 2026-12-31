@@ -19,13 +19,16 @@ from typing import Any
 from ..metadata import gen_metadata
 from ..metadata.model_names import model_stem
 from ..metadata.prompt_parse import prompt_pieces
-from .generator_graph import SAMPLING, slot_value
+from .clip_skip import with_clip_skip
+from .generator_graph import SAMPLING, sampling_defaults, slot_value
 
 #: The most prompt terms a snapshot keeps per side: past it, the rest are
 #: cut and the snapshot says so.
 MAX_TERMS = 200
 #: The most diff entries kept.
 MAX_CHANGES = 40
+
+_NUMBERS = ("steps", "cfg", "clip_skip")
 
 #: The recipe fields compared besides the prompt terms, in diff order.
 SCALARS = ("checkpoint", "workflow", "width", "height", *SAMPLING)
@@ -46,6 +49,7 @@ LABELS = {
     "scheduler": "Scheduler",
     "steps": "Steps",
     "cfg": "CFG",
+    "clip_skip": "Clip skip",
 }
 
 
@@ -137,6 +141,9 @@ def from_batch(
         "workflow": generator_id,
         "graph": None if stale else graph_hash(gen),
     }
+    graph = (gen or {}).get("graph") or {}
+    slots = (gen or {}).get("slots") or {}
+    own = sampling_defaults(graph, with_clip_skip(graph, slots))
     for key in ("checkpoint", "width", "height", *SAMPLING):
         given = (
             inputs.get(key)
@@ -144,12 +151,10 @@ def from_batch(
             else sampling.get(key)
         )
         if given is None and gen and not stale:
-            given = slot_value(
-                gen.get("graph") or {}, (gen.get("slots") or {}).get(key)
+            given = (
+                own.get(key) if key in SAMPLING else slot_value(graph, slots.get(key))
             )
-        value = (
-            _num(given) if key in ("width", "height", "steps", "cfg") else _text(given)
-        )
+        value = _num(given) if key in ("width", "height", *_NUMBERS) else _text(given)
         out[key] = value
     if out["checkpoint"]:
         out["checkpoint"] = model_stem(out["checkpoint"])
@@ -215,7 +220,7 @@ def from_metadata(
     out["width"], out["height"] = _num(width), _num(height)
     for key in SAMPLING:
         v = gen.get(key)
-        out[key] = _num(v) if key in ("steps", "cfg") else _text(v)
+        out[key] = _num(v) if key in _NUMBERS else _text(v)
     out["prompt"] = _cut(terms(gen.get("prompt")), missing, "prompt")
     # Not recorded is unknown (None), never empty: the diff leaves it out.
     out["negative"] = (

@@ -840,6 +840,32 @@ async def test_an_unwatched_library_doesnt_take_outputs(client, comfy, seed, tmp
     assert (out / "moire" / name).exists()
 
 
+async def test_clip_skip_is_put_in_only_when_asked_for(client, comfy, seed):
+    await make_ready(client, comfy, seed)
+
+    async def sent(value):
+        r = await client.post(
+            "/generate/batches", json={"base": "x", "sampling": {"clip_skip": value}}
+        )
+        assert r.status_code == 200, r.text
+        return r.json(), comfy.prompts[comfy.order[-1]]
+
+    batch, g = await sent(-2)
+    assert batch["inputs"]["sampling"] == {"clip_skip": -2}
+    (nid,) = [n for n in g if g[n]["class_type"] == "CLIPSetLastLayer"]
+    assert g[nid]["inputs"] == {"stop_at_clip_layer": -2, "clip": ["4", 1]}
+    assert g["6"]["inputs"]["clip"] == g["7"]["inputs"]["clip"] == [nid, 0]
+    scanned(seed, comfy.finish(comfy.order[-1]))
+    await tick()
+    batch, g = await sent(0)
+    assert batch["inputs"]["sampling"] == {}
+    assert g["6"]["inputs"]["clip"] == ["4", 1]
+    bad = await client.post(
+        "/generate/batches", json={"base": "x", "sampling": {"clip_skip": 2}}
+    )
+    assert bad.status_code == 422
+
+
 async def test_sampling_reaches_the_sampler_and_requeue_keeps_it(client, comfy, seed):
     await make_ready(client, comfy, seed)
     g = (await client.get("/generate/generators/builtin")).json()
@@ -848,6 +874,7 @@ async def test_sampling_reaches_the_sampler_and_requeue_keeps_it(client, comfy, 
         "scheduler": "normal",
         "steps": 28,
         "cfg": 6.0,
+        "clip_skip": 0,
     }
     # Only what was set changes; the rest stays as the graph has it.
     b = (

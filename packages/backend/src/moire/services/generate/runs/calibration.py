@@ -20,6 +20,7 @@ from ....database.db import async_conn, async_tx
 from ...metadata.model_names import ckpt_key
 from ..errors import Invalid
 from ..generator_discovery import base_settings
+from ..clip_skip import with_clip_skip
 from ..generator_graph import SAMPLING, slot_value
 from ..generators_store import load_generator
 from ..recipe_diff import graph_hash
@@ -41,7 +42,7 @@ def checkpoint_of(gen: dict[str, Any], inputs: dict[str, Any]) -> str | None:
 def effective(gen: dict[str, Any], inputs: dict[str, Any]) -> dict[str, Any]:
     """What a recipe comes to on this workflow as it is now: its checkpoint,
     size and settings, the workflow's own where it says nothing."""
-    graph, slots = gen["graph"], gen["slots"]
+    graph, slots = gen["graph"], with_clip_skip(gen["graph"], gen["slots"])
 
     def of(key: str, given: Any) -> Any:
         return slot_value(graph, slots.get(key)) if given is None else given

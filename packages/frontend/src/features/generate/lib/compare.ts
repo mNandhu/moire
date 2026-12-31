@@ -132,7 +132,7 @@ export type Chip = { text: string; tone: "change" | "user" | "ok" | "caveat" };
 
 const FIELD: Record<string, string> = {
   prompt: "", negative: "Negative", lora: "LoRA", character: "Character", checkpoint: "Checkpoint",
-  workflow: "Workflow", width: "Width", height: "Height", sampler: "Sampler", scheduler: "Scheduler", steps: "Steps", cfg: "CFG",
+  workflow: "Workflow", width: "Width", height: "Height", sampler: "Sampler", scheduler: "Scheduler", steps: "Steps", cfg: "CFG", clip_skip: "Clip skip",
 };
 const words = (s: string) => s.replace(/_/g, " ");
 

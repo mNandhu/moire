@@ -60,6 +60,8 @@ _MIGRATIONS: tuple[tuple[str, Callable[[], None] | None, bool], ...] = (
     # A character's LoRA picks, kept by LoRA before they were by base model.
     # (A first "loras_by_base" passed over databases of v0.1.0.)
     ("character_loras_by_base", _loras_by_base, False),
+    # Images read before clip skip was part of their metadata.
+    ("gen_clip_skip", None, True),
 )
 
 

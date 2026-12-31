@@ -12,7 +12,7 @@ import { useSaveProfile } from "../../hooks/useProfileEdit";
 import { baseDefaults, withPatch } from "../../lib/baseModels";
 import { GENERATORS_KEY, MODELS_KEY, putGenerator, setLoraChoice, useComfyModels, useLoraPresets, useModelProfiles, usePresets, type Generator, type LoraPreset, type ModelDefaults } from "../../lib/generate";
 import { changeDraft, isChanged, setDraft, useDrafts, type ProfileDraft, draftKey } from "../../lib/profileDrafts";
-import { samplerLabel } from "../../lib/sampling";
+import { clipSkipLabel, samplerLabel } from "../../lib/sampling";
 import { modelHref } from "../../lib/modelPage";
 import { TestBadge } from "../TestBadge";
 import { presetsOf } from "../../lib/generateForm";
@@ -121,6 +121,7 @@ function DefaultRows({ own, inherited }: { own: ModelDefaults; inherited: ModelD
     ["scheduler", "Scheduler", all.scheduler?.replace(/_/g, " "), "Workflow's own"],
     ["steps", "Steps", all.steps, "Workflow's own"],
     ["cfg", "CFG", all.cfg, "Workflow's own"],
+    ["clip_skip", "Clip skip", all.clip_skip != null ? clipSkipLabel(all.clip_skip) : undefined, "Workflow's own"],
   ];
   return rows.map(([k, label, value, none]) => (
     <Row key={k} label={label} dim={own[k] == null}>{value ?? none}</Row>

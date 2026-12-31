@@ -286,6 +286,31 @@ test("a switched-off LoRA stays in the composer but isn't sent", async ({ page, 
   await settled(request);
 });
 
+test("clip skip is the model's own until one is picked, then sent and kept", async ({ page, request }) => {
+  await settled(request);
+  await page.goto("/generate");
+  const sampling = page.getByRole("button", { name: "Sampling", exact: true });
+  const skip = page.getByRole("button", { name: "Clip skip", exact: true });
+  await sampling.click();
+  await expect(skip).toContainText("Model's own");
+  await skip.click();
+  await page.getByRole("option", { name: "-2", exact: true }).click();
+  await expect(skip).toContainText("-2");
+  await sampling.click();
+
+  const sent = page.waitForRequest((r) => r.method() === "POST" && /\/batches$/.test(new URL(r.url()).pathname));
+  const id = await queue(page, 1);
+  expect((await sent).postDataJSON().sampling.clip_skip).toBe(-2);
+  expect((await (await request.get(`${API}/generate/batches/${id}`)).json()).inputs.sampling.clip_skip).toBe(-2);
+
+  await page.reload();
+  await sampling.click();
+  await expect(skip).toContainText("-2");
+  await page.getByRole("button", { name: "Workflow's settings" }).click();
+  await expect(skip).toContainText("Model's own");
+  await settled(request);
+});
+
 test("a character's LoRA switched off is sent without it", async ({ page, request }) => {
   await settled(request);
   const made = await request.post(`${API}/tags/characters`, { data: { tag: "e2e_lora_girl", name: "Lora girl" } });

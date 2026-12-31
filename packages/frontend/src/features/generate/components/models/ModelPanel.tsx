@@ -10,7 +10,7 @@ import { AutoTextarea } from "@/components/ui/AutoTextarea";
 import { onWeightKey } from "../weightKeys";
 import { usePresets, type ComfyModels, type ModelDefaults, type Preset, type ProfilePatch } from "../../lib/generate";
 import { CFG_RANGE, STEPS_RANGE } from "../../lib/generationLimits";
-import { samplerLabel } from "../../lib/sampling";
+import { clipSkipLabel, clipSkips, samplerLabel } from "../../lib/sampling";
 
 /** Settings at the page's side. */
 export function ModelPanel({ name, onClose, children }: { name: string; onClose: () => void; children?: ReactNode }) {
@@ -163,6 +163,14 @@ export function DefaultsFields({ value, inherited = {}, models, own, onPatch }: 
         {picker("scheduler", "Scheduler")}
         {number("steps", "Steps", 1, STEPS_RANGE)}
         {number("cfg", "CFG", 0.5, CFG_RANGE)}
+        <Field label="Clip skip" dim={value.clip_skip == null}>
+          <Picker aria-label="Clip skip" className="w-full" value={value.clip_skip != null ? `${value.clip_skip}` : INHERIT}
+            options={[
+              { value: INHERIT, label: inherited.clip_skip != null ? clipSkipLabel(inherited.clip_skip) : "Workflow", detail: inherited.clip_skip != null ? "from the base model" : undefined },
+              ...clipSkips(0, value.clip_skip).map((n) => ({ value: `${n}`, label: clipSkipLabel(n) })),
+            ]}
+            onChange={(v) => onPatch({ clip_skip: v === INHERIT ? null : Number(v) })} />
+        </Field>
       </div>
     </>
   );

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from typing import Any, NamedTuple
 
+from . import clip_skip
 from .compose import compose, compose_parts, prompt_terms
 from .limits import MAX_CHARACTERS, clamp_per_request
 from .generator_graph import SAMPLING, merge_loras, seeds_for, split_requests
@@ -62,7 +63,7 @@ def batch_shape(
         "checkpoint": (body.get("checkpoint") or None)
         if gen["slots"].get("checkpoint")
         else None,
-        "sampling": _sampling_input(body.get("sampling"), gen["slots"]),
+        "sampling": _sampling_input(body.get("sampling"), gen),
         "width": body.get("width"),
         "height": body.get("height"),
     }
@@ -138,11 +139,19 @@ def _characters_input(body: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def _sampling_input(raw: Any, slots: dict[str, Any]) -> dict[str, Any]:
+def _sampling_input(raw: Any, gen: dict[str, Any]) -> dict[str, Any]:
     """The sampler settings asked for, for the slots this Generator has."""
     if not isinstance(raw, dict):
         return {}
-    return {k: raw[k] for k in SAMPLING if raw.get(k) is not None and slots.get(k)}
+    slots = gen["slots"]
+    out = {k: raw[k] for k in SAMPLING if raw.get(k) is not None and slots.get(k)}
+    # Most workflows have no slot for it; 0 leaves it to the model.
+    out.pop("clip_skip", None)
+    if raw.get("clip_skip") and (
+        slots.get("clip_skip") or clip_skip.find(gen.get("graph") or {})
+    ):
+        out["clip_skip"] = raw["clip_skip"]
+    return out
 
 
 def _character_input(c: dict[str, Any] | None) -> dict[str, Any] | None:

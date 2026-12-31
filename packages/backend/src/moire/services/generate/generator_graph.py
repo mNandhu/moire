@@ -14,7 +14,9 @@ Slots (found for a custom graph by :mod:`services.generate.generator_discovery`)
 - ``batch_size``: path or None (None: the count is in runs, see
   :func:`split_requests`); ``per_request`` the images each request makes
   (a custom Generator's, 1 when missing; the built-in's is a setting)
-- ``sampler`` / ``scheduler`` / ``steps`` / ``cfg``: path or None
+- ``sampler`` / ``scheduler`` / ``steps`` / ``cfg`` / ``clip_skip``: path or
+  None; ``clip_from`` (never stored, see :mod:`.clip_skip`) is the
+  ``[node_id, out_index]`` a clip skip is put in after
 - ``checkpoint``: path or None
 - ``lora_model`` / ``lora_clip``: ``[node_id, out_index]`` where Moiré's LoRA
   chain starts (the "Model from" / "CLIP from" picks). ``lora_clip`` None
@@ -37,6 +39,7 @@ from ..metadata.model_names import model_stem
 
 Graph = dict[str, dict[str, Any]]
 
+CLIP_SET_LAYER = "CLIPSetLastLayer"
 LORA_LOADER = "LoraLoader"
 LORA_LOADER_MODEL_ONLY = "LoraLoaderModelOnly"
 STOCK_LORA_LOADERS = (LORA_LOADER, LORA_LOADER_MODEL_ONLY)
@@ -107,9 +110,10 @@ def _write(
 
 
 #: Sampler settings a Generator may expose as slots; left out, the graph's own stay.
-SAMPLING = ("sampler", "scheduler", "steps", "cfg")
+SAMPLING = ("sampler", "scheduler", "steps", "cfg", "clip_skip")
 
-#: The input each sampling slot maps to on a KSampler-like node.
+#: The input each sampling slot maps to on a KSampler-like node (clip skip
+#: isn't the sampler's).
 SAMPLING_INPUTS = {
     "sampler": "sampler_name",
     "scheduler": "scheduler",
@@ -134,7 +138,27 @@ def sampling_defaults(graph: Graph, slots: dict[str, Any]) -> dict[str, Any]:
         value = slot_value(graph, slots.get(key))
         if value is not None:
             out[key] = value
+    if "clip_skip" not in out and slots.get("clip_from"):
+        out["clip_skip"] = 0
     return out
+
+
+def splice_clip_skip(graph: Graph, clip_from: list[Any], layer: int) -> Graph:
+    """Put a ``CLIPSetLastLayer`` after ``clip_from`` for everything that
+    reads it. Mutates and returns ``graph``."""
+    clip = [str(clip_from[0]), int(clip_from[1])]
+    if clip[0] not in graph:
+        raise GraphError(f"node {clip[0]} not in graph")
+    nid = next(_next_ids(graph))
+    for node in graph.values():
+        for name, value in node["inputs"].items():
+            if is_link(value) and value == clip:
+                node["inputs"][name] = [nid, 0]
+    graph[nid] = {
+        "class_type": CLIP_SET_LAYER,
+        "inputs": {"stop_at_clip_layer": layer, "clip": clip},
+    }
+    return graph
 
 
 def _next_ids(graph: Graph):
@@ -447,7 +471,7 @@ def render_prompt_text(
 def build_prompt(graph: Graph, slots: dict[str, Any], values: dict[str, Any]) -> Graph:
     """The graph for one request. ``values``: positive, negative, seed, and
     optionally width, height, batch_size, checkpoint, sampler, scheduler,
-    steps, cfg, loras (list of
+    steps, cfg, clip_skip, loras (list of
     :class:`LoraPick`, already merged by precedence; with ``lora_text`` they
     go into the positive prompt as tags). Never mutates ``graph``."""
     g = copy.deepcopy(graph)
@@ -474,6 +498,10 @@ def build_prompt(graph: Graph, slots: dict[str, Any], values: dict[str, Any]) ->
         model_from, clip_from = bypass_loras(
             g, slots["drop_loras"], [model_from, clip_from]
         )
+    # Before the LoRAs: their chain then goes in between, as it reads the same
+    # CLIP output.
+    if values.get("clip_skip") and slots.get("clip_from"):
+        splice_clip_skip(g, slots["clip_from"], values["clip_skip"])
     if loras:
         if not model_from:
             raise GraphError("this workflow has no LoRA insertion point")

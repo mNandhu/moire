@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from ...database import schema as t
 from ...database.db import async_conn, async_tx
 from ..characters import attire
-from . import comfy_models, model_profiles, prompt_weights
+from . import clip_skip, comfy_models, model_profiles, prompt_weights
 from ..metadata import gen_metadata, rulesets
 from ..tags import categories as tag_categories
 from ..metadata import workflow_family
@@ -213,7 +213,12 @@ async def setup_view(
     drop = {canonical_name(x) for x in offer}
     return {
         **d,
-        "found": {**d["found"], "reads_weights": reads_weights(graph, chosen)},
+        "found": {
+            **d["found"],
+            "reads_weights": reads_weights(graph, chosen),
+            # Set in Generate with no slot: Moiré finds where it goes itself.
+            "clip_skip": bool(chosen.get("clip_skip") or clip_skip.find(graph)),
+        },
         "proposed": proposed,
         "slots": chosen,
         "source": public_source(source),

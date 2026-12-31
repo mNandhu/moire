@@ -6,13 +6,13 @@ import { Picker, type PickerOption } from "@/components/ui";
 import type { Sampling } from "@/features/generate/lib/generate";
 import { CFG_RANGE, STEPS_RANGE } from "@/features/generate/lib/generationLimits";
 import { SAMPLING_KEYS } from "@/features/generate/lib/generatorSetup";
-import { samplerLabel, samplingLabel } from "@/features/generate/lib/sampling";
+import { clipSkipLabel, clipSkips, samplerLabel, samplingLabel } from "@/features/generate/lib/sampling";
 import { FieldLabel } from "@/components/ui/FieldLabel";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 /**
- * Sampler, scheduler, steps and CFG behind one field that shows them in a
+ * Sampler, scheduler, steps, CFG and clip skip behind one field that shows them in a
  * line. `value` holds only what the user changed; `defaults` is the
  * Generator's graph, shown for the rest.
  */
@@ -132,6 +132,19 @@ export function SamplingControl({
               <NumberStepper label="CFG" value={shown.cfg} onChange={(n) => patch({ cfg: n })} step={0.5} min={CFG_RANGE[0]} max={CFG_RANGE[1]} />
             )}
           </div>
+          {defaults.clip_skip != null && (
+            <div>
+              <FieldLabel>Clip skip</FieldLabel>
+              <Picker
+                aria-label="Clip skip"
+                value={`${shown.clip_skip}`}
+                options={clipSkips(defaults.clip_skip, shown.clip_skip).map((n) => ({ value: `${n}`, label: clipSkipLabel(n) }))}
+                onChange={(v) => patch({ clip_skip: Number(v) })}
+                className="w-full"
+                side={side}
+              />
+            </div>
+          )}
           {changed && (
             <button
               type="button"

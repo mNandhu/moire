@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .generator_graph import SAMPLING, STOCK_LORA_LOADERS
+from .generator_graph import CLIP_SET_LAYER, SAMPLING, STOCK_LORA_LOADERS
 
 
 class Unavailable(Exception):
@@ -72,6 +72,8 @@ def annotate_node_errors(
         if node and node == slot_node("checkpoint"):
             extra["field"] = "checkpoint"
         elif node and any(at_slot(k, node, err) for k in SAMPLING):
+            extra["field"] = "sampling"
+        elif cls == CLIP_SET_LAYER and node not in (gen.get("graph") or {}):
             extra["field"] = "sampling"
         elif cls in STOCK_LORA_LOADERS:
             extra = {

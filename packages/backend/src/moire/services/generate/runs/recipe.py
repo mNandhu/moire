@@ -9,6 +9,7 @@ import sqlalchemy as sa
 
 from ....database import schema as t
 from ....database.db import async_conn
+from ..clip_skip import with_clip_skip
 from ..generator_graph import SAMPLING, slot_value
 from ..inputs import BatchPlan, build_batch_inputs, characters_of
 from ..recipe_diff import diff, from_batch
@@ -75,7 +76,7 @@ def same_change(a: Step, b: Step) -> bool:
 def told_comfyui(gen: dict[str, Any], inputs: dict[str, Any]) -> dict[str, Any]:
     """All that ComfyUI is told of a recipe but its seed, what it leaves to
     the workflow filled in."""
-    graph, slots = gen["graph"], gen["slots"]
+    graph, slots = gen["graph"], with_clip_skip(gen["graph"], gen["slots"])
     sampling = inputs.get("sampling") or {}
     given = {
         **{k: inputs.get(k) for k in ("checkpoint", "width", "height")},

@@ -36,7 +36,8 @@ FILLER = 120
 WEIGHTED = (
     "1girl, solo, (red_scarf:1.3), [blurry], smile, snow\n"
     "Negative prompt: lowres\n"
-    "Steps: 20, Sampler: Euler a, CFG scale: 7, Seed: 1234, Size: 96x128, Model: e2e_model"
+    "Steps: 20, Sampler: Euler a, CFG scale: 7, Seed: 1234, Size: 96x128, Model: e2e_model, "
+    "Clip skip: 2"
 )
 
 

@@ -27,8 +27,10 @@ from ..tags.kinds import is_manual, is_prompt
 from ..metadata.prompt_parse import without_terms
 from ..tags.image_tags import find_image
 from .sampler_names import comfy_sampler
-from .limits import CFG_RANGE, MAX_CHARACTERS, STEPS_RANGE
+from .limits import CFG_RANGE, CLIP_SKIP_RANGE, MAX_CHARACTERS, STEPS_RANGE
+from . import clip_skip
 from .generator_discovery import base_settings
+from .generator_graph import slot_value
 from ..metadata.model_names import model_stem
 from ..metadata.prompt_parse import parse_prompt
 from ..tags.names import canonical_name, display_tag
@@ -97,9 +99,12 @@ def graph_settings(graph: dict[str, Any]) -> dict[str, Any]:
     # The latent's literal size, or a ratio node's choice ("2:3 [832x1216
     # portrait]").
     m = _WXH.search(base["size"] or "")
+    skip = slot_value(graph, clip_skip.find(graph).get("clip_skip"))
     return {
         "size": (int(m.group(1)), int(m.group(2))) if m else None,
-        "sampling": base["sampling"],
+        "sampling": base["sampling"]
+        if skip is None
+        else {**base["sampling"], "clip_skip": skip},
     }
 
 
@@ -127,6 +132,9 @@ def checked_sampling(
     cfg = sampling.get("cfg")
     if isinstance(cfg, (int, float)) and CFG_RANGE[0] <= cfg <= CFG_RANGE[1]:
         out["cfg"] = float(cfg)
+    skip = sampling.get("clip_skip")
+    if isinstance(skip, int) and CLIP_SKIP_RANGE[0] <= skip <= CLIP_SKIP_RANGE[1]:
+        out["clip_skip"] = skip
     return out
 
 

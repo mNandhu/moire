@@ -7,6 +7,7 @@
 import type { Generator, LoraPreset, ModelDefaults, ModelKind, ModelProfiles, Preset, ProfilePatch, Recipe, Sampling, StyleLora } from "./generate";
 import { presetsOf, type GenerateForm, type PresetRef } from "./generateForm";
 import { ownCheckpoint } from "./generatorRunBar";
+import { SAMPLING_KEYS } from "./generatorSetup";
 import { ckptKey, stemOf } from "@/features/metadata/lib/modelNames";
 
 /** `base` and those it is built on, itself first. */
@@ -59,13 +60,12 @@ export function defaultsOf(name: string | null, profiles: ModelProfiles | undefi
   return p ? { ...baseDefaults(p.base, profiles), ...p.defaults } : {};
 }
 
-const SAMPLING = ["sampler", "scheduler", "steps", "cfg"] as const;
-
 /** The sampling a checkpoint's defaults come to in a workflow whose own is
  * `own`: only what it lets Moiré set, and only what differs. */
 export function samplingDefaults(d: ModelDefaults, own: Sampling | undefined): Sampling {
   const out: Record<string, unknown> = {};
-  for (const k of SAMPLING) if (d[k] != null && own && k in own && d[k] !== own[k]) out[k] = d[k];
+  // The model's own clip skip can't be had where the workflow sets one.
+  for (const k of SAMPLING_KEYS) if (!(k === "clip_skip" && d[k] === 0) && d[k] != null && own && k in own && d[k] !== own[k]) out[k] = d[k];
   return out as Sampling;
 }
 
@@ -86,7 +86,7 @@ export function followDefaults(f: GenerateForm, before: ModelDefaults, after: Mo
   if ((f.negativePreset?.id ?? "") === (presetRef(before.negative, presets)?.id ?? "")) out.negativePreset = presetRef(after.negative, presets);
   const was = samplingDefaults(before, own), now = samplingDefaults(after, own);
   const sampling: Record<string, unknown> = { ...f.sampling };
-  for (const k of SAMPLING) {
+  for (const k of SAMPLING_KEYS) {
     if (f.sampling[k] !== was[k]) continue;
     if (now[k] === undefined) delete sampling[k];
     else sampling[k] = now[k];

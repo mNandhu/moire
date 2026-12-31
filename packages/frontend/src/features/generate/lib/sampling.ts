@@ -1,6 +1,6 @@
 /** Sampling settings: reading a stored value, and their labels. */
 import type { NodeError, Sampling } from "./generate";
-import { CFG_RANGE, STEPS_RANGE } from "./generationLimits";
+import { CFG_RANGE, CLIP_SKIP_RANGE, STEPS_RANGE } from "./generationLimits";
 
 export const isStr = (v: unknown): v is string => typeof v === "string";
 
@@ -14,6 +14,7 @@ export function samplingOf(v: unknown): Sampling {
   // The backend's limits; anything else is left to the Generator.
   if (Number.isInteger(d.steps) && (d.steps as number) >= STEPS_RANGE[0] && (d.steps as number) <= STEPS_RANGE[1]) out.steps = d.steps as number;
   if (typeof d.cfg === "number" && d.cfg >= CFG_RANGE[0] && d.cfg <= CFG_RANGE[1]) out.cfg = d.cfg;
+  if (Number.isInteger(d.clip_skip) && (d.clip_skip as number) >= CLIP_SKIP_RANGE[0] && (d.clip_skip as number) <= CLIP_SKIP_RANGE[1]) out.clip_skip = d.clip_skip as number;
   return out;
 }
 
@@ -30,9 +31,21 @@ export function samplingLabel(s: Sampling, short = false): string {
     s.sampler ? samplerLabel(s.sampler, s.scheduler) : s.scheduler && `${s.scheduler.replace(/_/g, " ")} scheduler`,
     s.steps != null && (short ? `${s.steps}` : `${s.steps} steps`),
     s.cfg != null && (short ? `${s.cfg}` : `CFG ${s.cfg}`),
+    !!s.clip_skip && !short && `clip skip ${s.clip_skip}`,
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** A clip skip as shown: 0 is the layer the model itself reads. */
+export const clipSkipLabel = (n: number) => (n === 0 ? "Model's own" : `${n}`);
+
+/** The clip skips to choose from, as deep as anyone goes, and `current`
+ * where it is another. The model's own only where the workflow (`own` 0)
+ * doesn't set one. */
+export function clipSkips(own: number | undefined, current: number | undefined): number[] {
+  const list = [...(own ? [] : [0]), -1, -2, -3, -4, -5, -6];
+  return current == null || list.includes(current) ? list : [...list, current].sort((a, b) => b - a);
 }
 
 /** What a rejection flags: the checkpoint, sampling, and which LoRA names. */

@@ -139,7 +139,7 @@ export function defaultName(setup: GeneratorSetup): string {
 }
 
 /** The slots Generate's sampling settings can reach. */
-export const SAMPLING_KEYS = ["sampler", "scheduler", "steps", "cfg"] as const;
+export const SAMPLING_KEYS = ["sampler", "scheduler", "steps", "cfg", "clip_skip"] as const;
 
 /**
  * The slots a setup saves: with LoRAs on and an insertion point found, its

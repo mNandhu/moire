@@ -7,6 +7,8 @@ from __future__ import annotations
 
 STEPS_RANGE = (1, 200)
 CFG_RANGE = (0, 30)
+# ComfyUI's count: -1 the text encoder's last layer; 0 the model's own.
+CLIP_SKIP_RANGE = (-24, 0)
 # As many characters as one prompt takes (the composer's cap).
 MAX_CHARACTERS = 8
 # ComfyUI's seed widgets take an unsigned 64-bit value; stay well inside it.
