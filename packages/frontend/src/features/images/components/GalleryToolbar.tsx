@@ -2,6 +2,7 @@ import type { ComponentProps, Dispatch, Ref, SetStateAction } from "react";
 import {
   Check,
   CheckSquare,
+  Columns2,
   Dices,
   Filter,
   Layers,
@@ -18,6 +19,9 @@ import type { FilterOptions } from "@/features/images/hooks/useFilterOptions";
 import { Button } from "@/components/ui/Button";
 import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { usePinned } from "@/features/compare/lib/pin";
+import { useOpenCompare } from "@/features/compare/hooks/useOpenCompare";
+import { MAX_COMPARED } from "@/features/compare/lib/compareUrl";
 import { SortControl, SORT_OPTIONS } from "./SortControl";
 import { QueryInput } from "./QueryInput";
 
@@ -91,6 +95,11 @@ export function GalleryToolbar({
   rejected: ComponentProps<typeof QueryInput>["rejected"];
 }) {
   const { tagOptions, resourceSuggestions, knownOutfits, searchCharacters, searchLibraries, searchContext } = options;
+  // The first one picked is what the others are held against; one alone is
+  // held against the pinned image.
+  const [pin] = usePinned();
+  const openCompare = useOpenCompare();
+  const compared = selection.size === 1 && pin && !selection.has(pin.id) ? [pin.id, ...selection] : [...selection];
   // Grouping and selection, one definition for the phone menu and the
   // desktop buttons: the same name, icon and on/off state in both.
   const toggles = [
@@ -257,6 +266,11 @@ export function GalleryToolbar({
           disabled={selectingAll}
         >
           {selectingAll ? "Selecting…" : "Select all"}
+        </Button>
+      )}
+      {selectionActive && (
+        <Button variant="secondary" disabled={compared.length < 2 || compared.length > MAX_COMPARED} onClick={() => openCompare(compared)}>
+          <Columns2 size={16} /> Compare
         </Button>
       )}
       {selectionActive && (

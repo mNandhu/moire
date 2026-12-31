@@ -4,7 +4,7 @@ import { UndoActionContext } from "@/features/generate/lib/undoActions";
 import { GEN_KEY, invalidateQueue, type Output } from "@/features/generate/lib/generate";
 import { useLocation } from "react-router-dom";
 import { ImageLink } from "@/features/images/components/ImageLink";
-import { EyeOff, ImageOff, Loader2, Undo2, X } from "lucide-react";
+import { Columns2, EyeOff, ImageOff, Loader2, Undo2, X } from "lucide-react";
 import { withBackgroundLocation } from "@/lib/backgroundLocation";
 import { cn } from "@/lib/cn";
 import { hasModifier } from "@/lib/dom";
@@ -16,10 +16,15 @@ import { errorText } from "@/lib/api";
 import { useToast } from "@/components/ui/Toasts";
 import { ScorePicker } from "@/components/ui/ScoreMark";
 
+import { Tooltip } from "@/components/ui/Tooltip";
+import { useComparePinned } from "@/features/compare/hooks/useComparePinned";
+
 /** One output of a batch: the image with its triage (K keep, X reject, 1 to 5 score), or why it isn't there. */
 export function ResultTile({ out, ratio, onChanged }: { out: Output; ratio: number; onChanged: () => void }) {
   const location = useLocation();
   const steps = useContext(StepListContext);
+  const { pin, toggle: togglePin, compare } = useComparePinned();
+  const self = { id: out.image_id, width: out.width, height: out.height };
   const toast = useToast();
   const qc = useQueryClient();
   const pushUndo = useContext(UndoActionContext);
@@ -64,6 +69,8 @@ export function ResultTile({ out, ratio, onChanged }: { out: Output; ratio: numb
     const k = e.key;
     if (BATCH.keep.keys.includes(k)) void setRejected(false);
     else if (BATCH.reject.keys.includes(k)) void setRejected(true);
+    else if (BATCH.pin.keys.includes(k)) togglePin(self);
+    else if (BATCH.compare.keys.includes(k)) compare(self, steps ?? undefined);
     // A rejected image is out; it takes a score once restored.
     else if (BATCH.score.keys.includes(k) && !out.quarantined) void act(() => setScore(out.image_id, Number(k)));
   };
@@ -100,7 +107,7 @@ export function ResultTile({ out, ratio, onChanged }: { out: Output; ratio: numb
     <div
       tabIndex={0}
       onKeyDown={onKeyDown}
-      aria-keyshortcuts={rejected ? "K" : "K X 1 2 3 4 5"}
+      aria-keyshortcuts={rejected ? "K P C" : "K X P C 1 2 3 4 5"}
       className="group relative overflow-hidden rounded-lg bg-raised outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
       style={{ aspectRatio: ratio }}
     >
@@ -119,6 +126,14 @@ export function ResultTile({ out, ratio, onChanged }: { out: Output; ratio: numb
           />
         )}
       </ImageLink>
+      {pin && pin.id !== out.image_id && (
+        <Tooltip bubble content="Compare with the pinned image (C)" className="absolute right-1.5 top-1.5">
+          <button type="button" aria-label="Compare with the pinned image" onClick={() => compare(self, steps ?? undefined)}
+            className="grid h-7 w-7 place-items-center rounded-md bg-black/60 text-white/85 opacity-0 backdrop-blur-sm transition-[opacity,color,background-color] hover:bg-black/80 hover:text-white focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 touch:h-9 touch:w-9 touch:opacity-100">
+            <Columns2 size={14} />
+          </button>
+        </Tooltip>
+      )}
       {/* Rejected is marked like a score: a red grease-pencil X on the print. */}
       {rejected && (
         <span

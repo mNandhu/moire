@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
 import { EVERYWHERE } from "@/lib/shortcuts";
 import { restoreAmbient } from "@/lib/ambient";
 import { useQueueTitle } from "@/features/generate/hooks/useQueueTitle";
+import { PagePin } from "@/features/compare/components/PagePin";
 import { usePrefetchCharacters } from "@/features/characters/lib/queries";
 
 function App() {
@@ -145,6 +146,7 @@ function App() {
             </PageErrorBoundary>
           </div>
         </div>
+        <PagePin left={!wide ? 0 : collapsed ? 64 : 240} />
         <SearchPalette open={searchOpen} onClose={closeSearch} />
       </div>
     </MobileNavContext.Provider>

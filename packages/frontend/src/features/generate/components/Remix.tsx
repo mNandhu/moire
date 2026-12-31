@@ -19,6 +19,8 @@ import { TestBadge } from "./TestBadge";
 import { FIX_OP } from "@/features/llm/lib/fixOps";
 import { useLlmStatus } from "@/features/llm/lib/llmApi";
 import { useLocalPref } from "@/hooks/useLocalPref";
+import { PinButton } from "@/features/compare/components/PinButton";
+import { pinRemixed, unpinRemixed, usePinned } from "@/features/compare/lib/pin";
 
 /** How Generate is told about a remix made while it is mounted (the viewer
  * can sit over it): router state, read once. */
@@ -38,7 +40,8 @@ function useRemixInto() {
   return { canChat, into: canChat && chosen === "conversation" ? "conversation" : "manual", choose } as const;
 }
 
-/** Opens Generate on a remix of `image`, in Manual or a new conversation. */
+/** Opens Generate on a remix of an image, in Manual or a new conversation,
+ * the image kept on screen beside what comes of it. */
 function useOpenRemix() {
   const navigate = useNavigate();
   const { into } = useRemixInto();
@@ -47,6 +50,7 @@ function useOpenRemix() {
     if (into === "manual") {
       replaceDraft(form, secret);
     }
+    pinRemixed({ id: info.image_id });
     navigate("/generate", { state: { remixForm: form, ...(into === "conversation" && { conversation: { private: secret } }) } satisfies RemixState });
   };
 }
@@ -243,6 +247,7 @@ export function RemixStrip({
 }) {
   const to = imageHref(remix.image);
   const thumb = useThumbUrl(remix.image);
+  const [pin] = usePinned();
   const same = seed.mode === "fixed" && seed.value != null && seed.value === remix.seed;
   return (
     <div className="flex items-center gap-3 rounded-xl border border-brand-600/60 bg-surface px-3 py-2">
@@ -259,9 +264,15 @@ export function RemixStrip({
         Open it
       </Link>
       {remix.fixes?.length ? <RemixFixes fixes={remix.fixes} /> : null}
-      <Button size="sm" variant="ghost" className="ml-auto" onClick={onClear}>
-        <X size={14} /> Clear
-      </Button>
+      <div className="ml-auto flex items-center gap-1">
+        {pin?.id !== remix.image && (
+          <PinButton image={{ id: remix.image, remix: true }} size={14}
+            className="grid h-8 w-8 place-items-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-neutral-100" />
+        )}
+        <Button size="sm" variant="ghost" onClick={() => { unpinRemixed(remix.image); onClear(); }}>
+          <X size={14} /> Clear
+        </Button>
+      </div>
     </div>
   );
 }

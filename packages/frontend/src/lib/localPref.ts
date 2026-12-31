@@ -18,6 +18,12 @@
  *   imageView:negativeOpen       GenPanel: Negative prompt section open ("1"/"0")
  *   moire.imageView.batches      useBatchPlacement: the batch's own row or in the feed ("row"/"feed")
  *   moire.imageView.score        useScoreOnImage: a score on the image ("always"/"brief")
+ *   moire.compare.pin            usePinned: the image kept on screen (JSON {id, width, height, remix})
+ *   moire.compare.pinPlace       FloatingPin: where it was let go (JSON {left, up, x, y}, px from the nearest edges)
+ *   moire.compare.pinDocked      usePinDocked: in Generate's output column, not floating ("1"/"0")
+ *   moire.compare.pinWidth       FloatingPin: its width, in px
+ *   moire.compare.mode           ComparePage: "side" | "slide" | "flip"
+ *   moire.compare.panel          ComparePage: the differences shown ("1"/"0")
  *   viewer:outfits-open          WornOutfits: panel open ("1"/"0")
  *   moire.generate.boardFolded   PromptBoard: board folded ("1"/"0")
  *   moire.generate.aroundFolded  Generate: the column before the prompt folded to a strip ("1"/"0")

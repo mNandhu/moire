@@ -7,11 +7,11 @@ import React, {
   useState,
   Suspense,
 } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorText } from "@/lib/api";
 import { isHiddenBySensitivity } from "@/features/tags/lib/sensitivityQueries";
-import { ArrowLeft, ChevronLeft, ChevronRight, Ban, Download, EyeOff, FolderOpen, GalleryHorizontal, PanelBottom, PanelRight } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Ban, Columns2, Download, EyeOff, FolderOpen, GalleryHorizontal, PanelBottom, PanelRight } from "lucide-react";
 import { imageFileUrl } from "@/lib/media";
 import { useToast } from "@/components/ui/Toasts";
 import { ImageCharacters } from "@/features/images/components/viewer/ImageCharacters";
@@ -58,8 +58,20 @@ import { useTriageUndo } from "@/features/images/hooks/useTriageUndo";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { QuarantineBar } from "@/features/images/components/viewer/QuarantineBar";
 
+import { CompareWith } from "@/features/compare/components/CompareWith";
+import { FloatingPin } from "@/features/compare/components/FloatingPin";
+import { PinButton } from "@/features/compare/components/PinButton";
+import { useComparePinned } from "@/features/compare/hooks/useComparePinned";
+import { useOpenCompare } from "@/features/compare/hooks/useOpenCompare";
+import { stepsAround } from "@/features/compare/lib/steps";
+import { useSteps, type StepList } from "@/lib/stepList";
+
 /** Read when the tab is first opened: most images are looked at without it. */
 const { Page: FeedbackPanel } = preloadablePage<{ imageId: string; preview?: boolean }>(() => import("@/features/llm/components/FeedbackPanel").then(m => ({ default: m.FeedbackPanel })));
+
+/** The stage's tools, by the panel's own: smaller than Back and the steps,
+ * but not under a finger. */
+const STAGE_BTN = `${OVERLAY_BTN} touch:p-[11px]`;
 
 /** How long an image is on screen before it counts as opened. */
 const VIEW_DWELL_MS = 1500;
@@ -249,6 +261,23 @@ export default function ImageView() {
     feedsDirty.current = true;
   });
 
+  // Held against another image: the pinned one, else one picked here. The
+  // view it opens walks on through the list this one was in.
+  const location = useLocation();
+  const { pin, toggle: togglePin } = useComparePinned();
+  const openCompare = useOpenCompare();
+  const [comparing, setComparing] = useState(false);
+  const compareButton = useRef<HTMLButtonElement>(null);
+  const ownSteps = useSteps(location) ? (location.state as { steps?: StepList }).steps?.name : undefined;
+  const compareWith = (other: string) => {
+    if (id) openCompare([other, id], stepsAround(list, id, ownSteps));
+  };
+  const askCompare = () => {
+    if (pin && pin.id !== id) compareWith(pin.id);
+    else setComparing((v) => !v);
+  };
+  const pinned = { id: id ?? "", width: shown?.width ?? data?.width, height: shown?.height ?? data?.height };
+
   const copyWorkflow = useCallback(async () => {
     if (!id) return;
     let text: string | null | undefined;
@@ -344,6 +373,8 @@ export default function ImageView() {
           if (!e.repeat) void feelLucky();
         },
       },
+      { ...IMAGE.pin, run: (e) => { e.preventDefault(); if (!e.repeat && id) togglePin(pinned); } },
+      { ...IMAGE.compare, run: (e) => { e.preventDefault(); if (!e.repeat) askCompare(); } },
       // Curation: 1-5 set score, 0 or the same digit clears, X quarantines/restores.
       // It acts on the image stepped to, also while the stage still holds the
       // one before (see onTarget).
@@ -453,18 +484,35 @@ export default function ImageView() {
         >
           <ArrowLeft />
         </button>
-        <ViewContext onBack={goBack} />
+        <ViewContext onBack={goBack} beside={infoOpen && !phone} />
         {quarantined && <QuarantineBar bottom={stageInset} onRestore={() => void flipQuarantine(id)} />}
-        {/* Reopen details panel (overlay when collapsed) */}
-        {!infoOpen && (
-          <button
-            onClick={open}
-            className={`absolute top-4 right-4 z-50 ${OVERLAY_BTN}`}
-            aria-label="Show details"
-          >
-            <PanelIcon />
-          </button>
-        )}
+        {/* Clear of the panel where it slides over the stage. */}
+        <div className={`absolute top-4 right-4 z-50 flex h-[42px] items-center gap-1.5 ${infoOpen && !phone ? "sm:max-lg:right-[396px]" : ""}`}>
+          <PinButton image={pinned} hint=" (P)" className={STAGE_BTN} size={17} />
+          <Tooltip bubble content={pin && pin.id !== id ? "Compare with the pinned image (C)" : "Compare (C)"}>
+            <button ref={compareButton} type="button" onClick={askCompare} className={STAGE_BTN} aria-label="Compare" aria-haspopup={pin && pin.id !== id ? undefined : "dialog"} aria-expanded={pin && pin.id !== id ? undefined : comparing}>
+              <Columns2 size={17} />
+            </button>
+          </Tooltip>
+          {/* Reopen details panel (overlay when collapsed) */}
+          {!infoOpen && (
+            <button onClick={open} className={STAGE_BTN} aria-label="Show details">
+              <PanelIcon size={17} />
+            </button>
+          )}
+        </div>
+        <CompareWith
+          anchor={compareButton}
+          open={comparing}
+          onClose={() => setComparing(false)}
+          imageId={id}
+          list={list}
+          onPick={compareWith}
+          onGallery={() => {
+            if (pin?.id !== id) togglePin(pinned);
+            goBack();
+          }}
+        />
         {/* An image the sensitivity filter hides (a link to it, or the open
             image when the filter changed): said so, over the empty stage. */}
         {isHiddenBySensitivity(error) && (
@@ -809,6 +857,14 @@ export default function ImageView() {
           </>
         )}
       </aside>
+      <FloatingPin
+        current={id}
+        bottom={stageInset}
+        // A phone's details sheet goes over it.
+        className={phone ? "z-[55]" : "z-[70]"}
+        name="Compare with the pinned image"
+        onPress={compareWith}
+      />
     </div>
   );
 }

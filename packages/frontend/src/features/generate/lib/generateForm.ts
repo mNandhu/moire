@@ -301,8 +301,8 @@ function composerState(f: GenerateForm): Record<string, unknown> {
     // their place among the rest, so Edit and queue brings them back off.
     lorasOff: f.loras.flatMap(({ name, strength, off }, at) => (off ? [{ name, strength, at, off }] : [])),
     loraOff: f.loraOff,
-    // The image remixed and the fixes tried on it: what the outputs' checks
-    // are held against.
-    ...(f.remix?.fixes?.length ? { remix: { image: f.remix.image, fixes: f.remix.fixes } } : {}),
+    // The image remixed, for the outputs to be compared with, and the fixes
+    // tried on it: what their checks are held against.
+    ...(f.remix ? { remix: { image: f.remix.image, ...(f.remix.fixes?.length ? { fixes: f.remix.fixes } : {}) } } : {}),
   };
 }

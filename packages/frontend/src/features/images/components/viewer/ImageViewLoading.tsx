@@ -18,10 +18,10 @@ export const OVERLAY_BTN =
  * What the view was opened under, beside Back, as a breadcrumb: the page it
  * was opened on, dimmed, then the context ("Discover / Top rated"; see
  * lib/viewContext). Bare text, shadowed to read over any image; it stops
- * short of the far corner's control, the context giving way first. The
+ * short of the far corner's controls, the context giving way first. The
  * page's name goes back to it, as Back does (`onBack`).
  */
-export function ViewContext({ onBack }: { onBack: () => void }) {
+export function ViewContext({ onBack, beside }: { onBack: () => void; /** The details panel lies over the stage, on a tablet. */ beside?: boolean }) {
   const location = useLocation();
   const label = getViewContext(location);
   if (!label) return null;
@@ -30,7 +30,7 @@ export function ViewContext({ onBack }: { onBack: () => void }) {
     <div
       role="note"
       aria-label="Viewing"
-      className="pointer-events-none absolute top-4 left-[4.25rem] z-50 flex h-[42px] max-w-[calc(100%-8.5rem)] items-center gap-1.5 text-[15px] [text-shadow:0_1px_2px_rgb(0_0_0/0.6),0_0_12px_rgb(0_0_0/0.45)]"
+      className={`pointer-events-none absolute top-4 left-[4.25rem] z-50 flex h-[42px] max-w-[calc(100%-14.75rem)] items-center gap-1.5 text-[15px] [text-shadow:0_1px_2px_rgb(0_0_0/0.6),0_0_12px_rgb(0_0_0/0.45)] ${beside ? "sm:max-lg:max-w-[calc(100%-14.75rem-380px)]" : ""}`}
     >
       {page && (
         <>

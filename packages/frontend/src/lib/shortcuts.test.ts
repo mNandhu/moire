@@ -44,6 +44,7 @@ describe("shortcut specs", () => {
       "Triage",
       "Filter and select",
       "Image",
+      "Compare",
       "Generate",
       "Batch results",
     ]);

@@ -20,6 +20,7 @@ import { ImageViewFrame } from "@/app/components/ImageViewFrame";
 // The image view opens over the gallery and should open at once: its code
 // is fetched once the gallery has booted (the afterBoot effect below).
 const { Page: ImageView, preload: preloadImageView } = preloadablePage(() => import("@/pages/ImageView"));
+const ComparePage = lazyPage(() => import("@/pages/ComparePage"));
 const OverviewPage = lazyPage(() => import("@/pages/OverviewPage"));
 const DiscoverPage = lazyPage(() => import("@/pages/DiscoverPage"));
 const LibrariesPage = lazyPage(() => import("@/pages/LibrariesPage"));
@@ -124,6 +125,14 @@ export default function RootRoutes() {
           }
         />
         <Route
+          path="/compare"
+          element={
+            <ImageViewFrame>
+              <ComparePage />
+            </ImageViewFrame>
+          }
+        />
+        <Route
           path="/welcome"
           element={
             <Suspense fallback={null}>
@@ -139,6 +148,14 @@ export default function RootRoutes() {
             element={
               <ImageViewFrame>
                 <ImageView />
+              </ImageViewFrame>
+            }
+          />
+          <Route
+            path="/compare"
+            element={
+              <ImageViewFrame>
+                <ComparePage />
               </ImageViewFrame>
             }
           />

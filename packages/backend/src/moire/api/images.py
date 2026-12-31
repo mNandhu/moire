@@ -12,7 +12,7 @@ from ..services.tags import categories as tag_categories, image_tags
 from ..services.tags.kinds import is_prompt
 from ..services.images import feed as image_feed
 from ..services.tags import index as tag_index, sensitivity_filter
-from ..services.generate import image_batch
+from ..services.generate import image_batch, image_recipe
 from ..services.images import delete as image_delete, search as image_search
 from ..services.images import shuffle as image_shuffle
 from ..services.library import thumb_version
@@ -239,6 +239,19 @@ async def list_groups(
     await _attach_thumb_urls(out)
     headers = {"X-Next-Cursor": next_cursor} if next_cursor else {}
     return JSONResponse(out, headers=headers)
+
+
+#: The most images one comparison holds (features/compare/lib/compareUrl.ts).
+MAX_COMPARED = 8
+
+
+@router.get("/compare")
+async def compare_images(
+    image: list[str] = Query(min_length=1, max_length=MAX_COMPARED),
+):
+    """What each image was made with, in the order asked for, for the Compare
+    view to lay side by side; null for one that is gone or hidden."""
+    return [await image_recipe.compared(i) for i in dict.fromkeys(image)]
 
 
 @router.get("/{image_id:path}/workflow")

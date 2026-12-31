@@ -587,6 +587,22 @@ belongs in this file.
   a shelf with fewer than four Images hides. Each shelf opens with its own
   step list; "View all" is the gallery with the same filter, shuffled (not
   seen in a while: favorites first).
+- **Pinned image**: one Image kept on screen while others are made or looked
+  through (`features/compare/lib/pin.ts`), on this device and over a reload.
+  It floats over every page, dragged anywhere and sized by its grip, or sits
+  docked at the head of Generate's output column until detached or dragged out
+  of it.
+  Pinned by hand (P), or by a Remix of it: that one is the remix's
+  **original**, which goes when the remix is cleared and never takes the place
+  of one pinned by hand.
+- **Compare view**: two to eight Images held against each other
+  (`pages/ComparePage.tsx`, `/compare?image=..&image=..`), the first being what
+  the others are held against (A). Side by side, under a line to slide, or
+  flipped in place, at one zoom; beside them, where their **recipes** differ:
+  what made each as far as its file, then its batch, says
+  (`services/generate/image_recipe.py`, `GET /images/compare`). Opened with C
+  or Compare, against the pinned image when there is one. Its arrows walk the
+  last Image through the list it was opened from.
 - **Session**: Images made one after another, by file mtime, with no pause
   longer than 45 minutes; cut client-side from the newest 400 Images of the
   feed (`features/overview/lib/sessions.ts`), whatever prompts or batches

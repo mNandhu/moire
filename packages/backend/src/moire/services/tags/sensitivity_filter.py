@@ -95,6 +95,12 @@ def allowed(tag: str) -> bool:
     return _max is None or tag_sensitivity.level_of(tag) <= _max
 
 
+def blurred(tag: str) -> bool:
+    """Whether a prompt's ``tag`` (its base name) is shown blurred: the
+    filter hides it and blurring is on."""
+    return _blur and not allowed(tag)
+
+
 def text_allowed(text: str | None) -> bool:
     """Whether free text (an LLM's title or note, a trial's change) names no
     tag the filter hides: every run of one to three words is read as a tag

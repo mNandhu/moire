@@ -2,6 +2,7 @@ import { RUN_VIEWS_KEY } from "@/features/generate/lib/generateKeys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef, useState } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ThumbnailTile } from "@/features/images/components/ThumbnailTile";
 import { DEFAULT_FILTERS, serializeFiltersForPeek, type FeedItem, type Filters } from "@/features/images/lib/imageFilter";
@@ -122,7 +123,9 @@ async function show(filters: Filters) {
   const view = render(
     <QueryClientProvider client={qc}>
       <ToastProvider>
-        <Grid filters={filters} />
+        <MemoryRouter>
+          <Grid filters={filters} />
+        </MemoryRouter>
       </ToastProvider>
     </QueryClientProvider>,
   );

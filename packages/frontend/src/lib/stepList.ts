@@ -56,6 +56,9 @@ export function useSteps(location: Pick<Location, "state">): StepItem[] | undefi
   return live ?? (opened && Array.isArray(opened.items) ? opened.items : undefined);
 }
 
+/** The images published as `name`, live; undefined while none are. */
+export const useLiveSteps = (name: string): StepItem[] | undefined => useSyncExternalStore(subscribe, () => lists.get(name));
+
 /** A page's list for `StepListContext`, published as `name` while the page
  * is up. The same value until the images change, so a poll that brings
  * nothing new re-renders no tile. */

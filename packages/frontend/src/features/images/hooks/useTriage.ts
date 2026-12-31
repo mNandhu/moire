@@ -13,9 +13,13 @@ import { GALLERY, TRIAGE } from "@/lib/shortcuts";
 import type { FeedItem } from "@/features/images/lib/imageFilter";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { useOverlayOpen } from "@/lib/backgroundLocation";
+import { useComparePinned } from "@/features/compare/hooks/useComparePinned";
+import { stepsAround } from "@/features/compare/lib/steps";
 
 /** What a key acts on: a tile, and the image it is showing. */
 type Target = { tile: FeedItem; image: FeedItem };
+
+const pinOf = ({ _id, width, height }: FeedItem) => ({ id: _id, width, height });
 
 /**
  * Keyboard triage on the gallery's tiles: arrows move the focus, 0-5 score
@@ -57,6 +61,7 @@ export function useTriage({
   peekQuery: string;
 }) {
   const { push } = useToast();
+  const { toggle: togglePin, compare } = useComparePinned();
   const queryClient = useQueryClient();
 
   // Where the mouse pointer last was, and whether it moved after the last
@@ -243,6 +248,24 @@ export function useTriage({
           e.preventDefault();
           // Held down, it would take out image after image.
           if (!e.repeat) void triageQuarantine(it);
+        },
+      },
+      {
+        ...TRIAGE.pin,
+        run: (e) => {
+          const it = triageTarget();
+          if (!it) return;
+          e.preventDefault();
+          if (!e.repeat) togglePin(pinOf(it.image));
+        },
+      },
+      {
+        ...TRIAGE.compare,
+        run: (e) => {
+          const it = triageTarget();
+          if (!it) return;
+          e.preventDefault();
+          if (!e.repeat) compare(pinOf(it.image), stepsAround(items, it.image._id));
         },
       },
       {

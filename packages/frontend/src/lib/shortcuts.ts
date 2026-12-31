@@ -12,7 +12,7 @@
 
 import { QUEUE_KEYS, SEARCH_KEYS, UNDO_KEY, UNDO_KEYS, WEIGHT_KEYS } from "./platform";
 
-export type ShortcutPage = "everywhere" | "gallery" | "image" | "generate" | "generations";
+export type ShortcutPage = "everywhere" | "gallery" | "image" | "compare" | "generate" | "generations";
 
 /** One row of the reference. `keys` are the `e.key` values that trigger it;
  * absent when the handler needs its own match (named on the spec). `label` is
@@ -30,6 +30,8 @@ const DIGITS_0_5: readonly string[] = ["0", "1", "2", "3", "4", "5"];
 const QUARANTINE_KEYS: readonly string[] = ["x", "X", "Delete"];
 const ZOOM_IN_KEYS: readonly string[] = ["+", "="];
 const ZOOM_OUT_KEYS: readonly string[] = ["-", "_"];
+const PIN_KEYS: readonly string[] = ["p", "P"];
+const COMPARE_KEYS: readonly string[] = ["c", "C"];
 const PREV_IMAGE_KEYS: readonly string[] = ["ArrowLeft"];
 const NEXT_IMAGE_KEYS: readonly string[] = ["ArrowRight"];
 
@@ -61,6 +63,8 @@ export const isZoomIn = (key: string) => ZOOM_IN_KEYS.includes(key);
 export const TRIAGE = {
   score: { keys: DIGITS_0_5, label: "0 – 5", desc: "Score the hovered or focused image; its own score clears it" },
   quarantine: { keys: QUARANTINE_KEYS, label: "X / Del", desc: "Quarantine (or restore) it" },
+  pin: { keys: PIN_KEYS, label: "P", desc: "Keep it on screen (or unpin it)" },
+  compare: { keys: COMPARE_KEYS, label: "C", desc: "Compare it with the pinned image" },
   // Matched by undoKey in useTriageUndo; a text field keeps its own.
   undo: { label: UNDO_KEY, desc: "Undo the last score or quarantine" },
 } satisfies Record<string, ShortcutSpec>;
@@ -76,12 +80,20 @@ export const IMAGE = {
   step: { keys: [...PREV_IMAGE_KEYS, ...NEXT_IMAGE_KEYS], label: "← →", desc: "Previous / next image" },
   score: { keys: DIGITS_0_5, label: "0 – 5", desc: "Score it; its own score clears it" },
   quarantine: { keys: QUARANTINE_KEYS, label: "X / Del", desc: "Quarantine (or restore) it" },
+  pin: { keys: PIN_KEYS, label: "P", desc: "Keep it on screen (or unpin it)" },
+  compare: { keys: COMPARE_KEYS, label: "C", desc: "Compare it with the pinned image, or pick one" },
   // As in the gallery (TRIAGE.undo), over the same steps.
   undo: { label: UNDO_KEY, desc: "Undo the last score or quarantine" },
   back: { keys: ["Escape"], label: "Esc", desc: "Back to the gallery" },
   filmstrip: { keys: ["f", "F"], label: "F", desc: "Show or hide the filmstrip" },
   rows: { keys: ["ArrowDown", "ArrowUp"], label: "↓ ↑", desc: "Into its batch's row, or back to the feed" },
   lucky: { keys: ["r", "R"], label: "R", desc: "Open a random image" },
+} satisfies Record<string, ShortcutSpec>;
+
+export const COMPARE = {
+  step: { keys: [...PREV_IMAGE_KEYS, ...NEXT_IMAGE_KEYS], label: "← →", desc: "Previous / next image to compare" },
+  flip: { keys: [" "], label: "Space", desc: "Flip between the two" },
+  back: { keys: ["Escape"], label: "Esc", desc: "Back to where you were" },
 } satisfies Record<string, ShortcutSpec>;
 
 /** Whether a step key goes back (the rest go forward). */
@@ -105,6 +117,8 @@ export const BATCH = {
   score: { keys: ["1", "2", "3", "4", "5"], label: "1 – 5", desc: "Score the focused image" },
   reject: { keys: ["x", "X"], label: "X", desc: "Reject it" },
   keep: { keys: ["k", "K"], label: "K", desc: "Keep it" },
+  pin: { keys: PIN_KEYS, label: "P", desc: "Keep it on screen (or unpin it)" },
+  compare: { keys: COMPARE_KEYS, label: "C", desc: "Compare it with the pinned image" },
 } satisfies Record<string, ShortcutSpec>;
 
 /** Each group of the reference, in the order it reads, with its specs. */
@@ -114,6 +128,7 @@ export const SHORTCUT_SPECS: { title: string; page: ShortcutPage; name: string; 
   { title: "Triage", page: "gallery", name: "TRIAGE", specs: TRIAGE },
   { title: "Filter and select", page: "gallery", name: "FILTER", specs: FILTER },
   { title: "Image", page: "image", name: "IMAGE", specs: IMAGE },
+  { title: "Compare", page: "compare", name: "COMPARE", specs: COMPARE },
   { title: "Generate", page: "generate", name: "GENERATE", specs: GENERATE },
   { title: "Batch results", page: "generations", name: "BATCH", specs: BATCH },
 ];
@@ -128,6 +143,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = SHORTCUT_SPECS.map(({ title, page, spec
 export function shortcutPage(pathname: string): ShortcutPage {
   if (pathname === "/") return "gallery";
   if (pathname.startsWith("/image/")) return "image";
+  if (pathname === "/compare") return "compare";
   if (pathname === "/generate") return "generate";
   if (pathname.startsWith("/generations/")) return "generations";
   return "everywhere";

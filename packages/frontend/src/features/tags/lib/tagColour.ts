@@ -128,6 +128,15 @@ export const FACET_TINT: Record<Facet, string> = {
   framing: "rgb(167 139 250 / 0.15)",
 };
 
+/** The tints' own colours, for a mark too small for a wash. */
+export const FACET_COLOUR: Record<Facet, string> = {
+  look: "rgb(251 113 133)",
+  outfit: "rgb(252 211 77)",
+  pose: "rgb(52 211 153)",
+  scene: "rgb(56 189 248)",
+  framing: "rgb(167 139 250)",
+};
+
 const RAINBOW =
   "conic-gradient(from 90deg, hsl(355 70% 55%), hsl(45 80% 55%), hsl(130 50% 50%), hsl(200 70% 60%), hsl(275 55% 62%), hsl(330 75% 62%), hsl(355 70% 55%))";
 

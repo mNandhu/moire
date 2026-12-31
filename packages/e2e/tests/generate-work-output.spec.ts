@@ -203,7 +203,7 @@ test("Clear rejected takes rejected images out of the column only", async ({ pag
   await expect(pill).toHaveCount(0);
 
   // Reject the one on show (X on the tile); Ctrl+Z takes it back, Ctrl+Shift+Z rejects it again.
-  const tile = output.locator('[aria-keyshortcuts="K X 1 2 3 4 5"]');
+  const tile = output.locator('[aria-keyshortcuts="K X P C 1 2 3 4 5"]');
   await tile.focus();
   await tile.press("x");
   await expect(pill).toBeVisible({ timeout: 15_000 });
