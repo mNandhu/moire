@@ -10,6 +10,7 @@ import {
   placeTerms,
   rankOptions,
   repeatedTags,
+  repeatText,
   type BoardLayer,
   type Cover,
 } from "./promptBoard";
@@ -41,8 +42,19 @@ describe("repeatedTags", () => {
   it("counts an alias as its tag and skips struck-out ones", () => {
     const mine = placeTerms(promptTerms("long_hair, hair_long"), { hair_long: place("hair", "long_hair") }, none);
     const layer = placeTerms([layerTerm({ tag: "long_hair", dropped: true })], undefined, none);
-    expect([...repeatedTags([...mine, ...layer])]).toEqual(["long_hair"]);
-    expect(repeatedTags(mine.slice(0, 1))).toEqual(new Set());
+    const repeats = repeatedTags(mine, [{ layer: { key: "a", label: "Eula" }, terms: layer }]);
+    expect([...repeats]).toEqual([["long_hair", ["Prompt", "Prompt"]]]);
+    expect(mine.map((t) => repeatText(repeats, t, "Prompt"))).toEqual(["twice", "twice"]);
+    expect(repeatText(repeats, layer[0], "Eula")).toBeUndefined();
+    expect(repeatedTags(mine.slice(0, 1), [])).toEqual(new Map());
+  });
+
+  it("says who else sends a tag", () => {
+    const mine = placeTerms(promptTerms("(trigger_word:1.1), smile"), {}, none);
+    const words = placeTerms(promptTerms("trigger_word"), {}, none);
+    const repeats = repeatedTags(mine, [{ layer: { key: "a", label: "LoRAs" }, terms: words }]);
+    expect(mine.map((t) => repeatText(repeats, t, "Prompt"))).toEqual(["also in LoRAs", undefined]);
+    expect(repeatText(repeats, words[0], "LoRAs")).toBe("also in Prompt");
   });
 });
 

@@ -99,7 +99,7 @@ export function PromptBoard({
   const { mine, theirs, repeats } = useMemo(() => {
     const mine = placeTerms(terms, places?.names, boilerplate);
     const theirs = layerTerms.map((l) => ({ layer: l.layer, terms: placeTerms(l.terms, places?.names, boilerplate) }));
-    const repeats = repeatedTags([...mine, ...theirs.flatMap((l) => l.terms)]);
+    const repeats = repeatedTags(mine, theirs);
     return { mine, theirs, repeats };
   }, [terms, layerTerms, places, boilerplate]);
   const counts = useMemo(() => new Map(pool.map((t) => [t._id, t.count])), [pool]);

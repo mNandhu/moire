@@ -12,8 +12,8 @@ const pretty = (g?: string) => (g ? g.replace(/_tags$/, "").replace(/_/g, " ") :
 const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 
 /** Hover card: a few library images with the tag, how common it is, where
- * it's filed, and the tag an alias stands for. */
-export function TagPreview({ term, count, swap }: { term: Placed; count: number | undefined; swap?: { label: string; run: () => void } }) {
+ * it's filed, the tag an alias stands for, and who else says it. */
+export function TagPreview({ term, count, swap, repeated }: { term: Placed; count: number | undefined; repeated?: string; swap?: { label: string; run: () => void } }) {
   const p = term.place;
   const tag = p?.alias_of ?? term.name;
   const tagged = term.kind === "tag";
@@ -53,6 +53,7 @@ export function TagPreview({ term, count, swap }: { term: Placed; count: number 
           )}
         </div>
       )}
+      {repeated && <div className="text-xs text-amber-200 first-letter:uppercase">{repeated}</div>}
       {tagged && (
         <div className="grid h-[92px] grid-cols-4 grid-rows-1 gap-1">
           {isPending

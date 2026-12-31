@@ -87,12 +87,28 @@ export function placeTerms(
   });
 }
 
-/** Tags that appear more than once across the Prompt and the layers (an
- * alias counts as its tag; a struck-out one does not). */
-export function repeatedTags(placed: readonly Placed[]): Set<string> {
-  const seen = new Map<string, number>();
-  for (const t of placed) if (!t.dropped) seen.set(tagOf(t), (seen.get(tagOf(t)) ?? 0) + 1);
-  return new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k));
+/** Whose tags a chip is one of, as named on it. */
+export const PROMPT_LABEL = "Prompt";
+
+/** Tags that go out more than once, each with who says it, as often as they
+ * do (an alias counts as its tag; a struck-out one does not). */
+export function repeatedTags(mine: readonly Placed[], layers: readonly Cover[]): Map<string, string[]> {
+  const seen = new Map<string, string[]>();
+  const say = (terms: readonly Placed[], who: string) => {
+    for (const t of terms) if (!t.dropped) seen.set(tagOf(t), [...(seen.get(tagOf(t)) ?? []), who]);
+  };
+  say(mine, PROMPT_LABEL);
+  for (const l of layers) say(l.terms, l.layer.label);
+  return new Map([...seen].filter(([, who]) => who.length > 1));
+}
+
+/** Why a tag of `owner`'s is marked as a repeat: who else says it, or that
+ * they say it twice themselves. Undefined when it isn't one. */
+export function repeatText(repeats: ReadonlyMap<string, readonly string[]>, t: Placed, owner: string): string | undefined {
+  const who = t.dropped ? undefined : repeats.get(tagOf(t));
+  if (!who) return undefined;
+  const others = [...new Set(who)].filter((w) => w !== owner);
+  return others.length ? `also in ${others.join(", ")}` : "twice";
 }
 
 export function groupByBox(placed: readonly Placed[]): Map<BoxKey, Placed[]> {

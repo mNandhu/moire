@@ -3,7 +3,7 @@ import { useContext, useMemo, useRef, useState } from "react";
 import { Eraser } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { fuzzyRank } from "@/lib/fuzzy";
-import { ADDABLE, type BoxKey, type Cover, type Placed } from "@/features/generate/lib/promptBoard";
+import { ADDABLE, PROMPT_LABEL, repeatText, type BoxKey, type Cover, type Placed } from "@/features/generate/lib/promptBoard";
 import { useDropSide } from "@/features/generate/hooks/useDropSide";
 import { TagSuggestList } from "@/features/tags/components/TagSuggestList";
 import type { TagSuggestion } from "@/features/tags/lib/tagSuggest";
@@ -50,7 +50,8 @@ export function GroupBox({
   terms: readonly Placed[];
   covers: Cover[];
   counts: Map<string, number>;
-  repeats: Set<string>;
+  /** Tags said more than once, and by whom. */
+  repeats: ReadonlyMap<string, readonly string[]>;
   options: readonly TagSuggestion[];
   thumbOf: (id: string) => string | null;
   onOpen: () => void;
@@ -129,17 +130,18 @@ export function GroupBox({
       {covers.length > 0 && (
         <div className="mb-1.5 space-y-1.5">
           {covers.map((c) => (
-            <CoverRow key={c.layer.key} cover={c} counts={counts} />
+            <CoverRow key={c.layer.key} cover={c} counts={counts} repeats={repeats} />
           ))}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-1.5">
+        {covers.length > 0 && terms.length > 0 && <span className="pr-0.5 text-xs text-muted">{PROMPT_LABEL}</span>}
         {terms.map((t) => (
           <Chip
             key={`${t.name}@${t.start}`}
             term={t}
             counts={counts}
-            repeated={repeats.has(t.place?.alias_of ?? t.name)}
+            repeated={repeatText(repeats, t, PROMPT_LABEL)}
             onRemove={() => onRemove(t)}
             swap={swapOf(t)}
           />

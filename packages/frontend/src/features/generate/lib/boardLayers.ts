@@ -12,7 +12,7 @@ import { toggleWorn } from "@/features/characters/lib/outfit";
 import { CHARACTER_KEY, type BoardLayer } from "./promptBoard";
 
 /** A prompt part's layer, named on the prompt board. */
-const LAYER_LABEL: Record<string, string> = { prefix: "Prefix", style: "Style", text: "Text", preset: "Preset" };
+const LAYER_LABEL: Record<string, string> = { prefix: "Prefix", style: "LoRAs", text: "Text", preset: "Preset" };
 
 /** The board's layers: the text parts other than the Prompt, then each
  * loaded character with their identity and what they wear. `edit` applies

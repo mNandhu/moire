@@ -101,3 +101,32 @@ test("Clear then Undo with a character and outfit", async ({ page, request }) =>
   await expect(worn("scarf")).toBeVisible();
   await expect(struck("earrings")).toBeVisible();
 });
+
+test("a part keeps a character's and a LoRA's tags apart from the Prompt's, and says who else sends one", async ({ page, request }) => {
+  const made = await request.post(`${API}/tags/characters`, { data: { tag: "frieren", name: "Frieren" } });
+  expect([200, 409]).toContain(made.status());
+  await page.addInitScript((draft) => localStorage.setItem("moire.generate.draft", JSON.stringify(draft)), {
+    characters: ["frieren"],
+    prompt: "1girl, smile, gloves, (white capelet:1.1), short hair, shiny hair, (flat color:1.1), (e2e_word:1.1)",
+    outfits: { frieren: { id: "e2e", name: "Robe", tags: ["white_capelet", "black_pantyhose", "earrings", "scarf", "long_sleeves", "brown_belt", "striped_shirt"], dropped: ["earrings"] } },
+    loras: [{ name: "flat_color_xl.safetensors", strength: 0.8, preset: { id: "e2e", text: "flat color, e2e_word" } }],
+  });
+  await page.goto("/generate");
+  const board = page.getByLabel("Prompt board");
+  const hers = board.getByRole("group", { name: "From Frieren" }).filter({ hasText: "scarf" });
+  await expect(hers.getByRole("button", { name: "Remove white capelet" })).toBeVisible();
+  await expect(hers.getByText("gloves")).toHaveCount(0);
+  await expect(board.getByText("Prompt", { exact: true }).first()).toBeVisible();
+
+  // The Prompt's own chip says who else sends it, wherever it is.
+  await expect(board.getByText("also in Frieren")).toBeVisible();
+  await expect(board.getByText("also in LoRAs")).toHaveCount(2);
+  await board.scrollIntoViewIfNeeded();
+  await board.screenshot({ path: test.info().outputPath("board.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (!(await hers.isVisible())) await board.getByRole("button", { name: /Tags by part/ }).click();
+  await expect(hers).toBeVisible();
+  await board.screenshot({ path: test.info().outputPath("board-phone.png") });
+  await hers.getByRole("button", { name: "Remove white capelet" }).click();
+  await expect(board.getByText("also in Frieren")).toHaveCount(0);
+});

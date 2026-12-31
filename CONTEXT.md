@@ -248,7 +248,10 @@ belongs in this file.
   post count and aliases (`eyes_closed` is `closed_eyes`), downloaded on first use
   into the model cache and refreshed quarterly (`services/tags/danbooru.py`).
   A name in neither list is **unknown**. The aliases serve the board only:
-  library tags never go through them. (`services/generate/prompt_board.py`,
+  library tags never go through them. A box sets the tags of the other layers
+  (a character, the Prefix, the LoRAs' words) apart from the Prompt's own, and
+  a tag sent more than once says who else sends it.
+  (`services/generate/prompt_board.py`,
   `features/generate/lib/prompt/promptOutline.ts`, `features/generate/components/PromptBoard.tsx`)
 - **Outfit**: a named set of attire tags saved from an image (that image is
   its thumbnail), for the character it was saved under, or shared with all

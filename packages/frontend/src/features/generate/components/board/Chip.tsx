@@ -4,7 +4,7 @@ import { TagLocks } from "../LayerFrame";
 import { tagKey } from "../../lib/conversationLocks";
 import { Lock, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/cn";
-import type { Cover, Placed } from "@/features/generate/lib/promptBoard";
+import { repeatText, type Cover, type Placed } from "@/features/generate/lib/promptBoard";
 import { formatWeight } from "@/features/tags/lib/tags";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
@@ -36,14 +36,18 @@ function TermChip({
   repeated,
   onRemove,
   swap,
+  brought,
 }: {
   term: Placed;
   /** What the chip says. */
   label: string;
   counts: Map<string, number>;
-  repeated?: boolean;
+  /** Why it is marked as a repeat (`also in LoRAs`). */
+  repeated?: string;
   onRemove?: () => void;
   swap?: { label: string; run: () => void };
+  /** A layer's tag, not the Prompt's own: no outline. */
+  brought?: boolean;
 }) {
   const applied = useContext(AppliedEditContext);
   const embedding = term.kind === "embedding";
@@ -55,7 +59,7 @@ function TermChip({
     return (
       <button type="button" aria-pressed={locked} aria-label={`${locked ? "Unlock" : "Lock"} ${label}`}
         className={cn("inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-left text-xs hover:brightness-125",
-          locked ? "border-brand-400 bg-brand-500/20 text-brand-100" : TONE[term.box])}
+          locked ? "border-brand-400 bg-brand-500/20 text-brand-100" : cn(TONE[term.box], brought && "border-transparent"))}
         onClick={() => locks.toggle(key)}>
         {locked && <Lock size={11} className="shrink-0" />}<span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
         {term.weight != null && <span>{formatWeight(term.weight)}</span>}
@@ -65,13 +69,14 @@ function TermChip({
   return (
     // Prose has nothing to add to what the chip says; a LoRA, its file.
     <Tooltip content={embedding ? <EmbeddingPreview name={label} />
-      : term.kind === "tag" ? <TagPreview term={term} count={counts.get(term.place?.alias_of ?? term.name)} swap={swap} />
+      : term.kind === "tag" ? <TagPreview term={term} count={counts.get(term.place?.alias_of ?? term.name)} swap={swap} repeated={repeated} />
       : term.kind === "lora" && loraFile(term.name) !== label ? <span className="[overflow-wrap:anywhere]">{loraFile(term.name)}</span> : undefined}>
       <span
         tabIndex={0}
         className={cn(
           "inline-flex max-w-full cursor-default items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs outline-none",
           term.dropped ? "border-line/60 text-faint line-through" : TONE[term.box],
+          brought && "border-transparent",
           applied?.added.includes(term.name) && "edit-added",
           alias && "border-dashed border-amber-400/70",
           repeated && "ring-1 ring-amber-400/70",
@@ -81,6 +86,7 @@ function TermChip({
         {embedding && <EmbeddingIcon />}
         <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
         {term.weight != null && <span className="text-[10px] opacity-70">{formatWeight(term.weight)}</span>}
+        {repeated && !brought && <span className="shrink-0 text-[10px] text-amber-300">{repeated}</span>}
         {onRemove && (
           <button
             type="button"
@@ -96,21 +102,25 @@ function TermChip({
   );
 }
 
-/** A layer's tags in a box, on their own line: a character's avatar and
- * name, else the layer's name. */
-export function CoverRow({ cover, counts }: { cover: Cover; counts: Map<string, number> }) {
+/** A layer's tags in a box, set in from the Prompt's own: a character's
+ * avatar and name, else the layer's name, and its tags wrapping beside it. */
+export function CoverRow({ cover, counts, repeats }: { cover: Cover; counts: Map<string, number>; repeats: ReadonlyMap<string, readonly string[]> }) {
   const c = cover.layer.character;
   const shown = cover.terms.filter((t) => !t.self);
   const allOff = shown.length > 0 && shown.every((t) => t.dropped);
   return (
-    <div className={cn("flex flex-wrap items-center gap-1.5 transition-opacity", allOff && "opacity-50")}>
-      <span className="inline-flex items-center gap-1.5 pr-0.5 text-xs text-muted">
-        {c && <CharacterAvatar src={c.thumb_url} face={c.face} focus={c.focus} aspect={c.aspect} letter={cover.layer.label} className="h-5 w-5 ring-1 ring-line" />}
-        {cover.layer.label}
-      </span>
-      {shown.map((t) => (
-        <Chip key={t.name} term={t} counts={counts} onRemove={t.onToggle} />
-      ))}
+    <div
+      role="group"
+      aria-label={`From ${cover.layer.label}`}
+      className={cn("-mx-1.5 flex items-start gap-1.5 rounded-md bg-white/[0.04] p-1.5 transition-opacity", allOff && "opacity-50")}
+    >
+      {c && <CharacterAvatar src={c.thumb_url} face={c.face} focus={c.focus} aspect={c.aspect} letter={cover.layer.label} className="mt-px h-5 w-5 shrink-0 ring-1 ring-line" />}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+        <span className="pr-0.5 text-xs text-muted">{cover.layer.label}</span>
+        {shown.map((t) => (
+          <Chip key={t.name} term={t} counts={counts} repeated={repeatText(repeats, t, cover.layer.label)} onRemove={t.onToggle} brought />
+        ))}
+      </div>
     </div>
   );
 }
