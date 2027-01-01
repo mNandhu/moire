@@ -134,11 +134,11 @@ Covered by `start-image.spec.ts`; a workflow with an image slot, by `test_genera
 
 ### Hires
 
-Open an image Moiré queued, Generation tab, Hires. Expected: one image queued on its prompt, LoRAs, checkpoint and seed at 1.5x, drawn over the original; a picture with no rating, or an adult one, is asked about before it is sent, and Cancel queues nothing. Queue again and More seeds of such a batch ask too when the picture was rated adult since. The arrow beside it sets size, strength, model and workflow; the next click of an image of that base model repeats size, strength and workflow. With no workflow here for its base model, the button opens workflow setup.
+Open an image Moiré queued, Generation tab, Hires. Expected: one image queued on its prompt, LoRAs, checkpoint and seed at 1.5x, drawn over the original; a picture with no rating, or an adult one, is asked about before it is sent, and Cancel queues nothing. Queue again and More seeds of such a batch ask too when the picture was rated adult since. The arrow beside it sets size, denoise, model and workflow, each with a ? that says what it does; the next click of an image of that base model repeats size, denoise and workflow. With no workflow here for its base model, the button opens workflow setup.
 
 ### Image to image
 
-Image to image in the same row. Expected: Generate opens on the image's recipe with it as the starting image at its shape; the slider sets how much is drawn anew, another is picked from the library or dropped on it, and the X takes it off. Conversation never sends one.
+Image to image in the same row. Expected: Generate opens on the image's recipe with it as the starting image at its shape; the Denoise slider sets how much is drawn anew (its ? says how), another is picked from the library or dropped on it, and the X takes it off. Conversation never sends one.
 
 ### In Conversation
 

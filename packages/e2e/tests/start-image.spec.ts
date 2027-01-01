@@ -56,8 +56,13 @@ test("Hires of an image: at a click, then another way, which the next click repe
 
   await hires.getByRole("button", { name: "Hires options" }).click();
   const panel = page.getByRole("dialog", { name: "Hires options" });
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await panel.getByRole("button", { name: /^About Denoise/ }).hover();
+  await expect(page.getByRole("tooltip")).toContainText("second sampling pass");
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   await panel.getByRole("radio", { name: "2x", exact: true }).click();
-  await panel.getByRole("radio", { name: "Strong" }).click();
+  await panel.getByRole("radio", { name: "0.6" }).click();
   queued = queuedBy(page, "/generate/hires");
   await panel.getByRole("button", { name: "Queue at 1664×2432" }).click();
   await agree(page);
@@ -91,8 +96,12 @@ test("Image to image: from the image view to Generate, its strength set, another
   await page.getByRole("button", { name: "Image to image" }).click();
   await expect(page).toHaveURL(/\/generate/);
   const start = page.getByRole("group", { name: "Starting image" }).first();
-  await start.getByRole("slider", { name: "Redraw strength" }).fill("0.7");
+  await start.getByRole("slider", { name: "Denoise", exact: true }).fill("0.7");
 
+  await start.getByRole("button", { name: /^About Denoise/ }).hover();
+  await expect(page.getByRole("tooltip")).toContainText("noised before it is sampled");
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   const queued = queuedBy(page, "/generate/batches");
   await page.getByRole("button", { name: /^(Queue|Generate)/ }).first().click();
   await agree(page);
@@ -102,7 +111,7 @@ test("Image to image: from the image view to Generate, its strength set, another
   const choose = page.getByRole("dialog", { name: "Choose a starting image" });
   await choose.getByRole("button", { name: /^Start from / }).first().click();
   await expect(choose).toHaveCount(0);
-  await expect(start.getByRole("slider", { name: "Redraw strength" })).toHaveValue("0.7");
+  await expect(start.getByRole("slider", { name: "Denoise", exact: true })).toHaveValue("0.7");
   await start.getByRole("button", { name: "Remove the starting image" }).click();
   await expect(start.getByRole("button", { name: "Start from an image" })).toBeVisible();
 });

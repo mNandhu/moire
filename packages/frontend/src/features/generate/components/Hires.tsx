@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ImageUpscale } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Button, Picker } from "@/components/ui";
+import { FieldHelp } from "@/components/ui/FieldHelp";
 import { Popover } from "@/components/ui/Popover";
 import { Segmented } from "@/components/ui/Segmented";
 import { useToast } from "@/components/ui/Toasts";
@@ -13,16 +14,16 @@ import { errorText } from "@/lib/api";
 import { NotSent, useAskToSend } from "../hooks/useAskToSend";
 import { fetchHires, hiresKey, invalidateQueue, makeHires, type HiresOptions, type RemixInfo } from "../lib/generate";
 import { loadDraft } from "../lib/generateDraft";
-import { baseKey, choiceFor, hiresText, parseChoices, scalesFor, sizeAt, STRENGTHS, type HiresChoice } from "../lib/hires";
+import { baseKey, choiceFor, hiresText, parseChoices, scalesFor, sizeAt, DENOISES, type HiresChoice } from "../lib/hires";
 import { madeInPrivate } from "../lib/madeInPrivate";
 
 const NONE: Record<string, HiresChoice> = {};
 const KEPT = { parse: parseChoices };
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({ label, help, children }: { label: string; help: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="w-16 shrink-0 text-xs font-medium text-muted">{label}</span>
+      <span className="flex w-[4.75rem] shrink-0 items-center gap-1 text-xs font-medium text-muted">{label}<FieldHelp label={label} text={help} /></span>
       {children}
     </div>
   );
@@ -61,7 +62,7 @@ function HiresButton({ info, options }: { info: RemixInfo; options: HiresOptions
       return askToSend((confirmed) => makeHires({
         image_id: info.image_id,
         scale: choice.scale,
-        denoise: STRENGTHS.find((s) => s.value === choice.strength)!.denoise,
+        denoise: choice.denoise,
         generator_id: workflow!._id,
         checkpoint: other,
         private: secret,
@@ -102,21 +103,22 @@ function HiresButton({ info, options }: { info: RemixInfo; options: HiresOptions
         <ChevronDown size={12} />
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} label="Hires options" end takeFocus className="w-80 space-y-2.5 p-3">
-        <Row label="Size">
+        <Row label="Size" help="Multiplies the width and the height: 2x is four times the pixels. The image is scaled up first, then sampled again at that size.">
           <Segmented label="Size" value={String(choice.scale)} onChange={(v) => choose({ scale: Number(v) })}
             options={scales.map((s) => ({ value: String(s), label: `${s}x` }))} />
         </Row>
-        <Row label="Strength">
-          <Segmented label="Strength" value={choice.strength} onChange={(strength) => choose({ strength })} options={STRENGTHS} />
+        <Row label="Denoise" help="The denoise of the second sampling pass: how far the scaled image is noised before it is sampled again. 0.35 adds detail and keeps what is there, 0.6 can change faces, hands and small shapes. Every step still runs, so a lower one is no faster.">
+          <Segmented label="Denoise" value={String(choice.denoise)} onChange={(v) => choose({ denoise: Number(v) })}
+            options={DENOISES.map((d) => ({ value: String(d), label: String(d) }))} />
         </Row>
         {workflow.picks_checkpoint && options.checkpoints.length > (options.checkpoint ? 1 : 0) && (
-          <Row label="Model">
+          <Row label="Model" help="The checkpoint that samples the larger image, from this image's base model. Another one than its own pulls it towards that model's style, more so at a higher denoise.">
             <Picker aria-label="Model" className="min-w-0 flex-1" searchable placeholder="Choose a model" value={model ?? options.checkpoint ?? ""} onChange={setModel}
               options={options.checkpoints.map((c) => ({ value: c, label: nameOf("checkpoint", c), hint: c === options.checkpoint ? "This image's" : undefined }))} />
           </Row>
         )}
         {options.workflows.length > 1 && (
-          <Row label="Workflow">
+          <Row label="Workflow" help="What runs the pass. One with an image input gets this image there. The image's own workflow, without one, is rewired: the image is scaled (Lanczos) and VAE encoded in place of the empty latent, and whatever follows the first sampler, such as a face detailer, is left out.">
             <Picker aria-label="Workflow" className="min-w-0 flex-1" value={workflow._id} onChange={(id) => choose({ workflow: id })}
               options={options.workflows.map((w) => ({ value: w._id, label: w.name }))} />
           </Row>

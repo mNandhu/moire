@@ -1,6 +1,7 @@
 import { useDeferredValue, useRef, useState, type DragEvent } from "react";
 import { ImagePlus, Replace, X } from "lucide-react";
 import { Button, Input } from "@/components/ui";
+import { FieldHelp } from "@/components/ui/FieldHelp";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import { Popover } from "@/components/ui/Popover";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -87,12 +88,13 @@ export function StartImageField({ value, needed = false, small = false, onChange
             <LibraryImage id={value.image} size="small" className="object-cover" />
             <span className="absolute inset-0 grid place-items-center bg-black/50 text-white opacity-0 group-hover/start:opacity-100 group-focus-visible/start:opacity-100"><Replace size={14} /></span>
           </button>
-          <label className="min-w-0 flex-1 space-y-1">
-            <span className="block text-xs font-medium text-muted">Redraw</span>
-            <input type="range" min={0.05} max={1} step={0.05} value={value.denoise} aria-label="Redraw strength"
+          <div className="min-w-0 flex-1 space-y-1">
+            <span className="flex items-center gap-1 text-xs font-medium text-muted">Denoise<FieldHelp label="Denoise"
+              text="How far this image is noised before it is sampled. Around 0.3 it keeps its composition and colours, around 0.5 its layout while shapes and details change, and near 1 little of it is left. Every step still runs, so a lower one is no faster." /></span>
+            <input type="range" min={0.05} max={1} step={0.05} value={value.denoise} aria-label="Denoise"
               onChange={(e) => onChange({ ...value, denoise: Number(e.target.value) })} className="w-full accent-brand-500" />
-          </label>
-          <NumberStepper label="Redraw strength value" hideLabel small step={0.05} min={0.05} max={1} value={value.denoise}
+          </div>
+          <NumberStepper label="Denoise value" hideLabel small step={0.05} min={0.05} max={1} value={value.denoise}
             onChange={(denoise) => onChange({ ...value, denoise })} />
           <Button size="icon" variant="ghost" aria-label="Remove the starting image" onClick={() => onChange(null)}><X size={14} /></Button>
         </div>

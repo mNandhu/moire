@@ -10,18 +10,18 @@ const o: HiresOptions = {
 describe("hires", () => {
   it("starts on 1.5x, light, the first workflow", () => {
     const c = choiceFor(o, undefined);
-    expect(c).toEqual({ scale: 1.5, strength: "light", workflow: "g1" });
-    expect(hiresText(c, null)).toBe("1.5x, light, same model");
+    expect(c).toEqual({ scale: 1.5, denoise: 0.35, workflow: "g1" });
+    expect(hiresText(c, null)).toBe("1.5x, 0.35 denoise, same model");
     expect(sizeAt(o, 1.5)).toBe("1248×1824");
   });
   it("keeps the last choice, held to what the image can take", () => {
-    expect(choiceFor(o, { scale: 3, strength: "strong", workflow: "g2" })).toEqual({ scale: 3, strength: "strong", workflow: "g2" });
+    expect(choiceFor(o, { scale: 3, denoise: 0.6, workflow: "g2" })).toEqual({ scale: 3, denoise: 0.6, workflow: "g2" });
     const big = { ...o, max_scale: 1.6 };
     expect(scalesFor(big)).toEqual([1.25, 1.5]);
-    expect(choiceFor(big, { scale: 3, strength: "light", workflow: "gone" })).toEqual({ scale: 1.5, strength: "light", workflow: "g1" });
+    expect(choiceFor(big, { scale: 3, denoise: 0.35, workflow: "gone" })).toEqual({ scale: 1.5, denoise: 0.35, workflow: "g1" });
   });
   it("drops what storage holds wrong", () => {
-    expect(parseChoices('{"A":{"scale":2,"strength":"medium"},"B":{"scale":"x"},"C":null}')).toEqual({ A: { scale: 2, strength: "medium" } });
+    expect(parseChoices('{"A":{"scale":2,"denoise":0.45},"B":{"scale":"x"},"D":{"scale":2,"denoise":0.9},"C":null}')).toEqual({ A: { scale: 2, denoise: 0.45 } });
     expect(parseChoices("[]")).toEqual({});
   });
 });

@@ -196,10 +196,8 @@ def _job(
 
     w = _int(pick(inputs.get("width"), "width"))
     h = _int(pick(inputs.get("height"), "height"))
+    # Over a picture too: ComfyUI runs every step, whatever the denoise.
     steps = _int(pick((inputs.get("sampling") or {}).get("steps"), "steps"))
-    if steps and (start := inputs.get("start")):
-        # Over a picture, only the last of them are run.
-        steps = max(1, round(steps * start["denoise"]))
     return Job(
         generator=generator_id,
         checkpoint=pick(inputs.get("checkpoint") or None, "checkpoint"),
