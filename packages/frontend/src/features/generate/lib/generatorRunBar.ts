@@ -112,6 +112,8 @@ export function blockedReason(s: {
   failed?: number;
   /** What the draft uses that ComfyUI no longer has. */
   absent?: "Checkpoint" | "LoRA" | null;
+  /** The workflow needs a starting image and has none. */
+  noStart?: boolean;
 }): string | null {
   return !s.connected
     ? "Waiting for ComfyUI"
@@ -127,5 +129,7 @@ export function blockedReason(s: {
               ? "Loading character"
               : s.absent
                 ? `${s.absent} not installed`
-                : null;
+                : s.noStart
+                  ? "Choose a starting image"
+                  : null;
 }

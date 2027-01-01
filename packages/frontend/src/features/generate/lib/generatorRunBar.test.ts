@@ -17,6 +17,7 @@ const gen = (over: Partial<Generator> = {}): Generator => ({
   name: "Portrait detailer",
   kind: "custom",
   ready: true,
+  starts: null,
   slots: { positive: ["14", "text"], negative: ["13", "text"], batch_size: ["25", "batch_size"], per_request: 4 },
   sampling: { steps: 40 },
   source: { kind: "image", image_id: "L:a.png", family: "f", family_name: "Portraits", workflow_sig: "s" },

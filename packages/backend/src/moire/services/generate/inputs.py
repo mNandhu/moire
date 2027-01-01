@@ -212,6 +212,7 @@ REPLAY_KEYS = (
     "count",
     "seed",
     "private",
+    "start",
 )
 # The other keys: made again from the replayed ones (the prompt text, the
 # images per request), or not replayed at all (a test run or a run's step
@@ -302,6 +303,9 @@ def build_batch_inputs(
         # Carries what a private turn wrote: said by the browser, which alone
         # knows, and kept by whatever is queued from this batch.
         inputs["private"] = True
+    if isinstance(body.get("start"), dict):
+        # The image it starts from (:mod:`.start_image`).
+        inputs["start"] = body["start"]
     if downloads:
         inputs["downloads"] = downloads
     positive = _parts(body.get("positive"))

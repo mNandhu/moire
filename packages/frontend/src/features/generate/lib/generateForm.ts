@@ -73,9 +73,14 @@ export type GenerateForm = {
    * `seed` is the image's when the remix kept it; `fixes`, the LLM's prompt
    * fixes the user chose to try, as applied. */
   remix: { image: string; seed: number | null; fixes?: RemixFix[] } | null;
+  /** The image it starts from instead of noise, and how much of it is drawn
+   * anew. Manual's own: a conversation never sends it. */
+  start?: StartImage | null;
   /** The CivitAI image this draft was taken from (shown as a remix's is). */
   from?: FromCivitai | null;
 };
+
+export type StartImage = { image: string; denoise: number };
 
 /** An image on CivitAI: its page there, a small copy and who made it. */
 export type FromCivitai = { page: string; thumb: string; by: string | null };

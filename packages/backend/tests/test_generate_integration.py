@@ -4,10 +4,13 @@ batching into requests, failures, retry, cancel, lost, connection down."""
 from __future__ import annotations
 
 import asyncio
+import io
 
 import pytest
 import pytest_asyncio
 import sqlalchemy as sa
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 from moire.database import schema as t
 from moire.database.db import async_conn, async_tx
@@ -394,6 +397,154 @@ async def test_more_seeds_makes_the_image_again_on_new_seeds(client, comfy, seed
     assert got["original"] is None
     r = await client.post("/generate/more-seeds", json={"image_id": image})
     assert r.status_code == 404
+
+
+async def _drawn(client, comfy, seed, tmp_path, rating="general", **body):
+    """One image of the built-in's, its file on disk with a prompt in it."""
+    await make_ready(client, comfy, seed)
+    r = await client.post(
+        "/generate/batches",
+        json={
+            "base": "red_dress",
+            "width": 832,
+            "height": 1216,
+            "checkpoint": "illustriousXL_v01.safetensors",
+            "seed": {"mode": "fixed", "value": 100},
+            "sampling": {"steps": 20},
+            "count": 1,
+            **body,
+        },
+    )
+    assert r.status_code == 200, r.text
+    made = comfy.prompts[comfy.order[-1]]
+    await asyncio.to_thread(scanned, seed, comfy.finish(comfy.order[-1]))
+    await tick()
+    got = (await client.get(f"/generate/batches/{r.json()['_id']}")).json()
+    image = got["requests"][0]["outputs"][0]["image_id"]
+    path = tmp_path / "made.png"
+    told = PngInfo()
+    told.add_text("prompt", "secret words")
+    Image.new("RGB", (832, 1216), (200, 30, 30)).save(path, pnginfo=told)
+    async with async_tx() as conn:
+        await conn.execute(
+            sa.update(t.images)
+            .where(t.images.c._id == image)
+            .values(path=str(path), rating=rating)
+        )
+    return image, made
+
+
+async def test_hires_draws_the_image_again_larger(client, comfy, seed, tmp_path):
+    lora = "styles/flat_color_xl.safetensors"
+    image, made = await _drawn(
+        client, comfy, seed, tmp_path, loras=[{"name": lora, "strength": 0.8}]
+    )
+    offer = (await client.get(f"/generate/hires/{image}")).json()
+    assert offer["base"] == "Illustrious"
+    assert offer["checkpoint"] == "illustriousXL_v01.safetensors"
+    # Pony is another base model.
+    assert offer["checkpoints"] == ["illustriousXL_v01.safetensors"]
+    assert [w["_id"] for w in offer["workflows"]] == ["builtin"]
+
+    r = await client.post("/generate/hires", json={"image_id": image, "scale": 1.5})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert (b["inputs"]["width"], b["inputs"]["height"]) == (1248, 1824)
+    assert b["inputs"]["start"] == {"of": image, "denoise": 0.4, "scale": 1.5}
+    assert b["original"]["image_id"] == image
+    g = comfy.prompts[comfy.order[-1]]
+    kinds = {n["class_type"]: n["inputs"] for n in g.values()}
+    assert "EmptyLatentImage" not in kinds
+    assert (kinds["ImageScale"]["width"], kinds["ImageScale"]["height"]) == (1248, 1824)
+    sampler = kinds["KSampler"]
+    assert sampler["denoise"] == 0.4 and sampler["seed"] == 100
+    assert sampler["steps"] == 20
+    assert g[sampler["latent_image"][0]]["class_type"] == "VAEEncode"
+    # The same prompt, model and LoRAs.
+    assert g["6"] == made["6"] and g["4"] == made["4"]
+    assert kinds["LoraLoader"]["lora_name"] == lora
+    # Only the pixels were sent.
+    (sent,) = comfy.uploads
+    assert b"secret words" not in sent
+    png = sent[sent.index(b"\x89PNG") :]
+    with Image.open(io.BytesIO(png)) as img:
+        assert img.size == (832, 1216) and not img.info
+        assert img.getpixel((5, 5)) == (200, 30, 30)
+    # Queue again is the same again, without asking.
+    r = await client.post(f"/generate/batches/{b['_id']}/requeue")
+    assert r.json()["inputs"]["start"] == b["inputs"]["start"]
+
+
+async def test_hires_refuses_what_it_cannot_draw(client, comfy, seed, tmp_path):
+    image, _ = await _drawn(client, comfy, seed, tmp_path)
+
+    async def asked(**body):
+        r = await client.post("/generate/hires", json={"image_id": image, **body})
+        return r.status_code, r.json()["detail"]
+
+    assert await asked(scale=4) == (
+        400,
+        "3328 x 4864 is too large: 4096 a side at most",
+    )
+    status, _ = await asked(checkpoint="sdxl/pony_v6.safetensors")
+    assert status == 400
+    assert (await asked(generator_id="nope"))[0] == 400
+    seed("L1:other.png", width=8, height=8)
+    for path in ("L1:other.png", "L1:gone.png"):
+        r = await client.get(f"/generate/hires/{path}")
+        assert r.status_code == (400 if "other" in path else 404)
+    # Its file is gone: nothing is queued.
+    (tmp_path / "made.png").unlink()
+    before = len(comfy.order)
+    assert await asked() == (422, "The starting image can't be read")
+    assert len(comfy.order) == before
+
+
+@pytest.mark.parametrize("rating", [None, "questionable"])
+async def test_a_picture_that_may_not_be_safe_is_asked_about(
+    client, comfy, seed, tmp_path, rating
+):
+    image, _ = await _drawn(client, comfy, seed, tmp_path, rating=rating)
+    start = {"image_id": image, "denoise": 0.5}
+    for path, body in (
+        ("/generate/hires", {"image_id": image}),
+        ("/generate/batches", {"base": "x", "start": start}),
+    ):
+        r = await client.post(path, json=body)
+        assert r.status_code == 409 and not comfy.uploads, r.text
+    r = await client.post(
+        "/generate/hires", json={"image_id": image, "confirmed": True}
+    )
+    assert r.status_code == 200 and len(comfy.uploads) == 1
+
+
+async def test_a_batch_starts_from_an_image(client, comfy, seed, tmp_path):
+    image, _ = await _drawn(client, comfy, seed, tmp_path, private=True)
+    r = await client.post(
+        "/generate/batches",
+        json={
+            "base": "blue_dress",
+            "width": 1024,
+            "height": 1024,
+            "count": 2,
+            "per_request": 2,
+            "start": {"image_id": image, "denoise": 0.6},
+        },
+    )
+    assert r.status_code == 200, r.text
+    inputs = r.json()["inputs"]
+    # What comes of a private image is private too.
+    assert inputs["start"] == {"of": image, "denoise": 0.6} and inputs["private"]
+    kinds = {
+        n["class_type"]: n["inputs"] for n in comfy.prompts[comfy.order[-1]].values()
+    }
+    assert kinds["RepeatLatentBatch"]["amount"] == 2
+    assert kinds["ImageScale"]["crop"] == "center"
+    assert kinds["KSampler"]["denoise"] == 0.6
+    r = await client.post(
+        "/generate/batches", json={"base": "x", "start": {"image_id": "L1:gone.png"}}
+    )
+    assert r.status_code == 400
 
 
 async def test_a_private_batch_marks_all_that_comes_of_it(client, comfy, seed):

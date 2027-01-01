@@ -8,6 +8,7 @@ import {
   groupTicked,
   leaveOut,
   pickPrompt,
+  pickStart,
   pickerOptions,
   readsWeights,
   setReadsWeights,
@@ -30,6 +31,7 @@ const setup = (over: Partial<GeneratorSetup> = {}): GeneratorSetup => ({
   bases_read: [],
   slots: {},
   proposed: {},
+  strengths: [],
   found: { sampler: { node: "3", title: "KSampler" } },
   text_inputs: [
     input({ path: ["7", "text"], title: "Negative", reaches: "negative" }),
@@ -216,4 +218,25 @@ it("the weights switch follows the graph until the user says otherwise", () => {
   // Back to what the graph tells: nothing of the user's is kept.
   expect(setReadsWeights(told(true), off, true)).toEqual({});
   expect(setReadsWeights(told(false), {}, true)).toEqual({ reads_weights: true });
+});
+
+describe("a starting image", () => {
+  const images = [{ node: "5", title: "Load Image", image: "a.png" }, { node: "6", title: "Mask", image: "b.png" }];
+  const one = [{ path: ["3", "denoise"] as [string, string], title: "KSampler", value: 0.5 }];
+
+  it("takes the only strength there is with the image, and both go together", () => {
+    const s = setup({ input_images: images, strengths: one });
+    const on = pickStart(s, {}, "5");
+    expect(on).toEqual({ image: ["5", "image"], denoise: ["3", "denoise"] });
+    expect(pickStart(s, on, null)).toEqual({});
+  });
+
+  it("asks where the strength goes when that isn't clear", () => {
+    const s = setup({ input_images: images, strengths: [...one, { ...one[0], path: ["4", "denoise"] }] });
+    const on = pickStart(s, {}, "5");
+    expect(on).toEqual({ image: ["5", "image"] });
+    const labels = checklist(s, on).map((i) => i.label);
+    expect(labels).toContain("Starting image: choose where its strength goes");
+    expect(labels.filter((l) => l.includes("input image"))).toHaveLength(1);
+  });
 });

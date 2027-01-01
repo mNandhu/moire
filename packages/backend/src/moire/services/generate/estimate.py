@@ -196,11 +196,15 @@ def _job(
 
     w = _int(pick(inputs.get("width"), "width"))
     h = _int(pick(inputs.get("height"), "height"))
+    steps = _int(pick((inputs.get("sampling") or {}).get("steps"), "steps"))
+    if steps and (start := inputs.get("start")):
+        # Over a picture, only the last of them are run.
+        steps = max(1, round(steps * start["denoise"]))
     return Job(
         generator=generator_id,
         checkpoint=pick(inputs.get("checkpoint") or None, "checkpoint"),
         pixels=w * h if w and h else None,
-        steps=_int(pick((inputs.get("sampling") or {}).get("steps"), "steps")),
+        steps=steps,
         images=images or 1,
     )
 

@@ -14,6 +14,8 @@ import { useRemix, type RemixInfo } from "@/features/generate/lib/generate";
 import { rulesHref } from "@/features/metadata/lib/workflows";
 import { ResolvePromptDialog } from "@/features/metadata/components/ResolvePromptDialog";
 import { ImageMoreSeeds } from "@/features/generate/components/MoreSeeds";
+import { ImageHires } from "@/features/generate/components/Hires";
+import { StartFromImage } from "@/features/generate/components/StartImage";
 import { RemixButton, WorkflowLine } from "@/features/generate/components/Remix";
 import { BatchStrip } from "./BatchStrip";
 import { stripOf } from "@/features/images/lib/batchStrip";
@@ -423,9 +425,13 @@ export function GenPanel({
       {(info.workflow || editRule) && (
         <div className="space-y-1.5 border-y border-line py-2">
           {info.workflow && <WorkflowLine info={info} imageId={imageId} />}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             {editRule}
-            <ImageMoreSeeds info={info} />
+            <div className="ml-auto flex flex-wrap items-center gap-x-4">
+              <StartFromImage info={info} size={{ width, height }} />
+              <ImageHires info={info} />
+              <ImageMoreSeeds info={info} />
+            </div>
           </div>
         </div>
       )}

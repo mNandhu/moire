@@ -431,6 +431,17 @@ belongs in this file.
   batch's inputs again on random seeds, four images unless asked otherwise.
   `inputs.seeds` names the image (`of`) and the batch a chain of them began
   with (`batch`). Queue again of it is a plain batch.
+- **Starting image**: the library image a batch is drawn over instead of
+  noise, at a **strength** (ComfyUI's denoise). `inputs.start` names it (`of`,
+  `denoise`). Only its pixels are sent, and one with no Rating or an adult one
+  only once the user confirms. It goes in the Generator's `image` slot, or,
+  where the workflow has none, Moiré rewires its base sampler and drops the
+  rest (`Generator.starts`: "needs" / "can"). Manual and Hires only.
+  (`services/generate/start_image.py`, `redraw.py`)
+- **Hires**: a batch of one that draws an image Moiré queued again larger, with
+  the image as its starting image and its own recipe and seed
+  (`inputs.start.scale`). It runs on a Generator of its base model that takes
+  an image, else its own workflow rewired. (`services/generate/hires.py`)
 - **Trial**: a Generation batch queued in Conversation on a branch that
   builds from a baseline image. Its snapshot copies, as values, the recipe the
   baseline actually ran with (its batch, else its file's metadata) and the

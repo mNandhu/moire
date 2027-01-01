@@ -20,6 +20,10 @@ if TYPE_CHECKING:
     from .jobs import GenerationManager
 
 
+#: Enough drawn anew that a plain grey picture becomes an image.
+TEST_DENOISE = 0.9
+
+
 def _default_checkpoint(gen: dict[str, Any], installed: list[str]) -> str | None:
     """The workflow's own checkpoint when ComfyUI has it, else the first one
     there. Mirrored by the setup page's picker (``TestStep.tsx``)."""
@@ -66,6 +70,9 @@ async def start_test(
             "loras": loras,
             "count": 1,
             "name": "Test run",
+            "start": {"of": None, "denoise": TEST_DENOISE}
+            if gen["slots"].get("image")
+            else None,
             "downloads": downloads or [],
         },
         test=True,

@@ -9,6 +9,7 @@ const builtin: Generator = {
   name: "Built-in",
   kind: "builtin",
   ready: true,
+  starts: "can",
   slots: {},
   sampling: { sampler: "euler", steps: 28 },
   source: null,

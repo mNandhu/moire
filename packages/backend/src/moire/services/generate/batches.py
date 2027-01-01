@@ -12,7 +12,12 @@ import sqlalchemy as sa
 
 from ...database.db import async_conn, async_tx
 from ...database import schema as t
-from . import estimate as generation_estimate, generator_setup, model_profiles
+from . import (
+    estimate as generation_estimate,
+    generator_setup,
+    model_profiles,
+    redraw,
+)
 from ..images import visibility as image_visibility
 from ..library import thumb_version
 from .clip_skip import with_clip_skip
@@ -182,17 +187,22 @@ async def get_batch(batch_id: int, manager: GenerationManager) -> dict[str, Any]
         "created_at": batch.created_at,
         "state": batch_state([q["state"] for q in requests], manager.connected),
         "requests": requests,
-        # More seeds: the image it is of, while there is one to show.
+        # More seeds, a starting image: the one it is of, while there is one to
+        # show.
         "original": original,
         "downloads": await manager.downloads.views(batch.inputs),
     }
 
 
 async def _original(conn, inputs: Any) -> dict[str, Any] | None:
-    """The image a More seeds batch is of, as an output of it would be; None
-    for other batches, and when it is gone or hidden by the sensitivity
-    filter."""
-    of = ((inputs or {}).get("seeds") or {}).get("of")
+    """The image a More seeds batch is of, or a batch starts from, as an
+    output of it would be; None for other batches, and when it is gone or
+    hidden by the sensitivity filter."""
+    inputs = inputs or {}
+    of = next(
+        (of for k in ("seeds", "start") if (of := (inputs.get(k) or {}).get("of"))),
+        None,
+    )
     if not of:
         return None
     row = (
@@ -402,6 +412,21 @@ async def test_status(
     }
 
 
+async def bases_of(gen: dict[str, Any]) -> list[str]:
+    """The base models a Generator runs: the user's word, else what its
+    checkpoint says; empty: any."""
+    if gen.get("bases") is not None:
+        return gen["bases"]
+    # Moiré's own graph runs whatever loads as one checkpoint file.
+    if gen["kind"] != "custom":
+        return []
+    return model_profiles.workflow_bases(
+        checkpoint_default(gen)
+        or fixed_values(gen["graph"], gen["slots"])["checkpoint"],
+        (await model_profiles.bases())[0],
+    )
+
+
 async def generator_view(
     manager: GenerationManager, generator_id: str
 ) -> dict[str, Any] | None:
@@ -416,17 +441,6 @@ async def generator_view(
     source = gen.get("source") or {}
     fixed = fixed_values(gen["graph"], gen["slots"])
     default = checkpoint_default(gen)
-    bases = gen.get("bases")
-    bases_set = bases is not None
-    if bases is None:
-        # Moiré's own graph runs whatever loads as one checkpoint file.
-        bases = (
-            model_profiles.workflow_bases(
-                default or fixed["checkpoint"], (await model_profiles.bases())[0]
-            )
-            if gen["kind"] == "custom"
-            else []
-        )
     return {
         "_id": gen["_id"],
         "name": gen["name"],
@@ -434,6 +448,8 @@ async def generator_view(
         # A test image the manager hasn't settled yet already counts.
         "ready": bool(gen["ready"]) or bool(test and test["image_id"]),
         "slots": gen["slots"],
+        # Whether it starts from an image: "needs" one, "can", or null.
+        "starts": redraw.starts(gen["graph"], gen["slots"]),
         # Where a custom one came from, and its default Base / negative.
         "source": generator_setup.public_source(source) or None,
         "defaults": source.get("defaults"),
@@ -447,8 +463,8 @@ async def generator_view(
         "checkpoint_default": default,
         # The base models it runs (the user's word, else what its checkpoint
         # says); empty: any.
-        "bases": bases,
-        "bases_set": bases_set,
+        "bases": await bases_of(gen),
+        "bases_set": gen.get("bases") is not None,
         "test": test,
     }
 

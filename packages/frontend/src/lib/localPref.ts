@@ -35,6 +35,7 @@
  *   moire.generate.calibrationHidden  Generate: a calibration's values hidden while one is picked (what shuffles them; empty, shown)
  *   moire.generate.draftDefaults  useFollowDefaults: the checkpoint defaults the draft last followed (JSON)
  *   moire.generate.lastSeed      Generate: the last batch queued and its seed, for Fixed
+ *   moire.generate.hires         Hires: the last size, strength and workflow per base model (JSON)
  *   moire.generate.remixInto     Remix: where it opens ("manual"/"conversation")
  *   moire.generate.takeParts     Use image: the parts last taken (JSON array; none stored, all of them)
  *   moire.generate.threadsFolded Conversation: the list beside it folded away ("1"/"0")

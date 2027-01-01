@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CircleAlert, Loader2 } from "lucide-react";
-import { Button, Checkbox, Input, Tooltip } from "@/components/ui";
+import { Button, Checkbox, Input, Picker, Tooltip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { GeneratorSetup, GeneratorSlots } from "@/features/generate/lib/generate";
 import {
@@ -10,6 +10,8 @@ import {
   finalSlots,
   groupTicked,
   leaveOut,
+  pathKey,
+  pickStart,
   readsWeights,
   setReadsWeights,
   tickGroup,
@@ -136,6 +138,29 @@ export function SetupForm({
               />
             )}
           </SetupRow>
+
+          {setup.input_images.length > 0 && (
+            <SetupRow label="Starting image">
+              {setup.input_images.map((img) => (
+                <Checkbox
+                  key={img.node}
+                  checked={slots.image?.[0] === img.node}
+                  onChange={(on) => setSlots(pickStart(setup, slots, on ? img.node : null))}
+                  label={<NodeName title={img.title} id={img.node} />}
+                />
+              ))}
+              {slots.image && (
+                <Picker
+                  aria-label="Strength"
+                  className="w-full"
+                  value={slots.denoise ? pathKey(slots.denoise) : ""}
+                  placeholder="Strength: choose a node"
+                  options={setup.strengths.map((s) => ({ value: pathKey(s.path), label: s.title, detail: `#${s.path[0]} ${s.path[1]}, ${s.value}` }))}
+                  onChange={(key) => setSlots({ ...slots, denoise: setup.strengths.find((s) => pathKey(s.path) === key)?.path })}
+                />
+              )}
+            </SetupRow>
+          )}
 
           <SetupRow label="Random seed">
             {setup.seeds.length === 0 && <span className="text-muted">None found</span>}

@@ -6,7 +6,7 @@ import { batchCast } from "./batches";
 import { compose, composeParts, embeddingWord } from "./compose";
 import type { BatchInputs, Generator, PromptPart, RemixDoc, Sampling, StyleLora } from "./generate";
 import { DEFAULT_FORM, freshForm, type GenerateForm, type PresetRef } from "./generateForm";
-import { composerFrom, keepLoraOff, keepOff, presetRef, struckOf, unescapeCast, validLoras } from "./generateDraft";
+import { composerFrom, keepLoraOff, keepOff, presetRef, startOf, struckOf, unescapeCast, validLoras } from "./generateDraft";
 import { MAX_CHARACTERS } from "./generationLimits";
 import { pickFromInput, type OutfitPick } from "@/features/characters/lib/outfit";
 import { unescapeParens } from "@/features/tags/lib/tags";
@@ -72,6 +72,7 @@ export function formFromBatch(i: BatchInputs, name: string | null, workflow = "b
     seed: i.seed.mode === "fixed" ? { ...i.seed } : { mode: "random", value: null },
     count: i.count,
     perRequest: i.per_request_asked ?? null,
+    start: startOf(i.start),
     name,
     workflow,
   });

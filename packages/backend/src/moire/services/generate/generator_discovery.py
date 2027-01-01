@@ -402,6 +402,80 @@ def _model_slots(graph: Graph, sampler: str) -> tuple[dict[str, Any], dict[str, 
     return slots, found
 
 
+_LOADS_IMAGE = re.compile(r"^loadimage", re.IGNORECASE)
+# Where a number node keeps what a strength input links to.
+_STRENGTH_INPUTS = ("denoise", "strength", "value", "float", "float_", "number")
+
+
+def _is_fraction(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and 0 <= value <= 1
+    )
+
+
+def _start_slots(graph: Graph, sampler: str) -> dict[str, Any]:
+    """Where the sampler's latent is made from a picture: the Load Image it
+    comes from, the sampler's strength, and the size and count on the way
+    (nothing for a graph that starts from an empty latent)."""
+    ref = node_inputs(graph, sampler).get("latent_image")
+    slots: dict[str, Any] = {}
+    seen: set[str] = set()
+    while is_link(ref):
+        nid = str(ref[0])
+        if nid in seen or nid not in graph:
+            return {}
+        seen.add(nid)
+        inp = node_inputs(graph, nid)
+        if _LOADS_IMAGE.search(str(graph[nid].get("class_type", ""))):
+            if not isinstance(inp.get("image"), str):
+                return {}
+            slots["image"] = [nid, "image"]
+            break
+        for key, name in (
+            ("width", "width"),
+            ("height", "height"),
+            ("batch_size", "amount"),
+        ):
+            if path := _literal_path(graph, nid, name, int):
+                slots.setdefault(key, path)
+        ref = next(
+            (
+                inp[k]
+                for k in ("samples", "latent", "latent_image", "pixels", "image")
+                if is_link(inp.get(k))
+            ),
+            None,
+        )
+    denoise = node_inputs(graph, sampler).get("denoise")
+    if is_link(denoise):
+        src = str(denoise[0])
+        key = next(
+            (
+                k
+                for k in _STRENGTH_INPUTS
+                if _is_fraction(node_inputs(graph, src).get(k))
+            ),
+            None,
+        )
+        slots["denoise"] = [src, key] if key else None
+    elif denoise is not None:
+        slots["denoise"] = [sampler, "denoise"]
+    return slots if slots.get("image") and slots.get("denoise") else {}
+
+
+def strengths(graph: Graph) -> list[dict[str, Any]]:
+    """The inputs a starting image's strength could go in: each number from 0
+    to 1 under such a name."""
+    return [
+        {"path": [nid, key], "title": node_title(graph, nid), "value": inp[key]}
+        for nid in graph
+        for key in _STRENGTH_INPUTS
+        if _is_fraction((inp := node_inputs(graph, nid)).get(key))
+    ]
+
+
 def _input_images(graph: Graph) -> list[dict[str, Any]]:
     return [
         {
@@ -426,6 +500,7 @@ def discover(graph: Graph) -> dict[str, Any]:
         model_slots, model_found = _model_slots(graph, sampler)
         slots |= prompt_slots
         slots |= _latent_slots(graph, sampler)
+        slots |= _start_slots(graph, sampler)
         slots |= _sampling_slots(graph, sampler)
         slots |= model_slots
         found |= prompt_found
@@ -449,6 +524,7 @@ def discover(graph: Graph) -> dict[str, Any]:
         "seeds": seeds,
         "outputs": outputs(graph),
         "input_images": _input_images(graph),
+        "strengths": strengths(graph),
     }
 
 
@@ -550,6 +626,19 @@ def _value_problems(graph: Graph, slots: dict[str, Any]) -> list[str]:
     return problems
 
 
+def _start_problems(graph: Graph, slots: dict[str, Any]) -> list[str]:
+    image, denoise = slots.get("image"), slots.get("denoise")
+    if not image:
+        return ["The strength needs a starting image"] if denoise else []
+    if not denoise:
+        return ["Choose where the starting image's strength goes"]
+    return [
+        f"{what} isn't a value in this workflow"
+        for what, path in (("The starting image", image), ("Its strength", denoise))
+        if not _literal_input(graph, path)
+    ]
+
+
 def _lora_problems(graph: Graph, slots: dict[str, Any]) -> list[str]:
     problems = []
     for key in ("lora_model", "lora_clip"):
@@ -569,6 +658,7 @@ def check_slots(graph: Graph, slots: dict[str, Any]) -> list[str]:
     problems = [
         *_prompt_problems(graph, slots),
         *_value_problems(graph, slots),
+        *_start_problems(graph, slots),
         *_lora_problems(graph, slots),
     ]
     if not has_save_image(graph):

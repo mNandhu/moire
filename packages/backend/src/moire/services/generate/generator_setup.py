@@ -270,6 +270,8 @@ def clean_slots(raw: Any) -> dict[str, Any]:
         "height",
         "batch_size",
         "checkpoint",
+        "image",
+        "denoise",
         *SAMPLING,
     ):
         if raw.get(key) is None:

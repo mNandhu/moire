@@ -18,6 +18,9 @@ Slots (found for a custom graph by :mod:`services.generate.generator_discovery`)
   None; ``clip_from`` (never stored, see :mod:`.clip_skip`) is the
   ``[node_id, out_index]`` a clip skip is put in after
 - ``checkpoint``: path or None
+- ``image`` / ``denoise``: path or None, both or neither: the Load Image input a
+  starting image's name goes in, and how much of it is drawn anew (a graph
+  without them may still start from one, see :mod:`.redraw`)
 - ``lora_model`` / ``lora_clip``: ``[node_id, out_index]`` where Moiré's LoRA
   chain starts (the "Model from" / "CLIP from" picks). ``lora_clip`` None
   means a model-only chain (``LoraLoaderModelOnly``).
@@ -149,7 +152,7 @@ def splice_clip_skip(graph: Graph, clip_from: list[Any], layer: int) -> Graph:
     clip = [str(clip_from[0]), int(clip_from[1])]
     if clip[0] not in graph:
         raise GraphError(f"node {clip[0]} not in graph")
-    nid = next(_next_ids(graph))
+    nid = next(next_ids(graph))
     for node in graph.values():
         for name, value in node["inputs"].items():
             if is_link(value) and value == clip:
@@ -161,7 +164,7 @@ def splice_clip_skip(graph: Graph, clip_from: list[Any], layer: int) -> Graph:
     return graph
 
 
-def _next_ids(graph: Graph):
+def next_ids(graph: Graph):
     nums = [int(k) for k in graph if k.isdigit()]
     n = max(nums, default=0)
     while True:
@@ -262,7 +265,7 @@ def splice_loras(
     if not to_add:
         return graph
 
-    ids = _next_ids(graph)
+    ids = next_ids(graph)
     chain: list[str] = []
     model, clip = model_from, clip_from
     for pick in to_add:
@@ -470,7 +473,7 @@ def render_prompt_text(
 
 def build_prompt(graph: Graph, slots: dict[str, Any], values: dict[str, Any]) -> Graph:
     """The graph for one request. ``values``: positive, negative, seed, and
-    optionally width, height, batch_size, checkpoint, sampler, scheduler,
+    optionally width, height, batch_size, checkpoint, image, denoise, sampler, scheduler,
     steps, cfg, clip_skip, loras (list of
     :class:`LoraPick`, already merged by precedence; with ``lora_text`` they
     go into the positive prompt as tags). Never mutates ``graph``."""
@@ -488,7 +491,7 @@ def build_prompt(graph: Graph, slots: dict[str, Any], values: dict[str, Any]) ->
     )
     for path in slots.get("seeds") or []:
         _write(g, path, values["seed"])
-    for key in ("width", "height", "checkpoint", *SAMPLING):
+    for key in ("width", "height", "checkpoint", "image", "denoise", *SAMPLING):
         if values.get(key) is not None:
             _write(g, slots.get(key), values[key])
     if values.get("batch_size") is not None and slots.get("batch_size"):

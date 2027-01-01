@@ -8,7 +8,7 @@ import { unescapeParens } from "@/features/tags/lib/tags";
  */
 import { compose } from "./compose";
 import type { StyleLora } from "./generate";
-import { DEFAULT_BLOCKS, freshForm, type Block, type COMPOSER_KEYS, type GenerateForm, type PresetRef, type RemixFix } from "./generateForm";
+import { DEFAULT_BLOCKS, freshForm, type Block, type COMPOSER_KEYS, type GenerateForm, type PresetRef, type RemixFix, type StartImage } from "./generateForm";
 import { MAX_CHARACTERS, PER_REQUEST_MAX } from "./generationLimits";
 import { keepPicked, validOutfits } from "@/features/characters/lib/outfit";
 import { isStr, samplingOf } from "./sampling";
@@ -196,6 +196,13 @@ function firstCast(f: GenerateForm, n: number): GenerateForm {
 
 const isWeb = (v: unknown): v is string => isStr(v) && /^https?:\/\//i.test(v);
 
+/** A starting image from storage: a draft's, or a batch's `of`. */
+export function startOf(v: unknown): StartImage | null {
+  const s = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  const image = s.image ?? s.of;
+  return isStr(image) && typeof s.denoise === "number" && s.denoise > 0 && s.denoise <= 1 ? { image, denoise: s.denoise } : null;
+}
+
 const DRAFT_KEY = "moire.generate.draft";
 
 /** The saved draft merged over defaults; defaults when storage is empty,
@@ -229,6 +236,7 @@ export function loadDraft(storage: Pick<Storage, "getItem"> | null = safeStorage
       const fixes = remixFixes(rx.fixes);
       out.remix = { image: rx.image, seed: rx.seed, ...(fixes.length ? { fixes } : {}) };
     }
+    out.start = startOf(d.start);
     const from = d.from;
     if (from && typeof from === "object" && isWeb(from.page) && isWeb(from.thumb)) {
       out.from = { page: from.page, thumb: from.thumb, by: isStr(from.by) ? from.by : null };

@@ -154,6 +154,20 @@ class ComfyClient:
             raise ComfyError(f"GET /view: HTTP {r.status_code}", r.status_code)
         return r.content
 
+    async def upload_image(self, name: str, data: bytes) -> str:
+        """Put a picture in ComfyUI's input folder (``POST /upload/image``),
+        over one of the same name; what a Load Image node calls it."""
+        said = await self._json(
+            "POST",
+            "/upload/image",
+            files={"image": (name, data, "image/png")},
+            data={"subfolder": "moire", "type": "input", "overwrite": "true"},
+            timeout=httpx.Timeout(120.0, connect=5.0),
+        )
+        said = said if isinstance(said, dict) else {}
+        sub, name = said.get("subfolder", "moire"), said.get("name") or name
+        return f"{sub}/{name}" if sub else name
+
     async def system_stats(self) -> dict[str, Any]:
         return await self._json("GET", "/system_stats")
 

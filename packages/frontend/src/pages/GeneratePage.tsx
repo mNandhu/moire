@@ -1,5 +1,6 @@
 import { MODEL_NAMES_KEY, useModelNames } from "@/features/metadata/lib/modelNamesApi";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
+import { NotSent, useAskToSend } from "@/features/generate/hooks/useAskToSend";
 import { useLastSeed } from "@/features/generate/hooks/useLastSeed";
 import { AssistantProvider } from "@/features/generate/components/AssistantProvider";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -376,8 +377,15 @@ export default function GeneratePage() {
     return conversation ? { ...body, composer: { ...body.composer, conversation: true } } : body;
   };
   const [lastSeed, noteSeed] = useLastSeed();
+  // A conversation shows no starting image, so it sends none.
+  const start = !inConversation && gen?.starts ? form.start : null;
+  const askToSend = useAskToSend();
   const queue = useMutation({
-    mutationFn: ({ secret, downloads }: { secret: boolean; downloads?: AskedDownload[] }) => queueBatch({ ...queueBody(form), private: secret, downloads }),
+    mutationFn: async ({ secret, downloads }: { secret: boolean; downloads?: AskedDownload[] }) => {
+      const body = { ...queueBody(form), private: secret, downloads };
+      if (!start) return queueBatch(body);
+      return askToSend((confirmed) => queueBatch({ ...body, start: { image_id: start.image, denoise: start.denoise, confirmed } }));
+    },
     onMutate: () => setRejected(null),
     // No toast: the button says so and the batch glows where it lands in the deck.
     onSuccess: (batch, { downloads }) => {
@@ -393,8 +401,10 @@ export default function GeneratePage() {
       if (Object.keys(form.outfits).length) void qc.invalidateQueries({ queryKey: [...OUTFITS_KEY, "list"] });
     },
     onError: (e) => {
+      if (e instanceof NotSent) return;
       if (e instanceof RejectedError) {
         setRejected(e.nodeErrors);
+        if (!e.nodeErrors.length) toast.push(e.message, "error");
         // Queued from the header: what was refused is said by the settings.
         if (queueAway) queueButton?.scrollIntoView({ block: "center" });
       } else if (!plan) toast.push(e.message, "error");
@@ -521,7 +531,7 @@ export default function GeneratePage() {
   ], { fields: true });
 
   // How long the form's batch would take, for the next-batch card.
-  const estimate = useNextEstimate(gen?.ready && connected ? toEstimateBody(form, gen._id) : null, {
+  const estimate = useNextEstimate(gen?.ready && connected ? { ...toEstimateBody(form, gen._id), ...(start && { start: { image_id: start.image, denoise: start.denoise } }) } : null, {
     busy: !!status?.active.length,
   });
 
@@ -648,6 +658,7 @@ export default function GeneratePage() {
     missing: missing.length,
     failed: failed.length,
     absent,
+    noStart: !inConversation && gen?.starts === "needs" && !form.start,
   });
   queueKey.current = () => {
     if (!conversation && !blocked && !queueing) press();

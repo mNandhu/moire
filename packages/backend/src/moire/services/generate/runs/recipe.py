@@ -85,6 +85,7 @@ def told_comfyui(gen: dict[str, Any], inputs: dict[str, Any]) -> dict[str, Any]:
     return {
         "positive": inputs.get("positive_text"),
         "negative": inputs.get("negative_text"),
+        "start": inputs.get("start"),
         "loras": [
             *(c["lora"] for c in characters_of(inputs) if c.get("lora")),
             *(inputs.get("loras") or []),

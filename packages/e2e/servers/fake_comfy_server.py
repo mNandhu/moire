@@ -35,6 +35,17 @@ def set_run(seconds: float):
     return RUN
 
 
+# Images come out this many times smaller than asked for; POST
+# /fake/shrink?by=1 for their real size.
+SHRINK = {"by": 8}
+
+
+@app.post("/fake/shrink")
+def set_shrink(by: int):
+    SHRINK["by"] = by
+    return SHRINK
+
+
 # LoRAs it downloaded, listed from then on; POST /fake/forget drops them. How
 # far each download is goes out on the websocket.
 LORAS: list[str] = []
@@ -176,6 +187,22 @@ def metadata(folder: str, filename: str):
     return Response(status_code=404)
 
 
+# Pictures sent to start from, by name.
+UPLOADS: dict[str, int] = {}
+
+
+@app.post("/upload/image")
+async def upload(request: Request):
+    form = await request.form()
+    picture = form["image"]
+    UPLOADS[picture.filename] = len(await picture.read())
+    return {
+        "name": picture.filename,
+        "subfolder": form.get("subfolder") or "",
+        "type": "input",
+    }
+
+
 @app.get("/embeddings")
 def emb():
     return ["easynegative"]
@@ -242,7 +269,9 @@ async def run(pid, graph, fail=False):
     for i in range(int(lat["batch_size"])):
         fn = f"{stem}_{pid}_{i:05}_.png"
         Image.new(
-            "RGB", (lat["width"] // 8, lat["height"] // 8), (40 * i % 255, 90, 160)
+            "RGB",
+            (lat["width"] // SHRINK["by"], lat["height"] // SHRINK["by"]),
+            (40 * i % 255, 90, 160),
         ).save(os.path.join(OUT, sub, fn), pnginfo=info)
         files.append({"filename": fn, "subfolder": sub, "type": "output"})
     running.remove(pid)

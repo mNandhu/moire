@@ -69,6 +69,20 @@ export function setReadsWeights(setup: GeneratorSetup, slots: GeneratorSlots, on
   return on === readsWeights(setup, next) ? next : { ...next, reads_weights: on };
 }
 
+/** Slots with Generate choosing the image at ``node`` (null: the workflow
+ * keeps its own), its strength where the graph most likely has it. */
+export function pickStart(setup: GeneratorSetup, slots: GeneratorSlots, node: string | null): GeneratorSlots {
+  const next = { ...slots };
+  delete next.image;
+  delete next.denoise;
+  if (node === null) return next;
+  next.image = [node, "image"];
+  const only = setup.strengths.length === 1 ? setup.strengths[0].path : undefined;
+  const denoise = slots.denoise ?? setup.proposed.denoise ?? only;
+  if (denoise) next.denoise = denoise;
+  return next;
+}
+
 /** Whether every input of a seed group is ticked (Moiré writes it). */
 export function groupTicked(slots: GeneratorSlots, group: SeedGroup): boolean {
   const on = new Set((slots.seeds ?? []).map(pathKey));
@@ -117,7 +131,9 @@ export function checklist(setup: GeneratorSetup, slots: GeneratorSlots): CheckIt
     items.push({ label: `${absent.length} of its LoRAs ${absent.length === 1 ? "isn't" : "aren't"} on ComfyUI: leave ${absent.length === 1 ? "it" : "them"} out`, ok: false });
   }
   if (!slots.seeds?.length) items.push({ label: "No seed is randomized: every image repeats", ok: true, note: true });
+  if (slots.image && !slots.denoise) items.push({ label: "Starting image: choose where its strength goes", ok: false });
   for (const img of setup.input_images) {
+    if (img.node === slots.image?.[0]) continue;
     items.push({ label: `Always uses its own input image: ${img.title} #${img.node}`, ok: true, note: true });
   }
   return items;

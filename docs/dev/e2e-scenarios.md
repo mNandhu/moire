@@ -128,6 +128,18 @@ Covered by `more-seeds.spec.ts`; in Conversation, by `Conversation.test.tsx`.
 
 Open the image, Generation tab, More seeds. Expected: four images queued exactly as it was made, each on a new seed, and the draft in Generate left alone; Open batch in the toast shows them with the original first. The arrow beside it queues 8 or 12. An image Moiré didn't queue has no such button.
 
+## Generate: from an image
+
+Covered by `start-image.spec.ts`; a workflow with an image slot, by `test_generate_integration.py` and `generatorSetup.test.ts`.
+
+### Hires
+
+Open an image Moiré queued, Generation tab, Hires. Expected: one image queued on its prompt, LoRAs, checkpoint and seed at 1.5x, drawn over the original; a picture with no rating, or an adult one, is asked about before it is sent, and Cancel queues nothing. The arrow beside it sets size, strength, model and workflow; the next click of an image of that base model repeats size, strength and workflow. With no workflow here for its base model, the button opens workflow setup.
+
+### Image to image
+
+Image to image in the same row. Expected: Generate opens on the image's recipe with it as the starting image at its shape; the slider sets how much is drawn anew, another is picked from the library or dropped on it, and the X takes it off. Conversation never sends one.
+
 ### In Conversation
 
 More seeds under an output. Expected: a new batch in the chat with the original first in its strip; the draft and the active image stay.

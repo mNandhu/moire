@@ -105,6 +105,9 @@ export type Generator = {
   kind: "builtin" | "custom";
   ready: boolean;
   slots: GeneratorSlots;
+  /** Whether it starts from an image: it "needs" one, "can" (Moiré rewires
+   * it), or null. */
+  starts: "needs" | "can" | null;
   /** The graph's own value for each sampling setting it exposes. */
   sampling: Sampling;
   /** Where a custom Generator came from (null for the built-in). */
@@ -138,6 +141,9 @@ export type GeneratorSlots = Partial<{
   batch_size: SlotPath;
   per_request: number;
   checkpoint: SlotPath;
+  /** The Load Image a starting image goes in, and how much of it is drawn anew. */
+  image: SlotPath;
+  denoise: SlotPath;
   sampler: SlotPath;
   scheduler: SlotPath;
   steps: SlotPath;
@@ -215,6 +221,8 @@ export type GeneratorSetup = {
   seeds: SeedGroup[];
   outputs: { node: string; title: string; saves: boolean; prefix: string | null }[];
   input_images: { node: string; title: string; image: string | null }[];
+  /** The inputs a starting image's strength could go in. */
+  strengths: { path: SlotPath; title: string; value: number }[];
   source: GeneratorOrigin;
   defaults: { base: string; negative: string };
   /** Tags in the default Base that the Character and Outfit blocks add. */
@@ -494,6 +502,8 @@ export type BatchInputs = {
   /** More seeds: the image it is of, and the batch the first of a chain of
    * them came from. */
   seeds?: { of: string; batch: number } | null;
+  /** The image it starts from; `scale` when Hires made it. */
+  start?: { of: string; denoise: number; scale?: number } | null;
   /** Carries what a private turn wrote. */
   private?: boolean;
 };
@@ -507,7 +517,7 @@ export type Batch = {
   created_at: number;
   state: BatchState;
   requests: GenRequest[];
-  /** More seeds: the image it is of, while there is one to show. */
+  /** More seeds, a starting image: the one it is of, while there is one to show. */
   original?: Output | null;
   /** The models it waited, or waits, for. */
   downloads?: BatchDownload[];
@@ -561,12 +571,17 @@ export type QueueBody = {
   count: number;
   per_request: number | null;
   name: string | null;
+  start?: StartIn;
 };
+
+/** The image a batch starts from. `confirmed`: the user said to send a
+ * picture that isn't known to be safe. */
+type StartIn = { image_id: string; denoise: number; confirmed?: boolean };
 
 /** What the run-time estimate reads of a queue body. */
 export type EstimateBody = Pick<
   QueueBody,
-  "generator_id" | "checkpoint" | "sampling" | "width" | "height" | "count" | "per_request"
+  "generator_id" | "checkpoint" | "sampling" | "width" | "height" | "count" | "per_request" | "start"
 >;
 
 /** Thrown by {@link queueBatch} when ComfyUI rejects the first request. */
@@ -700,6 +715,31 @@ export const requeueBatch = (id: number, secret: boolean) => send<Batch>(`/batch
  * as `requeueBatch`'s. */
 export const moreSeeds = (imageId: string, count: number, secret: boolean) =>
   send<Batch>("/more-seeds", "POST", { image_id: imageId, count, private: secret });
+/** What Hires of an image can run on: the workflow to start on first. None:
+ * no workflow here takes an image of its base model. */
+export type HiresOptions = {
+  base: string | null;
+  checkpoint: string | null;
+  /** Installed, of its base model. */
+  checkpoints: string[];
+  workflows: { _id: string; name: string; picks_checkpoint: boolean }[];
+  width: number;
+  height: number;
+  max_scale: number;
+};
+export const hiresKey = (imageId: string) => [...GENERATORS_KEY, "hires", imageId] as const;
+export const fetchHires = (imageId: string, signal?: AbortSignal) =>
+  api<HiresOptions>(`${BASE}/hires/${encodeURIComponent(imageId)}`, { signal });
+/** The image drawn again larger. A 409 asks for the user's word (`askToSend`). */
+export const makeHires = (body: {
+  image_id: string;
+  scale: number;
+  denoise: number;
+  generator_id: string;
+  checkpoint: string | null;
+  private: boolean;
+  confirmed: boolean;
+}) => send<Batch>("/hires", "POST", body);
 /** Null when the batch never ran: it is deleted rather than kept cancelled. */
 export const cancelBatch = (id: number) => send<Batch | null>(`/batches/${id}/cancel`, "POST");
 export const cancelRequest = (batchId: number, requestId: number) =>

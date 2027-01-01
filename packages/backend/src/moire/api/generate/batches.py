@@ -11,6 +11,8 @@ from ...services.generate import (
     comfy_settings,
     batches as generation_batches,
     estimate as generation_estimate,
+    hires,
+    start_image,
 )
 from ...services.characters import outfits
 from ...services.generate.errors import Invalid, Unavailable
@@ -76,6 +78,18 @@ class SamplingIn(BaseModel):
     clip_skip: int | None = Field(None, ge=CLIP_SKIP_RANGE[0], le=CLIP_SKIP_RANGE[1])
 
 
+class StartIn(BaseModel):
+    """The image a batch starts from."""
+
+    image_id: str = Field(..., min_length=1)
+    #: How much of it is drawn anew.
+    denoise: float = Field(
+        0.5, ge=start_image.DENOISE_RANGE[0], le=start_image.DENOISE_RANGE[1]
+    )
+    #: The user said to send a picture that isn't known to be safe.
+    confirmed: bool = False
+
+
 class BatchIn(BaseModel):
     generator_id: str = "builtin"
     base: str = ""
@@ -101,6 +115,7 @@ class BatchIn(BaseModel):
     name: str | None = None
     #: It carries what a private turn wrote.
     private: bool = False
+    start: StartIn | None = None
     #: Models to download first, as the user agreed to.
     downloads: list[DownloadIn] = Field(default_factory=list, max_length=MAX_FILES)
 
@@ -116,6 +131,21 @@ class MoreSeedsIn(BaseModel):
     private: bool = False
 
 
+class HiresIn(BaseModel):
+    image_id: str = Field(..., min_length=1)
+    #: How much larger, and how much of it is drawn anew.
+    scale: float = Field(1.5, ge=hires.SCALE_RANGE[0], le=hires.SCALE_RANGE[1])
+    denoise: float = Field(
+        0.4, ge=start_image.DENOISE_RANGE[0], le=start_image.DENOISE_RANGE[1]
+    )
+    #: Left out: the workflow and checkpoint :func:`.hires.options` starts on.
+    generator_id: str | None = None
+    checkpoint: str | None = None
+    #: As :class:`MoreSeedsIn`'s and :class:`StartIn`'s.
+    private: bool = False
+    confirmed: bool = False
+
+
 class RequeueIn(BaseModel):
     #: As :class:`MoreSeedsIn`'s.
     private: bool = False
@@ -128,11 +158,24 @@ class RetryIn(BaseModel):
 # -- Batches ----------------------------------------------------------------------
 
 
+def _unconfirmed(e: start_image.Unconfirmed) -> HTTPException:
+    """409, with why: the picture isn't sent before the user says so."""
+    return HTTPException(status_code=409, detail=str(e))
+
+
 @router.post("/batches")
 async def queue_batch(body: BatchIn):
     m = get_generation_manager()
+    doc = body.model_dump()
     try:
-        batch_id = await m.queue_batch(body.model_dump())
+        if s := body.start:
+            doc["start"], private = await start_image.checked(
+                s.image_id, s.denoise, confirmed=s.confirmed
+            )
+            doc["private"] = doc["private"] or private
+        batch_id = await m.queue_batch(doc)
+    except start_image.Unconfirmed as e:
+        raise _unconfirmed(e) from e
     except QUEUE_ERRORS as e:
         return queue_error(e)
     return await generation_batches.get_batch(batch_id, m)
@@ -184,6 +227,37 @@ async def more_seeds(body: MoreSeedsIn):
     m = get_generation_manager()
     try:
         batch_id = await m.more_seeds(image["_id"], body.count, private=body.private)
+    except QUEUE_ERRORS as e:
+        return queue_error(e)
+    return await generation_batches.get_batch(batch_id, m)
+
+
+@router.get("/hires/{image_id:path}")
+async def hires_options(image_id: str):
+    """What Hires of this image can run on: its workflows and checkpoints, the
+    ones it starts on first."""
+    image = await find_image(image_id, ())
+    if image is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    try:
+        return await hires.options(image["_id"])
+    except Invalid as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.post("/hires")
+async def make_hires(body: HiresIn):
+    """This image drawn again larger."""
+    image = await find_image(body.image_id, ())
+    if image is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    m = get_generation_manager()
+    try:
+        batch_id = await hires.queue(
+            m, image["_id"], **body.model_dump(exclude={"image_id"})
+        )
+    except start_image.Unconfirmed as e:
+        raise _unconfirmed(e) from e
     except QUEUE_ERRORS as e:
         return queue_error(e)
     return await generation_batches.get_batch(batch_id, m)

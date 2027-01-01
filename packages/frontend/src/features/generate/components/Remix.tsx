@@ -84,8 +84,9 @@ function useRemixWorkflow(info: RemixInfo) {
 /** Starts a remix of `imageId` on its own workflow (else the built-in) from
  * outside the Remix button, with `edit` applied to the draft first: the same
  * seed where that repeats the image, so the edit is the only change. `null`
- * until the image's workflow is known. */
-export function useStartRemix(imageId: string) {
+ * until the image's workflow is known. `runs`: only a workflow it says yes to,
+ * another ready one when the image's own isn't (`null` too with none). */
+export function useStartRemix(imageId: string, runs?: (g: Generator) => boolean) {
   const open = useOpenRemix();
   const qc = useQueryClient();
   const toast = useToast();
@@ -93,7 +94,10 @@ export function useStartRemix(imageId: string) {
   const { data: generators } = useGenerators();
   const remix = info && remixTarget(generators, info);
   if (!remix) return null;
-  const { target, own, exact } = remix;
+  const { exact } = remix;
+  const target = !runs || runs(remix.target) ? remix.target : generators?.find((g) => g.ready && runs(g));
+  if (!target) return null;
+  const own = remix.own && target === remix.target;
   return async (edit: (f: GenerateForm) => GenerateForm) => {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(imageId, true), queryFn: () => fetchRemix(imageId) });

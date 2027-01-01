@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 import httpx
@@ -33,6 +34,7 @@ class FakeComfy:
         self.interrupted: list[Any] = []
         self.deleted: list[str] = []
         self.headers_seen: list[dict[str, str]] = []
+        self.uploads: list[bytes] = []
         self._n = 0
         self.ws_queue: asyncio.Queue[str | None] = asyncio.Queue()
 
@@ -138,6 +140,13 @@ class FakeComfy:
         if path == "/view":
             name = request.url.params.get("filename", "")
             return httpx.Response(200, content=b"PNG:" + name.encode())
+        if path == "/upload/image":
+            self.uploads.append(request.content)
+            name = re.search(rb'filename="([^"]+)"', request.content)
+            return httpx.Response(
+                200,
+                json={"name": name[1].decode(), "subfolder": "moire", "type": "input"},
+            )
         if path == "/interrupt":
             self.interrupted.append(
                 json.loads(request.content or b"{}").get("prompt_id")

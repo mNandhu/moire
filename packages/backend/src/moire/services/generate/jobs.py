@@ -44,6 +44,7 @@ from . import (
     estimate as generation_estimate,
     generator_test,
     model_profiles,
+    start_image,
 )
 from ..metadata import gen_metadata
 from .comfy_client import ComfyClient, ComfyError, ComfyRejected, ComfyUnreachable
@@ -772,10 +773,17 @@ class GenerationManager:
             "checkpoint": inputs.get("checkpoint"),
             **(inputs.get("sampling") or {}),
         }
+        start = inputs.get("start")
+        picture = None
+        if start:
+            picture = await start_image.send_picture(self.client, start["of"])
+            values |= {"image": picture.name, "denoise": start["denoise"]}
         try:
             graph = build_prompt(
                 gen["graph"], with_clip_skip(gen["graph"], gen["slots"]), values
             )
+            if start and picture:
+                graph = start_image.start_from(graph, gen, picture, start, values)
         except GraphError as e:
             raise GraphInvalid(str(e)) from e
         source = None
@@ -876,6 +884,7 @@ class GenerationManager:
             raise Invalid("Unknown workflow")
         if not gen["ready"] and not test:
             raise Invalid("Run the workflow's test first")
+        start_image.refuse(gen, body.get("start"))
 
         async with self.tick_lock:
             body, waits = await self.downloads.prepare(

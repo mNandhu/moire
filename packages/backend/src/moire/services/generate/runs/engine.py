@@ -27,7 +27,7 @@ from ... import activity
 from ...ai import settings as ai_settings
 from ...images import visibility
 from ...library import storage_fs
-from .. import comfy_settings
+from .. import comfy_settings, start_image
 from ..batches import batch_of_image, private_image
 from ..builtin_generator import BUILTIN_ID
 from ..errors import Invalid, Unavailable
@@ -706,6 +706,9 @@ class RunEngine:
             raise Invalid("Unknown workflow")
         if not gen["ready"]:
             raise Invalid("Run the workflow's test first")
+        if body.get("start"):
+            raise Invalid("A run can't start from an image")
+        start_image.refuse(gen, None)
         return gen
 
     async def baseline(
