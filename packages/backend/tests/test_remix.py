@@ -212,6 +212,19 @@ async def test_moire_output_names_its_batch(client, seed):
     d = (await client.get("/generate/remix/OUT:c.png")).json()
     assert d["batch"]["generator_id"] == "builtin"
     assert (d["batch"]["seed"], d["batch"]["images"], d["batch"]["index"]) == (9, 2, 1)
+    assert d["start"] is None
+    # Drawn over another image: that one comes with it, while it is there.
+    start = {"of": "L1:from.png", "denoise": 0.35}
+    with db.sync_tx() as conn:
+        conn.execute(
+            sa.update(t.generation_batches)
+            .where(t.generation_batches.c._id == bid)
+            .values(inputs={"count": 2, "start": start})
+        )
+    assert (await client.get("/generate/remix/OUT:c.png")).json()["start"] is None
+    _image(seed, "L1:from.png", {}, {})
+    d = (await client.get("/generate/remix/OUT:c.png")).json()
+    assert (d["start"]["image_id"], d["start"]["denoise"]) == ("L1:from.png", 0.35)
 
 
 async def test_light_read_and_backslash_ids(client, seed):

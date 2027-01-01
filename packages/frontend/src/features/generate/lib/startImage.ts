@@ -46,6 +46,13 @@ export function scalesOf(image: Size, size: Size) {
   return { all, on: all.find((o) => o.size.width === size.width && o.size.height === size.height)?.scale };
 }
 
+/** How many times wider than the image it was drawn over; null for the same
+ * size, give or take the steps of 8, or when not known. */
+export function scaleOf(from: number | null | undefined, to: number | null | undefined): number | null {
+  const by = from && to ? Math.round((to / from) * 20) / 20 : 1;
+  return by === 1 ? null : by;
+}
+
 /** Whether a size button makes it any larger. */
 export const canGrow = (image: Size) => scalesOf(image, image).all.some((o) => o.scale > 1);
 

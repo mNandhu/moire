@@ -459,7 +459,8 @@ belongs in this file.
   new seed. The Generator it opens on **suits** the image: of its base model and
   taking its LoRAs, for Hires one set up to take an image before the image's
   own. Where none does, one that can, and the user is told. LoRAs ComfyUI lacks
-  come along, marked. (`features/generate/lib/startImage.ts`)
+  come along, marked. What is made links back to the image it was drawn over
+  (`remix.start`, `DrawnFrom.tsx`). (`features/generate/lib/startImage.ts`)
 - **Generate's modes**: Manual (from text), Image to image, Conversation. One
   draft goes through them; its workflow, size, sampling and starting image are
   Manual's or Image to image's own, put aside on leaving and back on return.

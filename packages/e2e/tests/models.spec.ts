@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { API } from "./helpers";
+import { prepareRunWorkflow } from "./runs";
 
 // The fake ComfyUI has illustriousXL_v01 and flat_color_xl (named for their
 // base models), ink_wash (its header says Anima), hazel_mix_v2 (nothing
@@ -296,7 +297,8 @@ test("a checkpoint its images were made with and ComfyUI no longer has is under 
   await expect(page.getByRole("region", { name: "Best images" })).toBeVisible();
 });
 
-test("a draft on a checkpoint or a style LoRA that isn't installed can't be queued until that is changed", async ({ page }) => {
+test("a draft on a checkpoint or a style LoRA that isn't installed can't be queued until that is changed", async ({ page, request }) => {
+  await prepareRunWorkflow(request);
   await page.addInitScript((draft) => localStorage.getItem("moire.generate.draft") ?? localStorage.setItem("moire.generate.draft", JSON.stringify(draft)), {
     prompt: "1girl, garden",
     checkpoint: "gone_mix.safetensors",

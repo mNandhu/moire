@@ -3,9 +3,10 @@ import { useThumbUrl } from "@/features/images/lib/queries";
 import { imageHref } from "@/features/images/lib/imageFilter";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { MessagesSquare, Shuffle, SlidersHorizontal, Wand2, X, type LucideIcon } from "lucide-react";
+import { MessagesSquare, Shuffle, SlidersHorizontal, Wand2, Workflow, X, type LucideIcon } from "lucide-react";
 import { Badge, Button, Picker, type PickerOption } from "@/components/ui";
 import { Segmented } from "@/components/ui/Segmented";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 import { fetchRemix, remixKey, useGenerators, useRemix, type Generator, type RemixInfo } from "@/features/generate/lib/generate";
 import type { GenerateForm, RemixFix } from "@/features/generate/lib/generateForm";
@@ -13,7 +14,7 @@ import { formatTag } from "@/features/tags/lib/tags";
 import { loadDraft, replaceDraft } from "@/features/generate/lib/generateDraft";
 import { madeInPrivate } from "@/features/generate/lib/madeInPrivate";
 import { formFromRemix, type SeedChoice } from "@/features/generate/lib/remixForm";
-import { generatorFor, InGenerateBadge } from "./InGenerate";
+import { generatorFor } from "./InGenerate";
 import { useToast } from "@/components/ui/Toasts";
 import { TestBadge } from "./TestBadge";
 import { FIX_OP } from "@/features/llm/lib/fixOps";
@@ -105,25 +106,27 @@ export function useStartRemix(imageId: string) {
   };
 }
 
-/** The viewer's Workflow line: the workflow's name, In Generate, and Use /
- * Set up this workflow. */
-export function WorkflowLine({ info, imageId }: { info: RemixInfo; imageId: string }) {
-  const { generators, gen } = useRemixWorkflow(info);
+const LINE_ICON = "grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-raised hover:text-neutral-100 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10";
+
+/** The viewer's Workflow line: the workflow's name, then Use / Set up this
+ * workflow and its extraction rule. */
+export function WorkflowLine({ info, imageId, rule }: { info: RemixInfo; imageId: string; rule?: string }) {
+  const { gen } = useRemixWorkflow(info);
   const w = info.workflow!;
   const name = gen?.name ?? w.family_name ?? w.file_name ?? "Unnamed workflow";
+  const use = gen ? "Use this workflow" : "Set up this workflow";
   return (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="text-xs font-medium text-muted">Workflow</span>
-      <span className="min-w-0 truncate text-neutral-100">
-        {name}
-      </span>
-      {w.family && <InGenerateBadge generators={generators} family={w.family} />}
-      <Link
+    <div className="flex items-center text-sm">
+      <span className="mr-2.5 text-xs font-medium text-muted">Workflow</span>
+      <span className="mr-auto min-w-0 truncate text-neutral-100">{name}</span>
+      <Tooltip bubble content={use} className="shrink-0"><Link
         to={gen ? `/generate?workflow=${encodeURIComponent(gen._id)}` : `/generate/workflows/new?image=${encodeURIComponent(imageId)}`}
-        className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs text-brand-300 hover:text-brand-200"
+        aria-label={use}
+        className={cn(LINE_ICON, "text-brand-300 hover:text-brand-200")}
       >
-        <Wand2 size={12} /> {gen ? "Use this workflow" : "Set up this workflow"}
-      </Link>
+        <Wand2 size={15} />
+      </Link></Tooltip>
+      {rule && <Tooltip bubble content="Edit rule" className="shrink-0"><Link to={rule} aria-label="Edit rule" className={LINE_ICON}><Workflow size={15} /></Link></Tooltip>}
     </div>
   );
 }

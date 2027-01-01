@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BatchInputs, Generator, ModelProfiles, RemixDoc } from "./generate";
 import { DEFAULT_FORM } from "./generateForm";
-import { canGrow, formFromStart, scalesOf, sizeAt, startNote, startSize, startTarget, takesOf } from "./startImage";
+import { canGrow, formFromStart, scalesOf, scaleOf, sizeAt, startNote, startSize, startTarget, takesOf } from "./startImage";
 
 const SIZED = { width: ["5", "width"], height: ["5", "height"] } as Generator["slots"];
 const gen = (over: Partial<Generator>): Generator => ({
@@ -135,4 +135,11 @@ test("on a checkpoint of another base model its LoRAs are kept, switched off, an
 test("an image at the largest side can't be made larger", () => {
   expect(canGrow(image)).toBe(true);
   expect(canGrow({ width: 3328, height: 4864 })).toBe(false);
+});
+
+test("how much larger it was drawn, the steps of 8 left aside", () => {
+  expect(scaleOf(832, 1248)).toBe(1.5);
+  expect(scaleOf(833, 1040)).toBe(1.25);
+  expect(scaleOf(833, 832)).toBeNull();
+  expect(scaleOf(null, 832)).toBeNull();
 });

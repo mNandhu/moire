@@ -15,6 +15,8 @@ import { rulesHref } from "@/features/metadata/lib/workflows";
 import { ResolvePromptDialog } from "@/features/metadata/components/ResolvePromptDialog";
 import { ImageMoreSeeds } from "@/features/generate/components/MoreSeeds";
 import { ImageStyle } from "@/features/generate/components/ImageStyle";
+import { MAKE_BAR } from "@/features/generate/lib/makeBar";
+import { DrawnFrom } from "@/features/generate/components/DrawnFrom";
 import { StartFromImage } from "@/features/generate/components/StartImage";
 import { RemixButton, WorkflowLine } from "@/features/generate/components/Remix";
 import { BatchStrip } from "./BatchStrip";
@@ -377,10 +379,8 @@ export function GenPanel({
   if (!gen || !gen.source) {
     return (
       <section className="space-y-4 px-4 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-x-4">
-          <p className="text-sm text-muted">No generation data in this file.</p>
-          <StartFromImage imageId={imageId} size={{ width, height }} />
-        </div>
+        <p className="text-sm text-muted">No generation data in this file.</p>
+        <div className={MAKE_BAR}><StartFromImage imageId={imageId} size={{ width, height }} /></div>
         <div className="flex flex-wrap gap-1.5">
           <MetaChip label="Width" value={width} />
           <MetaChip label="Height" value={height} />
@@ -401,9 +401,10 @@ export function GenPanel({
     batch: null,
   };
   const strip = stripOf(genBatch, gen.group_id);
-  const editRule = gen.workflow_sig && (
+  const rule = gen.workflow_sig ? rulesHref(null, gen.workflow_sig) : undefined;
+  const editRule = rule && (
     <Link
-      to={rulesHref(null, gen.workflow_sig)}
+      to={rule}
       className="inline-flex items-center gap-1 text-xs text-brand-300 hover:text-brand-200"
     >
       <Workflow size={12} /> Edit rule
@@ -425,15 +426,14 @@ export function GenPanel({
         </button>
       </TabActions>
 
+      <DrawnFrom info={info} width={width} />
+
       {/* Nothing to do with it (no ComfyUI): no row. */}
-      <div className="space-y-1.5 border-y border-line py-2 [&:not(:has(a,button))]:hidden">
-        {info.workflow && <WorkflowLine info={info} imageId={imageId} />}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          {editRule}
-          <div className="ml-auto flex flex-wrap items-center gap-x-4">
-            <StartFromImage imageId={imageId} size={{ width, height }} />
-            <ImageMoreSeeds info={info} />
-          </div>
+      <div className="space-y-2 [&:not(:has(a,button))]:hidden">
+        {info.workflow ? <WorkflowLine info={info} imageId={imageId} rule={rule} /> : editRule}
+        <div className={MAKE_BAR}>
+          <StartFromImage imageId={imageId} size={{ width, height }} />
+          <ImageMoreSeeds info={info} />
         </div>
       </div>
 

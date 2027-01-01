@@ -1,5 +1,3 @@
-import { Link } from "react-router-dom";
-import { Badge, Tooltip } from "@/components/ui";
 import type { Generator } from "@/features/generate/lib/generate";
 
 /** The set-up workflow made from this version (``sig``) or, failing that,
@@ -13,35 +11,5 @@ export function generatorFor(
   return (
     (sig ? fromImage.find((g) => src(g)?.workflow_sig === sig) : undefined) ??
     (family ? fromImage.find((g) => src(g)?.family === family) : undefined)
-  );
-}
-
-/**
- * "In Generate": this workflow (family) is set up to run. The tip opens it.
- */
-export function InGenerateBadge({
-  generators,
-  family,
-}: {
-  generators: readonly Generator[] | undefined;
-  family: string;
-}) {
-  const gen = generatorFor(generators, { family });
-  if (!gen || gen.source?.kind !== "image") return null;
-  return (
-    <Tooltip
-      content={
-        <div className="space-y-1.5">
-          <p>Set up to run in Generate.</p>
-          <Link to={`/generate?workflow=${encodeURIComponent(gen._id)}`} className="text-brand-300 hover:text-brand-200">
-            Use this workflow
-          </Link>
-        </div>
-      }
-    >
-      <Badge tone="brand" className="shrink-0 px-1.5 text-2xs" >
-        In Generate
-      </Badge>
-    </Tooltip>
   );
 }

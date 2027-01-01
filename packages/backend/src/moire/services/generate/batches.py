@@ -203,8 +203,24 @@ async def _original(conn, inputs: Any) -> dict[str, Any] | None:
         (of for k in ("seeds", "start") if (of := (inputs.get(k) or {}).get("of"))),
         None,
     )
-    if not of:
+    return await _shown(conn, of) if of else None
+
+
+async def start_of_image(conn, batch: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The image the batch of a Moiré output (:func:`batch_of_image`) drew
+    over, and its denoise; None as for :func:`_original`."""
+    start = ((batch or {}).get("inputs") or {}).get("start") or {}
+    shown = await _shown(conn, start["of"]) if start.get("of") else None
+    if shown is None:
         return None
+    return {
+        "denoise": start.get("denoise"),
+        **{k: shown[k] for k in ("image_id", "width", "height", "thumb_url")},
+    }
+
+
+async def _shown(conn, of: str) -> dict[str, Any] | None:
+    """Library image ``of`` as an output; None when it is gone or hidden."""
     row = (
         await conn.execute(
             sa.select(

@@ -870,6 +870,8 @@ export type RemixInfo = {
   } | null;
   /** A private batch made it, whether or not one still lists it. */
   private?: boolean;
+  /** The image its batch drew over; null once that is gone or hidden. */
+  start?: { image_id: string; denoise: number; width: number | null; height: number | null; thumb_url?: string } | null;
 };
 
 /** What Remix starts the composer from (`?full=1`). */

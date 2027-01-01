@@ -118,6 +118,19 @@ test("Hires opens Generate on the image, larger, on its own seed, and queues not
   // Its page starts with the one it was made from.
   await page.goto(`/generations/${larger._id}`);
   await expect(page.getByRole("group", { name: "Original" }).locator(`a[href="${viewerUrl(image)}"]`)).toBeVisible();
+
+  // So does its own image, which opens the original and compares with it.
+  await page.goto(first!);
+  await page.getByRole("tab", { name: /^Generation/ }).click();
+  const original = page.getByRole("group", { name: "Original" });
+  await expect(original).toContainText("1.25x · Denoise 0.35");
+  await original.getByRole("link", { name: "Compare" }).click();
+  await expect(page).toHaveURL(/\/compare/);
+  await page.goBack();
+  await original.getByRole("link", { name: "Open the original" }).click();
+  await expect(page).toHaveURL(viewerUrl(image));
+  await expect(page.getByRole("button", { name: "Hires", exact: true })).toBeVisible();
+  await expect(original).toHaveCount(0);
 });
 
 test("Hires keeps a LoRA ComfyUI doesn't have, marked, for the user to take off", async ({ page, request }) => {

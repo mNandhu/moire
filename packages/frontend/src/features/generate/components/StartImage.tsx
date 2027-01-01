@@ -25,6 +25,7 @@ import { loadDraft, replaceDraft } from "../lib/generateDraft";
 import type { GenerateForm, StartImage } from "../lib/generateForm";
 import { keepSetup } from "../lib/generateModes";
 import { runBarOf } from "../lib/generatorRunBar";
+import { MAKE_PART } from "../lib/makeBar";
 import { madeInPrivate } from "../lib/madeInPrivate";
 import { useBatchesInView } from "../lib/runInView";
 import { givenImage } from "../lib/pictures";
@@ -337,8 +338,8 @@ export function StartFromImage({ imageId, size }: { imageId: string; size: { wid
   if (!settings?.address) return null;
   const full = !!size.width && !!size.height && !canGrow({ width: size.width, height: size.height });
   return (["redraw", "hires"] as const).map((kind) => startsFor(generators, kind).length > 0 && (kind === "redraw" || (size.width && size.height)) ? (
-    <Tooltip key={kind} content={kind === "hires" && full ? "It is as large as Hires goes: 4096 pixels a side" : undefined}>
-    <Button size="sm" variant="ghost" className="px-0" disabled={kind === "hires" && full} pending={opening === kind} onClick={() => void go(kind)}>
+    <Tooltip key={kind} className="flex-auto" content={kind === "hires" && full ? "It is as large as Hires goes: 4096 pixels a side" : undefined}>
+    <Button size="sm" variant="ghost" className={MAKE_PART} disabled={kind === "hires" && full} pending={opening === kind} onClick={() => void go(kind)}>
       {kind === "hires" ? <><ImageUpscale size={13} />Hires</> : <><ImagePlus size={13} />Image to image</>}
     </Button>
     </Tooltip>

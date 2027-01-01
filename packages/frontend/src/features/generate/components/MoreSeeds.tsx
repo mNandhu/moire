@@ -12,6 +12,7 @@ import { errorText } from "@/lib/api";
 import { NotSent, useAskToSend } from "../hooks/useAskToSend";
 import { invalidateQueue, moreSeeds, type RemixInfo } from "../lib/generate";
 import { loadDraft } from "../lib/generateDraft";
+import { MAKE_PART } from "../lib/makeBar";
 import { madeInPrivate } from "../lib/madeInPrivate";
 
 /** How many a click queues, and the counts its menu has. */
@@ -21,17 +22,17 @@ const MORE = [8, 12];
 /** More seeds of an image: a click queues four more like it, each on a new
  * seed; the arrow beside it, more of them. `tall`: finger-sized on a touch
  * screen, in the larger view's row. */
-export function MoreSeedsButton({ run, pending, tall = false }: { run: (count: number) => void; pending: boolean; tall?: boolean }) {
+export function MoreSeedsButton({ run, pending, tall = false, bar = false }: { run: (count: number) => void; pending: boolean; tall?: boolean; /** A part of `MAKE_BAR`. */ bar?: boolean }) {
   const height = useMediaQuery(TOUCH) && tall ? "h-11" : "h-8";
   return (
-    <div role="group" aria-label="More seeds" className="flex items-center">
-      <Tooltip bubble content={`${COUNT} more of this on new seeds`}>
-        <Button size="sm" variant="ghost" className={cn("px-0", height)} pending={pending} onClick={() => run(COUNT)}>
+    <div role="group" aria-label="More seeds" className={cn("flex items-center", bar && "flex-auto")}>
+      <Tooltip className={bar ? "flex-auto" : undefined} bubble content={`${COUNT} more of this on new seeds`}>
+        <Button size="sm" variant="ghost" className={bar ? MAKE_PART : cn("px-0", height)} pending={pending} onClick={() => run(COUNT)}>
           <Dices size={13} />More seeds
         </Button>
       </Tooltip>
       <DropdownMenu below portal aria-label="How many more seeds" trigger={
-        <span className={cn("grid w-5 place-items-center text-muted hover:text-neutral-100 [@media(pointer:coarse)]:w-8", height)}>
+        <span className={cn("grid w-5 place-items-center text-muted hover:text-neutral-100 [@media(pointer:coarse)]:w-8", bar ? "h-9 w-8 border-l border-line hover:bg-raised [@media(pointer:coarse)]:h-11" : height)}>
           <ChevronDown size={12} />
         </span>
       } items={MORE.map(n => ({ label: `${n} images`, onClick: () => { if (!pending) run(n); } }))} />
@@ -63,5 +64,5 @@ export function ImageMoreSeeds({ info }: { info: RemixInfo }) {
     },
   });
   if (!info.batch || info.batch.inputs.test) return null;
-  return <MoreSeedsButton run={n => queue.mutate(n)} pending={queue.isPending} />;
+  return <MoreSeedsButton bar run={n => queue.mutate(n)} pending={queue.isPending} />;
 }
