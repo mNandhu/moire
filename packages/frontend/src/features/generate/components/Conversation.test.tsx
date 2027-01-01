@@ -1,4 +1,5 @@
 import { ConversationReply } from "./ConversationReply";
+import { ProposalChips } from "./ProposalChips";
 import { VERDICT_SETTLE } from "../hooks/useAutoReview";
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -493,6 +494,21 @@ it("shows a character change by name, as Manual does", () => {
   fireEvent.click(screen.getByText("Recipe updated"));
   expect(screen.getByText(/^furina$/i)).toBeVisible();
   expect(screen.queryByText("furina_(genshin_impact)")).toBeNull();
+});
+
+it("strikes a character a change takes out, by the name itself", () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const removal = { field: "Characters" as const, before: "furina_(genshin_impact)", after: "" };
+  const form = { ...DEFAULT_FORM, characters: ["furina_(genshin_impact)"] };
+  render(<QueryClientProvider client={client}>
+    <ConversationReply turn={{ message: "Alone", reply: "Empty", changes: [removal] }} />
+    <ProposalChips changes={[removal]} base={form} now={form} skipped={[]} toggle={() => {}} />
+  </QueryClientProvider>);
+  fireEvent.click(screen.getByText("Recipe updated"));
+  const names = screen.getAllByText(/^furina$/i);
+  expect(names).toHaveLength(2);
+  for (const name of names) expect(name.tagName).toBe("S");
+  expect(screen.getByRole("button", { name: /− furina/i })).toBeVisible();
 });
 
 it("groups applied changes behind a compact summary", () => {

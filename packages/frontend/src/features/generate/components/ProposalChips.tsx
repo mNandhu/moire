@@ -46,7 +46,7 @@ export function ProposalChips({ changes, base, now, locks = [], skipped, disable
           <span className="min-w-0">
             {held ? "Locked · " : ""}{c.field === "Negative" && "Negative · "}
             {c.field === "Characters" ? <>
-              {c.before && <s><CharacterTag tag={c.before} /></s>}{c.before && c.after && " → "}
+              {c.before && <>{!c.after && "− "}<CharacterTag tag={c.before} removed /></>}{c.before && c.after && " → "}
               {!c.before && plus}{c.after && <CharacterTag tag={c.after} />}
             </> : weightChange(c) ?? <>{c.before && <s>{c.before}</s>}{c.after && (c.before ? " → " : plus) + c.after}</>}
           </span>

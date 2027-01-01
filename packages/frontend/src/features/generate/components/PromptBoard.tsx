@@ -20,7 +20,7 @@ import {
   type BoxKey,
   type Placed,
 } from "@/features/generate/lib/promptBoard";
-import { appendPiece, appendTag, promptTerms, removeTerms, replaceName } from "@/features/generate/lib/prompt/promptOutline";
+import { appendPiece, appendTag, promptTerms, removeTerms, replaceName, retypeTerm } from "@/features/generate/lib/prompt/promptOutline";
 import { useBoardOffers, useTagPlaces } from "@/features/generate/lib/queries";
 import { useBoilerplate } from "@/features/tags/lib/settingsQueries";
 import { useTagDescriptions } from "@/features/tags/lib/queries";
@@ -94,7 +94,7 @@ export function PromptBoard({
     () => [...terms, ...layerTerms.flatMap((l) => l.terms)].filter((t) => t.kind === "tag").map((t) => t.name),
     [terms, layerTerms],
   );
-  const { data: places } = useTagPlaces(names);
+  const { data: places, isError: unplaced } = useTagPlaces(names);
   useEffect(() => onPlaces?.(places?.names), [onPlaces, places]);
   const { mine, theirs, repeats } = useMemo(() => {
     const mine = placeTerms(terms, places?.names, boilerplate);
@@ -172,6 +172,9 @@ export function PromptBoard({
       onOpen={() => setOpened(true)}
       onAdd={add}
       onRemove={remove}
+      canRetype={(t) => !!t.place || unplaced}
+      onRetype={(t, typed) => onPrompt(retypeTerm(prompt, t, typed))}
+      pool={pool}
       swapOf={swapOf}
       onClear={clearable(k) ? () => clear(k, label) : undefined}
       tone={tone}

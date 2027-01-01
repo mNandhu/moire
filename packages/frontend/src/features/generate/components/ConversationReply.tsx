@@ -12,16 +12,18 @@ import { Disclosure } from "@/components/ui/Disclosure";
 import { cn } from "@/lib/cn";
 import type { Turn } from "../lib/conversationState";
 
-/** A character as Manual shows one: face and display name, not the tag. */
-export function CharacterTag({ tag }: { tag: string }) {
+/** A character as Manual shows one: face and display name, not the tag.
+ * `removed`: on its way out. Struck here, since a line through the parent
+ * doesn't reach into an inline-flex box. */
+export function CharacterTag({ tag, removed }: { tag: string; removed?: boolean }) {
   const entry = useCharacterLookup().get(tag);
   const { name } = displayName(entry ?? { tag });
   return (
     <span className="inline-flex items-center gap-1.5 align-middle">
       {entry ? <CharacterAvatar src={entry.thumb_url} face={entry.face} focus={entry.focus} aspect={entry.aspect}
-        letter={name} className="h-5 w-5 text-2xs ring-1 ring-line" />
+        letter={name} className={cn("h-5 w-5 text-2xs ring-1 ring-line", removed && "opacity-50 grayscale")} />
         : <UserRound size={14} className="text-faint" />}
-      <span className="font-medium text-neutral-100">{name}</span>
+      {removed ? <s className="font-medium text-muted">{name}</s> : <span className="font-medium text-neutral-100">{name}</span>}
     </span>
   );
 }
@@ -148,7 +150,7 @@ export function ConversationReply({ turn, action, library, advice, retry }: {
                   {items.map((c, i) => (
                     <span key={i} className="rounded-md bg-raised px-2 py-1">
                       {(field !== "Characters" && weightChange(c)) || <>
-                        {c.before && <s className="text-muted">{field === "Characters" ? <CharacterTag tag={c.before} /> : c.before}</s>}
+                        {c.before && (field === "Characters" ? <>{!c.after && "− "}<CharacterTag tag={c.before} removed /></> : <s className="text-muted">{c.before}</s>)}
                         {c.before && c.after && " → "}{c.after && (field === "Characters" ? <CharacterTag tag={c.after} /> : c.after)}
                       </>}
                     </span>

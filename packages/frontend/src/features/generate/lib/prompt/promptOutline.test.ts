@@ -9,6 +9,7 @@ import {
   promptTerms,
   removeTerms,
   replaceName,
+  retypeTerm,
 } from "./promptOutline";
 import { KAOMOJIS, EMOTICONS } from "@/features/tags/lib/tags";
 
@@ -184,6 +185,28 @@ describe("removeTerms", () => {
   it("takes a prompt edit whole when either side goes", () => {
     expect(cut("a, [from:to:0.5], b", "from")).toBe("a, b");
     expect(cut("a, [from:to:0.5], b", "to")).toBe("a, b");
+  });
+});
+
+describe("retypeTerm", () => {
+  const text = "1girl, (red hair:1.2), solo";
+  const retype = (typed: string, i = 1) => retypeTerm(text, promptTerms(text)[i], typed);
+  it("keeps the weight and the place of a tag given another name", () => {
+    expect(retype("blue_hair")).toBe("1girl, (blue hair:1.2), solo");
+    expect(retype(" blue hair, ")).toBe("1girl, (blue hair:1.2), solo");
+  });
+  it("takes a weight typed with it instead", () => {
+    expect(retype("(blue hair:1.4)")).toBe("1girl, (blue hair:1.4), solo");
+  });
+  it("escapes a qualifier typed bare", () => {
+    expect(retype("furina (genshin impact)", 2)).toBe("1girl, (red hair:1.2), furina \\(genshin impact\\)");
+  });
+  it("takes several tags", () => {
+    expect(retype("smile, sky", 2)).toBe("1girl, (red hair:1.2), smile, sky");
+  });
+  it("drops it when the prompt already has the new name, and keeps it when nothing was typed", () => {
+    expect(retype("solo")).toBe("1girl, solo");
+    expect(retype(" , ")).toBe(text);
   });
 });
 

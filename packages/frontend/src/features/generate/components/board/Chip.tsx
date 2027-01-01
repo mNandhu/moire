@@ -35,6 +35,7 @@ function TermChip({
   counts,
   repeated,
   onRemove,
+  onEdit,
   swap,
   brought,
 }: {
@@ -45,6 +46,8 @@ function TermChip({
   /** Why it is marked as a repeat (`also in LoRAs`). */
   repeated?: string;
   onRemove?: () => void;
+  /** Retype it where it stands. */
+  onEdit?: () => void;
   swap?: { label: string; run: () => void };
   /** A layer's tag, not the Prompt's own: no outline. */
   brought?: boolean;
@@ -74,7 +77,8 @@ function TermChip({
       : term.kind === "tag" ? <TagPreview term={term} count={counts.get(term.place?.alias_of ?? term.name)} swap={swap} repeated={repeated} />
       : file || why ? <>{file && <span className="[overflow-wrap:anywhere]">{file}</span>}{why}</> : undefined}>
       <span
-        tabIndex={0}
+        // Its name is the tab stop when it can be edited.
+        tabIndex={onEdit ? undefined : 0}
         className={cn(
           "inline-flex max-w-full cursor-default items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs outline-none",
           term.dropped ? "border-line/60 text-faint line-through" : TONE[term.box],
@@ -86,7 +90,11 @@ function TermChip({
       >
         {locked && <Lock size={11} aria-label="Locked" className="shrink-0" />}
         {embedding && <EmbeddingIcon />}
-        <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+        {onEdit ? (
+          <button type="button" aria-label={`Edit ${label}`} onClick={onEdit} className="min-w-0 cursor-text rounded text-left [overflow-wrap:anywhere]">{label}</button>
+        ) : (
+          <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+        )}
         {term.weight != null && <span className="text-[10px] opacity-70">{formatWeight(term.weight)}</span>}
         {onRemove && (
           <button

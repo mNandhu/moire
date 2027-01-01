@@ -55,3 +55,25 @@ test("a face added in Tags by part keeps its underscore", async ({ page }) => {
   await add.press("Enter");
   await expect(prompt).toHaveValue("1girl, @_@");
 });
+
+test("a tag edited in Tags by part keeps its weight and its place", async ({ page }) => {
+  await page.goto("/generate");
+  const prompt = page.getByLabel("Prompt", { exact: true });
+  await prompt.fill("1girl, (red hair:1.2), smile");
+  const board = page.getByLabel("Prompt board");
+  const edit = board.getByRole("button", { name: "Edit red hair" });
+  const field = board.getByRole("combobox", { name: "Edit red hair" });
+
+  await edit.click();
+  await field.fill("green hair");
+  await field.press("Escape"); // the suggestions, when there are any
+  if (await field.isVisible()) await field.press("Escape");
+  await expect(edit).toBeVisible();
+  await expect(prompt).toHaveValue("1girl, (red hair:1.2), smile");
+
+  await edit.click();
+  await field.fill("green hair");
+  await field.press("Enter");
+  await expect(prompt).toHaveValue("1girl, (green hair:1.2), smile");
+  await expect(board.getByRole("button", { name: "Edit green hair" })).toBeVisible();
+});

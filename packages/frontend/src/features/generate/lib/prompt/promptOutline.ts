@@ -557,3 +557,27 @@ export function appendTag(text: string, name: string): string {
 export function replaceName(text: string, term: PromptTerm, name: string): string {
   return text.slice(0, term.nameStart) + promptWord(name) + text.slice(term.nameEnd);
 }
+
+// A tag with its qualifiers, parens bare: `furina (genshin impact)`.
+const QUALIFIED = /^[^()[\]{}<>\\,:|]+(?: \([^()[\]{}<>\\,:|]+\))+$/;
+
+/**
+ * `text` with a term retyped as `typed`. A plain name takes the old one's
+ * place and its weight stays; one typed with a weight or brackets of its own
+ * replaces the whole piece. A tag the prompt already says elsewhere isn't
+ * said twice: the retyped one goes. Empty, or nothing a tag can be read
+ * from: unchanged. Pure.
+ */
+export function retypeTerm(text: string, term: PromptTerm, typed: string): string {
+  const piece = typed.trim().replace(/^[,\s]+|[,\s]+$/g, "");
+  const written = QUALIFIED.test(piece) ? escapeParens(piece) : piece;
+  const read = promptTerms(written);
+  if (!read.length) return text;
+  const one = read.length === 1 ? read[0] : null;
+  if (one && one.kind === "tag" && promptTerms(text).some((t) => t.start !== term.start && t.name === one.name)) {
+    return removeTerms(text, [term]);
+  }
+  const wrapped = !!one && (one.start !== one.nameStart || one.end !== one.nameEnd);
+  const [from, to] = wrapped ? [term.start, term.end] : [term.nameStart, term.nameEnd];
+  return text.slice(0, from) + (one?.kind === "tag" && !wrapped ? promptWord(one.name) : written) + text.slice(to);
+}

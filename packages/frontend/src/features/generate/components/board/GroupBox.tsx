@@ -8,6 +8,7 @@ import { useDropSide } from "@/features/generate/hooks/useDropSide";
 import { TagSuggestList } from "@/features/tags/components/TagSuggestList";
 import type { TagSuggestion } from "@/features/tags/lib/tagSuggest";
 import { Chip, CoverRow } from "./Chip";
+import { ChipEditor } from "./ChipEditor";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 const LIST_ROWS = 40;
@@ -38,6 +39,9 @@ export function GroupBox({
   onOpen,
   onAdd,
   onRemove,
+  canRetype,
+  onRetype,
+  pool,
   swapOf,
   onClear,
   tone,
@@ -57,6 +61,12 @@ export function GroupBox({
   onOpen: () => void;
   onAdd: (name: string) => void;
   onRemove: (t: Placed) => void;
+  /** Not until its part is known: moving to that box would close the editor
+   * under what was typed. */
+  canRetype: (t: Placed) => boolean;
+  onRetype: (t: Placed, typed: string) => void;
+  /** Library tags, suggested while a chip is retyped. */
+  pool: readonly TagSuggestion[];
   swapOf: (t: Placed) => { label: string; run: () => void } | undefined;
   /** Takes out the Prompt's tags here and strikes the layers' (absent when there are none). */
   onClear?: () => void;
@@ -77,6 +87,8 @@ export function GroupBox({
   // adds what was typed.
   const [active, setActive] = useState(-1);
   const addable = ADDABLE.has(box);
+  // The chip being retyped, by where it stands in the prompt.
+  const [editing, setEditing] = useState<string | null>(null);
   const matches = useMemo(() => {
     if (!open) return [];
     const query = q.trim().replace(/_/g, " ");
@@ -136,16 +148,30 @@ export function GroupBox({
       )}
       <div className="flex flex-wrap items-center gap-1.5">
         {covers.length > 0 && terms.length > 0 && <span className="pr-0.5 text-xs text-muted">{PROMPT_LABEL}</span>}
-        {terms.map((t) => (
-          <Chip
-            key={`${t.name}@${t.start}`}
-            term={t}
-            counts={counts}
-            repeated={repeatText(repeats, t, PROMPT_LABEL)}
-            onRemove={() => onRemove(t)}
-            swap={swapOf(t)}
-          />
-        ))}
+        {terms.map((t) => {
+          const key = `${t.name}@${t.start}`;
+          return key === editing ? (
+            <ChipEditor
+              key={key}
+              term={t}
+              pool={pool}
+              onDone={(typed) => {
+                setEditing(null);
+                if (typed !== null) onRetype(t, typed);
+              }}
+            />
+          ) : (
+            <Chip
+              key={key}
+              term={t}
+              counts={counts}
+              repeated={repeatText(repeats, t, PROMPT_LABEL)}
+              onRemove={() => onRemove(t)}
+              onEdit={t.kind === "tag" && canRetype(t) ? () => setEditing(key) : undefined}
+              swap={swapOf(t)}
+            />
+          );
+        })}
         {addable && (
           <input
             ref={input}
