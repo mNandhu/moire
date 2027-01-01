@@ -65,3 +65,34 @@ test("a character's Open in gallery fills the search with their character chip",
   await expect(remove.locator("..")).toContainText("Character");
   await expect(page.locator("[data-tile-index]").first()).toBeVisible();
 });
+
+test("a best-scored image is pinned as a tag's cover from Best of", async ({ page, request }) => {
+  const { ids } = (await (await request.get(`${API}/images/ids?q=solo`)).json()) as { ids: string[] };
+  const image = `${API}/images/${encodeURIComponent(ids[0])}`;
+  const before = ((await (await request.get(image)).json()) as { score: number | null }).score;
+  try {
+    expect((await request.post(`${image}/score`, { data: { score: 5 } })).ok()).toBe(true);
+    await page.goto("/tags/solo");
+    const best = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Best of/ }) });
+    await best.getByRole("button", { name: "Score 5" }).first().hover();
+    await best.getByRole("button", { name: "Use as cover" }).first().click();
+    await expect(best.getByRole("button", { name: "Unpin cover" })).toBeVisible();
+  } finally {
+    await request.delete(`${API}/tags/thumbnail/solo`);
+    await request.post(`${image}/score`, { data: { score: before } });
+  }
+});
+
+test("the Tags page offers Untagged only when it isn't the same images as Missing AI tags", async ({ page }) => {
+  let noTags = 7;
+  await page.route("**/api/v1/ai/coverage*", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), untagged: 7, no_tags: noTags } });
+  });
+  await page.goto("/tags");
+  await expect(page.getByText("7 images not AI-tagged")).toBeVisible();
+  await expect(page.getByText("Untagged", { exact: true })).toHaveCount(0);
+  noTags = 3;
+  await page.reload();
+  await expect(page.getByText("3 images with no AI or manual tags")).toBeVisible();
+});

@@ -263,15 +263,15 @@ export default function TagsPage({ group }: { group?: string } = {}) {
           <div className="min-w-0 space-y-6">
             {/* Shortcuts to what still needs work */}
             {!group && <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-3">
-              <SpecialTile
-                title="Untagged"
-                subtitle={
-                  cov?.no_tags != null
-                    ? `${plural(cov.no_tags, "image")} with no AI or manual tags`
-                    : "No AI or manual tags"
-                }
-                to={galleryHref({ noTags: true })}
-              />
+              {/* Every image without tags is also missing AI tags: with the
+                  counts equal the two are the same images, and one tile says it. */}
+              {!!cov?.no_tags && cov.no_tags !== cov.untagged && (
+                <SpecialTile
+                  title="Untagged"
+                  subtitle={`${plural(cov.no_tags, "image")} with no AI or manual tags`}
+                  to={galleryHref({ noTags: true })}
+                />
+              )}
               <SpecialTile
                 title="Missing AI tags"
                 subtitle={

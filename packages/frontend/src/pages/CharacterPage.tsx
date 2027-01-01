@@ -13,7 +13,9 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { MadeWithChips } from "@/features/tags/components/stats/MadeWithChips";
 import { MonthChart } from "@/features/tags/components/stats/MonthChart";
 import { AvatarDialog } from "@/features/characters/components/AvatarDialog";
+import { PendingVeil, PinButton } from "@/features/tags/components/stats/PinButton";
 import { PinnableGallery } from "@/features/tags/components/stats/PinnableGallery";
+import { usePinCover } from "@/features/characters/hooks/usePinCover";
 import { useOpenImage } from "@/features/images/hooks/useOpenImage";
 import { useCharacters } from "@/features/characters/lib/queries";
 import { CharacterEditDialog } from "@/features/characters/components/CharacterEditDialog";
@@ -155,7 +157,7 @@ export default function CharacterPage({ route = "character" }: { route?: "charac
             <div className="relative flex flex-col gap-8" style={{ minHeight: sidebarHeight || undefined }}>
               {(c.best.length > 0 || person) && (
                 <div className="space-y-8 min-w-0 lg:pr-[22rem]">
-                  {c.best.length > 0 && <BestOf c={c} name={name} />}
+                  {c.best.length > 0 && <BestOf c={c} person={person} name={name} />}
                   {person && <CharacterOutfits character={c.tag} name={displayName(c).name} />}
                   {c.made && <NoImagesYet c={c} />}
                 </div>
@@ -270,28 +272,48 @@ function Profile({
   );
 }
 
-/** Their best-scored images; only shown once some are scored. */
-function BestOf({ c, name }: { c: Character; name: string }) {
+/** Their best-scored images; only shown once some are scored. The pin makes
+ * one their avatar (a tag's cover), as in the grid below. */
+function BestOf({ c, person, name }: { c: Character; person: boolean; name: string }) {
   const open = useOpenImage(characterFilters(c.tag), name);
+  const noun = person ? "avatar" : "cover";
+  const { pin, pending } = usePinCover(noun);
+  // A person's new avatar is framed first.
+  const [cropping, setCropping] = useState<string | null>(null);
   return (
     <section>
+      {cropping && <AvatarDialog tag={c.tag} name={name} imageId={cropping} onClose={() => setCropping(null)} />}
       <h2 className="text-2xs uppercase tracking-wider text-faint mb-2">
         Best of
         {c.scored.average !== null && ` · average ${c.scored.average.toFixed(1)}`}
       </h2>
       <div className="flex gap-2 overflow-x-auto pb-1">
-        {c.best.map((b) => (
-          <button
-            key={b.image_id}
-            type="button"
-            onClick={() => open(b.image_id)}
-            aria-label={`Score ${b.score}`}
-            className="relative h-48 aspect-[3/4] shrink-0 rounded-lg overflow-hidden bg-raised hover:opacity-90"
-          >
-            <img src={b.thumb_url} alt="" loading="lazy" className="w-full h-full object-cover" />
-            <ScoreMark score={b.score} className="absolute left-2 bottom-1.5" />
-          </button>
-        ))}
+        {c.best.map((b) => {
+          const on = b.image_id === c.thumb_image_id;
+          return (
+            <div key={b.image_id} className="group/img relative h-48 aspect-[3/4] shrink-0 rounded-lg overflow-hidden bg-raised">
+              <button
+                type="button"
+                onClick={() => open(b.image_id)}
+                aria-label={`Score ${b.score}`}
+                className="absolute inset-0 hover:opacity-90"
+              >
+                <img src={b.thumb_url} alt="" loading="lazy" className="w-full h-full object-cover" />
+                <ScoreMark score={b.score} className="absolute left-2 bottom-1.5" />
+              </button>
+              {/* A sibling of the open button, not inside it. */}
+              {pending === b.image_id && <PendingVeil />}
+              <PinButton
+                on={on}
+                pending={pending === b.image_id}
+                disabled={pending !== null}
+                noun={noun}
+                className="right-2 top-2"
+                onClick={() => (person && !on ? setCropping(b.image_id) : void pin(c.tag, b.image_id, { unpin: on }))}
+              />
+            </div>
+          );
+        })}
       </div>
     </section>
   );
