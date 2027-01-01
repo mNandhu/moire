@@ -11,6 +11,9 @@ import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { Tooltip } from "@/components/ui";
 import { displayWord } from "../../lib/compose";
 import { EmbeddingIcon, EmbeddingPreview } from "../ModelParts";
+import { NOT_FOUND, TAG_HIT } from "@/features/tags/components/TagFind";
+import { findsTag } from "@/features/tags/lib/tagFind";
+import { TagFinding } from "./finding";
 import { RepeatNote, TagPreview } from "./TagPreview";
 import { TONE } from "./tone";
 
@@ -59,11 +62,15 @@ function TermChip({
   const locked = locks?.locked.has(key);
   const alias = !!term.place?.alias_of;
   const file = term.kind === "lora" && loraFile(term.name) !== label && loraFile(term.name);
+  const finding = useContext(TagFinding);
+  const found = !!finding && findsTag(finding, label, term.name, term.place?.alias_of);
+  const fade = finding && !found ? NOT_FOUND : undefined;
+  const hit = { [TAG_HIT]: found ? "" : undefined };
   const why = repeated && <RepeatNote text={repeated} />;
   if (locks?.selecting && !term.dropped) {
     return (
-      <button type="button" aria-pressed={locked} aria-label={`${locked ? "Unlock" : "Lock"} ${label}`}
-        className={cn("inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-left text-xs hover:brightness-125",
+      <button type="button" {...hit} aria-pressed={locked} aria-label={`${locked ? "Unlock" : "Lock"} ${label}`}
+        className={cn(fade, "scroll-mb-96 scroll-mt-24 inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-left text-xs hover:brightness-125",
           locked ? "border-brand-400 bg-brand-500/20 text-brand-100" : cn(TONE[term.box], brought && "border-transparent"))}
         onClick={() => locks.toggle(key)}>
         {locked && <Lock size={11} className="shrink-0" />}<span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
@@ -79,7 +86,11 @@ function TermChip({
       <span
         // Its name is the tab stop when it can be edited.
         tabIndex={onEdit ? undefined : 0}
+        {...hit}
         className={cn(
+          // Clear of the page's header and the run bar pinned under the sheet.
+          "scroll-mb-96 scroll-mt-24",
+          fade,
           "inline-flex max-w-full cursor-default items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs outline-none",
           term.dropped ? "border-line/60 text-faint line-through" : TONE[term.box],
           brought && "border-transparent",
@@ -91,7 +102,7 @@ function TermChip({
         {locked && <Lock size={11} aria-label="Locked" className="shrink-0" />}
         {embedding && <EmbeddingIcon />}
         {onEdit ? (
-          <button type="button" aria-label={`Edit ${label}`} onClick={onEdit} className="min-w-0 cursor-text rounded text-left [overflow-wrap:anywhere]">{label}</button>
+          <button type="button" data-tag-act aria-label={`Edit ${label}`} onClick={onEdit} className="min-w-0 cursor-text rounded text-left [overflow-wrap:anywhere]">{label}</button>
         ) : (
           <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
         )}

@@ -570,3 +570,51 @@ test("the tag part key leads the Tags tab and fades the other parts", async ({ p
   await look.click();
   await expect(look).toHaveAttribute("aria-pressed", "false");
 });
+
+test("/ finds a tag from any tab: the rest fade, the arrows step, Enter opens its page", async ({ page, request }) => {
+  const { _id } = await imageByPath(request, "frieren/frieren_31.png");
+  await page.goto(viewerUrl(_id));
+  await page.getByRole("tab", { name: "Generation" }).click();
+  await page.keyboard.press("/");
+  await expect(page.getByRole("tab", { name: /^Tags/ })).toHaveAttribute("aria-selected", "true");
+  const find = page.getByRole("textbox", { name: "Find a tag" });
+  await expect(find).toBeFocused();
+  await page.keyboard.type("e");
+  const panel = page.getByRole("tabpanel");
+  const found = panel.locator("a[data-tag-hit]");
+  const count = await found.count();
+  expect(count).toBeGreaterThan(1);
+  await expect(panel.getByRole("status").filter({ hasText: `1 of ${count}` })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await expect(found.nth(1)).toHaveAttribute("data-tag-current", "");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(found.last()).toHaveAttribute("data-tag-current", "");
+  await expect(found.last()).toBeInViewport();
+
+  // Nothing by that name; Escape closes it and leaves the image open.
+  await find.fill("zzz");
+  await expect(panel.getByText("No match")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(viewerUrl("").slice(0, -1)));
+
+  // With the panel shut it opens; the next image doesn't open on the finder.
+  await page.getByRole("button", { name: "Collapse panel" }).click();
+  await page.keyboard.press("/");
+  await expect(find).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowRight");
+  await expect(page).not.toHaveURL(new RegExp(encodeURIComponent(_id)));
+  await expect(page.getByRole("button", { name: "Find a tag" })).toBeVisible();
+  await expect(find).toHaveCount(0);
+
+  await page.goto(viewerUrl(_id));
+  await expect(page.getByRole("button", { name: "Find a tag" })).toBeVisible();
+  await page.keyboard.press("/");
+  // At once: the r must land in the field, not open a random image.
+  await page.keyboard.type("hair");
+  const to = await found.first().getAttribute("href");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`${to!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+});

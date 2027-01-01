@@ -18,3 +18,7 @@ export const TAB_ACTION = "inline-flex h-8 w-[30px] shrink-0 items-center justif
 /** Words an action gives up when the tab bar is too narrow for them; the
  * action keeps its icon and its aria-label. */
 export const TAB_WORDS = "[@container_(max-width:22.9rem)]:hidden";
+
+/** The same for the Tags tab, whose four actions leave no room for words
+ * beside three tabs. */
+export const TAGS_TAB_WORDS = `${TAB_WORDS} group-data-[tabs=3]/bar:[@container_(max-width:27rem)]:hidden`;

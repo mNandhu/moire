@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Copy, Loader2, Plus, RotateCcw, Sparkles, X } from "lucide-react";
+import { Copy, Loader2, Plus, RotateCcw, Search, Sparkles, X } from "lucide-react";
 import { errorText } from "@/lib/api";
 import { aiJobLabel } from "@/features/ai/lib/ai";
 import { describeTask } from "@/features/activity/lib/backgroundTasks";
@@ -17,8 +17,10 @@ import { useTagAggregate } from "@/features/tags/lib/queries";
 import { bareTagPool, canonicalName, formatTag, tagName } from "@/features/tags/lib/tags";
 import { useSuggestNav, useTagMatches } from "@/features/tags/hooks/useSuggestNav";
 import { TagSuggestList } from "@/features/tags/components/TagSuggestList";
+import { TagFindField, useTagFind } from "@/features/tags/components/TagFind";
+import { ShowTagsTab } from "./DetailTabs";
 import { TagFlow } from "./TagFlow";
-import { TabActions, TAB_ACTION, TAB_WORDS } from "./TabActions";
+import { TabActions, TAB_ACTION, TAGS_TAB_WORDS } from "./TabActions";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 /** A quiet text action for a section header ("Add tags"). */
@@ -29,8 +31,12 @@ export function TagsSection({
   onCopyAll,
   onChange,
   tags,
+  finding,
 }: {
   id: string;
+  /** Asked for with the key (`asked` counts the presses): taken once, so the
+   * next image doesn't open on it. */
+  finding?: { asked: number; wanted: React.MutableRefObject<boolean> };
   onCopyAll: () => void;
   onChange: () => void;
   tags: FlowTag[];
@@ -85,6 +91,19 @@ export function TagsSection({
       push(`Couldn't remove ${formatTag(name)}: ${errorText(e)}`, "error");
     }
   };
+  const list = useRef<HTMLDivElement>(null);
+  const find = useTagFind(list);
+  const showTab = useContext(ShowTagsTab);
+  const asked = finding?.asked;
+  // Before the next key can land: typed straight after the /, letters would
+  // be the viewer's own shortcuts until the field has the focus.
+  useLayoutEffect(() => {
+    if (!finding?.wanted.current) return;
+    finding.wanted.current = false;
+    showTab();
+    if (hasTags) find.open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
   // Your own tags are already here: no use suggesting them again.
   const mine = useMemo(
     () => new Set(tags.filter((t) => t.kind === "manual" || !!t.also?.includes("manual")).map((t) => tagName(t.raw))),
@@ -97,7 +116,7 @@ export function TagsSection({
         {/* In the tab bar, which stays put: reachable however long the list. */}
         {!addOpen && (
           <button type="button" onClick={() => setAddingTo(id)} aria-label="Add tags" className={`${HEADER_ACTION} h-8 px-1.5`}>
-            <Plus size={14} /> <span className={TAB_WORDS}>Add tags</span>
+            <Plus size={14} /> <span className={TAGS_TAB_WORDS}>Add tags</span>
           </button>
         )}
         {/* While it runs, the status line below says so. */}
@@ -105,6 +124,13 @@ export function TagsSection({
           <Tooltip content="Re-tag with AI" bubble>
             <button type="button" onClick={() => void retag()} className={TAB_ACTION} aria-label="Re-tag with AI">
               <RotateCcw size={15} />
+            </button>
+          </Tooltip>
+        )}
+        {hasTags && (
+          <Tooltip content="Find a tag (/)" bubble>
+            <button type="button" onClick={find.open} className={`${TAB_ACTION} group-data-[tabs=3]/bar:[@container_(max-width:20.75rem)]:hidden`} aria-label="Find a tag">
+              <Search size={15} />
             </button>
           </Tooltip>
         )}
@@ -138,7 +164,13 @@ export function TagsSection({
         <AddTagsField id={id} taken={mine} onAdded={onChange} onClose={() => setAddingTo(null)} />
       )}
       {!hasTags && <div className="text-xs text-faint">No tags yet.</div>}
-      <TagFlow key={id} tags={tags} onRemove={removeTag} removable={addOpen} />
+      {/* Under the tab bar while the list scrolls. */}
+      {hasTags && find.typed !== null && (
+        <div className="sticky top-10 z-[9] -mx-4 bg-surface px-4 py-2"><TagFindField find={find} /></div>
+      )}
+      <div ref={list}>
+        <TagFlow key={id} tags={tags} onRemove={removeTag} removable={addOpen} find={find.typed ?? ""} />
+      </div>
     </section>
   );
 }

@@ -31,6 +31,13 @@ import { useLocalPref } from "@/hooks/useLocalPref";
 import { descriptionKey, formatTag } from "@/features/tags/lib/tags";
 import { useToast } from "@/components/ui/Toasts";
 import { cn } from "@/lib/cn";
+import { inDialog } from "@/lib/dom";
+import { GENERATE } from "@/lib/shortcuts";
+import { useHotkeys } from "@/hooks/useHotkeys";
+import { Search } from "lucide-react";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { TagFindField, useTagFind } from "@/features/tags/components/TagFind";
+import { TagFinding } from "@/features/generate/components/board/finding";
 import { GroupBox } from "@/features/generate/components/board/GroupBox";
 
 export type { BoardLayer, BoxKey } from "@/features/generate/lib/promptBoard";
@@ -108,7 +115,12 @@ export function PromptBoard({
   const [phoneStart] = useState(phoneWidth);
   const flat = useContext(FlatLayers);
   const [collapsed, setFold] = useLocalPref(FOLD_KEY, phoneStart);
-  const folded = !flat && collapsed;
+  const root = useRef<HTMLDivElement>(null);
+  // Found in a folded board: it stays open for what Enter started there.
+  const find = useTagFind(root, { onAct: () => setFold(false) });
+  const finding = find.typed !== null;
+  useHotkeys([{ ...GENERATE.findTag, match: (e) => GENERATE.findTag.keys.includes(e.key) && !inDialog(e.target), run: (e) => { e.preventDefault(); find.open(); } }]);
+  const folded = !flat && collapsed && !finding;
   const { data: offers } = useBoardOffers({ enabled: opened, list: places?.list });
   const thumbOf = useTagCovers(opened);
   const present = useMemo(() => new Set(mine.flatMap((t) => [t.name, tagOf(t)])), [mine]);
@@ -196,12 +208,13 @@ export function PromptBoard({
     (b) => (b.expected === "any" || (b.expected === "person" && person)) && !byBox.has(b.key) && !theirs.some((l) => l.terms.some((t) => t.box === b.key && !t.dropped && !t.self)),
   );
   return (
-    <div className="mt-3" aria-label="Prompt board" data-part-board>
+    <div ref={root} className="mt-3" aria-label="Prompt board" data-part-board>
+      <div className="flex items-center gap-2">
       {flat ? <h4 className="text-xs font-medium text-muted">Tags by part</h4> : <button
         type="button"
         aria-expanded={!folded}
         onClick={() => setFold(!folded)}
-        className="flex w-full items-center gap-2 rounded-md py-1 text-left text-xs text-muted hover:text-neutral-100"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left text-xs text-muted hover:text-neutral-100"
       >
         <FoldChevron open={!folded} className="text-inherit" />
         <span className="shrink-0 whitespace-nowrap font-medium">Tags by part</span>
@@ -216,12 +229,23 @@ export function PromptBoard({
           </span>
         )}
       </button>}
+      {!finding && (mine.length > 0 || theirs.some((l) => l.terms.length > 0)) && (
+        <Tooltip bubble content="Find a tag (/)" className="ml-auto">
+          <button type="button" aria-label="Find a tag" onClick={find.open} className="grid h-7 w-7 place-items-center rounded text-muted hover:bg-white/10 hover:text-neutral-100">
+            <Search size={14} />
+          </button>
+        </Tooltip>
+      )}
+      </div>
+      <TagFindField find={find} className="mt-1.5" />
       {!folded && (
+        <TagFinding.Provider value={find.typed?.trim() ?? ""}>
         <div className="mt-1.5 space-y-2">
           {unknown > 0 && box("unknown", `Not a known tag (${unknown})`, "border-red-500/40 bg-red-500/5")}
           {library > 0 && box("library", `Only in your library (${library})`, "border-amber-500/40 bg-amber-500/5")}
           <div className={cn("grid gap-2", wide ? "grid-cols-3 min-[2200px]:grid-cols-4" : "sm:grid-cols-2")}>{shown.map((b) => box(b.key, b.key === "resources" && !typedLora ? "Embeddings" : b.label))}</div>
         </div>
+        </TagFinding.Provider>
       )}
     </div>
   );

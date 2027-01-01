@@ -108,12 +108,13 @@ test("no AI Insights tab without an LLM, or with a text-only model", async ({ pa
 
 test("the details panel's tabs and actions fit on one line, nothing scrolling sideways", async ({ page, request }) => {
   const img = await imageByPath(request, "weighted/weighted.png");
-  // As many tags as a long list has, so the count is three digits wide.
+  // As many tags as a long list has, so the count is three digits wide, and
+  // AI-tagged, so the Tags tab has all its actions.
   await page.route(`**${API}/images/${encodeURIComponent(img._id)}`, async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     const res = await route.fetch();
     const doc = await res.json();
-    await route.fulfill({ response: res, json: { ...doc, tags: [...doc.tags, ...Array.from({ length: 120 }, (_, i) => `manual:thing_${i}`)] } });
+    await route.fulfill({ response: res, json: { ...doc, tags: [...doc.tags, "lamp", ...Array.from({ length: 120 }, (_, i) => `manual:thing_${i}`)] } });
   });
   // The default panel, its narrower drawer, and phones.
   for (const width of [1280, 1000, 390, 360, 320]) {
@@ -125,6 +126,7 @@ test("the details panel's tabs and actions fit on one line, nothing scrolling si
     for (const name of [/^Generation/, /^Tags/, /^AI Insights/]) {
       await bar.getByRole("tab", { name }).evaluate((el: HTMLElement) => el.click());
       if (name.source === "^Generation") await expect(panel.getByRole("button", { name: /^Remix/ })).toBeAttached();
+      if (name.source === "^Tags") await expect(panel.getByRole("button", { name: "Re-tag with AI" })).toBeAttached();
       const got = await panel.evaluate((el) => {
         const row = el.querySelector("[role=tablist]")!.parentElement!;
         const edge = el.getBoundingClientRect().right;

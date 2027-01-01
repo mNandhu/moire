@@ -337,6 +337,8 @@ export default function ImageView() {
     if (hiddenInBatch) queueMicrotask(() => leaveRef.current());
   }, [hiddenInBatch]);
 
+  const findWanted = useRef(false);
+  const [findAsked, setFindAsked] = useState(0);
   // This view IS the overlay, so it keeps listening while one is open.
   useHotkeys(
     [
@@ -346,6 +348,15 @@ export default function ImageView() {
           e.preventDefault();
           if (isPrevImage(e.key)) goPrev();
           else goNext();
+        },
+      },
+      {
+        ...IMAGE.findTag,
+        run: (e) => {
+          e.preventDefault();
+          findWanted.current = true;
+          setInfoOpen(true);
+          setFindAsked((n) => n + 1);
         },
       },
       {
@@ -841,6 +852,7 @@ export default function ImageView() {
                           onCopyAll={() => void copyAllTags()}
                           onChange={onTagsChanged}
                           tags={flowTags}
+                          finding={{ asked: findAsked, wanted: findWanted }}
                         />
                       }
                     />

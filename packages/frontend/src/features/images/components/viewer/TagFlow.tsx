@@ -2,6 +2,8 @@ import React, { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { TAG_HIT } from "@/features/tags/components/TagFind";
+import { findsTag } from "@/features/tags/lib/tagFind";
 import { useTagMarks } from "@/features/tags/hooks/useTagMarks";
 import { isIdentityTag } from "@/features/images/lib/identityHighlight";
 import { identityFill, useHoveredIdentity } from "./CharacterHover";
@@ -123,8 +125,11 @@ export function TagFlow({
   tags,
   onRemove,
   removable,
+  find = "",
 }: {
   tags: FlowTag[];
+  /** What is typed to find a tag (TagFind): the others fade. */
+  find?: string;
   /** Removes your own copy of a tag (its bare name). */
   onRemove?: (name: string) => void;
   /** Show every remove button, not only on hover (while adding tags). */
@@ -142,7 +147,11 @@ export function TagFlow({
     () => splitBoilerplate(tags, (t) => t.raw, isBoilerplate),
     [tags, isBoilerplate],
   );
-  const [showBoilerplate, setShowBoilerplate] = useState(false);
+  const [openBoilerplate, setShowBoilerplate] = useState(false);
+  const finding = !!find.trim();
+  const isFound = (t: FlowTag) => finding && findsTag(find, tagName(t.raw), t.label);
+  // Folded, a tag found in it couldn't be shown.
+  const showBoilerplate = openBoilerplate || boilerplate.some(isFound);
   const groups = useMemo(() => adherenceGroups(kept), [kept]);
   const shown = showBoilerplate ? [...kept, ...boilerplate] : kept;
   // Ungrouped, your own tags are told apart by colour alone: key it.
@@ -196,11 +205,14 @@ export function TagFlow({
         >
           <Link
             to={tagPageHref(t)}
-            className={`rounded px-0.5 -mx-0.5 ${TAG_TINT_CLASS} hover:bg-raised hover:underline ${KIND_TEXT[t.kind]} ${
+            {...{ [TAG_HIT]: isFound(t) ? "" : undefined }}
+            className={`scroll-mb-8 scroll-mt-28 rounded px-0.5 -mx-0.5 ${TAG_TINT_CLASS} hover:bg-raised hover:underline ${KIND_TEXT[t.kind]} ${
               t.blind ? "underline decoration-dotted decoration-neutral-500 underline-offset-4" : ""
             }`}
             style={
-              isLit(t.raw)
+              finding
+                ? { ...tagMarkStyle(t.raw, facetOf(t.raw), PANEL_GROUND, marks), opacity: isFound(t) ? 1 : UNPICKED_OPACITY }
+                : isLit(t.raw)
                 ? litStyle
                 : {
                     ...tagMarkStyle(t.raw, facetOf(t.raw), PANEL_GROUND, marks),
@@ -253,7 +265,7 @@ export function TagFlow({
               className={`self-center transition-transform ${showBoilerplate ? "rotate-180" : ""}`}
             />
           </button>
-          {showBoilerplate && <div className={`${RUN_TEXT} opacity-50`}>{run(boilerplate)}</div>}
+          {showBoilerplate && <div className={`${RUN_TEXT} ${finding ? "" : "opacity-50"}`}>{run(boilerplate)}</div>}
         </div>
       )}
     </>

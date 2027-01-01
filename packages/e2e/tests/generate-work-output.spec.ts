@@ -87,7 +87,8 @@ test("Fixed keeps the last image's seed, and the image view copies it", async ({
     await expect(tip).toHaveText("Click to copy", { timeout: 1000 });
   }).toPass();
   await seed.click();
-  await expect(tip).toContainText("Copied");
+  // A neighbour's tip, brushed as the panel moved, may still be closing.
+  await expect(tip.filter({ hasText: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(String(made.seed));
 });
 

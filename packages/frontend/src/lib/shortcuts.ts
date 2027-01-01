@@ -85,6 +85,7 @@ export const IMAGE = {
   // As in the gallery (TRIAGE.undo), over the same steps.
   undo: { label: UNDO_KEY, desc: "Undo the last score or quarantine" },
   back: { keys: ["Escape"], label: "Esc", desc: "Back to the gallery" },
+  findTag: { keys: ["/"], label: "/", desc: "Find a tag in its tags" },
   filmstrip: { keys: ["f", "F"], label: "F", desc: "Show or hide the filmstrip" },
   rows: { keys: ["ArrowDown", "ArrowUp"], label: "↓ ↑", desc: "Into its batch's row, or back to the feed" },
   lucky: { keys: ["r", "R"], label: "R", desc: "Open a random image" },
@@ -104,6 +105,8 @@ export const GENERATE = {
   weight: { keys: ["ArrowUp", "ArrowDown"], label: WEIGHT_KEYS, desc: "Raise / lower the weight of the term at the cursor" },
   // Taken by the shared suggestion-list keys (tagSuggest suggestKeyAction).
   suggest: { keys: ["Tab"], label: "Tab", desc: "Take the suggested tag" },
+  // In the Tags by part board (PromptBoard).
+  findTag: { keys: ["/"], label: "/", desc: "Find a tag in Tags by part" },
   // Matched with Ctrl/Cmd in GeneratePage, from any field.
   queue: { label: QUEUE_KEYS, desc: "Queue the batch" },
   // Matched by undoKey in GeneratePage; a text field keeps its own.

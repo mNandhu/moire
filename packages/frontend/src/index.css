@@ -410,3 +410,9 @@ body {
     linear-gradient(to top, theme(colors.brand.500 / 45%), transparent) bottom / 100% 1.75rem no-repeat scroll,
     theme(colors.raised);
 }
+
+/* The tag the finder is at (TagFind). */
+[data-tag-current] {
+  outline: 2px solid theme("colors.brand.400");
+  outline-offset: 2px;
+}
