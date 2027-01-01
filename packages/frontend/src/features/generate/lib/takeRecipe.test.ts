@@ -46,3 +46,10 @@ it("says what was taken", () => {
   expect(partsText(["checkpoint", "sampling", "size", "seed"])).toBe("settings and seed");
   expect(partsText(TAKE_PARTS)).toBe("prompt, settings and seed");
 });
+
+it("takes the style with the prompt whose prefix its words are", () => {
+  const theirs = { ...recipe, style: "b" }, mine = { ...form, style: "a" };
+  expect(takeParts(theirs, mine, TAKE_PARTS).style).toBe("b");
+  expect(takeParts(recipe, mine, ["prompt"]).style).toBeUndefined();
+  expect(takeParts(theirs, mine, ["loras", "checkpoint"]).style).toBe("a");
+});

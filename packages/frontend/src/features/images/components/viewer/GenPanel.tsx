@@ -14,6 +14,7 @@ import { useRemix, type RemixInfo } from "@/features/generate/lib/generate";
 import { rulesHref } from "@/features/metadata/lib/workflows";
 import { ResolvePromptDialog } from "@/features/metadata/components/ResolvePromptDialog";
 import { ImageMoreSeeds } from "@/features/generate/components/MoreSeeds";
+import { ImageStyle } from "@/features/generate/components/ImageStyle";
 import { ImageHires } from "@/features/generate/components/Hires";
 import { StartFromImage } from "@/features/generate/components/StartImage";
 import { RemixButton, WorkflowLine } from "@/features/generate/components/Remix";
@@ -440,8 +441,11 @@ export function GenPanel({
 
       {(gen.model || !!gen.loras?.length || !!gen.embeddings?.length) && (
         <div className="space-y-2">
-          <div className="text-xs font-medium text-muted">
-            Resources used
+          <div className="flex items-center justify-between gap-3">
+            <div className="shrink-0 text-xs font-medium text-muted">
+              Resources used
+            </div>
+            <ImageStyle imageId={imageId} gen={gen} hideNegative={spansStale || !!hiddenSpans?.negative?.length} />
           </div>
           {gen.model && (
             <ResourceRow

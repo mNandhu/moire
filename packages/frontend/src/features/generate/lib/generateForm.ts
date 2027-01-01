@@ -78,6 +78,9 @@ export type GenerateForm = {
   start?: StartImage | null;
   /** The CivitAI image this draft was taken from (shown as a remix's is). */
   from?: FromCivitai | null;
+  /** The style it is in, by id: what it set is the draft's own, and free to
+   * change. */
+  style?: string | null;
 };
 
 export type StartImage = { image: string; denoise: number };
@@ -172,13 +175,12 @@ export function toggleLoraOff(f: GenerateForm, character: string): GenerateForm 
   return { ...f, loraOff: off ? f.loraOff.filter((c) => c !== character) : [...f.loraOff, character] };
 }
 
-/** The words of a style LoRA's preset (its current text, else the snapshot
- * taken when it was picked), struck ones included: split at the commas
- * between them, not at one inside brackets. */
-export function wordsOf(l: StyleLora, loraPresets: readonly LoraPreset[] | undefined): string[] {
+/** Prompt text in its words, each once: split at the commas between them, not
+ * at one inside brackets. */
+export function splitWords(text: string): string[] {
   const out: string[] = [];
   let depth = 0, word = "", escaped = false;
-  for (const c of presetText(l.preset ?? null, loraPresets)) {
+  for (const c of text) {
     if (!escaped && (c === "(" || c === "[")) depth++;
     else if (!escaped && (c === ")" || c === "]")) depth = Math.max(0, depth - 1);
     escaped = c === "\\" && !escaped;
@@ -189,6 +191,11 @@ export function wordsOf(l: StyleLora, loraPresets: readonly LoraPreset[] | undef
   }
   return [...new Set([...out, word].map((w) => w.trim()).filter(Boolean))];
 }
+
+/** The words of a style LoRA's preset (its current text, else the snapshot
+ * taken when it was picked), struck ones included. */
+export const wordsOf = (l: StyleLora, loraPresets: readonly LoraPreset[] | undefined): string[] =>
+  splitWords(presetText(l.preset ?? null, loraPresets));
 
 /** The words it adds: its preset as written, or without those struck. */
 export function loraWords(l: StyleLora, loraPresets: readonly LoraPreset[] | undefined): string {
@@ -306,6 +313,7 @@ function composerState(f: GenerateForm): Record<string, unknown> {
     // their place among the rest, so Edit and queue brings them back off.
     lorasOff: f.loras.flatMap(({ name, strength, off }, at) => (off ? [{ name, strength, at, off }] : [])),
     loraOff: f.loraOff,
+    ...(f.style ? { style: f.style } : {}),
     // The image remixed, for the outputs to be compared with, and the fixes
     // tried on it: what their checks are held against.
     ...(f.remix ? { remix: { image: f.remix.image, ...(f.remix.fixes?.length ? { fixes: f.remix.fixes } : {}) } } : {}),

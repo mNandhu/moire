@@ -10,6 +10,7 @@ import {
   type Preset,
 } from "@/features/generate/lib/generate";
 import { presetText, type PresetRef } from "@/features/generate/lib/generateForm";
+import { isStylePrefix } from "@/features/generate/lib/styles";
 import { PresetDialogShell } from "./PresetDialogShell";
 import { EditPreset, PresetPicker } from "./PresetPicker";
 import { cn } from "@/lib/cn";
@@ -58,7 +59,7 @@ export function LayerRow({
   );
   return (
     <LayerFrame className={className}>
-      <div className={cn("flex min-h-[2.25rem] items-center gap-3", headed ? cn("gap-2 pt-0", part === "prefix" && "pr-8") : narrow && "flex-wrap gap-y-1.5 pt-1")}>{row}</div>
+      <div className={cn("flex min-h-[2.25rem] items-center gap-3", headed ? cn("gap-2 pt-0", part === "style" && "pr-8") : narrow && "flex-wrap gap-y-1.5 pt-1")}>{row}</div>
       {footer}
     </LayerFrame>
   );
@@ -136,7 +137,7 @@ export function PresetControl({
 }) {
   const narrow = useContext(NarrowLayers);
   const [dialog, setDialog] = useState<"edit" | "new" | null>(null);
-  const mine = (presets ?? []).filter((p) => p.kind === kind);
+  const mine = (presets ?? []).filter((p) => p.kind === kind && (!isStylePrefix(p._id) || p._id === value?.id));
   const current = value ? (mine.find((p) => p._id === value.id) ?? null) : null;
   const text = presetText(value, presets);
   return (
@@ -152,7 +153,8 @@ export function PresetControl({
           plain
         />
       </div>
-      {current && <span className="-ml-2.5 shrink-0"><EditPreset of={label} onClick={() => setDialog("edit")} /></span>}
+      {/* A style's words are edited with the style. */}
+      {current && !isStylePrefix(current._id) && <span className="-ml-2.5 shrink-0"><EditPreset of={label} onClick={() => setDialog("edit")} /></span>}
       {/* Its text, where there is room beside it. */}
       <span className={cn("room-for-words hidden min-w-0 flex-1 font-mono text-xs text-faint", !narrow && "sm:block")}>
         <span className="block truncate">{text}</span>

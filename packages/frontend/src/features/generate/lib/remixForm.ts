@@ -73,6 +73,7 @@ export function formFromBatch(i: BatchInputs, name: string | null, workflow = "b
     count: i.count,
     perRequest: i.per_request_asked ?? null,
     start: startOf(i.start),
+    ...(typeof i.composer?.style === "string" && { style: i.composer.style }),
     name,
     workflow,
   });

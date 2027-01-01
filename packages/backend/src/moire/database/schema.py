@@ -569,6 +569,25 @@ lora_presets = sa.Table(
     sa.Column("updated_at", sa.Float),
 )
 
+# Styles (services/generate/styles.py): a checkpoint, LoRAs ([{name,
+# strength}]), prompt words, negative and sampling kept under a name. A null
+# negative or sampling is one it leaves alone. `cover`: the image it was saved
+# from; `workflow`: the Generator it ran on, for a draft whose own can't.
+styles = sa.Table(
+    "styles",
+    metadata,
+    sa.Column("_id", sa.Text, primary_key=True),
+    sa.Column("name", sa.Text, nullable=False),
+    sa.Column("checkpoint", sa.Text, nullable=False),
+    sa.Column("loras", sa.JSON, nullable=False),
+    sa.Column("words", sa.Text, nullable=False, server_default=""),
+    sa.Column("negative", sa.Text),
+    sa.Column("sampling", sa.JSON(none_as_null=True)),
+    sa.Column("cover", sa.Text),
+    sa.Column("workflow", sa.Text),
+    sa.Column("updated_at", sa.Float),
+)
+
 # Saved outfits: attire tags (a JSON list, canonical names) made from an image
 # in the viewer, which is the thumbnail. `character` is the page key it was
 # made for; `shared` lists it for every character. A batch records the tags

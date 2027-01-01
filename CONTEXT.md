@@ -300,6 +300,19 @@ belongs in this file.
   The negative has Base and Extra. LoRAs sit beside the blocks, not in the
   text: the **character LoRA** belongs to the recipe and swaps with it;
   **style LoRAs** are picked by the user and stay when the character changes.
+- **Style**: what makes an image look the way it does, whatever it is of, kept
+  under a name by the user: a checkpoint, LoRAs at their strengths, the words
+  that go with them, and (each only if the style is to set it) a negative and
+  the sampling. Saved from an image, where the words that say how it is drawn,
+  or repeat in the prompts made with the same models, are lit to begin with, or
+  from Generate's draft. Putting one on sets all of it, on a workflow that runs
+  it, and leaves the prompt, characters, size and seed; its words stand in for
+  the prefix. The draft is then free to change: what differs is named, to
+  reset, update the style with, or save as another. An image is **made in** a
+  style when it has its checkpoint and exactly its LoRAs at their strengths (one
+  without LoRAs also goes by its words). Not a **style LoRA**, of which it may
+  hold several. (`services/generate/styles.py`,
+  `features/generate/lib/styles.ts`)
 - **Generator**: what Moiré queues on ComfyUI: a ComfyUI graph plus slots
   (positive, negative, seed, LoRA insertion point, ...) naming where each
   value is written. Its default Base is the positive text of the image it was

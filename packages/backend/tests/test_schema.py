@@ -41,6 +41,7 @@ def test_expected_tables_exist():
         "recipe_genders",
         "prompt_presets",
         "lora_presets",
+        "styles",
         "outfits",
         "outfit_hidden",
         "outfit_defaults",

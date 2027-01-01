@@ -613,6 +613,7 @@ export const BATCHES_KEY = [...GEN_KEY, "batches"] as const;
 export const batchKey = (id: number) => [...GEN_KEY, "batch", id] as const;
 export const PRESETS_KEY = [...GEN_KEY, "presets"] as const;
 export const LORA_PRESETS_KEY = [...GEN_KEY, "lora-presets"] as const;
+export const STYLES_KEY = [...GEN_KEY, "styles"] as const;
 export const PROFILES_KEY = [...GEN_KEY, "profiles"] as const;
 export const recipeKey = (tag: string) => [...GEN_KEY, "recipe", tag] as const;
 export const OUTFITS_KEY = [...GEN_KEY, "outfits"] as const;
@@ -945,6 +946,55 @@ export const presetsQuery = queryOptions({ queryKey: PRESETS_KEY, queryFn: ({ si
 export function usePresets() {
   return useQuery(presetsQuery);
 }
+
+/** What makes an image look the way it does, whatever it is of. A null
+ * negative or sampling is one the style leaves alone. */
+export type StyleBody = {
+  name: string;
+  checkpoint: string;
+  loras: LoraPick[];
+  /** Prompt text, where a prefix goes. */
+  words: string;
+  negative: string | null;
+  sampling: Sampling | null;
+  /** The image it was saved from. */
+  cover: string | null;
+  /** The workflow it ran on, for a draft whose own can't. */
+  workflow: string | null;
+};
+export type Style = StyleBody & {
+  _id: string;
+  /** Library images made in it; its cover is the best of them when it has none. */
+  images: number;
+  thumb_url: string | null;
+  /** Where its texts hold words the sensitivity filter hides, as an image's. */
+  hidden_spans: { words: number[][]; negative: number[][] };
+};
+/** An image's prompt words in the order written: whether each is taken for
+ * its style's, and in how many of the `prompts` of the same models it is. */
+export type StyleWords = {
+  prompts: number;
+  sampling: Sampling;
+  words: { term: string; weight: number; style: boolean; seen: number }[];
+};
+export function useStyles() {
+  return useQuery({ queryKey: STYLES_KEY, queryFn: ({ signal }) => api<Style[]>(`${BASE}/styles`, { signal }) });
+}
+export function useStyleWords(image: string | undefined) {
+  return useQuery({
+    queryKey: [...GEN_KEY, "style-words", image],
+    queryFn: ({ signal }) => api<StyleWords>(`${BASE}/style-words?image_id=${encodeURIComponent(image!)}`, { signal }),
+    enabled: !!image,
+  });
+}
+/** A style just saved into the list, ahead of its next read. */
+export const keepStyle = (qc: QueryClient, s: Style) =>
+  qc.setQueryData<Style[]>(STYLES_KEY, (all) => all && (all.some((x) => x._id === s._id) ? all.map((x) => (x._id === s._id ? s : x)) : [...all, s]));
+export const createStyle = (s: StyleBody) => send<Style>("/styles", "POST", s);
+export const updateStyle = (id: string, s: Partial<StyleBody>) => send<Style>(`/styles/${encodeURIComponent(id)}`, "PUT", s);
+/** One just deleted, back as it was. */
+export const restoreStyle = (id: string) => send<Style>(`/styles/${encodeURIComponent(id)}/restore`, "POST");
+export const deleteStyle = (id: string) => send<{ ok: boolean }>(`/styles/${encodeURIComponent(id)}`, "DELETE");
 
 /** The prefix and negative usually used with a checkpoint (Moiré's batches,
  * then the library's images for the negative), to fill an empty layer on

@@ -84,11 +84,17 @@ _DOCS = (
     (t.run_steps, ("inputs", "recipe", "changes", "change", "data")),
     (t.calibration_findings, ("conditions", "tried", "pick")),
     (t.recipe_edits, ("loras",)),
+    (t.styles, ("loras",)),
 )
 
 
 #: Prompt text, where only the ways a prompt names a file count.
-_TEXTS = (t.prompt_presets, t.lora_presets)
+_TEXTS = (
+    t.prompt_presets.c.text,
+    t.lora_presets.c.text,
+    t.styles.c.words,
+    t.styles.c.negative,
+)
 
 #: Where a workflow is known by its graph (`recipe_diff.graph_hash`).
 _GRAPHS = (
@@ -173,12 +179,13 @@ async def _same_graphs(conn: AsyncConnection, was: dict[str, str | None]) -> Non
 
 async def _rewrite(conn: AsyncConnection, kind: str, old: str, new: str) -> None:
     walk = renamer(kind, old, new)
-    for table in _TEXTS if kind != "checkpoint" else ():
-        for r in (await conn.execute(sa.select(table.c._id, table.c.text))).fetchall():
+    for column in _TEXTS if kind != "checkpoint" else ():
+        pk = column.table.c._id
+        for _id, was in (await conn.execute(sa.select(pk, column))).fetchall():
             # In a value of its own, so a bare word is never taken for a file.
-            if (text := walk({"text": r.text})["text"]) != r.text:
+            if (text := walk({"text": was})["text"]) != was:
                 await conn.execute(
-                    sa.update(table).where(table.c._id == r._id).values(text=text)
+                    sa.update(column.table).where(pk == _id).values({column.name: text})
                 )
     graphs = await _graphs(conn)
     # As it reads inside the stored JSON.
@@ -261,6 +268,17 @@ async def moved(kind: str, old: str, new: str) -> None:
                     .values(name=model_names.with_stem(row.name, stem))
                 )
         await _rewrite(conn, kind, old, new)
+        if kind == "checkpoint":
+            st = t.styles.c
+            kept = await conn.execute(sa.select(st._id, st.checkpoint))
+            for row in kept.fetchall():
+                if key_of(kind, row.checkpoint) == was:
+                    name = model_names.with_stem(row.checkpoint, stem)
+                    await conn.execute(
+                        sa.update(t.styles)
+                        .where(st._id == row._id)
+                        .values(checkpoint=name)
+                    )
         if was != now:
             for table in (t.model_profiles, t.civitai_links, t.model_labels):
                 await _rekey(conn, table, "key", was, now, table.c.kind == kind)

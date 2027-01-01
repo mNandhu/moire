@@ -90,11 +90,11 @@ export function switchWorkflow(
   };
 }
 
-/** The draft on the workflow it is on when that `runs`, else on the built-in,
- * else on the first ready one that does. `to`: the one it moved to. */
-function onWorkflow(f: GenerateForm, generators: readonly Generator[], runs: (g: Generator) => boolean, installed: readonly string[], book: Book) {
+/** The draft on the workflow it is on when that `runs`, else on `rather` or
+ * the built-in, else on the first ready one that does. `to`: the one it moved to. */
+export function onWorkflow(f: GenerateForm, generators: readonly Generator[], runs: (g: Generator) => boolean, installed: readonly string[], book: Book, rather?: string | null) {
   const at = generators.find((g) => g._id === f.workflow) ?? generators[0];
-  const others = [...generators.filter((g) => g.kind === "builtin"), ...generators.filter((g) => g.kind !== "builtin" && g.ready)];
+  const others = [...generators.filter((g) => g._id === rather && g.ready), ...generators.filter((g) => g.kind === "builtin"), ...generators.filter((g) => g.kind !== "builtin" && g.ready)];
   const to = at && !runs(at) ? others.find(runs) : undefined;
   return { form: to ? switchWorkflow(f, to._id, to, installed, book) : f, to, book: { ...book, own: (to ?? at)?.sampling } };
 }

@@ -23,6 +23,8 @@ import { ImportWorkflows } from "@/features/metadata/components/ImportWorkflows"
 import { SET_BASE, SetBase } from "@/features/generate/components/models/BasePickers";
 import { WorkflowList } from "@/features/generate/components/models/WorkflowList";
 import { DefaultsFields, ModelPanel } from "@/features/generate/components/models/ModelPanel";
+import { StyleDialog } from "@/features/generate/components/StyleDialog";
+import { draftOfStyle, missingOf } from "@/features/generate/lib/styles";
 import { ModelTile, TILES } from "@/features/generate/components/models/ModelTile";
 import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine";
 import { useFreshModels } from "@/features/generate/hooks/useFreshModels";
@@ -35,6 +37,7 @@ import {
   useGenerators,
   useModelCovers,
   useModelProfiles,
+  useStyles,
   type ModelCover,
   type ModelProfiles,
 } from "@/features/generate/lib/generate";
@@ -46,9 +49,10 @@ const TABS = [
   { id: "loras", label: "LoRAs" },
   { id: "embeddings", label: "Embeddings" },
   { id: "workflows", label: "Workflows" },
+  { id: "styles", label: "Styles" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
-const CIVITAI_KINDS: Record<Exclude<Tab, "workflows">, CivitaiKind> = { checkpoints: "checkpoint", loras: "lora", embeddings: "embedding" };
+const CIVITAI_KINDS: Record<Exclude<Tab, "workflows" | "styles">, CivitaiKind> = { checkpoints: "checkpoint", loras: "lora", embeddings: "embedding" };
 const SOURCES = [{ value: "", label: "Installed" }, { value: "civitai", label: "CivitAI" }];
 
 /** Filters beside the base models' own names. */
@@ -106,13 +110,14 @@ export default function ModelsPage() {
   const { data: profiles } = useModelProfiles();
   const { data: covers } = useModelCovers();
   const { data: generators } = useGenerators();
+  const { data: styles } = useStyles();
   const { data: sigs, isPending: sigsPending } = useSignatures({ enabled: tab === "workflows" });
   const drafts = useDrafts();
   const nameOf = useModelName();
   // CivitAI's own models, in place of the installed ones. It has no workflows.
   const civitai = useCivitaiOn();
   const browsing = !!civitai && params.get("from") === "civitai";
-  const kind = tab === "workflows" ? null : CIVITAI_KINDS[tab];
+  const kind = tab === "workflows" || tab === "styles" ? null : CIVITAI_KINDS[tab];
   const { data: status } = useComfyStatus();
   const families = useMemo(() => groupWorkflows(sigs ?? []), [sigs]);
 
@@ -150,8 +155,15 @@ export default function ModelsPage() {
         ...absent("embedding", covers?.embeddings, new Set(installed.map(ckptKey))),
       ];
     }
+    if (tab === "styles") {
+      return (styles ?? []).map((s): Item => {
+        const missing = missingOf(s, models);
+        return { id: s._id, name: s.name, go: `?tab=styles&open=${encodeURIComponent(s._id)}`, line: nameOf("checkpoint", s.checkpoint),
+          ...(missing.checkpoint || missing.loras.length ? { todo: "Not installed" } : {}), cover: { name: s.name, images: s.images, thumb_url: s.thumb_url }, under: [] };
+      });
+    }
     return [];
-  }, [tab, models, profiles, covers, nameOf]);
+  }, [tab, models, profiles, covers, styles, nameOf]);
 
   // In the order the server lists base models, then what is left to do.
   const count = (u: string) => items.filter((i) => i.under.includes(u)).length;
@@ -168,7 +180,8 @@ export default function ModelsPage() {
     setQuery("");
     setParams({ ...(from ? { from } : {}), ...(tab === "checkpoints" || (from && !kind) ? {} : { tab }) }, { replace: true });
   };
-  const loading = tab === "workflows" ? !generators || sigsPending : isPending;
+  const style = tab === "styles" ? styles?.find((s) => s._id === opened) : undefined;
+  const loading = tab === "styles" ? !styles : tab === "workflows" ? !generators || sigsPending : isPending;
   const top = useReturnScroll(!browsing && !loading);
 
   return (
@@ -176,8 +189,8 @@ export default function ModelsPage() {
       <PageHeader title="Models" width="wide" long actions={<RefreshModels hidden={browsing} />}>
         <div className="flex min-w-0 items-center gap-5">
           {civitai && <Segmented label="Models from" className="max-lg:hidden lg:ml-3" value={browsing ? "civitai" : ""} options={SOURCES} onChange={switchTo} />}
-          <div role="tablist" aria-label="Models" className="-my-3 flex min-w-0 gap-5 overflow-x-auto [scrollbar-width:none]">
-            {TABS.filter((t) => !browsing || t.id !== "workflows").map((t) => (
+          <div role="tablist" aria-label="Models" className="-my-3 flex min-w-0 gap-5 overflow-x-auto [scrollbar-width:none] max-sm:gap-3">
+            {TABS.filter((t) => !browsing || (t.id !== "workflows" && t.id !== "styles")).map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
                 onClick={() => { setQuery(""); setParams({ ...(browsing ? { from: "civitai", ...(params.get("base") ? { base: params.get("base")! } : {}) } : {}), ...(t.id === "checkpoints" ? {} : { tab: t.id }) }, { replace: true }); }}
                 className={cn("h-11 shrink-0 border-b-2 text-sm transition-colors lg:h-16",
@@ -237,11 +250,12 @@ export default function ModelsPage() {
           <p className="py-10 text-center text-sm text-faint">No match</p>
         ) : (
           <EmptyState icon={Boxes} title={`No ${TABS.find((t) => t.id === tab)!.label.toLowerCase()} yet`}
-            actions={<ButtonLink to="/settings?section=comfyui">ComfyUI settings</ButtonLink>} />
+            actions={tab === "styles" ? <ButtonLink to="/generate">Open Generate</ButtonLink> : <ButtonLink to="/settings?section=comfyui">ComfyUI settings</ButtonLink>} />
         )}
         </>}
       </PageBody>
       {base && opened === `base:${base}` && profiles && <BasePanel key={base} base={base} profiles={profiles} onClose={close} />}
+      {style && <StyleDialog key={style._id} start={draftOfStyle(style)} style={style} useInGenerate onClose={close} />}
     </>
   );
 }

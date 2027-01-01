@@ -38,6 +38,8 @@ import { DockedPin } from "@/features/compare/components/DockedPin";
 import { keepRemixPin } from "@/features/compare/lib/pin";
 import { OutputFeed } from "@/features/generate/components/OutputFeed";
 import type { HeldLoras } from "@/features/generate/components/StyleLayer";
+import { StyleRow } from "@/features/generate/components/StyleRow";
+import { changesOf, draftOfForm, inStyle, leaveStyle, stylePresets, updateFrom } from "@/features/generate/lib/styles";
 import { ModelLayers, PositiveLayers, type InspectorPart } from "@/features/generate/components/PositiveLayers";
 import { RunBar, RunButton } from "@/features/generate/components/RunBar";
 import { autoBatchName } from "@/features/generate/lib/batchName";
@@ -57,6 +59,11 @@ import {
   useComfyStatus,
   useGenerators,
   useLoraPresets,
+  useStyles,
+  updateStyle,
+  keepStyle,
+  STYLES_KEY,
+  type Style,
   usePresets,
   useRecipes,
   type Batch,
@@ -114,7 +121,10 @@ export default function GeneratePage() {
   const { data: settings } = useComfySettings();
   const { data: models, isError: noModels } = useComfyModels();
   const { data: generators } = useGenerators();
-  const { data: presets } = usePresets();
+  const { data: savedPresets } = usePresets();
+  const { data: styles } = useStyles();
+  // A style's words are read as the prefix they stand in for.
+  const presets = useMemo(() => savedPresets && [...savedPresets, ...stylePresets(styles)], [savedPresets, styles]);
   const { data: loraPresets } = useLoraPresets();
   const { data: tagAgg } = useTagAggregate({ includePrompt: true });
   const [form, setForm] = useState<GenerateForm>(() => loadDraft());
@@ -261,6 +271,49 @@ export default function GeneratePage() {
     }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked, generators, modelsKnown]);
+
+  const style = styles?.find((s) => s._id === form.style);
+  const reading = { gen, presets, loraPresets };
+  const styled = { generators: generators ?? [], models, book };
+  /** The draft in a style. `saved`: one just saved of it, so nothing to take back. */
+  const wearStyle = (s: Style, how?: "saved") => {
+    const { form: next, to } = inStyle(form, s, { ...styled, last: style, kept: !!how });
+    if (how) {
+      setForm(next);
+      toast.push(`Saved ${s.name}`, "success");
+    } else putIn(next, to ? `Using ${s.name} on ${to.name}` : `Using ${s.name}`);
+  };
+  const updating = useMutation({
+    mutationFn: (s: Style) => updateStyle(s._id, updateFrom(form, s, reading)),
+    onSuccess: (s, was) => {
+      keepStyle(qc, s);
+      void qc.invalidateQueries({ queryKey: STYLES_KEY });
+      history.setQuietly((f) => (f.style === s._id ? inStyle(f, s, { ...styled, last: was, kept: true }).form : f));
+      const { checkpoint, loras, words, negative, sampling, workflow } = was;
+      toast.push(`Updated ${s.name}`, {
+        type: "success",
+        action: {
+          label: "Undo",
+          onClick: () => void updateStyle(s._id, { checkpoint, loras, words, negative, sampling, workflow })
+            .then(() => qc.invalidateQueries({ queryKey: STYLES_KEY }), (e: Error) => toast.push(e.message, "error")),
+        },
+      });
+    },
+    onError: (e) => toast.push(e.message, "error"),
+  });
+  // ?style=<id> (a style's Use in Generate), as ?workflow= above.
+  const askedStyle = params.get("style");
+  useEffect(() => {
+    if (!askedStyle || !styles || !generators || !modelsKnown) return;
+    const s = styles.find((x) => x._id === askedStyle);
+    if (s) wearStyle(s);
+    else toast.push("That style is gone", "error");
+    setParams((p) => {
+      p.delete("style");
+      return p;
+    }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedStyle, styles, generators, modelsKnown]);
 
   const pool = useMemo(() => bareTagPool(tagAgg ?? []), [tagAgg]);
   const usage = useMemo(() => new Map((models?.matching ?? []).map((m) => [m.stem, m.images])), [models]);
@@ -667,20 +720,13 @@ export default function GeneratePage() {
   const takePicked = (values: Picked, checkpoint: string | null) =>
     setForm((f) => withPicked(f, values, bar.checkpoint ? checkpoint : null));
 
-  /** Parts of an output's recipe into the draft. */
-  const takeOutput = (batch: Batch, req: GenRequest, parts: readonly TakePart[]) => {
-    const recipe: GenerateForm = { ...formFromBatch(batch.inputs, null, batch.generator._id), seed: { mode: "fixed", value: req.seed } };
+  /** Another draft in this one's place, with a note to take it back. */
+  function putIn(next: GenerateForm, note: string) {
     const before = form;
-    const next = takeParts(recipe, form, parts);
     const taken = edits.current + 1;
     if (castOf(next) !== castOf(form)) cameWith.current = castOf(next);
     setForm(next);
-    // What a private turn made stays private in the next batch.
-    if (batchMadePrivately(readThreads(form), batch)) {
-      markDraftPrivate(true);
-      setSecret(true);
-    }
-    toast.push(`Using this image's ${partsText(parts)}`, {
+    toast.push(note, {
       action: {
         label: "Undo",
         // Changed since: only an untouched draft is put back.
@@ -692,6 +738,17 @@ export default function GeneratePage() {
         },
       },
     });
+  }
+
+  /** Parts of an output's recipe into the draft. */
+  const takeOutput = (batch: Batch, req: GenRequest, parts: readonly TakePart[]) => {
+    const recipe: GenerateForm = { ...formFromBatch(batch.inputs, null, batch.generator._id), seed: { mode: "fixed", value: req.seed } };
+    putIn(takeParts(recipe, form, parts), `Using this image's ${partsText(parts)}`);
+    // What a private turn made stays private in the next batch.
+    if (batchMadePrivately(readThreads(form), batch)) {
+      markDraftPrivate(true);
+      setSecret(true);
+    }
   };
 
   const sentPreview = (
@@ -728,6 +785,9 @@ export default function GeneratePage() {
       {(part !== "Extras" || hasExtras) && <PositiveLayers
         part={part}
         columns={!part && roomy ? { around: four ? null : runBar("foot"), prompt: asSent, settings: four && runBar("column"), folded: aroundFolded, onFold: setAroundFolded } : undefined}
+        styleRow={<StyleRow styles={styles} current={style} changes={style ? changesOf(form, style, reading) : NO_STRINGS} models={models}
+          draft={() => draftOfForm(form, reading)} onUse={wearStyle} onNone={() => setForm((f) => leaveStyle(f, style, book))}
+          onUpdate={updating.mutate} updating={updating.isPending} />}
         modelLayers={modelLayers(!part && roomy)}
         form={form}
         setForm={setForm}

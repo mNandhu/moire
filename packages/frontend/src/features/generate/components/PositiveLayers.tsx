@@ -97,6 +97,7 @@ function NoLoras({ setupLink }: { setupLink: { text: string; to: string } | unde
 export function PositiveLayers({
   part,
   columns,
+  styleRow,
   modelLayers,
   form,
   setForm,
@@ -121,6 +122,8 @@ export function PositiveLayers({
    * it: what ends each. With `settings`, those have one after it and the
    * board runs under both. */
   columns?: { around: React.ReactNode; prompt: React.ReactNode; settings: React.ReactNode; folded: boolean; onFold: (folded: boolean) => void };
+  /** What the draft's style is, over the layers it sets. */
+  styleRow: React.ReactNode;
   /** The LoRAs and embeddings; null where they have a column of their own. */
   modelLayers: React.ReactNode;
   form: GenerateForm;
@@ -170,6 +173,7 @@ export function PositiveLayers({
   };
   const blocks = (only?: "prompt" | "around") => (
     <div className={cn("flex flex-col", only === "around" ? "part-sections contents [&>*:first-child]:rounded-tl-2xl [&>*:first-child]:border-t-0" : !part && "divide-y divide-line", only === "prompt" && "grow [&>div]:flex [&>div]:grow [&>div]:flex-col")} aria-label={only === "around" ? "Around the prompt" : "Positive prompt"}>
+      {!part && only !== "prompt" && <div>{styleRow}</div>}
       {form.blocks.map((blk) => blk.kind === "embedding" || (only && (blk.kind === "prompt") !== (only === "prompt")) || (part ? sections[blk.kind] !== part : blk.kind === "style") ? null : (
         <div key={"id" in blk ? blk.id : blk.kind}>
           {blk.kind === "prefix" ? (

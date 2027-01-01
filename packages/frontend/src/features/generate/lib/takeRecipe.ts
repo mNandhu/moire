@@ -21,10 +21,11 @@ export function partsText(parts: readonly TakePart[]): string {
   return words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
 
-/** The form's fields each part is. The prompt's are its layers too; a
+/** The form's fields each part is. The prompt's are its layers too, the
+ * style whose words are its prefix among them; a
  * checkpoint comes with the workflow it ran on. */
 const FIELDS: Record<TakePart, readonly (keyof GenerateForm)[]> = {
-  prompt: ["prefix", "blocks", "prompt", "remix", "from"],
+  prompt: ["prefix", "blocks", "prompt", "remix", "from", "style"],
   characters: ["characters", "outfits", "identityOff", "loraOff", "fresh"],
   loras: ["loras"],
   negative: ["negativePreset", "negative"],

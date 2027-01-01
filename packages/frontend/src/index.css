@@ -175,6 +175,7 @@ body {
   border-top: 1px solid theme("colors.line.strong");
   background: linear-gradient(rgb(var(--part, 255 255 255) / 0.1), transparent 3.5rem);
 }
+.part-sections > :has([data-part="style"]) { --part: 253 224 71; }
 .part-sections > :has([data-part="prefix"]) { --part: 110 231 183; }
 .part-sections > :has([data-part="character"]) { --part: 125 211 252; }
 .part-sections > :has([data-part="loras"]) { --part: 253 186 116; }

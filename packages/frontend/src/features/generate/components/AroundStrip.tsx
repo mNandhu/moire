@@ -4,7 +4,7 @@ import { PartMark } from "./partMarks";
 import { CharacterAvatar } from "@/features/characters/components/CharacterAvatar";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { embeddingsOf } from "../lib/embeddings";
-import type { Preset } from "../lib/generate";
+import { useStyles, type Preset } from "../lib/generate";
 import { displayWord } from "../lib/compose";
 import { fullNegative, type GenerateForm } from "../lib/generateForm";
 import { promptTerms } from "../lib/prompt/promptOutline";
@@ -25,6 +25,7 @@ export function AroundStrip({ form, presets, layers, refused, noLoras, onOpen }:
   onOpen: () => void;
 }) {
   const nameOf = useModelName();
+  const style = useStyles().data?.find((s) => s._id === form.style);
   const nameOfPreset = (ref: GenerateForm["prefix"]) => ref && (presets?.find((p) => p._id === ref.id)?.name ?? ref.text);
   const loras = noLoras ? [] : form.loras.filter((l) => !l.off);
   const embeddings = embeddingsOf(form, presets);
@@ -40,6 +41,7 @@ export function AroundStrip({ form, presets, layers, refused, noLoras, onOpen }:
   );
   return (
     <>
+      {item("Style", <PartMark part="style" size={16} plain={!style} />, style?.name)}
       {item("Prefix", <PartMark part="prefix" size={16} plain={!form.prefix} />, nameOfPreset(form.prefix))}
       {form.characters.length ? form.characters.map((tag) => {
         const c = layers.find((l) => l.character?.tag === tag)?.character;
