@@ -34,9 +34,10 @@ export function TagsSection({
   finding,
 }: {
   id: string;
-  /** Asked for with the key (`asked` counts the presses): taken once, so the
-   * next image doesn't open on it. */
-  finding?: { asked: number; wanted: React.MutableRefObject<boolean> };
+  /** Asked for with the key (`asked` counts the presses). `take` gives what
+   * was typed for it since, once and to the image it was asked on, else null;
+   * `onOpen` makes room for it. */
+  finding?: { asked: number; take: () => string | null; onOpen: () => void };
   onCopyAll: () => void;
   onChange: () => void;
   tags: FlowTag[];
@@ -95,13 +96,17 @@ export function TagsSection({
   const find = useTagFind(list);
   const showTab = useContext(ShowTagsTab);
   const asked = finding?.asked;
-  // Before the next key can land: typed straight after the /, letters would
-  // be the viewer's own shortcuts until the field has the focus.
+  const openFind = (text?: string) => {
+    finding?.onOpen();
+    find.open(text);
+  };
+  // Before the next key can land. Also with no tags: what is typed next must
+  // not reach the viewer's own shortcuts.
   useLayoutEffect(() => {
-    if (!finding?.wanted.current) return;
-    finding.wanted.current = false;
+    const text = finding?.take() ?? null;
+    if (text === null) return;
     showTab();
-    if (hasTags) find.open();
+    openFind(text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked]);
   // Your own tags are already here: no use suggesting them again.
@@ -129,7 +134,7 @@ export function TagsSection({
         )}
         {hasTags && (
           <Tooltip content="Find a tag (/)" bubble>
-            <button type="button" onClick={find.open} className={`${TAB_ACTION} group-data-[tabs=3]/bar:[@container_(max-width:20.75rem)]:hidden`} aria-label="Find a tag">
+            <button type="button" onClick={() => openFind()} className={`${TAB_ACTION} group-data-[tabs=3]/bar:[@container_(max-width:20.75rem)]:hidden`} aria-label="Find a tag">
               <Search size={15} />
             </button>
           </Tooltip>
@@ -165,7 +170,7 @@ export function TagsSection({
       )}
       {!hasTags && <div className="text-xs text-faint">No tags yet.</div>}
       {/* Under the tab bar while the list scrolls. */}
-      {hasTags && find.typed !== null && (
+      {find.typed !== null && (
         <div className="sticky top-10 z-[9] -mx-4 bg-surface px-4 py-2"><TagFindField find={find} /></div>
       )}
       <div ref={list}>

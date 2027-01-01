@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
   Suspense,
+  useLayoutEffect,
 } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -337,11 +338,26 @@ export default function ImageView() {
     if (hiddenInBatch) queueMicrotask(() => leaveRef.current());
   }, [hiddenInBatch]);
 
-  const findWanted = useRef(false);
+  // Find a tag, from the / until the image it was pressed on has its tags on
+  // screen (`image` null: the arrows still wait on the list). What is typed
+  // meanwhile is for its field, not these shortcuts.
+  const findWanted = useRef<{ image: string | null; typed: string } | null>(null);
   const [findAsked, setFindAsked] = useState(0);
+  useLayoutEffect(() => {
+    if (findWanted.current && findWanted.current.image !== routeId) findWanted.current = null;
+  }, [routeId]);
   // This view IS the overlay, so it keeps listening while one is open.
   useHotkeys(
     [
+      {
+        match: (e) => !!findWanted.current && !error && (e.key.length === 1 || e.key === "Backspace"),
+        run: (e) => {
+          e.preventDefault();
+          if (e.repeat) return;
+          const w = findWanted.current!;
+          w.typed = e.key === "Backspace" ? w.typed.slice(0, -1) : w.typed + e.key;
+        },
+      },
       {
         ...IMAGE.step,
         run: (e) => {
@@ -354,9 +370,12 @@ export default function ImageView() {
         ...IMAGE.findTag,
         run: (e) => {
           e.preventDefault();
-          findWanted.current = true;
+          const wanted = (findWanted.current = { image: null as string | null, typed: "" });
           setInfoOpen(true);
-          setFindAsked((n) => n + 1);
+          onTarget((at) => {
+            wanted.image = at;
+            setFindAsked((n) => n + 1);
+          });
         },
       },
       {
@@ -852,7 +871,17 @@ export default function ImageView() {
                           onCopyAll={() => void copyAllTags()}
                           onChange={onTagsChanged}
                           tags={flowTags}
-                          finding={{ asked: findAsked, wanted: findWanted }}
+                          finding={{
+                            asked: findAsked,
+                            take: () => {
+                              const w = findWanted.current;
+                              if (!w || w.image !== id) return null;
+                              findWanted.current = null;
+                              return w.typed;
+                            },
+                            // At its peek a phone's sheet has the lower tags off the screen.
+                            onOpen: () => { if (phone) setSheet("full"); },
+                          }}
                         />
                       }
                     />

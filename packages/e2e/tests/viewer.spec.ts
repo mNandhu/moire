@@ -357,6 +357,20 @@ test.describe("at phone width", () => {
     await expect(page.getByRole("tooltip")).toHaveCount(0);
   });
 
+  test("finding a tag raises the details sheet, so the tag found is on the screen", async ({ page, request }) => {
+    const { _id } = await imageByPath(request, "furina/furina_41.png");
+    await page.goto(viewerUrl(_id));
+    await page.getByRole("button", { name: "Show details" }).click();
+    await page.getByRole("tab", { name: /^Tags/ }).click();
+    await page.getByRole("button", { name: "Find a tag" }).click();
+    await expect(page.getByRole("button", { name: "Lower details" })).toBeVisible();
+    const find = page.getByRole("textbox", { name: "Find a tag" });
+    await expect(find).toBeFocused();
+    await find.fill("e");
+    await find.press("ArrowUp");
+    await expect(page.locator("[data-tag-current]")).toBeInViewport({ ratio: 1 });
+  });
+
   test("the details sheet drags up to read and down to close", async ({ page, request }) => {
     const { _id } = await imageByPath(request, "furina/furina_41.png");
     await page.goto(viewerUrl(_id));
@@ -617,4 +631,58 @@ test("/ finds a tag from any tab: the rest fade, the arrows step, Enter opens it
   const to = await found.first().getAttribute("href");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`${to!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+});
+
+test("what is typed after / never reaches the viewer's shortcuts", async ({ page, request }) => {
+  const { _id } = await imageByPath(request, "furina/furina_41.png");
+  const { _id: next } = await imageByPath(request, "furina/furina_63.png");
+  // No letter may quarantine an image, whatever this finds.
+  const writes: string[] = [];
+  await page.route("**/quarantine", (route) => {
+    writes.push(route.request().url());
+    return route.abort();
+  });
+  const find = page.getByRole("textbox", { name: "Find a tag" });
+  await page.goto(viewerUrl(_id));
+  await expect(page.getByRole("button", { name: "Next", exact: true })).toBeEnabled();
+
+  // Open already, behind another tab.
+  await page.keyboard.press("/");
+  await page.keyboard.type("hair");
+  await page.getByRole("tab", { name: "Generation" }).click();
+  await page.keyboard.press("/");
+  await page.keyboard.type("fox");
+  await expect(find).toBeFocused();
+  await expect(find).toHaveValue("fox");
+  await page.keyboard.press("Escape");
+
+  // Stepped to an image that is still loading: it opens there, with what was typed.
+  await page.route(`**/images/${encodeURIComponent(next)}/file*`, async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Next", exact: true })).toBeEnabled();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("/");
+  await page.keyboard.type("fox");
+  await expect(page.getByText("furina_63.png", { exact: true })).toBeVisible();
+  await expect(find).toBeFocused();
+  await expect(find).toHaveValue("fox");
+  await page.keyboard.type("es");
+  await expect(find).toHaveValue("foxes");
+
+  // An image with no tags.
+  await page.route(`**${API}/images/${encodeURIComponent(_id)}`, async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), tags: [] } });
+  });
+  await page.goto(viewerUrl(_id));
+  await expect(page.getByText("No tags yet.")).toBeAttached();
+  await page.keyboard.press("/");
+  await page.keyboard.type("fox");
+  await expect(find).toHaveValue("fox");
+  await expect(page.getByText("No match")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(encodeURIComponent(_id)));
+  expect(writes).toEqual([]);
 });

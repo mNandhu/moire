@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 
@@ -43,11 +43,29 @@ export function useTagFind(root: RefObject<HTMLElement | null>, { onAct }: { onA
       now?.scrollIntoView?.({ block: "nearest" });
     }
   });
-  const open = useCallback(() => {
-    setTyped((t) => t ?? "");
-    // Open already: back to it.
-    field.current?.focus();
-    field.current?.select();
+  // A tag can be redrawn without this being drawn (its own editor closing).
+  const [, redraw] = useState(0);
+  const finding = typed !== null;
+  useEffect(() => {
+    if (!finding || !root.current) return;
+    const seen = new MutationObserver(() => redraw((n) => n + 1));
+    seen.observe(root.current, { childList: true, subtree: true, attributes: true, attributeFilter: [TAG_HIT] });
+    return () => seen.disconnect();
+  }, [finding, root]);
+  // Focused once drawn: opened along with the tab it is in, the field is
+  // still hidden at the call.
+  const [asked, setAsked] = useState({ times: 0, fresh: false });
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!asked.times || !el) return;
+    el.focus();
+    el.setSelectionRange(asked.fresh ? el.value.length : 0, el.value.length);
+  }, [asked]);
+  /** Opens it, or goes back to it; `text` is what was typed for it already. */
+  const open = useCallback((text = "") => {
+    setTyped((t) => text || (t ?? ""));
+    if (text) setAt(0);
+    setAsked((a) => ({ times: a.times + 1, fresh: !!text }));
   }, []);
   const close = useCallback(() => {
     setTyped(null);
@@ -80,7 +98,6 @@ export function TagFindField({ find, className }: { find: ReturnType<typeof useT
       <Search size={14} className="shrink-0 text-muted" />
       <input
         ref={find.field}
-        autoFocus
         value={typed}
         aria-label="Find a tag"
         placeholder="Find a tag"
@@ -91,6 +108,8 @@ export function TagFindField({ find, className }: { find: ReturnType<typeof useT
         }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
+          // Ctrl+Enter is the page's (Queue).
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") find.step(e.key === "ArrowDown" ? 1 : -1);
           else if (e.key === "Enter") find.act();
           else if (e.key === "Escape") {

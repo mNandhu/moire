@@ -117,7 +117,7 @@ export function PromptBoard({
   const [collapsed, setFold] = useLocalPref(FOLD_KEY, phoneStart);
   const root = useRef<HTMLDivElement>(null);
   // Found in a folded board: it stays open for what Enter started there.
-  const find = useTagFind(root, { onAct: () => setFold(false) });
+  const find = useTagFind(root, { onAct: () => { if (!flat && collapsed) setFold(false); } });
   const finding = find.typed !== null;
   useHotkeys([{ ...GENERATE.findTag, match: (e) => GENERATE.findTag.keys.includes(e.key) && !inDialog(e.target), run: (e) => { e.preventDefault(); find.open(); } }]);
   const folded = !flat && collapsed && !finding;
@@ -213,7 +213,13 @@ export function PromptBoard({
       {flat ? <h4 className="text-xs font-medium text-muted">Tags by part</h4> : <button
         type="button"
         aria-expanded={!folded}
-        onClick={() => setFold(!folded)}
+        // Kept in the finder's field: leaving it empty closes it, which would
+        // fold the board under the click.
+        onMouseDown={(e) => { if (finding) e.preventDefault(); }}
+        onClick={() => {
+          setFold(!folded);
+          if (finding) find.close();
+        }}
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left text-xs text-muted hover:text-neutral-100"
       >
         <FoldChevron open={!folded} className="text-inherit" />
@@ -231,7 +237,7 @@ export function PromptBoard({
       </button>}
       {!finding && (mine.length > 0 || theirs.some((l) => l.terms.length > 0)) && (
         <Tooltip bubble content="Find a tag (/)" className="ml-auto">
-          <button type="button" aria-label="Find a tag" onClick={find.open} className="grid h-7 w-7 place-items-center rounded text-muted hover:bg-white/10 hover:text-neutral-100">
+          <button type="button" aria-label="Find a tag" onClick={() => find.open()} className="grid h-7 w-7 place-items-center rounded text-muted hover:bg-white/10 hover:text-neutral-100">
             <Search size={14} />
           </button>
         </Tooltip>

@@ -115,3 +115,48 @@ test("/ finds a tag in Tags by part, folded or not, and Enter edits it there", a
   await edit.press("Enter");
   await expect(prompt).toHaveValue("1girl, red hair, smile, (green eyes:1.2), long hair");
 });
+
+test("the tag finder leaves Ctrl+Enter and the board's fold alone", async ({ page }) => {
+  await page.goto("/generate");
+  const prompt = page.getByLabel("Prompt", { exact: true });
+  await prompt.fill("1girl, red hair, smile, long hair");
+  const board = page.getByLabel("Prompt board");
+  const fold = board.getByRole("button", { name: /^Tags by part/ });
+  const find = board.getByRole("textbox", { name: "Find a tag" });
+  await expect(board.getByRole("button", { name: "Edit long hair" })).toBeVisible();
+  await prompt.blur();
+
+  // Queue is the page's: here only the finder's part in it, so nothing is queued.
+  await page.route("**/generate/batches", (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
+  await page.keyboard.press("/");
+  await page.keyboard.type("hair");
+  await page.keyboard.press("Control+Enter");
+  await expect(find).toHaveValue("hair");
+  await expect(board.getByRole("combobox")).toHaveCount(0);
+
+  // A tag edited and left as it was is still found.
+  await board.getByRole("button", { name: "Edit red hair" }).click();
+  await board.getByRole("combobox", { name: "Edit red hair" }).press("Escape");
+  await expect(board.locator("[data-tag-current]")).toHaveText(/red hair/);
+  await find.click();
+  await find.press("Enter");
+  await expect(board.getByRole("combobox", { name: "Edit red hair" })).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  // The heading folds it, with something typed or nothing.
+  for (const typed of ["hair", ""]) {
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await board.getByRole("button", { name: "Find a tag" }).click();
+    await find.fill(typed);
+    await fold.click();
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(find).toHaveCount(0);
+    await fold.click();
+  }
+  // Folded, and opened for the finder alone.
+  await fold.click();
+  await board.getByRole("button", { name: "Find a tag" }).click();
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await fold.click();
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+});
