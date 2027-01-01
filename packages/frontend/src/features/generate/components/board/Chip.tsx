@@ -11,7 +11,7 @@ import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { Tooltip } from "@/components/ui";
 import { displayWord } from "../../lib/compose";
 import { EmbeddingIcon, EmbeddingPreview } from "../ModelParts";
-import { NOT_FOUND, TAG_HIT } from "@/features/tags/components/TagFind";
+import { FIND_ROOM, NOT_FOUND, TAG_HIT } from "@/features/tags/components/TagFind";
 import { findsTag } from "@/features/tags/lib/tagFind";
 import { TagFinding } from "./finding";
 import { RepeatNote, TagPreview } from "./TagPreview";
@@ -70,7 +70,7 @@ function TermChip({
   if (locks?.selecting && !term.dropped) {
     return (
       <button type="button" {...hit} aria-pressed={locked} aria-label={`${locked ? "Unlock" : "Lock"} ${label}`}
-        className={cn(fade, "scroll-mb-96 scroll-mt-24 inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-left text-xs hover:brightness-125",
+        className={cn(fade, FIND_ROOM, "scroll-mt-24 inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-left text-xs hover:brightness-125",
           locked ? "border-brand-400 bg-brand-500/20 text-brand-100" : cn(TONE[term.box], brought && "border-transparent"))}
         onClick={() => locks.toggle(key)}>
         {locked && <Lock size={11} className="shrink-0" />}<span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
@@ -88,8 +88,8 @@ function TermChip({
         tabIndex={onEdit ? undefined : 0}
         {...hit}
         className={cn(
-          // Clear of the page's header and the run bar pinned under the sheet.
-          "scroll-mb-96 scroll-mt-24",
+          // Clear of the page's header.
+          FIND_ROOM, "scroll-mt-24",
           fade,
           "inline-flex max-w-full cursor-default items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs outline-none",
           term.dropped ? "border-line/60 text-faint line-through" : TONE[term.box],

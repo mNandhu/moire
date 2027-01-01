@@ -605,6 +605,12 @@ test("/ finds a tag from any tab: the rest fade, the arrows step, Enter opens it
   await page.keyboard.press("ArrowUp");
   await expect(found.last()).toHaveAttribute("data-tag-current", "");
   await expect(found.last()).toBeInViewport();
+  // Clear of the field floating at the list's foot.
+  await expect(async () => {
+    const at = (await found.last().boundingBox())!;
+    const field = (await panel.getByRole("search").boundingBox())!;
+    expect(at.y + at.height).toBeLessThan(field.y);
+  }).toPass();
 
   // Nothing by that name; Escape closes it and leaves the image open.
   await find.fill("zzz");

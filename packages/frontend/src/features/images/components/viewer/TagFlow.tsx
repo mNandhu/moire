@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { TAG_HIT } from "@/features/tags/components/TagFind";
+import { FIND_ROOM, TAG_HIT } from "@/features/tags/components/TagFind";
 import { findsTag } from "@/features/tags/lib/tagFind";
 import { useTagMarks } from "@/features/tags/hooks/useTagMarks";
 import { isIdentityTag } from "@/features/images/lib/identityHighlight";
@@ -206,7 +206,7 @@ export function TagFlow({
           <Link
             to={tagPageHref(t)}
             {...{ [TAG_HIT]: isFound(t) ? "" : undefined }}
-            className={`scroll-mb-8 scroll-mt-28 rounded px-0.5 -mx-0.5 ${TAG_TINT_CLASS} hover:bg-raised hover:underline ${KIND_TEXT[t.kind]} ${
+            className={`${FIND_ROOM} scroll-mt-14 rounded px-0.5 -mx-0.5 ${TAG_TINT_CLASS} hover:bg-raised hover:underline ${KIND_TEXT[t.kind]} ${
               t.blind ? "underline decoration-dotted decoration-neutral-500 underline-offset-4" : ""
             }`}
             style={

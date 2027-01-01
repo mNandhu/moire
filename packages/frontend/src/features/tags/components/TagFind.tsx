@@ -9,6 +9,33 @@ const CURRENT = "data-tag-current";
 /** How far the tags not found fade. */
 export const NOT_FOUND = "opacity-20";
 
+/** On each tag: scrolled to, it stops clear of the field floating over the
+ * list's foot and of what that floats above. */
+export const FIND_ROOM = "scroll-mb-[calc(var(--run-bar,0px)+var(--keyboard,0px)+5.5rem)]";
+
+/** How much of the page's foot an on-screen keyboard covers, as
+ * `--keyboard`: the browser lays it over what is pinned there. */
+function useKeyboardRoom(on: boolean) {
+  useLayoutEffect(() => {
+    const view = window.visualViewport;
+    if (!on || !view) return;
+    const page = document.documentElement.style;
+    const read = () => {
+      // Zoomed in, what is out of view is not a keyboard's doing.
+      const covered = view.scale > 1.01 ? 0 : window.innerHeight - view.height - view.offsetTop;
+      page.setProperty("--keyboard", `${Math.max(0, Math.round(covered))}px`);
+    };
+    read();
+    view.addEventListener("resize", read);
+    view.addEventListener("scroll", read);
+    return () => {
+      view.removeEventListener("resize", read);
+      view.removeEventListener("scroll", read);
+      page.removeProperty("--keyboard");
+    };
+  }, [on]);
+}
+
 /**
  * Find a tag among those drawn inside `root`: they fade by `typed` and mark
  * the found ones with `TAG_HIT`; this steps through those, outlining the one
@@ -90,12 +117,16 @@ export function useTagFind(root: RefObject<HTMLElement | null>, { onAct }: { onA
   return { typed, at: Math.min(at, Math.max(0, count - 1)), count, field, open, close, type, step, act };
 }
 
-export function TagFindField({ find, className }: { find: ReturnType<typeof useTagFind>; className?: string }) {
+/** Floats over the foot of the tags while they scroll: drawn last in what
+ * holds them. */
+export function TagFindField({ find }: { find: ReturnType<typeof useTagFind> }) {
+  useKeyboardRoom(find.typed !== null);
   if (find.typed === null) return null;
   const { typed, count, at } = find;
   return (
-    <div role="search" aria-label="Find a tag" className={cn("flex h-9 items-center gap-2 rounded-lg border border-line bg-canvas pl-2.5 pr-1 focus-within:border-brand-500/70", className)}>
-      <Search size={14} className="shrink-0 text-muted" />
+    <div className="pointer-events-none sticky bottom-[calc(var(--run-bar,0px)+var(--keyboard,0px)+1rem)] z-[6] mt-4 flex justify-center">
+    <div role="search" aria-label="Find a tag" className="pointer-events-auto flex h-11 w-full max-w-xs items-center gap-2.5 rounded-full border border-white/15 bg-raised/85 pl-4 pr-1.5 shadow-float backdrop-blur-md transition-[border-color] focus-within:border-brand-400/70 motion-safe:animate-float-in">
+      <Search size={16} className={cn("shrink-0 transition-colors", typed.trim() && !count ? "text-faint" : "text-brand-300")} />
       <input
         ref={find.field}
         value={typed}
@@ -118,14 +149,15 @@ export function TagFindField({ find, className }: { find: ReturnType<typeof useT
           } else return;
           e.preventDefault();
         }}
-        className="min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-neutral-100 outline-none placeholder:text-faint focus-visible:shadow-none"
+        className={cn(FIND_ROOM, "min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-neutral-100 outline-none placeholder:text-faint focus-visible:shadow-none")}
       />
       <span role="status" className="shrink-0 text-xs tabular-nums text-muted">
         {typed.trim() && (count ? `${at + 1} of ${count}` : "No match")}
       </span>
-      <button type="button" aria-label="Close find" onClick={find.close} className="grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:bg-white/10 hover:text-neutral-100">
-        <X size={14} />
+      <button type="button" aria-label="Close find" onClick={find.close} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted hover:bg-white/10 hover:text-neutral-100">
+        <X size={15} />
       </button>
+    </div>
     </div>
   );
 }

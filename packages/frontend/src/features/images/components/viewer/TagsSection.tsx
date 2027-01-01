@@ -169,13 +169,10 @@ export function TagsSection({
         <AddTagsField id={id} taken={mine} onAdded={onChange} onClose={() => setAddingTo(null)} />
       )}
       {!hasTags && <div className="text-xs text-faint">No tags yet.</div>}
-      {/* Under the tab bar while the list scrolls. */}
-      {find.typed !== null && (
-        <div className="sticky top-10 z-[9] -mx-4 bg-surface px-4 py-2"><TagFindField find={find} /></div>
-      )}
       <div ref={list}>
         <TagFlow key={id} tags={tags} onRemove={removeTag} removable={addOpen} find={find.typed ?? ""} />
       </div>
+      <TagFindField find={find} />
     </section>
   );
 }

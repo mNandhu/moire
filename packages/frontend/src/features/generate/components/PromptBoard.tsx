@@ -243,7 +243,6 @@ export function PromptBoard({
         </Tooltip>
       )}
       </div>
-      <TagFindField find={find} className="mt-1.5" />
       {!folded && (
         <TagFinding.Provider value={find.typed?.trim() ?? ""}>
         <div className="mt-1.5 space-y-2">
@@ -253,6 +252,7 @@ export function PromptBoard({
         </div>
         </TagFinding.Provider>
       )}
+      <TagFindField find={find} />
     </div>
   );
 }

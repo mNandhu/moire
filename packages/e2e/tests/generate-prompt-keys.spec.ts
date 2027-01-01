@@ -98,10 +98,15 @@ test("/ finds a tag in Tags by part, folded or not, and Enter edits it there", a
   await expect(find).toBeFocused();
   await page.keyboard.type("hair");
   await expect(board.getByText("1 of 2")).toBeVisible();
-  // Clear of the run bar pinned over the sheet's foot.
-  const at = (await board.locator("[data-tag-current]").boundingBox())!;
-  const bar = (await page.getByRole("group", { name: "Run settings" }).boundingBox())!;
-  expect(at.y + at.height).toBeLessThan(bar.y);
+  // The field floats above the run bar pinned over the sheet's foot, and the
+  // found tag is clear of it.
+  await expect(async () => {
+    const at = (await board.locator("[data-tag-current]").boundingBox())!;
+    const field = (await board.getByRole("search").boundingBox())!;
+    const bar = (await page.getByRole("group", { name: "Run settings" }).boundingBox())!;
+    expect(at.y + at.height).toBeLessThan(field.y);
+    expect(field.y + field.height).toBeLessThan(bar.y);
+  }).toPass();
   // Let go of, the board is folded as it was.
   await page.keyboard.press("Escape");
   await expect(fold).toHaveAttribute("aria-expanded", "false");

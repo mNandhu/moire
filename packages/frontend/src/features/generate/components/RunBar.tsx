@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleAlert, FlaskConical, Loader2, Lock, Wand2 } from "lucide-react";
 import { Button, Card } from "@/components/ui";
@@ -209,6 +209,30 @@ export function RunButton({ blocked, ready, connected, pending, justQueued, onQu
   );
 }
 
+/** The height pinned over the page's foot, as `--run-bar`, for what floats
+ * above it. Which part is pinned is the width's and `writing`'s say. */
+function usePinnedHeight(on: boolean, writing: boolean) {
+  const card = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!on) return;
+    const parts = [card.current, button.current].filter((el) => el !== null);
+    const page = document.documentElement.style;
+    const read = () => {
+      const pinned = parts.filter((el) => getComputedStyle(el).position === "sticky");
+      page.setProperty("--run-bar", `${pinned.reduce((sum, el) => sum + el.offsetHeight, 0)}px`);
+    };
+    read();
+    const seen = new ResizeObserver(read);
+    for (const el of parts) seen.observe(el);
+    return () => {
+      seen.disconnect();
+      page.removeProperty("--run-bar");
+    };
+  }, [on, writing]);
+  return { card, button };
+}
+
 /** The settings and the Queue button: a card under the sheet, or a column at
  * its side (`column`). The card is pinned under the sheet from xl; narrower it
  * would hide most of the sheet, so only the button is. */
@@ -266,6 +290,8 @@ export function RunBar({
   buttonRef?: React.Ref<HTMLDivElement>;
 }) {
   const side = place === "column" ? "down" : "up";
+  // In a column of its own it lies over nothing beside it.
+  const pinned = usePinnedHeight(place === "card", writing);
   const set = <K extends keyof GenerateForm>(k: K, v: GenerateForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   const { ready, connected } = run;
   const pickCheckpoint = usePickCheckpoint(gen, setForm);
@@ -389,7 +415,7 @@ export function RunBar({
   return (
     <>
       {/* Solid up to the card's top edge: the layers scroll under it unseen. */}
-      <div className="xl:sticky bottom-0 z-[5] -mx-2 bg-gradient-to-t from-canvas from-[calc(100%-0.75rem)] to-transparent px-2 pb-4 pt-3">
+      <div ref={pinned.card} className="xl:sticky bottom-0 z-[5] -mx-2 bg-gradient-to-t from-canvas from-[calc(100%-0.75rem)] to-transparent px-2 pb-4 pt-3">
         <Card className="space-y-3 p-4 shadow-panel">
           {testRun}
           {settings}
@@ -397,7 +423,7 @@ export function RunBar({
           <div className="hidden xl:block">{runButton}</div>
         </Card>
       </div>
-      <div className={cn("xl:hidden -mx-2 px-2 pb-3 pt-4", !writing && "sticky bottom-0 z-[5] bg-gradient-to-t from-canvas from-60% to-transparent")}>
+      <div ref={pinned.button} className={cn("xl:hidden -mx-2 px-2 pb-3 pt-4", !writing && "sticky bottom-0 z-[5] bg-gradient-to-t from-canvas from-60% to-transparent")}>
         {runButton}
       </div>
     </>

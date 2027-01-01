@@ -56,6 +56,8 @@ module.exports = {
         rail: "1px 0 0 rgb(255 255 255 / 0.03), 8px 0 24px -12px rgb(0 0 0 / 0.8)",
         // Sticky toolbar lifting off the grid as it scrolls.
         bar: "0 10px 20px -12px rgb(0 0 0 / 0.8)",
+        // A control floating over what scrolls under it.
+        float: "inset 0 1px 0 rgb(255 255 255 / 0.08), 0 16px 36px -10px rgb(0 0 0 / 0.85), 0 0 28px -8px rgb(167 139 250 / 0.35)",
         tile: "0 1px 2px rgb(0 0 0 / 0.6), 0 10px 24px -14px rgb(0 0 0 / 0.9)",
       },
       backgroundImage: {
@@ -70,6 +72,10 @@ module.exports = {
         "fade-in": {
           from: { opacity: "0", transform: "translateY(4px)" },
           to: { opacity: "1", transform: "translateY(0)" },
+        },
+        // A floating control rising into place.
+        "float-in": {
+          from: { opacity: "0", transform: "translateY(14px) scale(0.94)" },
         },
         // A generating tile's colour drifting under it.
         aurora: {
@@ -96,6 +102,7 @@ module.exports = {
         shimmer: "shimmer 1.6s infinite",
         "drawer-in": "drawer-in 200ms ease-out",
         "fade-in": "fade-in 240ms ease both",
+        "float-in": "float-in 260ms cubic-bezier(0.2, 1.3, 0.4, 1)",
         aurora: "aurora 14s ease-in-out infinite",
         stripes: "stripes 0.8s linear infinite",
         "written-glow": "written-glow 2.4s ease-out both",
