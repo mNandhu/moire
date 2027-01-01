@@ -1152,6 +1152,17 @@ export function useBatches(limit = 50) {
   });
 }
 
+/** The newest batches that start from image `of`, as `useBatches` has them. */
+export function useBatchesFrom(of: string | undefined, limit: number) {
+  return useQuery({
+    queryKey: [...BATCHES_KEY, "from", of, limit],
+    queryFn: ({ signal }) => api<BatchSummary[]>(`${BASE}/batches?limit=${limit}&start_of=${encodeURIComponent(of!)}`, { signal }),
+    enabled: !!of,
+    refetchInterval: (q) => (q.state.data?.some((b) => b.state === "running" || b.arriving > 0) ? 2000 : false),
+    refetchIntervalInBackground: true,
+  });
+}
+
 /** True while some output still waits for the download or library scan. */
 function waitingForScan(b: Batch): boolean {
   return b.requests.some((q) => q.outputs.some((o) => o.arriving));

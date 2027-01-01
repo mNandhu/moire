@@ -96,7 +96,7 @@ export function onWorkflow(f: GenerateForm, generators: readonly Generator[], ru
   const at = generators.find((g) => g._id === f.workflow) ?? generators[0];
   const others = [...generators.filter((g) => g._id === rather && g.ready), ...generators.filter((g) => g.kind === "builtin"), ...generators.filter((g) => g.kind !== "builtin" && g.ready)];
   // One that goes on starting as the draft does, from text or an image, before any other.
-  const image = !!f.start || at?.starts === "needs";
+  const image = !!f.start || !!f.overImage || at?.starts === "needs";
   const alike = (g: Generator) => (image ? !!g.starts : g.starts !== "needs");
   const to = at && !runs(at) ? (others.find((g) => alike(g) && runs(g)) ?? others.find(runs)) : undefined;
   return { form: to ? switchWorkflow(f, to._id, to, installed, book) : f, to, book: { ...book, own: (to ?? at)?.sampling } };

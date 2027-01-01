@@ -478,6 +478,13 @@ async def test_an_image_drawn_again_larger_from_its_pixels_alone(
     # Queue again is the same again, without asking.
     r = await client.post(f"/generate/batches/{b['_id']}/requeue")
     assert r.json()["inputs"]["start"] == b["inputs"]["start"]
+    # Its tries, however many batches came between.
+    r = await client.get("/generate/batches", params={"start_of": image, "limit": 1})
+    assert [x["start_of"] for x in r.json()] == [image]
+    r = await client.get("/generate/batches", params={"start_of": image})
+    assert len(r.json()) == 2
+    r = await client.get("/generate/batches", params={"start_of": "L1:other.png"})
+    assert r.json() == []
     # Its file is gone: nothing is queued.
     (tmp_path / "made.png").unlink()
     before = len(comfy.order)

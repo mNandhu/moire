@@ -98,6 +98,12 @@ test("Hires opens Generate on the image, larger, on its own seed, and queues not
   await tries.last().click();
   await expect(fresh).toHaveAttribute("href", first!);
 
+  // Seen large, it lies over the page: a try picked is still there after.
+  await fresh.click();
+  await expect(page.getByRole("tab", { name: /^Generation/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(fresh).toHaveAttribute("href", first!);
+
   // It takes the original's place, at its own size, to go on from; undo brings that back.
   await stage(page).getByRole("button", { name: "Use as original" }).click();
   const source = stage(page).getByRole("link", { name: "Open the starting image" });
@@ -176,7 +182,16 @@ test("Image to image: from the image view to Generate, its strength set, another
   await expect(page.getByRole("button", { name: "Choose a starting image" })).toBeDisabled();
   await page.getByRole("button", { name: "Manual", exact: true }).click();
   await expect(start).toHaveCount(0);
-  await expect(page.getByRole("complementary", { name: "Output" })).toBeVisible();
+  const output = page.getByRole("complementary", { name: "Output" });
+  await expect(output).toBeVisible();
+
+  // What floats at the foot of an image opened over the page has no Queue bar under it.
+  const bar = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--run-bar"));
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect.poll(bar).toMatch(/^[1-9]\d*px$/);
+  await output.locator(`a[href="${viewerUrl(image)}"]`).first().click();
+  await expect(page.getByRole("tab", { name: /^Generation/ })).toBeVisible();
+  await expect.poll(bar).toBe("");
 });
 
 test.describe("with a workflow made to start from an image", () => {
@@ -235,6 +250,16 @@ test.describe("with a workflow made to start from an image", () => {
     await expect(page.getByRole("option", { name: /Built-in/ })).toBeVisible();
     await expect(page.getByRole("option").filter({ hasText: /Second pass|Built-in/ }).first()).toContainText("Second pass");
     await page.keyboard.press("Escape");
+
+    // Undone, text's draft is in Manual again.
+    await page.keyboard.press("Control+z");
+    await expect(mode("Manual")).toHaveAttribute("aria-pressed", "true");
+    await expect(workflow).toContainText("Built-in");
+    await expect(page).not.toHaveURL(/mode=/);
+    await mode("Image to image").click();
+    await expect(workflow).toContainText("Second pass");
+    await page.reload();
+    await expect(mode("Image to image")).toHaveAttribute("aria-pressed", "true");
 
     // The input is picked right there.
     await stage(page).getByRole("button", { name: "Start from an image" }).click();

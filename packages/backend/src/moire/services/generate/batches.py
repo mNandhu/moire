@@ -278,13 +278,20 @@ async def batch_of_image(conn, image_id: str) -> dict[str, Any] | None:
 
 
 async def list_batches(
-    manager: GenerationManager, *, limit: int = 50, before: int | None = None
+    manager: GenerationManager,
+    *,
+    limit: int = 50,
+    before: int | None = None,
+    start_of: str | None = None,
 ) -> list[dict[str, Any]]:
+    """The newest batches; ``start_of``: only those that start from that image."""
     q = sa.select(_b).order_by(_b.c._id.desc()).limit(limit)
     # Test runs are the gate's business, not history.
     q = q.where(NOT_TEST)
     if before is not None:
         q = q.where(_b.c._id < before)
+    if start_of is not None:
+        q = q.where(_b.c.inputs[("start", "of")].as_string() == start_of)
     async with async_conn() as conn:
         batches = (await conn.execute(q)).fetchall()
         ids = [b._id for b in batches]

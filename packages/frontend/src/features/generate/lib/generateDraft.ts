@@ -237,6 +237,7 @@ export function loadDraft(storage: Pick<Storage, "getItem"> | null = safeStorage
       out.remix = { image: rx.image, seed: rx.seed, ...(fixes.length ? { fixes } : {}) };
     }
     out.start = startOf(d.start);
+    if (d.overImage === true) out.overImage = true;
     if (isStr(d.style)) out.style = d.style;
     const from = d.from;
     if (from && typeof from === "object" && isWeb(from.page) && isWeb(from.thumb)) {

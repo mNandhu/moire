@@ -76,6 +76,9 @@ export type GenerateForm = {
   /** The image it starts from instead of noise, and how much of it is drawn
    * anew. Manual's own: a conversation never sends it. */
   start?: StartImage | null;
+  /** It is for drawing over an image, chosen yet or not (Generate's Image to
+   * image). Text to image without. */
+  overImage?: boolean;
   /** The CivitAI image this draft was taken from (shown as a remix's is). */
   from?: FromCivitai | null;
   /** The style it is in, by id: what it set is the draft's own, and free to

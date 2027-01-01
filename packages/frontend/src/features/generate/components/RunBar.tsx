@@ -4,6 +4,7 @@ import { Check, CircleAlert, FlaskConical, Loader2, Lock, Wand2 } from "lucide-r
 import { Button, Card } from "@/components/ui";
 import { BatchName, CheckpointPicker, CountStepper, FixedValue, SeedControl, SizePicker } from "./fields";
 import { SamplingControl } from "./SamplingControl";
+import { useOverlayOpen } from "@/lib/backgroundLocation";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { canRunTest, testState, type RunBar as RunBarSlots } from "@/features/generate/lib/generatorRunBar";
 import { GENERATORS_KEY, RejectedError, invalidateQueue, refreshModels, startTest, type ComfyModels, type Generator, type NodeError } from "@/features/generate/lib/generate";
@@ -209,12 +210,14 @@ export function RunButton({ blocked, ready, connected, pending, justQueued, onQu
 }
 
 /** The height pinned over the page's foot, as `--run-bar`, for what floats
- * above it. Which part is pinned is the width's and `writing`'s say. */
+ * above it. Which part is pinned is the width's and `writing`'s say. Nothing
+ * is while an image lies over the page: what floats is that one's then. */
 function usePinnedHeight(on: boolean, writing: boolean) {
   const card = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLDivElement>(null);
+  const covered = useOverlayOpen();
   useLayoutEffect(() => {
-    if (!on) return;
+    if (!on || covered) return;
     const parts = [card.current, button.current].filter((el) => el !== null);
     const page = document.documentElement.style;
     const read = () => {
@@ -228,7 +231,7 @@ function usePinnedHeight(on: boolean, writing: boolean) {
       seen.disconnect();
       page.removeProperty("--run-bar");
     };
-  }, [on, writing]);
+  }, [on, writing, covered]);
   return { card, button };
 }
 

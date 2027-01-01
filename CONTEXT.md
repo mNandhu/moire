@@ -463,8 +463,8 @@ belongs in this file.
 - **Generate's modes**: Manual (from text), Image to image, Conversation. One
   draft goes through them; its workflow, size, sampling and starting image are
   Manual's or Image to image's own, put aside on leaving and back on return.
-  A draft with a starting image, or on a workflow that needs one, is in Image to
-  image whatever the address (`?mode=`) says.
+  The draft says which it is for (`overImage`, a starting image, a workflow
+  that needs one); the address (`?mode=`) follows it.
   (`features/generate/lib/generateModes.ts`)
 - **Source stage**: the head of Generate's composer while it starts from an
   image: the image, the size it is drawn at and the denoise, then the new image

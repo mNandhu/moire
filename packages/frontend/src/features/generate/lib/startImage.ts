@@ -1,7 +1,7 @@
 /** Generate starting from an image: Hires, Image to image, and the starting
  * image's own controls. Pure. */
 import { stemOf } from "@/features/metadata/lib/modelNames";
-import { fits } from "./baseModels";
+import { baseOf, defaultsOf, fitLoras, fits, loraBases, samplingDefaults } from "./baseModels";
 import { batchCast } from "./batches";
 import type { Batch, Generator, ModelProfiles, Output, RemixDoc, Sampling, StyleLora } from "./generate";
 import type { GenerateForm } from "./generateForm";
@@ -31,8 +31,8 @@ export function startSize(width: number | null | undefined, height: number | nul
   return { width: w, height: h };
 }
 
-/** The draft starting from `start` (null: from noise again), at `size` if given. */
-export const withStart = (f: GenerateForm, start: GenerateForm["start"], size?: Size): GenerateForm => ({ ...f, start, ...size });
+/** The draft starting from `start` (null: one is still to be chosen), at `size` if given. */
+export const withStart = (f: GenerateForm, start: GenerateForm["start"], size?: Size): GenerateForm => ({ ...f, start, overImage: true, ...size });
 
 /** The image `scale` times larger, in the steps of 8 a latent takes. */
 export const sizeAt = (image: Size, scale: number): Size => ({
@@ -45,6 +45,9 @@ export function scalesOf(image: Size, size: Size) {
   const all = SCALES.map((scale) => ({ scale, size: sizeAt(image, scale) })).filter((o) => Math.max(o.size.width, o.size.height) <= MAX_SIDE);
   return { all, on: all.find((o) => o.size.width === size.width && o.size.height === size.height)?.scale };
 }
+
+/** Whether a size button makes it any larger. */
+export const canGrow = (image: Size) => scalesOf(image, image).all.some((o) => o.scale > 1);
 
 /** "hires": the image again, larger. "redraw": over it, at its shape. */
 export type StartKind = "hires" | "redraw";
@@ -95,10 +98,15 @@ function standIn(doc: RemixDoc, target: Generator, profiles: ModelProfiles | und
   return (like.find((c) => c.name === target.checkpoint_default) ?? like[0])?.name;
 }
 
+/** Two base models, one built on the other or either not known. */
+const related = (a: string | null, b: string | null, profiles: ModelProfiles | undefined) => !a || !b || fits([a], b, profiles) || fits([b], a, profiles);
+
 /** The composer for drawing over an image with `target`: its whole recipe,
  * as its batch's composer had it or as its file says, its LoRAs with it
- * whether or not ComfyUI has them (the LoRA list marks those). `own`: it is
- * the workflow that made it, whose graph loads its own LoRAs. */
+ * whether or not ComfyUI has them (the LoRA list marks those). On a checkpoint
+ * of another base model they are switched off, and the sampling is that
+ * checkpoint's. `own`: it is the workflow that made it, whose graph loads its
+ * own LoRAs. */
 export function formFromStart(
   doc: RemixDoc,
   target: Generator,
@@ -111,10 +119,19 @@ export function formFromStart(
   const batch = doc.batch && !doc.batch.inputs.test ? doc.batch : null;
   const base = batch ? formFromBatch(batch.inputs, null, target._id) : formFromRemix(doc, target, "new", current, own);
   const exposed = Object.keys(target.sampling ?? {});
-  const moved: Partial<GenerateForm> = own ? {} : {
-    checkpoint: doc.checkpoint ?? standIn(doc, target, profiles) ?? base.checkpoint,
+  const picks = runBarOf(target).checkpoint;
+  const checkpoint = (own && (doc.checkpoint || !picks) ? null : (doc.checkpoint ?? standIn(doc, target, profiles))) ?? base.checkpoint;
+  const moved: Partial<GenerateForm> = own ? { checkpoint } : {
+    checkpoint,
     sampling: Object.fromEntries(Object.entries(doc.sampling).filter(([k]) => target.kind === "builtin" || exposed.includes(k))) as Sampling,
     loras: batch ? [...base.loras, ...ownLoras(doc)] : ownLoras(doc),
+  };
+  const runs = picks ? checkpoint : target.fixed.checkpoint;
+  const on = baseOf(runs, profiles);
+  const alien: Partial<GenerateForm> = related(doc.base, on, profiles) ? {} : {
+    sampling: samplingDefaults(defaultsOf(runs, profiles), target.sampling),
+    // They ran with the image's: no base model said for one still says that.
+    loras: fitLoras(moved.loras ?? base.loras, on, profiles).map((l) => (l.off || loraBases(l.name, profiles).length ? l : { ...l, off: "base" })),
   };
   const known = image.width && image.height ? { width: image.width, height: image.height } : null;
   const seed = batch?.seed ?? doc.seed;
@@ -123,6 +140,7 @@ export function formFromStart(
   return {
     ...base,
     ...moved,
+    ...alien,
     ...(hires ? largest : startSize(image.width, image.height)),
     seed: hires && seed != null ? { mode: "fixed", value: seed } : { mode: "random", value: null },
     count: 1,
@@ -136,7 +154,7 @@ export function formFromStart(
 export function startNote(doc: RemixDoc, suits: boolean, checkpoint?: string | null): string | null {
   const said = [
     !suits && (doc.base ? `No workflow here is set up for ${doc.base}. Choose the one to run.` : "Nothing says which model made this image. Check the workflow and checkpoint."),
-    doc.model && !doc.checkpoint && `ComfyUI doesn't have its checkpoint, ${stemOf(doc.model)}.${checkpoint ? ` The draft is on ${stemOf(checkpoint)}.` : ""}`,
+    doc.model && !doc.checkpoint && `ComfyUI doesn't have its checkpoint, ${stemOf(doc.model)}.${checkpoint && stemOf(checkpoint) !== stemOf(doc.model) ? ` The draft is on ${stemOf(checkpoint)}.` : ""}`,
     doc.prompt_from === "ai_tags" && doc.prompt && "It has no prompt, so its AI tags are used.",
   ].filter(Boolean);
   return said.length ? said.join(" ") : null;

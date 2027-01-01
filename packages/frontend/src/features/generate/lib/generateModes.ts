@@ -23,8 +23,8 @@ const setupOf = ({ workflow, checkpoint, sampling, perRequest, width, height, st
   ({ workflow, checkpoint, sampling, perRequest, width, height, start });
 
 /** Whether the draft is one that draws over an image. */
-export const fromImage = (f: Pick<GenerateForm, "start" | "workflow">, generators: readonly Generator[] | undefined) =>
-  !!f.start || generators?.find((g) => g._id === f.workflow)?.starts === "needs";
+export const fromImage = (f: Pick<GenerateForm, "start" | "overImage" | "workflow">, generators: readonly Generator[] | undefined) =>
+  !!f.start || !!f.overImage || generators?.find((g) => g._id === f.workflow)?.starts === "needs";
 
 export function readSetups(): Setups {
   try {
@@ -82,5 +82,6 @@ export function switchMode(
     ...(same ? { sampling: was.sampling, perRequest: was.perRequest } : {}),
     ...(sized ? { width: size.width, height: size.height } : {}),
     start: side === "image" ? (was?.start ?? null) : null,
+    overImage: side === "image",
   };
 }

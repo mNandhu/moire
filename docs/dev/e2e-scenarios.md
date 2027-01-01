@@ -143,7 +143,7 @@ Image to image in the same row. Expected: as Hires, at the image's own shape, a 
 
 ### Manual and Image to image in Generate
 
-Switch between Manual, Image to image and Conversation in Generate's header. Expected: the prompt, characters, LoRAs and checkpoint stay; the workflow, size and sampling are each mode's own and come back with it, the starting image too. Image to image opens on a workflow made to start from an image for that base model, else on one that can. Its workflow picker lists those made for it first, under their own heading; Manual's and Conversation's leave them out. The Workflows tab lists the two kinds apart, and Use in Generate opens the mode the workflow is for.
+Switch between Manual, Image to image and Conversation in Generate's header. Expected: the prompt, characters, LoRAs and checkpoint stay; the workflow, size and sampling are each mode's own and come back with it, the starting image too. Image to image opens on a workflow made to start from an image for that base model, else on one that can. Its workflow picker lists those made for it first, under their own heading; Manual's and Conversation's leave them out. The Workflows tab lists the two kinds apart, and Use in Generate opens the mode the workflow is for. Ctrl+Z after a switch goes back to the mode it was made in.
 
 ### In Conversation
 

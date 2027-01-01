@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Generator, ModelProfiles } from "./generate";
 import { freshForm, type GenerateForm } from "./generateForm";
 import { fromImage, keepSetup, readSetups, switchMode, workflowsFor } from "./generateModes";
+import { withStart } from "./startImage";
 
 const gen = (over: Partial<Generator>): Generator => ({
   _id: "builtin", name: "Built-in", kind: "builtin", ready: true, starts: "can", bases: [], sampling: { steps: 20 }, fixed: {},
@@ -60,6 +61,16 @@ describe("switchMode", () => {
   it("opens on an image workflow before a checkpoint is picked, but guesses none for one whose base model isn't read yet", () => {
     expect(switchMode(draft({ checkpoint: null }), "image", all, {}, [], {}).workflow).toBe("hires");
     expect(switchMode(draft(), "image", all, {}, installed, {}).workflow).toBe("builtin");
+  });
+
+  it("brings text's setup back after the image was taken off", () => {
+    keepSetup(draft({ workflow: "plain" }), all);
+    const off = withStart(draft({ workflow: "builtin", start, width: 1248, height: 1824 }), null);
+    expect(fromImage(off, all)).toBe(true);
+    keepSetup(off, all);
+    const back = to(off, "text");
+    expect(back).toMatchObject({ workflow: "plain", width: 832, height: 1216 });
+    expect(fromImage(back, all)).toBe(false);
   });
 
   it("goes to the one asked for", () => {

@@ -287,7 +287,6 @@ export default function GeneratePage() {
     if (!inConversation && needs !== fromImage(form, generators)) moveTo(needs ? "image" : "text", asked);
     else if (asked !== form.workflow) chooseWorkflow(asked);
     setParams((p) => {
-      if (p.get("mode") === "image") p.delete("mode");
       p.delete("workflow");
       return p;
     }, { replace: true });
@@ -455,17 +454,18 @@ export default function GeneratePage() {
   const start = !inConversation && gen?.starts ? form.start : null;
   // Drawing over an image: what comes of it shows beside it, so the output
   // column goes and the composer has its room.
-  const staged = !!gen && !inConversation && (params.get("mode") === "image" || fromImage(form, generators));
+  const staged = !!gen && !inConversation && (bound ? bound === "image" : fromImage(form, generators));
   const mode: GenerateMode = inConversation ? "conversation" : staged ? "image" : "manual";
-  // Said in the address once it is, so taking the image off leaves the place
-  // for another. A draft or workflow on its way in says for itself.
-  const unsaid = staged && params.get("mode") !== "image" && !asked && !askedStyle && !arriving && !bound;
+  // The address follows the draft, through an undo too. Not while one is on
+  // its way in, or a workflow or style asked for there.
+  const astray = !!gen && !inConversation && staged !== (params.get("mode") === "image") && !asked && !askedStyle && !arriving && !bound;
   useEffect(() => {
-    if (unsaid) setParams((p) => {
-      p.set("mode", "image");
+    if (astray) setParams((p) => {
+      if (staged) p.set("mode", "image");
+      else p.delete("mode");
       return p;
     }, { replace: true });
-  }, [unsaid, setParams]);
+  }, [astray, staged, setParams]);
   const askToSend = useAskToSend();
   const queue = useMutation({
     mutationFn: async ({ secret, downloads }: { secret: boolean; downloads?: AskedDownload[] }) => {

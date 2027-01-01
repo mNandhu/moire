@@ -1,7 +1,7 @@
 import { useDeferredValue, useRef, useState, type DragEvent, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Columns2, ImagePlus, ImageUpscale, Replace, Sparkles, X } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button, Input } from "@/components/ui";
 import { FieldHelp } from "@/components/ui/FieldHelp";
 import { NumberStepper } from "@/components/ui/NumberStepper";
@@ -9,15 +9,18 @@ import { Popover } from "@/components/ui/Popover";
 import { Segmented } from "@/components/ui/Segmented";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toasts";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { compareHref } from "@/features/compare/lib/compareUrl";
+import { ImageLink } from "@/features/images/components/ImageLink";
 import { LibraryImage } from "@/features/images/components/LibraryImage";
 import { useImageFeed } from "@/features/images/hooks/useImageFeed";
 import { fetchImage, imageDocKey } from "@/features/images/lib/imageApi";
 import { DEFAULT_FILTERS, imageHref } from "@/features/images/lib/imageFilter";
 import { errorText } from "@/lib/api";
+import { withBackgroundLocation } from "@/lib/backgroundLocation";
 import { cn } from "@/lib/cn";
 import { useCancelBatch } from "../hooks/useBatchActions";
-import { fetchStart, profilesQuery, remixKey, useBatches, useComfySettings, useComfyStatus, useGenerators, useLiveBatches, type Generator } from "../lib/generate";
+import { fetchStart, profilesQuery, remixKey, useBatchesFrom, useComfySettings, useComfyStatus, useGenerators, useLiveBatches, type Generator } from "../lib/generate";
 import { loadDraft, replaceDraft } from "../lib/generateDraft";
 import type { GenerateForm, StartImage } from "../lib/generateForm";
 import { keepSetup } from "../lib/generateModes";
@@ -25,7 +28,7 @@ import { runBarOf } from "../lib/generatorRunBar";
 import { madeInPrivate } from "../lib/madeInPrivate";
 import { useBatchesInView } from "../lib/runInView";
 import { givenImage } from "../lib/pictures";
-import { formFromStart, scalesOf, sizeAt, START_DENOISE, startNote, startsFor, startSize, startTarget, takesOf, withStart, type Size, type StartKind, type Take } from "../lib/startImage";
+import { canGrow, formFromStart, scalesOf, sizeAt, START_DENOISE, startNote, startsFor, startSize, startTarget, takesOf, withStart, type Size, type StartKind, type Take } from "../lib/startImage";
 import { remixTarget, type RemixState } from "./Remix";
 
 type Pick = { id: string; width?: number | null; height?: number | null };
@@ -116,10 +119,9 @@ const PILL = "inline-flex h-8 items-center gap-1.5 rounded-lg bg-black/60 px-2.5
  * now. `shown`: the one in the New image's place, the newest until another is
  * picked, and again once there is a newer. */
 function useTakes(of: string | undefined) {
-  const { data: recent } = useBatches();
+  const { data: from = [] } = useBatchesFrom(of, TAKES);
   const { data: status } = useComfyStatus();
-  const from = of ? (recent ?? []).filter((b) => b.start_of === of) : [];
-  const takes = takesOf(useLiveBatches(from.slice(0, TAKES).map((b) => b._id)).map((q) => q.data));
+  const takes = takesOf(useLiveBatches(from.map((b) => b._id)).map((q) => q.data));
   const [picked, setPicked] = useState<{ id: string; newest: string } | null>(null);
   const newest = takes[0];
   const chosen = picked && newest?.out.image_id === picked.newest ? takes.find((t) => t.out.image_id === picked.id) : undefined;
@@ -146,6 +148,7 @@ function CancelTake({ id }: { id: number }) {
  * have. While the next is made, how far it is lies over it. */
 function StartResult({ of, size, takes: { shown, going, failed, batches }, onUse }: { of: string; size: Size; takes: Takes; /** It becomes the starting image, at its own size. */ onUse: (image: string, size?: Size) => void }) {
   const place = useRef<HTMLDivElement>(null);
+  const location = useLocation();
   useBatchesInView(batches, place);
   const out = shown?.out;
   const shape = out?.width && out.height ? { width: out.width, height: out.height } : size;
@@ -155,9 +158,9 @@ function StartResult({ of, size, takes: { shown, going, failed, batches }, onUse
       className={cn("start-stage-image start-stage-new relative overflow-hidden rounded-xl", out ? "bg-canvas/60 shadow-panel" : "border border-dashed border-white/20 bg-canvas/30")}>
       {out ? (
         <>
-          <Link to={imageHref(out.image_id)} aria-label="Open the new image" className="block h-full w-full">
+          <ImageLink to={imageHref(out.image_id)} state={withBackgroundLocation(location)} aria-label="Open the new image" className="block h-full w-full">
             <LibraryImage key={out.image_id} id={out.image_id} known={out.thumb_url} size="original" className={cn("object-cover transition-opacity", going && "opacity-40")} />
-          </Link>
+          </ImageLink>
           <Link to={compareHref([of, out.image_id])} aria-label="Compare with the starting image" className={cn(PILL, "absolute right-2 top-2")}>
             <Columns2 size={13} /><span className="start-stage-word">Compare</span>
           </Link>
@@ -211,6 +214,7 @@ export function StartStage({ form, setForm, gen, className }: {
   className?: string;
 }) {
   const anchor = useRef<HTMLDivElement>(null);
+  const location = useLocation();
   const start = form.start ?? null;
   const sized = runBarOf(gen).size;
   const change = (next: StartImage | null, size?: Size) => setForm((f) => withStart(f, next, sized ? size : undefined));
@@ -250,9 +254,9 @@ export function StartStage({ form, setForm, gen, className }: {
       </div>
       <div className="start-stage-body" data-wide={shape.width > shape.height || undefined} style={{ "--ratio": shape.width / shape.height } as React.CSSProperties}>
         <div className="start-stage-image relative overflow-hidden rounded-xl bg-canvas/60 shadow-panel">
-          <Link to={imageHref(start.image)} aria-label="Open the starting image" className="block h-full w-full">
+          <ImageLink to={imageHref(start.image)} state={withBackgroundLocation(location)} aria-label="Open the starting image" className="block h-full w-full">
             <LibraryImage id={start.image} known={image?.thumb_url} size="original" className={cn("object-cover", !gen.starts && "opacity-40 grayscale")} />
-          </Link>
+          </ImageLink>
           <div className="absolute inset-x-2 top-2 flex justify-between gap-2">
             <button type="button" aria-label="Change the starting image" {...choose.opens} className={PILL}><Replace size={13} /><span className="start-stage-word">Change</span></button>
             <button type="button" aria-label="Remove the starting image" onClick={() => change(null)} className={cn(PILL, "px-2")}><X size={14} /></button>
@@ -269,9 +273,9 @@ export function StartStage({ form, setForm, gen, className }: {
                   <ArrowRight size={13} aria-label="to" className="text-faint" />
                   <span className="text-lg font-semibold text-neutral-50">{form.width}×{form.height}</span>
                 </div>
-                <Segmented label="Size of the new image" value={String(scales.on ?? "")} className="flex w-full [&>button]:min-w-0 [&>button]:flex-1 [&>button]:justify-center [&>button]:px-1"
+                {scales.all.length > 0 && <Segmented label="Size of the new image" value={String(scales.on ?? "")} className="flex w-full [&>button]:min-w-0 [&>button]:flex-1 [&>button]:justify-center [&>button]:px-1"
                   onChange={(v) => setForm((f) => ({ ...f, ...scales.all.find((o) => String(o.scale) === v)!.size }))}
-                  options={scales.all.map((o) => ({ value: String(o.scale), label: `${o.scale}x` }))} />
+                  options={scales.all.map((o) => ({ value: String(o.scale), label: `${o.scale}x` }))} />}
               </div>
             )}
             <div className="space-y-2">
@@ -331,9 +335,12 @@ export function StartFromImage({ imageId, size }: { imageId: string; size: { wid
     }
   };
   if (!settings?.address) return null;
+  const full = !!size.width && !!size.height && !canGrow({ width: size.width, height: size.height });
   return (["redraw", "hires"] as const).map((kind) => startsFor(generators, kind).length > 0 && (kind === "redraw" || (size.width && size.height)) ? (
-    <Button key={kind} size="sm" variant="ghost" className="px-0" pending={opening === kind} onClick={() => void go(kind)}>
+    <Tooltip key={kind} content={kind === "hires" && full ? "It is as large as Hires goes: 4096 pixels a side" : undefined}>
+    <Button size="sm" variant="ghost" className="px-0" disabled={kind === "hires" && full} pending={opening === kind} onClick={() => void go(kind)}>
       {kind === "hires" ? <><ImageUpscale size={13} />Hires</> : <><ImagePlus size={13} />Image to image</>}
     </Button>
+    </Tooltip>
   ) : null);
 }

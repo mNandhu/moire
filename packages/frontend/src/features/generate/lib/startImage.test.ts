@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BatchInputs, Generator, ModelProfiles, RemixDoc } from "./generate";
 import { DEFAULT_FORM } from "./generateForm";
-import { formFromStart, scalesOf, sizeAt, startNote, startSize, startTarget, takesOf } from "./startImage";
+import { canGrow, formFromStart, scalesOf, sizeAt, startNote, startSize, startTarget, takesOf } from "./startImage";
 
 const SIZED = { width: ["5", "width"], height: ["5", "height"] } as Generator["slots"];
 const gen = (over: Partial<Generator>): Generator => ({
@@ -115,4 +115,24 @@ test("the tries of an image, newest first, without what can't be shown", () => {
   const batch = (denoise: number, outputs: object[]) => ({ inputs: { start: { of: "L1:a.png", denoise } }, requests: [{ outputs }] }) as unknown as Parameters<typeof takesOf>[0][number];
   const all = takesOf([batch(0.5, [out("c"), out("d")]), undefined, batch(0.35, [out("a", { quarantined: true }), out("b"), out("x", { hidden: true }), out("y", { in_library: false })])]);
   expect(all.map((t) => [t.out.image_id, t.denoise])).toEqual([["d", 0.5], ["c", 0.5], ["b", 0.35]]);
+});
+
+test("without its checkpoint, the image's own workflow runs one of its base model too, and the note names that one", () => {
+  const known = { checkpoints: [{ name: "wai.safetensors", base: "Illustrious" }, { name: "my.safetensors", base: "Anima" }], loras: [], bases: [] } as unknown as ModelProfiles;
+  const lacking = { ...doc, checkpoint: null, model: "noob" };
+  const f = formFromStart(lacking, mine, true, "redraw", image, { ...DEFAULT_FORM, checkpoint: "my.safetensors" }, known);
+  expect(f.checkpoint).toBe("wai.safetensors");
+  expect(startNote(lacking, true, f.checkpoint)).toContain("The draft is on wai.");
+  expect(startNote(lacking, true, "noob.safetensors")).not.toContain("The draft is on");
+});
+
+test("on a checkpoint of another base model its LoRAs are kept, switched off, and its sampling isn't", () => {
+  const known = { checkpoints: [{ name: "my.safetensors", base: "Anima", defaults: { steps: 12 } }], loras: [], bases: [] } as unknown as ModelProfiles;
+  const f = formFromStart({ ...doc, checkpoint: null }, gen({}), false, "hires", image, { ...DEFAULT_FORM, checkpoint: "my.safetensors" }, known);
+  expect(f).toMatchObject({ checkpoint: "my.safetensors", sampling: { steps: 12 }, loras: [{ name: "gone", off: "base" }] });
+});
+
+test("an image at the largest side can't be made larger", () => {
+  expect(canGrow(image)).toBe(true);
+  expect(canGrow({ width: 3328, height: 4864 })).toBe(false);
 });

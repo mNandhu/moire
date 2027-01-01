@@ -180,9 +180,14 @@ async def estimate(body: BatchIn):
 
 
 @router.get("/batches")
-async def list_batches(limit: int = 50, before: int | None = None):
+async def list_batches(
+    limit: int = 50, before: int | None = None, start_of: str | None = None
+):
     return await generation_batches.list_batches(
-        get_generation_manager(), limit=max(1, min(200, limit)), before=before
+        get_generation_manager(),
+        limit=max(1, min(200, limit)),
+        before=before,
+        start_of=start_of,
     )
 
 
