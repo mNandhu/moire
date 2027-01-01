@@ -134,7 +134,7 @@ Covered by `start-image.spec.ts`; a workflow with an image slot, by `test_genera
 
 ### Hires
 
-Open an image Moiré queued, Generation tab, Hires. Expected: one image queued on its prompt, LoRAs, checkpoint and seed at 1.5x, drawn over the original; a picture with no rating, or an adult one, is asked about before it is sent, and Cancel queues nothing. Queue again and More seeds of such a batch ask too when the picture was rated adult since. The arrow beside it sets size, denoise, model and workflow, each with a ? that says what it does; the next click of an image of that base model repeats size, denoise and workflow. With no workflow here for its base model, the button opens workflow setup.
+Open an image Moiré queued, Generation tab, Hires. Expected: one image queued on its prompt, LoRAs, checkpoint and seed at 1.5x, drawn over the original; a picture with no rating, or an adult one, is asked about before it is sent, and Cancel queues nothing. Queue again and More seeds of such a batch ask too when the picture was rated adult since. The arrow beside it sets size, denoise, model and workflow, each with a ? that says what it does; the next click of an image of that base model repeats size, denoise and workflow. An image made elsewhere has the button too: its file says the recipe, or its AI tags the prompt. Where no workflow suits it (the base model is another, or nothing says), a click opens the options to choose one, and the next such image starts on it. With no workflow at all that can start from an image, the button opens workflow setup.
 
 ### Image to image
 

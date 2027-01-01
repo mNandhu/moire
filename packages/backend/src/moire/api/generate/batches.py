@@ -246,6 +246,8 @@ async def hires_options(image_id: str):
     image = await find_image(image_id, ())
     if image is None:
         raise HTTPException(status_code=404, detail="Image not found")
+    if get_generation_manager().client is None:
+        raise HTTPException(status_code=400, detail="ComfyUI isn't set up")
     try:
         return await hires.options(image["_id"])
     except Invalid as e:

@@ -29,16 +29,18 @@ function Row({ label, help, children }: { label: string; help: string; children:
   );
 }
 
-/** Hires of an image Moiré queued: a click draws it again larger the way the
- * last one of its base model was; the arrow beside it, another way. */
+/** Hires of an image: a click draws it again larger the way the last one of
+ * its base model was; the arrow beside it, another way. With no workflow that
+ * suits it (another base model's, or nothing says how it was made), a click
+ * asks for one. */
 export function ImageHires({ info }: { info: RemixInfo }) {
-  const made = !!info.batch && !info.batch.inputs.test;
   const { data: options } = useQuery({
     queryKey: hiresKey(info.image_id),
     queryFn: ({ signal }) => fetchHires(info.image_id, signal),
-    enabled: made,
+    // No ComfyUI, or a size nobody knows: asking again changes nothing.
+    retry: false,
   });
-  return made && options ? <HiresButton key={info.image_id} info={info} options={options} /> : null;
+  return options ? <HiresButton key={info.image_id} info={info} options={options} /> : null;
 }
 
 function HiresButton({ info, options }: { info: RemixInfo; options: HiresOptions }) {
@@ -50,12 +52,16 @@ function HiresButton({ info, options }: { info: RemixInfo; options: HiresOptions
   const anchor = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [kept, setKept] = useLocalPref("moire.generate.hires", NONE, KEPT);
-  const choice = choiceFor(options, kept[baseKey(options)]);
+  // This image's alone, as the model is; the kept one is where the next starts.
+  const [picked, setPicked] = useState<string>();
+  const choice = choiceFor(options, kept[baseKey(options)], picked);
   const choose = (patch: Partial<HiresChoice>) => setKept((all) => ({ ...all, [baseKey(options)]: { ...choice, ...patch } }));
   // The image's own unless another is picked here: never carried to the next.
   const [model, setModel] = useState<string | null>(null);
   const workflow = options.workflows.find((w) => w._id === choice.workflow);
-  const other = workflow?.picks_checkpoint && model !== options.checkpoint ? model : null;
+  const runs = workflow?.picks_checkpoint ? (model ?? workflow.checkpoint) : null;
+  const other = runs !== options.checkpoint ? runs : null;
+  const able = !!workflow && (!workflow.picks_checkpoint || !!runs || workflow.suits);
   const queue = useMutation({
     mutationFn: async () => {
       const secret = await madeInPrivate(loadDraft(), info);
@@ -64,14 +70,14 @@ function HiresButton({ info, options }: { info: RemixInfo; options: HiresOptions
         scale: choice.scale,
         denoise: choice.denoise,
         generator_id: workflow!._id,
-        checkpoint: other,
+        checkpoint: model,
         private: secret,
         confirmed,
       }));
     },
     onSuccess: (batch) => {
       invalidateQueue(qc);
-      toast.push("Hires queued", {
+      toast.push(options.prompt_from === "ai_tags" ? "Hires queued, prompted with its AI tags" : "Hires queued", {
         type: "success",
         action: { label: "Open batch", onClick: () => navigate(`/generations/${batch._id}`) },
       });
@@ -81,8 +87,9 @@ function HiresButton({ info, options }: { info: RemixInfo; options: HiresOptions
     },
   });
   const scales = scalesFor(options);
+  const mixed = options.workflows.some((w) => w.suits) && options.workflows.some((w) => !w.suits);
   if (!scales.length) return null;
-  if (!workflow) {
+  if (!options.workflows.length) {
     return (
       <Tooltip content={`Set up a workflow${options.base ? ` for ${options.base}` : ""} that starts from an image first`}>
         <Button size="sm" variant="ghost" className="px-0" onClick={() => navigate("/generate/workflows/new")}>
@@ -93,8 +100,8 @@ function HiresButton({ info, options }: { info: RemixInfo; options: HiresOptions
   }
   return (
     <div ref={anchor} role="group" aria-label="Hires" className="flex items-center">
-      <Tooltip bubble content={hiresText(choice, other && nameOf("checkpoint", other))}>
-        <Button size="sm" variant="ghost" className="px-0" pending={queue.isPending} onClick={() => queue.mutate()}>
+      <Tooltip bubble content={!able ? `Choose a ${workflow ? "model" : "workflow"} for this image` : hiresText(choice, workflow.suits ? other && nameOf("checkpoint", other) : workflow.name)}>
+        <Button size="sm" variant="ghost" className="px-0" pending={queue.isPending} onClick={() => (able ? queue.mutate() : setOpen(true))}>
           <ImageUpscale size={13} />Hires
         </Button>
       </Tooltip>
@@ -111,19 +118,20 @@ function HiresButton({ info, options }: { info: RemixInfo; options: HiresOptions
           <Segmented label="Denoise" value={String(choice.denoise)} onChange={(v) => choose({ denoise: Number(v) })}
             options={DENOISES.map((d) => ({ value: String(d), label: String(d) }))} />
         </Row>
-        {workflow.picks_checkpoint && options.checkpoints.length > (options.checkpoint ? 1 : 0) && (
-          <Row label="Model" help="The checkpoint that samples the larger image, from this image's base model. Another one than its own pulls it towards that model's style, more so at a higher denoise.">
-            <Picker aria-label="Model" className="min-w-0 flex-1" searchable placeholder="Choose a model" value={model ?? options.checkpoint ?? ""} onChange={setModel}
-              options={options.checkpoints.map((c) => ({ value: c, label: nameOf("checkpoint", c), hint: c === options.checkpoint ? "This image's" : undefined }))} />
+        {(options.workflows.length > 1 || !options.workflows[0].suits) && (
+          <Row label="Workflow" help="What runs the pass. One with an image input gets this image there. The image's own workflow, without one, is rewired: the image is scaled (Lanczos) and VAE encoded in place of the empty latent, and whatever follows the first sampler, such as a face detailer, is left out. Under Others, this image's prompt goes along, but not LoRAs made for another base model.">
+            <Picker aria-label="Workflow" className="min-w-0 flex-1" placeholder="Choose a workflow" value={workflow?._id ?? ""}
+              onChange={(id) => { setPicked(id); setModel(null); choose({ workflow: id }); }}
+              options={options.workflows.map((w) => ({ value: w._id, label: w.name, group: mixed ? (w.suits ? "For this image" : "Others") : undefined }))} />
           </Row>
         )}
-        {options.workflows.length > 1 && (
-          <Row label="Workflow" help="What runs the pass. One with an image input gets this image there. The image's own workflow, without one, is rewired: the image is scaled (Lanczos) and VAE encoded in place of the empty latent, and whatever follows the first sampler, such as a face detailer, is left out.">
-            <Picker aria-label="Workflow" className="min-w-0 flex-1" value={workflow._id} onChange={(id) => choose({ workflow: id })}
-              options={options.workflows.map((w) => ({ value: w._id, label: w.name }))} />
+        {workflow?.picks_checkpoint && workflow.checkpoints.length > (workflow.checkpoint ? 1 : 0) && (
+          <Row label="Model" help="The checkpoint that samples the larger image. Another than the one it was made with pulls it towards that model's style, more so at a higher denoise.">
+            <Picker aria-label="Model" className="min-w-0 flex-1" searchable placeholder="Choose a model" value={runs ?? ""} onChange={setModel}
+              options={workflow.checkpoints.map((c) => ({ value: c, label: nameOf("checkpoint", c), hint: c === options.checkpoint ? "This image's" : undefined }))} />
           </Row>
         )}
-        <Button size="sm" variant="primary" className="w-full" pending={queue.isPending}
+        <Button size="sm" variant="primary" className="w-full" disabled={!able} pending={queue.isPending}
           // Closed first: it would lie over the question about sending.
           onClick={() => { setOpen(false); queue.mutate(); }}>
           Queue at {sizeAt(options, choice.scale)}

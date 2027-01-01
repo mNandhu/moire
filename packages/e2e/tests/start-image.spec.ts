@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { API, viewerUrl } from "./helpers";
+import { API, imageByPath, viewerUrl } from "./helpers";
 import { FAKE_COMFY, prepareRunWorkflow } from "./runs";
 
 // docs/dev/e2e-scenarios.md, "Generate: from an image". On the fake ComfyUI.
@@ -77,6 +77,40 @@ test("Hires of an image: at a click, then another way, which the next click repe
   // Its page starts with the one it was made from.
   await page.goto(`/generations/${larger._id}`);
   await expect(page.getByRole("group", { name: "Original" }).locator(`a[href="${viewerUrl(image)}"]`)).toBeVisible();
+});
+
+test("Hires of an image that says nothing of how it was made: a workflow is picked, and kept", async ({ page, request }) => {
+  const { _id } = await imageByPath(request, "furina/furina_41.png");
+  await page.route(`**${API}/images/${encodeURIComponent(_id)}`, async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), gen: null } });
+  });
+  // As the server answers for a file without generation data.
+  await page.route("**/generate/hires/**", async (route) => {
+    const res = await route.fetch();
+    const o = await res.json();
+    await route.fulfill({ response: res, json: { ...o, base: null, checkpoint: null, workflows: o.workflows.map((w: object) => ({ ...w, suits: false })) } });
+  });
+  await generation(page, _id);
+  await expect(page.getByText("No generation data in this file.")).toBeVisible();
+  const hires = page.getByRole("group", { name: "Hires" });
+  await hires.getByRole("button", { name: "Hires", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Hires options" });
+  const go = panel.getByRole("button", { name: /^Queue at / });
+  await expect(go).toBeDisabled();
+  await panel.getByRole("button", { name: "Workflow", exact: true }).click();
+  await page.getByRole("option", { name: "Built-in" }).click();
+  await panel.getByRole("button", { name: "Model", exact: true }).click();
+  await page.getByRole("option").first().click();
+  const queued = queuedBy(page, "/generate/hires");
+  await go.click();
+  await agree(page);
+  expect((await (await queued).json()).inputs.start).toMatchObject({ of: _id, scale: 1.5 });
+
+  // The next one starts on that workflow.
+  await generation(page, _id);
+  await hires.getByRole("button", { name: "Hires options" }).click();
+  await expect(panel.getByRole("button", { name: "Workflow", exact: true })).toHaveText(/Built-in/);
 });
 
 test("Hires: saying no to sending the image queues nothing", async ({ page, request }) => {

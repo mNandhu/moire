@@ -28,16 +28,21 @@ export const scalesFor = (o: HiresOptions) => SCALES.filter((s) => s <= o.max_sc
 export const sizeAt = (o: HiresOptions, scale: number) =>
   [o.width, o.height].map((n) => Math.max(8, Math.round((n * scale) / 8) * 8)).join("×");
 
-/** The last choice for this base model, held to what the image can take. */
-export function choiceFor(o: HiresOptions, kept: HiresChoice | undefined): HiresChoice & { workflow: string | undefined } {
+/** The last choice for this base model, held to what the image can take.
+ * `picked`: the workflow chosen for this very image. A kept one that doesn't
+ * suit it gives way to one that does; with none, no workflow is assumed. */
+export function choiceFor(o: HiresOptions, kept: HiresChoice | undefined, picked?: string): HiresChoice & { workflow: string | undefined } {
   const c = kept ?? START;
   const scales = scalesFor(o);
   return {
     ...c,
     scale: scales.includes(c.scale) ? c.scale : (scales[scales.length - 1] ?? c.scale),
-    workflow: (o.workflows.find((w) => w._id === c.workflow) ?? o.workflows[0])?._id,
+    workflow: (o.workflows.find((w) => w._id === picked)
+      ?? o.workflows.find((w) => w.suits && w._id === c.workflow)
+      ?? o.workflows.find((w) => w.suits)
+      ?? o.workflows.find((w) => w._id === c.workflow))?._id,
   };
 }
 
-/** "1.5x, 0.35 denoise, same model": what a click runs. */
-export const hiresText = (c: HiresChoice, model: string | null) => `${c.scale}x, ${c.denoise} denoise, ${model ?? "same model"}`;
+/** "1.5x, 0.35 denoise, same model": what a click runs, and on what. */
+export const hiresText = (c: HiresChoice, on: string | null) => `${c.scale}x, ${c.denoise} denoise, ${on ?? "same model"}`;

@@ -718,12 +718,23 @@ export const moreSeeds = (imageId: string, count: number, secret: boolean, confi
   send<Batch>("/more-seeds", "POST", { image_id: imageId, count, private: secret, confirmed });
 /** What Hires of an image can run on: the workflow to start on first. None:
  * no workflow here takes an image of its base model. */
+export type HiresWorkflow = {
+  _id: string;
+  name: string;
+  /** Of the image's base model and able to take its recipe: it may run unasked. */
+  suits: boolean;
+  picks_checkpoint: boolean;
+  /** What it may run, and the one it starts on; null: the user's to pick. */
+  checkpoints: string[];
+  checkpoint: string | null;
+};
 export type HiresOptions = {
   base: string | null;
   checkpoint: string | null;
-  /** Installed, of its base model. */
-  checkpoints: string[];
-  workflows: { _id: string; name: string; picks_checkpoint: boolean }[];
+  /** Where the prompt is from; null: it has none. */
+  prompt_from: "image" | "ai_tags" | null;
+  /** What can draw it larger, those that suit it first. */
+  workflows: HiresWorkflow[];
   width: number;
   height: number;
   max_scale: number;

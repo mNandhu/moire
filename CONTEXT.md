@@ -438,10 +438,13 @@ belongs in this file.
   where the workflow has none, Moiré rewires its base sampler and drops the
   rest (`Generator.starts`: "needs" / "can"). Manual and Hires only.
   (`services/generate/start_image.py`, `redraw.py`)
-- **Hires**: a batch of one that draws an image Moiré queued again larger, with
-  the image as its starting image and its own recipe and seed
-  (`inputs.start.scale`). It runs on a Generator of its base model that takes
-  an image, else its own workflow rewired. (`services/generate/hires.py`)
+- **Hires**: a batch of one that draws a library image again larger, with the
+  image as its starting image and its own recipe and seed
+  (`inputs.start.scale`): its batch's when Moiré queued it, else what its file
+  says, else its AI tags. It runs on a Generator that **suits** it: of its base
+  model, one that takes an image before one rewired. On any other, only when
+  the user picks it, and then without LoRAs or sampling of another base model.
+  (`services/generate/hires.py`)
 - **Trial**: a Generation batch queued in Conversation on a branch that
   builds from a baseline image. Its snapshot copies, as values, the recipe the
   baseline actually ran with (its batch, else its file's metadata) and the

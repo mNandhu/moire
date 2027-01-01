@@ -249,6 +249,17 @@ async def _base_settings(
     return size, sampling
 
 
+async def image_sampling(image_id: str) -> dict[str, Any]:
+    """The sampling the image's file says it was made with, as the connected
+    ComfyUI takes it."""
+    found = await _info(image_id)
+    if found is None:
+        return {}
+    _, gen, graph, _ = found
+    _, sampling = await _base_settings(gen, graph, image_id)
+    return checked_sampling(sampling, await comfy_models.sampling())
+
+
 def bare_names(
     text: str, vocab: tag_categories.Vocab, key_of: Mapping[str, str]
 ) -> dict[str, str]:

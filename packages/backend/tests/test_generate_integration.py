@@ -440,11 +440,12 @@ async def test_hires_draws_the_image_again_larger(client, comfy, seed, tmp_path)
         client, comfy, seed, tmp_path, loras=[{"name": lora, "strength": 0.8}]
     )
     offer = (await client.get(f"/generate/hires/{image}")).json()
-    assert offer["base"] == "Illustrious"
-    assert offer["checkpoint"] == "illustriousXL_v01.safetensors"
+    assert offer["base"] == "Illustrious" and offer["prompt_from"] == "image"
+    (own,) = offer["workflows"]
+    assert own["_id"] == "builtin" and own["suits"]
+    assert own["checkpoint"] == offer["checkpoint"] == "illustriousXL_v01.safetensors"
     # Pony is another base model.
-    assert offer["checkpoints"] == ["illustriousXL_v01.safetensors"]
-    assert [w["_id"] for w in offer["workflows"]] == ["builtin"]
+    assert own["checkpoints"] == ["illustriousXL_v01.safetensors"]
 
     r = await client.post("/generate/hires", json={"image_id": image, "scale": 1.5})
     assert r.status_code == 200, r.text
@@ -489,15 +490,82 @@ async def test_hires_refuses_what_it_cannot_draw(client, comfy, seed, tmp_path):
     status, _ = await asked(checkpoint="sdxl/pony_v6.safetensors")
     assert status == 400
     assert (await asked(generator_id="nope"))[0] == 400
-    seed("L1:other.png", width=8, height=8)
-    for path in ("L1:other.png", "L1:gone.png"):
+    seed("L1:sizeless.png")
+    for path in ("L1:sizeless.png", "L1:gone.png"):
         r = await client.get(f"/generate/hires/{path}")
-        assert r.status_code == (400 if "other" in path else 404)
+        assert r.status_code == (400 if "sizeless" in path else 404)
     # Its file is gone: nothing is queued.
     (tmp_path / "made.png").unlink()
     before = len(comfy.order)
     assert await asked() == (422, "The starting image can't be read")
     assert len(comfy.order) == before
+
+
+async def _elsewhere(seed, tmp_path, **doc):
+    """An image Moiré didn't queue."""
+    path = tmp_path / "elsewhere.png"
+    Image.new("RGB", (832, 1216), (30, 200, 30)).save(path)
+    seed("L1:elsewhere.png", width=832, height=1216, rating="general", **doc)
+    async with async_tx() as conn:
+        await conn.execute(
+            sa.update(t.images)
+            .where(t.images.c._id == "L1:elsewhere.png")
+            .values(path=str(path))
+        )
+    return "L1:elsewhere.png"
+
+
+async def test_hires_of_an_image_made_elsewhere(client, comfy, seed, tmp_path):
+    await make_ready(client, comfy, seed)
+    lora = "styles/flat_color_xl.safetensors"
+    image = await _elsewhere(
+        seed,
+        tmp_path,
+        gen={
+            "source": "a1111",
+            "model": "illustriousXL_v01",
+            "prompt": "green_dress <lora:flat_color_xl:0.7>",
+            "negative": "blurry",
+            "seed": 42,
+            "steps": 24,
+            "loras": [{"name": "flat_color_xl", "strength": 0.7}],
+        },
+    )
+    offer = (await client.get(f"/generate/hires/{image}")).json()
+    assert offer["prompt_from"] == "image" and offer["base"] == "Illustrious"
+    assert [(w["_id"], w["suits"]) for w in offer["workflows"]] == [("builtin", True)]
+    r = await client.post("/generate/hires", json={"image_id": image, "scale": 1.5})
+    assert r.status_code == 200, r.text
+    inputs = r.json()["inputs"]
+    assert inputs["positive_text"] == "green_dress"
+    assert inputs["negative_text"] == "blurry"
+    assert inputs["checkpoint"] == "illustriousXL_v01.safetensors"
+    assert inputs["loras"] == [{"name": lora, "strength": 0.7}]
+    kinds = {
+        n["class_type"]: n["inputs"] for n in comfy.prompts[comfy.order[-1]].values()
+    }
+    assert kinds["KSampler"]["seed"] == 42 and kinds["KSampler"]["steps"] == 24
+
+
+async def test_hires_of_an_image_that_says_nothing_asks_for_a_workflow(
+    client, comfy, seed, tmp_path
+):
+    await make_ready(client, comfy, seed)
+    image = await _elsewhere(seed, tmp_path, tags=["green_dress", "manual:mine"])
+    offer = (await client.get(f"/generate/hires/{image}")).json()
+    assert offer["base"] is None and offer["prompt_from"] == "ai_tags"
+    (only,) = offer["workflows"]
+    assert only["_id"] == "builtin" and not only["suits"]
+    assert only["checkpoints"] == sorted(comfy.checkpoints, key=str.lower)
+    # Never on one nobody chose.
+    r = await client.post("/generate/hires", json={"image_id": image})
+    assert r.status_code == 400 and "Choose a workflow" in r.json()["detail"]
+    picked = {"generator_id": "builtin", "checkpoint": "sdxl/pony_v6.safetensors"}
+    r = await client.post("/generate/hires", json={"image_id": image, **picked})
+    assert r.status_code == 200, r.text
+    inputs = r.json()["inputs"]
+    assert inputs["positive_text"] == "green dress" and not inputs["loras"]
+    assert inputs["checkpoint"] == picked["checkpoint"]
 
 
 @pytest.mark.parametrize("rating", [None, "questionable"])
@@ -631,6 +699,41 @@ async def test_hires_needs_a_workflow_that_takes_the_size(
         )
     offer = await hires.options(image)
     assert [w["_id"] for w in offer["workflows"]] == ["builtin"]
+
+
+async def test_hires_offers_another_base_models_workflow_after_its_own(
+    client, comfy, seed, tmp_path
+):
+    lora = "styles/flat_color_xl.safetensors"
+    image, _ = await _drawn(
+        client, comfy, seed, tmp_path, loras=[{"name": lora, "strength": 0.8}]
+    )
+    built = await load_generator("builtin")
+    graph, slots = built["graph"], built["slots"]
+    async with async_tx() as conn:
+        await conn.execute(
+            sa.insert(t.generators).values(
+                _id="gpony", name="Pony", kind="custom", graph=graph, slots=slots,
+                ready=True, bases=["Pony"], created_at=0, updated_at=0,
+            )
+        )  # fmt: skip
+    offer = (await client.get(f"/generate/hires/{image}")).json()
+    own, other = offer["workflows"]
+    assert own["_id"] == "builtin" and own["suits"]
+    assert other["_id"] == "gpony" and not other["suits"]
+    assert other["checkpoints"] == ["sdxl/pony_v6.safetensors"]
+    r = await client.post(
+        "/generate/hires",
+        json={
+            "image_id": image,
+            "generator_id": "gpony",
+            "checkpoint": "sdxl/pony_v6.safetensors",
+        },
+    )
+    assert r.status_code == 200, r.text
+    inputs = r.json()["inputs"]
+    # The prompt goes along; LoRAs of another base model don't.
+    assert "red_dress" in inputs["positive_text"] and not inputs["loras"]
 
 
 async def test_a_private_batch_marks_all_that_comes_of_it(client, comfy, seed):

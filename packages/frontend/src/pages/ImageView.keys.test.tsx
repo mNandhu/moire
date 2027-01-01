@@ -68,6 +68,8 @@ beforeEach(() => {
       const batch = searchParams.get("group_id");
       if (path === "/api/v1/images") return json(batch ? rows.filter((r) => `batch:${r.gen_batch}` === batch) : rows);
       if (path === "/api/v1/onboarding") return json({ status: "done" });
+      // No ComfyUI.
+      if (path.startsWith("/api/v1/generate/hires/")) return new Response("{}", { status: 400 });
       return json([]);
     }),
   );

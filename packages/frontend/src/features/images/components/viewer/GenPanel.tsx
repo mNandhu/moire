@@ -377,7 +377,10 @@ export function GenPanel({
   if (!gen || !gen.source) {
     return (
       <section className="space-y-4 px-4 py-4">
-        <p className="text-sm text-muted">No generation data in this file.</p>
+        <div className="flex flex-wrap items-center justify-between gap-x-4">
+          <p className="text-sm text-muted">No generation data in this file.</p>
+          <ImageHires info={{ image_id: imageId, source: "", workflow: null, seed: null, batch: null }} />
+        </div>
         <div className="flex flex-wrap gap-1.5">
           <MetaChip label="Width" value={width} />
           <MetaChip label="Height" value={height} />
@@ -422,19 +425,18 @@ export function GenPanel({
         </button>
       </TabActions>
 
-      {(info.workflow || editRule) && (
-        <div className="space-y-1.5 border-y border-line py-2">
-          {info.workflow && <WorkflowLine info={info} imageId={imageId} />}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {editRule}
-            <div className="ml-auto flex flex-wrap items-center gap-x-4">
-              <StartFromImage info={info} size={{ width, height }} />
-              <ImageHires info={info} />
-              <ImageMoreSeeds info={info} />
-            </div>
+      {/* Nothing to do with it (no ComfyUI): no row. */}
+      <div className="space-y-1.5 border-y border-line py-2 [&:not(:has(a,button))]:hidden">
+        {info.workflow && <WorkflowLine info={info} imageId={imageId} />}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {editRule}
+          <div className="ml-auto flex flex-wrap items-center gap-x-4">
+            <StartFromImage info={info} size={{ width, height }} />
+            <ImageHires info={info} />
+            <ImageMoreSeeds info={info} />
           </div>
         </div>
-      )}
+      </div>
 
       {(gen.model || !!gen.loras?.length || !!gen.embeddings?.length) && (
         <div className="space-y-2">
