@@ -4,7 +4,9 @@ import { Button, Input } from "@/components/ui";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import { Popover } from "@/components/ui/Popover";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { LibraryImage } from "@/features/images/components/LibraryImage";
+import { fetchImage } from "@/features/images/lib/imageApi";
 import { useImageFeed } from "@/features/images/hooks/useImageFeed";
 import { DEFAULT_FILTERS } from "@/features/images/lib/imageFilter";
 import { cn } from "@/lib/cn";
@@ -44,10 +46,12 @@ function Library({ pick }: { pick: (image: Pick) => void }) {
 
 /** Generate's starting image: picked from the library or dropped here, with
  * how much of it is drawn anew. Its shape is taken with it. */
-export function StartImageField({ value, needed, onChange }: {
+export function StartImageField({ value, needed = false, small = false, onChange }: {
   value: StartImage | null;
+  /** With none chosen, an icon beside Queue and no row of its own. */
+  small?: boolean;
   /** The workflow can't run without one. */
-  needed: boolean;
+  needed?: boolean;
   onChange: (start: StartImage | null, size?: Size) => void;
 }) {
   const anchor = useRef<HTMLDivElement>(null);
@@ -69,7 +73,9 @@ export function StartImageField({ value, needed, onChange }: {
       const given = givenImage(e.dataTransfer);
       if (!given || given === "unreadable" || !("library" in given)) return;
       e.preventDefault();
-      pick({ id: given.library });
+      const id = given.library;
+      // Its shape is asked for; without an answer the size stays.
+      fetchImage(id).then((img) => pick({ id, width: img.width, height: img.height }), () => pick({ id }));
     },
   };
   return (
@@ -90,6 +96,13 @@ export function StartImageField({ value, needed, onChange }: {
             onChange={(denoise) => onChange({ ...value, denoise })} />
           <Button size="icon" variant="ghost" aria-label="Remove the starting image" onClick={() => onChange(null)}><X size={14} /></Button>
         </div>
+      ) : small ? (
+        <Tooltip bubble content="Start from an image">
+          <Button size="icon" variant="secondary" aria-label="Start from an image" aria-haspopup="dialog" aria-expanded={open}
+            onClick={() => setOpen(!open)} className="h-11 w-11">
+            <ImagePlus size={16} />
+          </Button>
+        </Tooltip>
       ) : (
         <Button size="sm" variant="ghost" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}
           className={cn("w-full border border-dashed", needed ? "border-amber-500/60 text-amber-200" : "border-line text-muted")}>
@@ -105,7 +118,7 @@ export function StartImageField({ value, needed, onChange }: {
 
 /** The image view's: Generate on this image's recipe, starting from it. */
 export function StartFromImage({ info, size }: { info: RemixInfo; size: { width?: number | null; height?: number | null } }) {
-  const start = useStartRemix(info.image_id, (g) => !!g.starts);
+  const start = useStartRemix(info.image_id, { runs: (g) => !!g.starts, place: "manual" });
   if (!start) return null;
   return (
     <Button size="sm" variant="ghost" className="px-0" onClick={() => void start((f) => ({

@@ -439,3 +439,22 @@ def test_family_pnginfo():
 
     assert family_pnginfo({"family": "f"}) == {"moire": {"family": "f"}}
     assert family_pnginfo({"kind": "upload"}) is None
+
+
+def test_carry_slots_moves_a_starting_image_with_its_strength(runtime):
+    from moire.services.generate.generator_setup import carry_slots
+
+    graph = {
+        **runtime,
+        "90": {"class_type": "LoadImage", "inputs": {"image": "a.png"}},
+        "91": {"class_type": "FloatValue", "inputs": {"value": 0.5}},
+    }
+    proposed = {**discover(runtime)["slots"]}
+    old = {"image": ["90", "image"], "denoise": ["91", "value"]}
+    out = carry_slots(old, graph, graph, proposed)
+    assert out["image"] == old["image"] and out["denoise"] == old["denoise"]
+    # Without where its strength went, the new version's own pair.
+    out = carry_slots(
+        old, graph, {k: v for k, v in graph.items() if k != "91"}, proposed
+    )
+    assert (out["image"], out["denoise"]) == (proposed["image"], proposed["denoise"])

@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { TOUCH } from "@/lib/screen";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { errorText } from "@/lib/api";
+import { NotSent, useAskToSend } from "../hooks/useAskToSend";
 import { invalidateQueue, moreSeeds, type RemixInfo } from "../lib/generate";
 import { loadDraft } from "../lib/generateDraft";
 import { madeInPrivate } from "../lib/madeInPrivate";
@@ -44,8 +45,12 @@ export function ImageMoreSeeds({ info }: { info: RemixInfo }) {
   const qc = useQueryClient();
   const toast = useToast();
   const navigate = useNavigate();
+  const askToSend = useAskToSend();
   const queue = useMutation({
-    mutationFn: async (count: number) => moreSeeds(info.image_id, count, await madeInPrivate(loadDraft(), info)),
+    mutationFn: async (count: number) => {
+      const secret = await madeInPrivate(loadDraft(), info);
+      return askToSend((confirmed) => moreSeeds(info.image_id, count, secret, confirmed));
+    },
     onSuccess: (batch, count) => {
       invalidateQueue(qc);
       toast.push(`Queued ${count} more seeds`, {
@@ -53,7 +58,9 @@ export function ImageMoreSeeds({ info }: { info: RemixInfo }) {
         action: { label: "Open batch", onClick: () => navigate(`/generations/${batch._id}`) },
       });
     },
-    onError: e => toast.push(errorText(e), "error"),
+    onError: e => {
+      if (!(e instanceof NotSent)) toast.push(errorText(e), "error");
+    },
   });
   if (!info.batch || info.batch.inputs.test) return null;
   return <MoreSeedsButton run={n => queue.mutate(n)} pending={queue.isPending} />;

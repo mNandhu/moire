@@ -41,10 +41,12 @@ function useRemixInto() {
 }
 
 /** Opens Generate on a remix of an image, in Manual or a new conversation,
- * the image kept on screen beside what comes of it. */
-function useOpenRemix() {
+ * the image kept on screen beside what comes of it. `place`: there, whatever
+ * was last chosen. */
+function useOpenRemix(place?: "manual") {
   const navigate = useNavigate();
-  const { into } = useRemixInto();
+  const { into: chosen } = useRemixInto();
+  const into = place ?? chosen;
   return async (form: GenerateForm, info: RemixInfo) => {
     const secret = await madeInPrivate(form, info);
     if (into === "manual") {
@@ -85,9 +87,10 @@ function useRemixWorkflow(info: RemixInfo) {
  * outside the Remix button, with `edit` applied to the draft first: the same
  * seed where that repeats the image, so the edit is the only change. `null`
  * until the image's workflow is known. `runs`: only a workflow it says yes to,
- * another ready one when the image's own isn't (`null` too with none). */
-export function useStartRemix(imageId: string, runs?: (g: Generator) => boolean) {
-  const open = useOpenRemix();
+ * another ready one when the image's own isn't (`null` too with none).
+ * `place` as `useOpenRemix`'s. */
+export function useStartRemix(imageId: string, { runs, place }: { runs?: (g: Generator) => boolean; place?: "manual" } = {}) {
+  const open = useOpenRemix(place);
   const qc = useQueryClient();
   const toast = useToast();
   const { data: info } = useRemix(imageId);

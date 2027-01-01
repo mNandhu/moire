@@ -129,6 +129,8 @@ class MoreSeedsIn(BaseModel):
     count: int = Field(4, ge=1, le=100)
     #: Known private by the browser; a batch marked so stays it regardless.
     private: bool = False
+    #: As :class:`StartIn`'s, when its batch started from an image.
+    confirmed: bool = False
 
 
 class HiresIn(BaseModel):
@@ -147,8 +149,9 @@ class HiresIn(BaseModel):
 
 
 class RequeueIn(BaseModel):
-    #: As :class:`MoreSeedsIn`'s.
+    #: As :class:`MoreSeedsIn`'s and :class:`StartIn`'s.
     private: bool = False
+    confirmed: bool = False
 
 
 class RetryIn(BaseModel):
@@ -226,7 +229,11 @@ async def more_seeds(body: MoreSeedsIn):
         raise HTTPException(status_code=404, detail="Image not found")
     m = get_generation_manager()
     try:
-        batch_id = await m.more_seeds(image["_id"], body.count, private=body.private)
+        batch_id = await m.more_seeds(
+            image["_id"], body.count, private=body.private, confirmed=body.confirmed
+        )
+    except start_image.Unconfirmed as e:
+        raise _unconfirmed(e) from e
     except QUEUE_ERRORS as e:
         return queue_error(e)
     return await generation_batches.get_batch(batch_id, m)
@@ -266,8 +273,13 @@ async def make_hires(body: HiresIn):
 @router.post("/batches/{batch_id}/requeue")
 async def requeue_batch(batch_id: int, body: RequeueIn | None = None):
     m = get_generation_manager()
+    body = body or RequeueIn()
     try:
-        new_id = await m.requeue(batch_id, private=bool(body and body.private))
+        new_id = await m.requeue(
+            batch_id, private=body.private, confirmed=body.confirmed
+        )
+    except start_image.Unconfirmed as e:
+        raise _unconfirmed(e) from e
     except QUEUE_ERRORS as e:
         return queue_error(e)
     return await generation_batches.get_batch(new_id, m)

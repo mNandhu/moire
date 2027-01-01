@@ -547,6 +547,92 @@ async def test_a_batch_starts_from_an_image(client, comfy, seed, tmp_path):
     assert r.status_code == 400
 
 
+async def test_queueing_again_asks_about_a_picture_rated_since(
+    client, comfy, seed, tmp_path
+):
+    image, _ = await _drawn(client, comfy, seed, tmp_path)
+    r = await client.post("/generate/hires", json={"image_id": image})
+    assert "confirmed" not in r.json()["inputs"]["start"]
+    first = r.json()["_id"]
+    scanned(seed, comfy.finish(comfy.order[-1]))
+    await tick()
+    got = (await client.get(f"/generate/batches/{first}")).json()
+    larger = got["requests"][0]["outputs"][0]["image_id"]
+    async with async_tx() as conn:
+        await conn.execute(
+            sa.update(t.images)
+            .where(t.images.c._id == image)
+            .values(rating="questionable")
+        )
+    sent = len(comfy.order)
+    for path, body in (
+        (f"/generate/batches/{first}/requeue", {}),
+        ("/generate/more-seeds", {"image_id": larger, "count": 1}),
+    ):
+        r = await client.post(path, json=body)
+        assert r.status_code == 409 and len(comfy.order) == sent, r.text
+        r = await client.post(path, json={**body, "confirmed": True})
+        assert r.status_code == 200, r.text
+        assert r.json()["inputs"]["start"]["scale"] == 1.5
+        sent = len(comfy.order)
+    # Said once, that batch again doesn't ask.
+    r = await client.post(f"/generate/batches/{r.json()['_id']}/requeue", json={})
+    assert r.status_code == 200, r.text
+
+
+async def test_the_starting_image_is_sent_once_and_an_outage_waits(
+    client, comfy, seed, tmp_path
+):
+    image, _ = await _drawn(client, comfy, seed, tmp_path)
+    body = {
+        "base": "x",
+        "count": 2,
+        "per_request": 1,
+        "start": {"image_id": image, "denoise": 0.5},
+    }
+    assert (await client.post("/generate/batches", json=body)).status_code == 200
+    assert (await client.post("/generate/batches", json=body)).status_code == 200
+    assert len(comfy.uploads) == 1
+    # Gone from ComfyUI's folder: sent again.
+    comfy.inputs.clear()
+    assert (await client.post("/generate/batches", json=body)).status_code == 200
+    assert len(comfy.uploads) == 2
+    comfy.inputs.clear()
+    for status, said in ((502, 503), (413, 422)):
+        comfy.upload_status = status
+        r = await client.post("/generate/batches", json=body)
+        assert r.status_code == said, r.text
+
+
+async def test_hires_needs_a_workflow_that_takes_the_size(
+    client, comfy, seed, tmp_path
+):
+    from moire.services.generate import hires
+
+    image, _ = await _drawn(client, comfy, seed, tmp_path)
+    graph = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "a.png"}},
+        "2": {"class_type": "KSampler", "inputs": {"denoise": 0.5}},
+    }
+    slots = {"image": ["1", "image"], "denoise": ["2", "denoise"]}
+    async with async_tx() as conn:
+        await conn.execute(
+            sa.insert(t.generators).values(
+                _id="gfixed",
+                name="Own size",
+                kind="custom",
+                graph=graph,
+                slots=slots,
+                ready=True,
+                bases=[],
+                created_at=0,
+                updated_at=0,
+            )
+        )
+    offer = await hires.options(image)
+    assert [w["_id"] for w in offer["workflows"]] == ["builtin"]
+
+
 async def test_a_private_batch_marks_all_that_comes_of_it(client, comfy, seed):
     await make_ready(client, comfy, seed)
 

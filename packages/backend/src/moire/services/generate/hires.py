@@ -131,6 +131,9 @@ async def _workflows(made: _Made, base: str | None) -> list[dict[str, Any]]:
         gen = await load_generator(gen_id)
         if gen is None or not gen["ready"] or not gen["slots"].get("image"):
             continue
+        # One that sets its own size can't draw it larger.
+        if not (gen["slots"].get("width") and gen["slots"].get("height")):
+            continue
         mine = own is not None and gen["_id"] == own["_id"]
         if mine or (
             base_models.fits(await bases_of(gen), base)

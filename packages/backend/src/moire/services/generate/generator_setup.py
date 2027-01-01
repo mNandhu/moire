@@ -467,6 +467,7 @@ def carry_slots(
     links = set(proposed.get("replace_links") or [])
     for key, value in old.items():
         if value is None or key in (
+            "denoise",  # with its image, below
             "seeds",
             "drop_loras",
             "replace_links",
@@ -476,6 +477,11 @@ def carry_slots(
         if isinstance(value, list) and value and not same_node(value):
             continue
         trial = {**out, key: value}
+        if key == "image":
+            # Neither is anything without the other.
+            if not same_node(old["denoise"]):
+                continue
+            trial["denoise"] = old["denoise"]
         if key in ("positive", "negative"):
             want = key in (old.get("replace_links") or [])
             trial["replace_links"] = sorted(
@@ -483,6 +489,8 @@ def carry_slots(
             )
         if not set(check_slots(graph, trial)) - set(check_slots(graph, out)):
             out[key] = value
+            if key == "image":
+                out["denoise"] = old["denoise"]
             if key in ("positive", "negative"):
                 links = set(trial["replace_links"])
     out["replace_links"] = sorted(links)

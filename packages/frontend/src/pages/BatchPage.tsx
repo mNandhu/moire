@@ -8,6 +8,7 @@ import { batchStats, originalStep, shownImages, stateTone, STATE_LABEL, whenLabe
 import { StepListContext, useStepList } from "@/lib/stepList";
 import { durationWords, plural } from "@/lib/format";
 import { leftLabel } from "@/features/generate/lib/eta";
+import { NotSent, useAskToSend } from "@/features/generate/hooks/useAskToSend";
 import { renameBatch, requeueBatch, useBatch, type Batch } from "@/features/generate/lib/generate";
 import { useBatchChanged, useCancelBatch, useRetryFailed } from "@/features/generate/hooks/useBatchActions";
 import { loadDraft, replaceDraft } from "@/features/generate/lib/generateDraft";
@@ -56,13 +57,16 @@ export default function BatchPage() {
   useDocumentTitle(b?.name);
 
   const changed = useBatchChanged(batchId);
+  const askToSend = useAskToSend();
   const requeue = useMutation({
-    mutationFn: (secret: boolean) => requeueBatch(batchId, secret),
+    mutationFn: (secret: boolean) => askToSend((confirmed) => requeueBatch(batchId, secret, confirmed)),
     onSuccess: (nb) => {
       changed();
       navigate(`/generations/${nb._id}`, { state: { back } satisfies BatchState });
     },
-    onError: (e) => toast.push(e.message, "error"),
+    onError: (e) => {
+      if (!(e instanceof NotSent)) toast.push(e.message, "error");
+    },
   });
   // A batch that never ran is gone: back to the list.
   const cancelAll = useCancelBatch(batchId, { onGone: () => navigate("/generations", { replace: true }) });

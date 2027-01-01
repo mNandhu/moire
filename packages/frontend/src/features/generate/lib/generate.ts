@@ -710,11 +710,12 @@ export const estimateBatch = (body: EstimateBody, signal?: AbortSignal) =>
 export const renameBatch = (id: number, name: string) => send<Batch>(`/batches/${id}`, "PATCH", { name });
 /** Queue again. A batch marked private stays it; `secret` says so of one the
  * conversations here know to be. */
-export const requeueBatch = (id: number, secret: boolean) => send<Batch>(`/batches/${id}/requeue`, "POST", { private: secret });
+export const requeueBatch = (id: number, secret: boolean, confirmed = false) =>
+  send<Batch>(`/batches/${id}/requeue`, "POST", { private: secret, confirmed });
 /** More images exactly as this one was made, each on a new seed. `secret`
- * as `requeueBatch`'s. */
-export const moreSeeds = (imageId: string, count: number, secret: boolean) =>
-  send<Batch>("/more-seeds", "POST", { image_id: imageId, count, private: secret });
+ * and `confirmed` as `requeueBatch`'s. */
+export const moreSeeds = (imageId: string, count: number, secret: boolean, confirmed = false) =>
+  send<Batch>("/more-seeds", "POST", { image_id: imageId, count, private: secret, confirmed });
 /** What Hires of an image can run on: the workflow to start on first. None:
  * no workflow here takes an image of its base model. */
 export type HiresOptions = {

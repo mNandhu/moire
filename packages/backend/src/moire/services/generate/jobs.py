@@ -1030,10 +1030,13 @@ class GenerationManager:
         if had:  # a tag's workflow counts name who made its images
             tag_index.invalidate()
 
-    async def requeue(self, batch_id: int, *, private: bool = False) -> int:
+    async def requeue(
+        self, batch_id: int, *, private: bool = False, confirmed: bool = False
+    ) -> int:
         """Queue a batch's inputs again. A private one stays private;
         ``private`` makes it so (the browser knows it of a batch from before
-        the mark)."""
+        the mark). ``confirmed``: the user said to send its starting image
+        (:func:`.start_image.again`, whose Unconfirmed it raises)."""
         async with async_conn() as conn:
             row = (
                 await conn.execute(
@@ -1048,16 +1051,23 @@ class GenerationManager:
             **replay_body(row.inputs),
             "generator_id": row.generator_id,
             "name": None if row.auto_name else row.name,
+            "start": await start_image.again(row.inputs, confirmed=confirmed),
         }
         body["private"] = private or bool(body["private"])
         body["downloads"] = await self.downloads.wanted_again(row.inputs)
         return await self.queue_batch(body)
 
     async def more_seeds(
-        self, image_id: str, count: int, *, private: bool = False
+        self,
+        image_id: str,
+        count: int,
+        *,
+        private: bool = False,
+        confirmed: bool = False,
     ) -> int:
         """Queue ``count`` more images as the batch of ``image_id`` made it,
-        each on a new seed. ``private`` as :meth:`requeue`."""
+        each on a new seed. ``private`` and ``confirmed`` as
+        :meth:`requeue`."""
         b = t.generation_batches.c
         async with async_conn() as conn:
             row = (
@@ -1075,6 +1085,7 @@ class GenerationManager:
             "name": None if row.auto_name else row.name,
             "seed": {"mode": "random", "value": None},
             "count": count,
+            "start": await start_image.again(row.inputs, confirmed=confirmed),
         }
         body["private"] = private or bool(body["private"])
         body["downloads"] = await self.downloads.wanted_again(row.inputs)

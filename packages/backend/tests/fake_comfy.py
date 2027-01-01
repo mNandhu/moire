@@ -35,6 +35,8 @@ class FakeComfy:
         self.deleted: list[str] = []
         self.headers_seen: list[dict[str, str]] = []
         self.uploads: list[bytes] = []
+        self.inputs: set[str] = set()  # names in its input folder
+        self.upload_status = 200
         self._n = 0
         self.ws_queue: asyncio.Queue[str | None] = asyncio.Queue()
 
@@ -139,10 +141,15 @@ class FakeComfy:
             return httpx.Response(200)
         if path == "/view":
             name = request.url.params.get("filename", "")
+            if request.url.params.get("type") == "input":
+                return httpx.Response(200 if name in self.inputs else 404)
             return httpx.Response(200, content=b"PNG:" + name.encode())
         if path == "/upload/image":
+            if self.upload_status != 200:
+                return httpx.Response(self.upload_status)
             self.uploads.append(request.content)
             name = re.search(rb'filename="([^"]+)"', request.content)
+            self.inputs.add(name[1].decode())
             return httpx.Response(
                 200,
                 json={"name": name[1].decode(), "subfolder": "moire", "type": "input"},

@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import io
+import os
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import sqlalchemy as sa
@@ -64,17 +65,31 @@ async def level_of(image_id: str) -> int | None:
 async def checked(
     image_id: str, denoise: float, *, confirmed: bool, **more: Any
 ) -> tuple[dict[str, Any], bool]:
-    """A batch's ``start`` for this image, and whether the batch is private
+    """A batch's ``start`` for this image (``confirmed`` in it when the user had
+    to be asked: the batch queued again doesn't ask twice), and whether the batch is private
     because the image is. Raises :class:`Unconfirmed`, or Invalid without the
     image."""
     img = await find_image(image_id, ())
     if img is None:
         raise Invalid("The starting image isn't in the library")
-    if not confirmed and (why := needs_word(await level_of(img["_id"]))):
-        raise Unconfirmed(why)
+    if why := needs_word(await level_of(img["_id"])):
+        if not confirmed:
+            raise Unconfirmed(why)
+        more["confirmed"] = True
     async with async_conn() as conn:
         private = await private_image(conn, img["_id"])
     return {"of": img["_id"], "denoise": denoise, **more}, private
+
+
+async def again(inputs: dict[str, Any], *, confirmed: bool) -> dict[str, Any] | None:
+    """The ``start`` of a batch queued again. Its picture may have been rated
+    since: :func:`checked` anew, unless the user said so then."""
+    if not (start := inputs.get("start")):
+        return None
+    of, denoise = start["of"], start["denoise"]
+    more = {"scale": start["scale"]} if "scale" in start else {}
+    said = confirmed or bool(start.get("confirmed"))
+    return (await checked(of, denoise, confirmed=said, **more))[0]
 
 
 def refuse(gen: dict[str, Any], start: dict[str, Any] | None) -> None:
@@ -111,9 +126,12 @@ class Picture(NamedTuple):
 
 
 async def send_picture(client: ComfyClient, image_id: str | None) -> Picture:
-    """Upload the image to ComfyUI's input folder. Named by content, so sending it again replaces itself. None: the
-    test run's plain grey. Raises GraphInvalid when the file is gone or can't
-    be read."""
+    """Upload the image to ComfyUI's input folder, once while it stays there:
+    every request of a batch starts from the same one. Named by content, so
+    sending it again replaces itself. None: the test run's plain grey. Raises
+    GraphInvalid when the file can't be read or ComfyUI won't have it, and
+    ComfyError / ComfyUnreachable when it can't take it just now."""
+    key = None
     try:
         if image_id is None:
             size = TEST_SIZE
@@ -123,6 +141,11 @@ async def send_picture(client: ComfyClient, image_id: str | None) -> Picture:
             img = await find_image(image_id, ("path",), within_filter=False)
             if not img or not img.get("path"):
                 raise OSError("no such image")
+            stat = await asyncio.to_thread(os.stat, img["path"])
+            key = (img["path"], stat.st_mtime_ns, stat.st_size)
+            sent = client.pictures.get(key)
+            if sent and await client.has_input(sent[0]):
+                return Picture(*sent)
             data, size = await asyncio.to_thread(_picture, img["path"])
     except (OSError, ValueError, Image.DecompressionBombError) as e:
         raise GraphInvalid("The starting image can't be read") from e
@@ -130,9 +153,14 @@ async def send_picture(client: ComfyClient, image_id: str | None) -> Picture:
         name = await client.upload_image(
             f"{hashlib.sha256(data).hexdigest()[:24]}.png", data
         )
-        return Picture(name, size)
     except ComfyError as e:
+        # Anything else (a proxy's 502, a login) may pass: the queue waits.
+        if e.status not in (400, 413, 415, 422):
+            raise
         raise GraphInvalid(f"ComfyUI didn't take the starting image: {e}") from e
+    if key:
+        client.pictures[key] = (name, size)
+    return Picture(name, size)
 
 
 def start_from(

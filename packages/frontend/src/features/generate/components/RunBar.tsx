@@ -273,13 +273,21 @@ export function RunBar({
   const nameOf = useModelName();
   const hasSampling = bar.sampling;
   const ownBatchSize = bar.batchSize;
-  const runButton = <RunButton {...run} count={form.count} countMode={countMode} />;
+  const queueButton = <RunButton {...run} count={form.count} countMode={countMode} />;
+  const start = form.start ?? null;
+  const setStart: React.ComponentProps<typeof StartImageField>["onChange"] = (start, size) => setForm((f) => ({ ...f, start, ...(bar.size ? size : {}) }));
+  // A row only once there is one to show, or one is missing: pinned under the
+  // sheet, every row here hides some of it.
+  const startRow = !!gen?.starts && (!!start || gen.starts === "needs");
+  const runButton = gen?.starts && !startRow ? (
+    <div className="flex gap-2">
+      <StartImageField small value={null} onChange={setStart} />
+      <div className="min-w-0 flex-1">{queueButton}</div>
+    </div>
+  ) : queueButton;
   const settings = (
     <div className="run-settings space-y-3" role="group" aria-label="Run settings">
-    {gen?.starts && (
-      <StartImageField value={form.start ?? null} needed={gen.starts === "needs"}
-        onChange={(start, size) => setForm((f) => ({ ...f, start, ...(bar.size ? size : {}) }))} />
-    )}
+    {startRow && <StartImageField value={start} needed={gen?.starts === "needs"} onChange={setStart} />}
     <div
       className={place === "column" ? cn("run-settings-column", hasSampling && "run-settings-paired") : cn("run-settings-grid", hasSampling && (place === "foot" ? "run-settings-two" : "run-settings-led"))}
       style={{

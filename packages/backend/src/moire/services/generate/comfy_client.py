@@ -106,6 +106,9 @@ class ComfyClient:
     ):
         self.base_url = normalize_address(address)
         self.headers = dict(headers or {})
+        #: Pictures put in its input folder: what each file (path, mtime,
+        #: size) is called there, and its size in pixels.
+        self.pictures: dict[tuple[str, int, int], tuple[str, tuple[int, int]]] = {}
         # A self-signed ComfyUI (HTTPS behind a tunnel) is verified against its
         # own certificate rather than not verified at all.
         self._ssl = ssl.create_default_context(cafile=ca_cert) if ca_cert else None
@@ -167,6 +170,16 @@ class ComfyClient:
         said = said if isinstance(said, dict) else {}
         sub, name = said.get("subfolder", "moire"), said.get("name") or name
         return f"{sub}/{name}" if sub else name
+
+    async def has_input(self, name: str) -> bool:
+        """Whether a picture it was sent is still in its input folder."""
+        sub, _, filename = name.rpartition("/")
+        r = await self._request(
+            "HEAD",
+            "/view",
+            params={"filename": filename, "subfolder": sub, "type": "input"},
+        )
+        return r.status_code == 200
 
     async def system_stats(self) -> dict[str, Any]:
         return await self._json("GET", "/system_stats")

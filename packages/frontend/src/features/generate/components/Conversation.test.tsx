@@ -1749,7 +1749,7 @@ it("queues more seeds of an output beside it, the draft and the active image lef
   fireEvent.click(screen.getByRole("button", { name: "More seeds" }));
   await screen.findByRole("group", { name: "Batch 28 images" });
   const strip = () => screen.getByRole("group", { name: "Batch 28 images" });
-  expect(asked).toEqual([{ image_id: "second", count: 4, private: false }]);
+  expect(asked).toEqual([{ image_id: "second", count: 4, private: false, confirmed: false }]);
   // The original leads, then the new ones.
   expect(within(strip()).getAllByRole("button").map(b => b.getAttribute("aria-label")))
     .toEqual(["Select the original, #2", "Select image #3", "Select image #4"]);
@@ -1775,7 +1775,7 @@ it("queues more seeds of an output beside it, the draft and the active image lef
   // Another count, from the arrow beside it.
   fireEvent.click(screen.getAllByRole("button", { name: "How many more seeds" }).slice(-1)[0]);
   fireEvent.click(screen.getByRole("menuitem", { name: "8 images" }));
-  await waitFor(() => expect(asked[1]).toEqual({ image_id: "fourth", count: 8, private: false }));
+  await waitFor(() => expect(asked[1]).toEqual({ image_id: "fourth", count: 8, private: false, confirmed: false }));
 });
 
 it("still follows the draft's own batch when more seeds land after it", async () => {
