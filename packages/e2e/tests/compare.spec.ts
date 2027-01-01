@@ -201,7 +201,9 @@ test("a remix's original leaves the screen when another recipe takes its place",
   await page.goto("/generate");
   const docked = page.getByRole("region", { name: "Pinned image" });
   await expect(docked).toBeVisible();
-  // As a batch's Edit and queue leaves it.
+  // As a batch's Edit and queue leaves it. Away from Generate first: still
+  // settling, it would save its own draft over this one.
+  await page.goto("/");
   await page.evaluate(() => localStorage.setItem("moire.generate.draft", JSON.stringify({ prompt: "garden" })));
   await page.goto("/generate");
   await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue("garden");
