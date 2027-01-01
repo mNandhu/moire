@@ -11,7 +11,6 @@ from ...services.generate import (
     comfy_settings,
     batches as generation_batches,
     estimate as generation_estimate,
-    hires,
     start_image,
 )
 from ...services.characters import outfits
@@ -133,21 +132,6 @@ class MoreSeedsIn(BaseModel):
     confirmed: bool = False
 
 
-class HiresIn(BaseModel):
-    image_id: str = Field(..., min_length=1)
-    #: How much larger, and how much of it is drawn anew.
-    scale: float = Field(1.5, ge=hires.SCALE_RANGE[0], le=hires.SCALE_RANGE[1])
-    denoise: float = Field(
-        0.4, ge=start_image.DENOISE_RANGE[0], le=start_image.DENOISE_RANGE[1]
-    )
-    #: Left out: the workflow and checkpoint :func:`.hires.options` starts on.
-    generator_id: str | None = None
-    checkpoint: str | None = None
-    #: As :class:`MoreSeedsIn`'s and :class:`StartIn`'s.
-    private: bool = False
-    confirmed: bool = False
-
-
 class RequeueIn(BaseModel):
     #: As :class:`MoreSeedsIn`'s and :class:`StartIn`'s.
     private: bool = False
@@ -231,39 +215,6 @@ async def more_seeds(body: MoreSeedsIn):
     try:
         batch_id = await m.more_seeds(
             image["_id"], body.count, private=body.private, confirmed=body.confirmed
-        )
-    except start_image.Unconfirmed as e:
-        raise _unconfirmed(e) from e
-    except QUEUE_ERRORS as e:
-        return queue_error(e)
-    return await generation_batches.get_batch(batch_id, m)
-
-
-@router.get("/hires/{image_id:path}")
-async def hires_options(image_id: str):
-    """What Hires of this image can run on: its workflows and checkpoints, the
-    ones it starts on first."""
-    image = await find_image(image_id, ())
-    if image is None:
-        raise HTTPException(status_code=404, detail="Image not found")
-    if get_generation_manager().client is None:
-        raise HTTPException(status_code=400, detail="ComfyUI isn't set up")
-    try:
-        return await hires.options(image["_id"])
-    except Invalid as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-
-
-@router.post("/hires")
-async def make_hires(body: HiresIn):
-    """This image drawn again larger."""
-    image = await find_image(body.image_id, ())
-    if image is None:
-        raise HTTPException(status_code=404, detail="Image not found")
-    m = get_generation_manager()
-    try:
-        batch_id = await hires.queue(
-            m, image["_id"], **body.model_dump(exclude={"image_id"})
         )
     except start_image.Unconfirmed as e:
         raise _unconfirmed(e) from e

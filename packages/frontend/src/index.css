@@ -182,6 +182,125 @@ body {
 .part-sections > :has([data-part="embeddings"]) { --part: 167 139 250; }
 .part-sections > :has([data-part="negative"]) { --part: 253 164 175; }
 
+/* The image Generate starts from, what is done to it, and what came of it, in
+   a row over the composer. With no room for the controls between the two, they
+   go under them. */
+.start-stage {
+  container-type: inline-size;
+}
+.start-stage-body {
+  --tall: clamp(12rem, 36vh, 24rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "old in new" "controls controls controls";
+  place-items: center;
+  gap: 1rem 0.5rem;
+  padding: 1rem;
+}
+.start-stage-image {
+  grid-area: old;
+  width: min(100%, calc(var(--tall) * var(--ratio)));
+  aspect-ratio: var(--ratio);
+}
+.start-stage-new {
+  grid-area: new;
+}
+.start-stage-in {
+  grid-area: in;
+}
+.start-stage-out {
+  display: none;
+}
+.start-stage-controls {
+  grid-area: controls;
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+@container (max-width: 27rem) {
+  .start-stage-word {
+    display: none;
+  }
+}
+@container (min-width: 27rem) {
+  .start-stage-body {
+    --tall: clamp(11rem, 30vh, 20rem);
+  }
+  .start-stage-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    align-items: end;
+  }
+}
+/* Wide images need more of it before the controls fit between them. */
+@container (min-width: 44rem) {
+  .start-stage-body:not([data-wide]) {
+    --tall: clamp(12rem, 36vh, 24rem);
+    grid-template-columns: minmax(0, 1fr) auto minmax(13rem, 20rem) auto minmax(0, 1fr);
+    grid-template-areas: "old in controls out new";
+    column-gap: 1rem;
+  }
+  /* Close to what is between them, however wide the page. */
+  .start-stage-body:not([data-wide]) .start-stage-image {
+    justify-self: end;
+  }
+  .start-stage-body:not([data-wide]) .start-stage-new {
+    justify-self: start;
+  }
+  .start-stage-body:not([data-wide]) .start-stage-controls {
+    display: flex;
+    align-items: stretch;
+  }
+  .start-stage-body:not([data-wide]) .start-stage-out {
+    display: block;
+    grid-area: out;
+  }
+}
+@container (min-width: 64rem) {
+  .start-stage-body[data-wide] {
+    grid-template-columns: minmax(0, 1fr) auto minmax(13rem, 20rem) auto minmax(0, 1fr);
+    grid-template-areas: "old in controls out new";
+    column-gap: 1rem;
+  }
+  /* Close to what is between them, however wide the page. */
+  .start-stage-body[data-wide] .start-stage-image {
+    justify-self: end;
+  }
+  .start-stage-body[data-wide] .start-stage-new {
+    justify-self: start;
+  }
+  .start-stage-body[data-wide] .start-stage-controls {
+    display: flex;
+    align-items: stretch;
+  }
+  .start-stage-body[data-wide] .start-stage-out {
+    display: block;
+    grid-area: out;
+  }
+}
+.start-stage-denoise {
+  height: 0.375rem;
+  appearance: none;
+  border-radius: 999px;
+  background: linear-gradient(to right, theme("colors.brand.500") var(--at), rgb(255 255 255 / 0.14) var(--at));
+}
+.start-stage-denoise::-webkit-slider-thumb {
+  width: 1rem;
+  height: 1rem;
+  appearance: none;
+  border-radius: 999px;
+  background: theme("colors.brand.400");
+  cursor: grab;
+}
+.start-stage-denoise::-moz-range-thumb {
+  width: 1rem;
+  height: 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: theme("colors.brand.400");
+  cursor: grab;
+}
 /* Generate's settings, in as many columns as the card has room for: beside
    the output and an open sidebar it is far narrower than the window. */
 .run-settings {

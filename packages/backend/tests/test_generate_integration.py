@@ -434,24 +434,28 @@ async def _drawn(client, comfy, seed, tmp_path, rating="general", **body):
     return image, made
 
 
-async def test_hires_draws_the_image_again_larger(client, comfy, seed, tmp_path):
+async def test_an_image_drawn_again_larger_from_its_pixels_alone(
+    client, comfy, seed, tmp_path
+):
     lora = "styles/flat_color_xl.safetensors"
     image, made = await _drawn(
         client, comfy, seed, tmp_path, loras=[{"name": lora, "strength": 0.8}]
     )
-    offer = (await client.get(f"/generate/hires/{image}")).json()
-    assert offer["base"] == "Illustrious" and offer["prompt_from"] == "image"
-    (own,) = offer["workflows"]
-    assert own["_id"] == "builtin" and own["suits"]
-    assert own["checkpoint"] == offer["checkpoint"] == "illustriousXL_v01.safetensors"
-    # Pony is another base model.
-    assert own["checkpoints"] == ["illustriousXL_v01.safetensors"]
-
-    r = await client.post("/generate/hires", json={"image_id": image, "scale": 1.5})
+    body = {
+        "base": "red_dress",
+        "checkpoint": "illustriousXL_v01.safetensors",
+        "loras": [{"name": lora, "strength": 0.8}],
+        "sampling": {"steps": 20},
+        "seed": {"mode": "fixed", "value": 100},
+        "width": 1248,
+        "height": 1824,
+        "start": {"image_id": image, "denoise": 0.4},
+    }
+    r = await client.post("/generate/batches", json=body)
     assert r.status_code == 200, r.text
     b = r.json()
     assert (b["inputs"]["width"], b["inputs"]["height"]) == (1248, 1824)
-    assert b["inputs"]["start"] == {"of": image, "denoise": 0.4, "scale": 1.5}
+    assert b["inputs"]["start"] == {"of": image, "denoise": 0.4}
     assert b["original"]["image_id"] == image
     g = comfy.prompts[comfy.order[-1]]
     kinds = {n["class_type"]: n["inputs"] for n in g.values()}
@@ -474,98 +478,11 @@ async def test_hires_draws_the_image_again_larger(client, comfy, seed, tmp_path)
     # Queue again is the same again, without asking.
     r = await client.post(f"/generate/batches/{b['_id']}/requeue")
     assert r.json()["inputs"]["start"] == b["inputs"]["start"]
-
-
-async def test_hires_refuses_what_it_cannot_draw(client, comfy, seed, tmp_path):
-    image, _ = await _drawn(client, comfy, seed, tmp_path)
-
-    async def asked(**body):
-        r = await client.post("/generate/hires", json={"image_id": image, **body})
-        return r.status_code, r.json()["detail"]
-
-    assert await asked(scale=4) == (
-        400,
-        "3328 x 4864 is too large: 4096 a side at most",
-    )
-    status, _ = await asked(checkpoint="sdxl/pony_v6.safetensors")
-    assert status == 400
-    assert (await asked(generator_id="nope"))[0] == 400
-    seed("L1:sizeless.png")
-    for path in ("L1:sizeless.png", "L1:gone.png"):
-        r = await client.get(f"/generate/hires/{path}")
-        assert r.status_code == (400 if "sizeless" in path else 404)
     # Its file is gone: nothing is queued.
     (tmp_path / "made.png").unlink()
     before = len(comfy.order)
-    assert await asked() == (422, "The starting image can't be read")
-    assert len(comfy.order) == before
-
-
-async def _elsewhere(seed, tmp_path, **doc):
-    """An image Moiré didn't queue."""
-    path = tmp_path / "elsewhere.png"
-    Image.new("RGB", (832, 1216), (30, 200, 30)).save(path)
-    seed("L1:elsewhere.png", width=832, height=1216, rating="general", **doc)
-    async with async_tx() as conn:
-        await conn.execute(
-            sa.update(t.images)
-            .where(t.images.c._id == "L1:elsewhere.png")
-            .values(path=str(path))
-        )
-    return "L1:elsewhere.png"
-
-
-async def test_hires_of_an_image_made_elsewhere(client, comfy, seed, tmp_path):
-    await make_ready(client, comfy, seed)
-    lora = "styles/flat_color_xl.safetensors"
-    image = await _elsewhere(
-        seed,
-        tmp_path,
-        gen={
-            "source": "a1111",
-            "model": "illustriousXL_v01",
-            "prompt": "green_dress <lora:flat_color_xl:0.7>",
-            "negative": "blurry",
-            "seed": 42,
-            "steps": 24,
-            "loras": [{"name": "flat_color_xl", "strength": 0.7}],
-        },
-    )
-    offer = (await client.get(f"/generate/hires/{image}")).json()
-    assert offer["prompt_from"] == "image" and offer["base"] == "Illustrious"
-    assert [(w["_id"], w["suits"]) for w in offer["workflows"]] == [("builtin", True)]
-    r = await client.post("/generate/hires", json={"image_id": image, "scale": 1.5})
-    assert r.status_code == 200, r.text
-    inputs = r.json()["inputs"]
-    assert inputs["positive_text"] == "green_dress"
-    assert inputs["negative_text"] == "blurry"
-    assert inputs["checkpoint"] == "illustriousXL_v01.safetensors"
-    assert inputs["loras"] == [{"name": lora, "strength": 0.7}]
-    kinds = {
-        n["class_type"]: n["inputs"] for n in comfy.prompts[comfy.order[-1]].values()
-    }
-    assert kinds["KSampler"]["seed"] == 42 and kinds["KSampler"]["steps"] == 24
-
-
-async def test_hires_of_an_image_that_says_nothing_asks_for_a_workflow(
-    client, comfy, seed, tmp_path
-):
-    await make_ready(client, comfy, seed)
-    image = await _elsewhere(seed, tmp_path, tags=["green_dress", "manual:mine"])
-    offer = (await client.get(f"/generate/hires/{image}")).json()
-    assert offer["base"] is None and offer["prompt_from"] == "ai_tags"
-    (only,) = offer["workflows"]
-    assert only["_id"] == "builtin" and not only["suits"]
-    assert only["checkpoints"] == sorted(comfy.checkpoints, key=str.lower)
-    # Never on one nobody chose.
-    r = await client.post("/generate/hires", json={"image_id": image})
-    assert r.status_code == 400 and "Choose a workflow" in r.json()["detail"]
-    picked = {"generator_id": "builtin", "checkpoint": "sdxl/pony_v6.safetensors"}
-    r = await client.post("/generate/hires", json={"image_id": image, **picked})
-    assert r.status_code == 200, r.text
-    inputs = r.json()["inputs"]
-    assert inputs["positive_text"] == "green dress" and not inputs["loras"]
-    assert inputs["checkpoint"] == picked["checkpoint"]
+    r = await client.post("/generate/batches", json=body)
+    assert r.status_code == 422 and len(comfy.order) == before
 
 
 @pytest.mark.parametrize("rating", [None, "questionable"])
@@ -574,15 +491,10 @@ async def test_a_picture_that_may_not_be_safe_is_asked_about(
 ):
     image, _ = await _drawn(client, comfy, seed, tmp_path, rating=rating)
     start = {"image_id": image, "denoise": 0.5}
-    for path, body in (
-        ("/generate/hires", {"image_id": image}),
-        ("/generate/batches", {"base": "x", "start": start}),
-    ):
-        r = await client.post(path, json=body)
-        assert r.status_code == 409 and not comfy.uploads, r.text
-    r = await client.post(
-        "/generate/hires", json={"image_id": image, "confirmed": True}
-    )
+    r = await client.post("/generate/batches", json={"base": "x", "start": start})
+    assert r.status_code == 409 and not comfy.uploads, r.text
+    start["confirmed"] = True
+    r = await client.post("/generate/batches", json={"base": "x", "start": start})
     assert r.status_code == 200 and len(comfy.uploads) == 1
 
 
@@ -619,7 +531,9 @@ async def test_queueing_again_asks_about_a_picture_rated_since(
     client, comfy, seed, tmp_path
 ):
     image, _ = await _drawn(client, comfy, seed, tmp_path)
-    r = await client.post("/generate/hires", json={"image_id": image})
+    r = await client.post(
+        "/generate/batches", json={"base": "x", "start": {"image_id": image}}
+    )
     assert "confirmed" not in r.json()["inputs"]["start"]
     first = r.json()["_id"]
     scanned(seed, comfy.finish(comfy.order[-1]))
@@ -641,7 +555,7 @@ async def test_queueing_again_asks_about_a_picture_rated_since(
         assert r.status_code == 409 and len(comfy.order) == sent, r.text
         r = await client.post(path, json={**body, "confirmed": True})
         assert r.status_code == 200, r.text
-        assert r.json()["inputs"]["start"]["scale"] == 1.5
+        assert r.json()["inputs"]["start"]["of"] == image
         sent = len(comfy.order)
     # Said once, that batch again doesn't ask.
     r = await client.post(f"/generate/batches/{r.json()['_id']}/requeue", json={})
@@ -670,70 +584,6 @@ async def test_the_starting_image_is_sent_once_and_an_outage_waits(
         comfy.upload_status = status
         r = await client.post("/generate/batches", json=body)
         assert r.status_code == said, r.text
-
-
-async def test_hires_needs_a_workflow_that_takes_the_size(
-    client, comfy, seed, tmp_path
-):
-    from moire.services.generate import hires
-
-    image, _ = await _drawn(client, comfy, seed, tmp_path)
-    graph = {
-        "1": {"class_type": "LoadImage", "inputs": {"image": "a.png"}},
-        "2": {"class_type": "KSampler", "inputs": {"denoise": 0.5}},
-    }
-    slots = {"image": ["1", "image"], "denoise": ["2", "denoise"]}
-    async with async_tx() as conn:
-        await conn.execute(
-            sa.insert(t.generators).values(
-                _id="gfixed",
-                name="Own size",
-                kind="custom",
-                graph=graph,
-                slots=slots,
-                ready=True,
-                bases=[],
-                created_at=0,
-                updated_at=0,
-            )
-        )
-    offer = await hires.options(image)
-    assert [w["_id"] for w in offer["workflows"]] == ["builtin"]
-
-
-async def test_hires_offers_another_base_models_workflow_after_its_own(
-    client, comfy, seed, tmp_path
-):
-    lora = "styles/flat_color_xl.safetensors"
-    image, _ = await _drawn(
-        client, comfy, seed, tmp_path, loras=[{"name": lora, "strength": 0.8}]
-    )
-    built = await load_generator("builtin")
-    graph, slots = built["graph"], built["slots"]
-    async with async_tx() as conn:
-        await conn.execute(
-            sa.insert(t.generators).values(
-                _id="gpony", name="Pony", kind="custom", graph=graph, slots=slots,
-                ready=True, bases=["Pony"], created_at=0, updated_at=0,
-            )
-        )  # fmt: skip
-    offer = (await client.get(f"/generate/hires/{image}")).json()
-    own, other = offer["workflows"]
-    assert own["_id"] == "builtin" and own["suits"]
-    assert other["_id"] == "gpony" and not other["suits"]
-    assert other["checkpoints"] == ["sdxl/pony_v6.safetensors"]
-    r = await client.post(
-        "/generate/hires",
-        json={
-            "image_id": image,
-            "generator_id": "gpony",
-            "checkpoint": "sdxl/pony_v6.safetensors",
-        },
-    )
-    assert r.status_code == 200, r.text
-    inputs = r.json()["inputs"]
-    # The prompt goes along; LoRAs of another base model don't.
-    assert "red_dress" in inputs["positive_text"] and not inputs["loras"]
 
 
 async def test_a_private_batch_marks_all_that_comes_of_it(client, comfy, seed):

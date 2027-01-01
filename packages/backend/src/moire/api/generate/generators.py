@@ -199,10 +199,14 @@ async def test_generator(generator_id: str, body: TestIn):
 
 
 @router.get("/remix/{image_id:path}")
-async def get_remix(image_id: str, full: bool = False):
+async def get_remix(image_id: str, full: bool = False, bare: bool = False):
     """The image's workflow for the viewer; with ``full``, what Remix starts
-    the composer from."""
-    r = await (remix.remix_doc if full else remix.remix_info)(image_id)
+    the composer from, and with ``bare`` too, also for an image that has no
+    generation data: it may still be drawn over."""
+    if full:
+        r = await remix.remix_doc(image_id, bare=bare)
+    else:
+        r = await remix.remix_info(image_id)
     if r is None:
         raise HTTPException(status_code=404, detail="No generation data")
     return r

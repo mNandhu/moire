@@ -29,3 +29,23 @@ export function useRunInView(id: string, card: RefObject<HTMLElement | null>) {
     return () => { io.disconnect(); set(false); };
   }, [id, card, clear]);
 }
+
+/** The batches whose newest image shows on the screen now. */
+let batches: readonly number[] = [];
+export const batchInView = (id: number) => batches.includes(id);
+
+/** The same for what comes of a starting image: `place` is where it shows. */
+export function useBatchesInView(ids: readonly number[], place: RefObject<HTMLElement | null>) {
+  const key = ids.join();
+  useEffect(() => {
+    const el = place.current;
+    if (!el || !key || typeof IntersectionObserver === "undefined") return;
+    const mine = key.split(",").map(Number);
+    const seen = new IntersectionObserver(([e]) => { batches = e.isIntersecting ? mine : []; }, { threshold: 0.3 });
+    seen.observe(el);
+    return () => {
+      seen.disconnect();
+      batches = [];
+    };
+  }, [key, place]);
+}

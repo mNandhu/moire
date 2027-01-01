@@ -9,7 +9,6 @@ import pytest
 from moire.services.generate import builtin_generator, redraw
 from moire.services.generate.generator_discovery import check_slots, discover
 from moire.services.generate.generator_graph import GraphError, build_prompt
-from moire.services.generate.hires import target_size
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -115,8 +114,3 @@ def test_setup_finds_the_starting_image_and_its_strength():
     )
     assert out["30"]["inputs"]["image"] == "moire/b.png"
     assert out["33"]["inputs"]["value"] == 0.3 and out["31"]["inputs"]["width"] == 800
-
-
-def test_target_size_is_in_steps_of_eight():
-    assert target_size(832, 1216, 1.5) == (1248, 1824)
-    assert target_size(833, 1217, 1.3) == (1080, 1584)

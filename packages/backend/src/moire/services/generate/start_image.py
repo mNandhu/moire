@@ -1,7 +1,7 @@
-"""The image a batch starts from: Hires and Image to image.
+"""The image a batch starts from.
 
 The batch keeps ``inputs.start``: ``{of, denoise}`` (the image, how much of it
-is drawn anew), with ``scale`` when Hires made it. The size is the batch's own.
+is drawn anew). The size is the batch's own.
 
 The picture itself goes to ComfyUI, which may be someone else's machine: one
 with no level yet, or past ``sensitive``, goes only once the user said so
@@ -63,7 +63,7 @@ async def level_of(image_id: str) -> int | None:
 
 
 async def checked(
-    image_id: str, denoise: float, *, confirmed: bool, **more: Any
+    image_id: str, denoise: float, *, confirmed: bool
 ) -> tuple[dict[str, Any], bool]:
     """A batch's ``start`` for this image (``confirmed`` in it when the user had
     to be asked: the batch queued again doesn't ask twice), and whether the batch is private
@@ -72,13 +72,14 @@ async def checked(
     img = await find_image(image_id, ())
     if img is None:
         raise Invalid("The starting image isn't in the library")
+    said = {}
     if why := needs_word(await level_of(img["_id"])):
         if not confirmed:
             raise Unconfirmed(why)
-        more["confirmed"] = True
+        said = {"confirmed": True}
     async with async_conn() as conn:
         private = await private_image(conn, img["_id"])
-    return {"of": img["_id"], "denoise": denoise, **more}, private
+    return {"of": img["_id"], "denoise": denoise, **said}, private
 
 
 async def again(inputs: dict[str, Any], *, confirmed: bool) -> dict[str, Any] | None:
@@ -86,10 +87,8 @@ async def again(inputs: dict[str, Any], *, confirmed: bool) -> dict[str, Any] | 
     since: :func:`checked` anew, unless the user said so then."""
     if not (start := inputs.get("start")):
         return None
-    of, denoise = start["of"], start["denoise"]
-    more = {"scale": start["scale"]} if "scale" in start else {}
     said = confirmed or bool(start.get("confirmed"))
-    return (await checked(of, denoise, confirmed=said, **more))[0]
+    return (await checked(start["of"], start["denoise"], confirmed=said))[0]
 
 
 def refuse(gen: dict[str, Any], start: dict[str, Any] | None) -> None:

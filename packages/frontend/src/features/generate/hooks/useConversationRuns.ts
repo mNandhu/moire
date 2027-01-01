@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { batchSettled, useConversationBatches } from "../lib/generate";
+import { batchSettled, useLiveBatches } from "../lib/generate";
 import { runOutputs, useRuns, useThreadRuns, viewable, type RunRef } from "../lib/runs";
 import { idSecond } from "../lib/ids";
 import { formFromBatch } from "../lib/remixForm";
@@ -37,7 +37,7 @@ export function useConversationRuns(thread: Thread, visible: boolean, updateThre
   const pinned = asked?.thread === thread.id ? asked.ids : [];
   const needed = placed.map(({ run, at }) => at >= from || !run.outputs
     || (!!thread.active && run.outputs.includes(thread.active)) || pinned.includes(run.id));
-  const loaded = useConversationBatches(visible ? runs.filter((_, i) => needed[i]).map(r => r.id) : []);
+  const loaded = useLiveBatches(visible ? runs.filter((_, i) => needed[i]).map(r => r.id) : []);
   let next = 0;
   const queries = runs.map((_, i) => visible && needed[i] ? loaded[next++] : undefined);
   // Only the batch the turn queued: same id, same creation time.
@@ -65,7 +65,7 @@ export function useConversationRuns(thread: Thread, visible: boolean, updateThre
   // An image it started from was made before: its own turn has it.
   const made = auto.flatMap(a => a.run?.steps.flatMap(s => viewable(s) && s.batch_id != null ? [{ step: s, id: s.batch_id, seed: a.run!.seed }] : []) ?? []);
   const batchIds = [...new Set(made.map(m => m.id))];
-  const madeBatches = useConversationBatches(batchIds);
+  const madeBatches = useLiveBatches(batchIds);
   const byBatch = new Map(batchIds.map((id, i) => [id, madeBatches[i]?.data]));
   for (const { step, seed } of made) seeds.set(step.image_id, seed);
 

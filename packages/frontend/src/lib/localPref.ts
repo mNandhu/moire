@@ -25,6 +25,7 @@
  *   moire.compare.mode           ComparePage: "side" | "slide" | "flip"
  *   moire.compare.panel          ComparePage: the differences shown ("1"/"0")
  *   viewer:outfits-open          WornOutfits: panel open ("1"/"0")
+ *   moire.generate.modes         generateModes: how Manual and Image to image were each last set up (JSON)
  *   moire.generate.boardFolded   PromptBoard: board folded ("1"/"0")
  *   moire.generate.aroundFolded  Generate: the column before the prompt folded to a strip ("1"/"0")
  *   moire.generate.aroundWidth   Generate: that column's dragged width, in px (0: its own)
@@ -35,7 +36,6 @@
  *   moire.generate.calibrationHidden  Generate: a calibration's values hidden while one is picked (what shuffles them; empty, shown)
  *   moire.generate.draftDefaults  useFollowDefaults: the checkpoint defaults the draft last followed (JSON)
  *   moire.generate.lastSeed      Generate: the last batch queued and its seed, for Fixed
- *   moire.generate.hires         Hires: the last size, strength and workflow per base model (JSON)
  *   moire.generate.remixInto     Remix: where it opens ("manual"/"conversation")
  *   moire.generate.takeParts     Use image: the parts last taken (JSON array; none stored, all of them)
  *   moire.generate.threadsFolded Conversation: the list beside it folded away ("1"/"0")

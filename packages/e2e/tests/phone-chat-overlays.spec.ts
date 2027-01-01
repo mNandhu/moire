@@ -1,7 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FAKE_LLM, connectFakeLlm, resetLlm } from "./helpers";
+import { prepareRunWorkflow } from "./runs";
 
-test.beforeEach(async ({ request }) => { await connectFakeLlm(request); });
+test.beforeEach(async ({ request }) => {
+  await prepareRunWorkflow(request);
+  await connectFakeLlm(request);
+});
 test.afterEach(async ({ request }) => {
   await request.post(`${FAKE_LLM}/fake/reset`);
   await resetLlm(request);

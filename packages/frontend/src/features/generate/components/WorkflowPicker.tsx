@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import type { Generator } from "@/features/generate/lib/generate";
 import { SET_UP, testState, workflowOptions } from "@/features/generate/lib/generatorRunBar";
 import { TestBadge } from "./TestBadge";
+import { workflowsFor, type GenerateMode } from "../lib/generateModes";
 
 /**
  * Generate's workflow picker, in Conversation's header or (`plain`) on the
@@ -17,16 +18,20 @@ export function WorkflowPicker({
   value,
   onChange,
   plain,
+  mode,
 }: {
   generators: readonly Generator[];
   value: string;
   onChange: (id: string) => void;
   /** Just its name to click, as small as a field's label. */
   plain?: boolean;
+  /** What it offers: Image to image's own first, text's without those. */
+  mode: GenerateMode;
 }) {
   const navigate = useNavigate();
   const chosen = generators.find((g) => g._id === value);
-  const options = workflowOptions(generators, value).map((o) => {
+  const offered = workflowsFor(mode, generators, value);
+  const options = workflowOptions(offered, value, mode === "image").map((o) => {
     const g = generators.find((x) => x._id === o.value)!;
     // Only what needs attention: ready is the norm (as in Remix's picker).
     return { ...o, hint: testState(g) !== "ready" ? <TestBadge gen={g} /> : undefined };
@@ -39,7 +44,7 @@ export function WorkflowPicker({
         aria-label="Workflow"
         value={value}
         options={options}
-        searchable={generators.length > 6}
+        searchable={offered.length > 6}
         checks={false}
         align={plain ? "left" : "right"}
         portal
@@ -55,7 +60,7 @@ export function WorkflowPicker({
               "max-w-full items-center",
               plain
                 ? cn("-my-0.5 flex gap-1 rounded-md px-1 py-0.5 text-xs font-medium text-neutral-200 hover:bg-line hover:text-neutral-100", open && "bg-line")
-                : cn("inline-flex h-8 gap-2 rounded-lg border border-line bg-raised px-3 text-sm text-neutral-100 hover:border-line-strong", open && "border-brand-500/70"),
+                : cn("inline-flex h-8 gap-2 rounded-lg border border-line bg-raised px-3 text-sm text-neutral-100 hover:border-line-strong max-[359px]:gap-1 max-[359px]:px-1.5 max-[359px]:text-xs", open && "border-brand-500/70"),
             )}
           >
             <span className="truncate">

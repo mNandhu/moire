@@ -399,6 +399,7 @@ belongs in this file.
   (`services/images/covers.py`).
 - **Workflows tab** (`/models?tab=workflows`): workflows as rows, not pictures,
   as most have no name: what each does, when it was used, what is unmapped.
+  Those that start from an image are listed apart from text to image.
   Images with no workflow id share the page `/models/workflows/other`.
 - **Model page** (`/models/{checkpoints,loras,embeddings,workflows}/…`,
   `services/generate/model_pages.py`): one checkpoint's, LoRA's, embedding's or
@@ -449,15 +450,27 @@ belongs in this file.
   `denoise`). Only its pixels are sent, and one with no Rating or an adult one
   only once the user confirms. It goes in the Generator's `image` slot, or,
   where the workflow has none, Moiré rewires its base sampler and drops the
-  rest (`Generator.starts`: "needs" / "can"). Manual and Hires only.
+  rest (`Generator.starts`: "needs" / "can"). Manual only.
   (`services/generate/start_image.py`, `redraw.py`)
-- **Hires**: a batch of one that draws a library image again larger, with the
-  image as its starting image and its own recipe and seed
-  (`inputs.start.scale`): its batch's when Moiré queued it, else what its file
-  says, else its AI tags. It runs on a Generator that **suits** it: of its base
-  model, one that takes an image before one rewired. On any other, only when
-  the user picks it, and then without LoRAs or sampling of another base model.
-  (`services/generate/hires.py`)
+- **Hires**: Generate opened on a library image as its starting image, larger
+  (1.5x) at a low denoise, on the image's own recipe and seed: its batch's when
+  Moiré queued it, else what its file says, else its AI tags. Nothing is queued
+  until the user does. **Image to image** is the same at the image's shape on a
+  new seed. The Generator it opens on **suits** the image: of its base model and
+  taking its LoRAs, for Hires one set up to take an image before the image's
+  own. Where none does, one that can, and the user is told. LoRAs ComfyUI lacks
+  come along, marked. (`features/generate/lib/startImage.ts`)
+- **Generate's modes**: Manual (from text), Image to image, Conversation. One
+  draft goes through them; its workflow, size, sampling and starting image are
+  Manual's or Image to image's own, put aside on leaving and back on return.
+  A draft with a starting image, or on a workflow that needs one, is in Image to
+  image whatever the address (`?mode=`) says.
+  (`features/generate/lib/generateModes.ts`)
+- **Source stage**: the head of Generate's composer while it starts from an
+  image: the image, the size it is drawn at and the denoise, then the new image
+  or its place, and the earlier tries of the same image by their denoise. It
+  stands in for the output column, which is not shown then.
+  (`features/generate/components/StartImage.tsx`)
 - **Trial**: a Generation batch queued in Conversation on a branch that
   builds from a baseline image. Its snapshot copies, as values, the recipe the
   baseline actually ran with (its batch, else its file's metadata) and the

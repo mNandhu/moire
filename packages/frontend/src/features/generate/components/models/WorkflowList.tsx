@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Boxes, Workflow } from "lucide-react";
+import { Boxes, Image as ImageIcon, Type, Workflow } from "lucide-react";
 import { ButtonLink, EmptyState } from "@/components/ui";
 import { fuzzyRank } from "@/lib/fuzzy";
 import { plural } from "@/lib/format";
 import { smallThumb } from "@/lib/media";
 import { DropWorkflows } from "@/features/metadata/components/ImportWorkflows";
-import { NO_FAMILY, familyLabel, familyPictures, familyRange, type WorkflowFamily } from "@/features/metadata/lib/workflows";
+import { NO_FAMILY, familyFromImage, familyLabel, familyPictures, familyRange, type WorkflowFamily } from "@/features/metadata/lib/workflows";
 import type { Generator, ModelCover } from "../../lib/generate";
 import { testState } from "../../lib/generatorRunBar";
 import { modelHref } from "../../lib/modelPage";
@@ -23,16 +23,19 @@ type RowItem = {
   pictures: string[];
   images: number;
   state: ReactNode;
+  /** It draws over an image, not from noise; null, nothing says. */
+  fromImage: boolean | null;
 };
 
 /** Generate's workflows, then those found in the images: a row each, as most
- * have no name and are told apart by what they do and when. */
+ * have no name and are told apart by what they do and when. In both, those
+ * that draw over an image stand apart. */
 export function WorkflowList({ generators, families, covers, query }: { generators: Generator[]; families: WorkflowFamily[]; covers: Record<string, ModelCover> | undefined; query: string }) {
   const mine = generators.map((g): RowItem => {
     const state = testState(g), cover = covers?.[g._id];
     const line = g.bases.join(", ") || "Any base model";
     return {
-      id: g._id, name: g.name, words: g.name, line, pictures: cover?.thumb_url ? [cover.thumb_url] : [], images: cover?.images ?? 0,
+      id: g._id, fromImage: g.starts === "needs", name: g.name, words: g.name, line, pictures: cover?.thumb_url ? [cover.thumb_url] : [], images: cover?.images ?? 0,
       state: state === "failed" ? <Amber>Test failed</Amber> : state === "untested" ? <Amber>Needs a test run</Amber> : null,
     };
   });
@@ -46,6 +49,7 @@ export function WorkflowList({ generators, families, covers, query }: { generato
     const line = [f.id !== null && !unnamed && does, when, plural(f.versions.length, "version")].filter(Boolean).join(" · ");
     return {
       id: f.id ?? NO_FAMILY,
+      fromImage: f.id === null ? null : familyFromImage(f),
       name: unnamed ? <><span className="font-normal text-muted">Unnamed · </span>{does}</> : f.id === null ? "Images without a workflow" : f.name,
       words: `${unnamed ? `unnamed ${does}` : f.id === null ? "images without a workflow" : f.name}`,
       line, pictures: familyPictures(f, PICTURES), images: f.images,
@@ -59,17 +63,42 @@ export function WorkflowList({ generators, families, covers, query }: { generato
   return (
     <DropWorkflows>
       {groups.length ? (
-        <div className="space-y-8">
+        <div className="space-y-10">
           {groups.map((g) => (
             <section key={g.title} aria-label={g.title}>
-              <h2 className="mb-1 text-sm font-semibold text-neutral-200">{g.title}</h2>
-              <ul className="divide-y divide-line">{g.items.map((i) => <li key={i.id}><WorkflowRow item={i} /></li>)}</ul>
+              <h2 className="mb-3 text-base font-semibold text-neutral-50">{g.title}</h2>
+              <ByStart items={g.items} />
             </section>
           ))}
         </div>
       ) : q ? <p className="py-10 text-center text-sm text-faint">No match</p>
         : <EmptyState icon={Boxes} title="No workflows yet" actions={<ButtonLink to="/settings?section=comfyui">ComfyUI settings</ButtonLink>} />}
     </DropWorkflows>
+  );
+}
+
+const Rows = ({ items }: { items: RowItem[] }) => <ul className="divide-y divide-line">{items.map((i) => <li key={i.id}><WorkflowRow item={i} /></li>)}</ul>;
+
+const STARTS = [{ title: "Text to image", icon: Type, fromImage: false }, { title: "Image to image", icon: ImageIcon, fromImage: true }];
+
+function ByStart({ items }: { items: RowItem[] }) {
+  const rest = items.filter((i) => i.fromImage === null);
+  return (
+    <div className="space-y-6">
+      {STARTS.map(({ title, icon: Icon, fromImage }) => {
+        const own = items.filter((i) => i.fromImage === fromImage);
+        return own.length > 0 && (
+          <div key={title} role="group" aria-label={title}>
+            <h3 className="flex items-center gap-2 border-b border-line-strong pb-2 text-sm font-medium text-neutral-100">
+              <Icon size={16} className={fromImage ? "text-brand-400" : "text-muted"} />{title}
+              <span className="text-xs tabular-nums text-faint">{own.length}</span>
+            </h3>
+            <Rows items={own} />
+          </div>
+        );
+      })}
+      {rest.length > 0 && <Rows items={rest} />}
+    </div>
   );
 }
 

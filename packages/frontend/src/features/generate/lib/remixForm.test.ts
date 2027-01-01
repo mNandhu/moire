@@ -43,6 +43,8 @@ const doc: RemixDoc = {
   height: 1216,
   sampling: { sampler: "euler", steps: 30, cfg: 5 },
   checkpoint: "noob.safetensors",
+  model: "noob",
+  base: null,
   loras: [{ name: "flat.safetensors", strength: 0.7, installed: true }],
   batch: null,
 };

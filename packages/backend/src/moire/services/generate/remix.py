@@ -19,7 +19,13 @@ import sqlalchemy as sa
 
 from ...database import schema as t
 from ...database.db import async_conn
-from . import comfy_models, batches as generation_batches, generator_setup, recipes
+from . import (
+    batches as generation_batches,
+    comfy_models,
+    generator_setup,
+    model_profiles,
+    recipes,
+)
 from ..metadata import gen_raw
 from ..characters import pages as characters
 from ..tags import categories as tag_categories
@@ -31,7 +37,8 @@ from .limits import CFG_RANGE, CLIP_SKIP_RANGE, MAX_CHARACTERS, STEPS_RANGE
 from . import clip_skip
 from .generator_discovery import base_settings
 from .generator_graph import slot_value
-from ..metadata.model_names import model_stem
+from ..metadata import base_models
+from ..metadata.model_names import ckpt_key, model_stem
 from ..metadata.prompt_parse import parse_prompt
 from ..tags.names import canonical_name, display_tag
 from .compose import compose_parts
@@ -184,14 +191,18 @@ async def _lora_table(stems: list[str], installed: list[str]) -> dict[str, str |
 
 
 async def _info(
-    image_id: str,
+    image_id: str, *, bare: bool = False
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None, list[str]] | None:
     """The light read, plus the image's ``gen``, ComfyUI graph and tags for
-    the full one; None when it has no generation data."""
+    the full one; None when it has no generation data, unless ``bare``."""
     img = await find_image(image_id)
-    gen = img.get("gen") if img else None
-    if not isinstance(gen, dict) or not gen.get("source"):
+    if not img:
         return None
+    gen = img.get("gen")
+    if not isinstance(gen, dict) or not gen.get("source"):
+        if not bare:
+            return None
+        gen = {}
     image_id = img["_id"]
     async with async_conn() as conn:
         batch = await generation_batches.batch_of_image(conn, image_id)
@@ -333,11 +344,12 @@ def _match_checkpoint(model: object, installed: list[str]) -> str | None:
     )
 
 
-async def remix_doc(image_id: str) -> dict[str, Any] | None:
-    """What Remix starts the composer from for ``image_id``: the light read
-    plus prompt, characters, size, sampling, checkpoint and LoRAs; None
-    without generation data."""
-    found = await _info(image_id)
+async def remix_doc(image_id: str, *, bare: bool = False) -> dict[str, Any] | None:
+    """What Remix, Hires and Image to image start the composer from for
+    ``image_id``: the light read plus prompt, characters, size, sampling,
+    checkpoint and LoRAs. None without generation data; with ``bare`` such an
+    image has its AI tags."""
+    found = await _info(image_id, bare=bare)
     if found is None:
         return None
     out, gen, graph, tags = found
@@ -355,6 +367,8 @@ async def remix_doc(image_id: str) -> dict[str, Any] | None:
     if not prompt:
         prompt = ai_prompt(tags)
     cast, prompt = await split_characters(prompt)
+    model = gen.get("model") if isinstance(gen.get("model"), str) else None
+    known = (await model_profiles.bases())[0] if model else {}
 
     return {
         **out,
@@ -365,6 +379,9 @@ async def remix_doc(image_id: str) -> dict[str, Any] | None:
         "width": size[0] if size else None,
         "height": size[1] if size else None,
         "sampling": checked_sampling(sampling, have),
-        "checkpoint": _match_checkpoint(gen.get("model"), have["checkpoint"]),
+        "checkpoint": _match_checkpoint(model, have["checkpoint"]),
+        # What the file calls it, installed or not, and its base model.
+        "model": model,
+        "base": model and (known.get(ckpt_key(model)) or base_models.guess(model)),
         "loras": matched_loras(used, table),
     }

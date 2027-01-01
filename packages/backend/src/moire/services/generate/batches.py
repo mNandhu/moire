@@ -323,6 +323,8 @@ async def list_batches(
                 "created_at": b.created_at,
                 "width": b.inputs.get("width"),
                 "height": b.inputs.get("height"),
+                # The image it started from, if it did.
+                "start_of": (b.inputs.get("start") or {}).get("of"),
                 "state": batch_state([q.state for q in rs], manager.connected),
                 "requests": len(rs),
                 "failed": sum(1 for q in rs if q.state in FAILED),

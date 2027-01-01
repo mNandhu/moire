@@ -77,10 +77,13 @@ export function workflowLine(gen: Generator): string | undefined {
 }
 
 /** The picker's rows: "Set up a workflow" pinned first by the picker itself,
- * then the chosen one, then the rest in list order. */
-export function workflowOptions(gens: readonly Generator[], chosen: string): PickerOption[] {
-  const sorted = [...gens].sort((a, b) => Number(b._id === chosen) - Number(a._id === chosen));
-  return sorted.map((g) => ({ value: g._id, label: g.name, detail: workflowLine(g) }));
+ * then the chosen one, then the rest in list order. `byStart`: those made to
+ * start from an image under a heading of their own, before the others. */
+export function workflowOptions(gens: readonly Generator[], chosen: string, byStart = false): PickerOption[] {
+  const own = (g: Generator) => byStart && g.starts === "needs";
+  const sorted = [...gens].sort((a, b) => Number(own(b)) - Number(own(a)) || Number(b._id === chosen) - Number(a._id === chosen));
+  const apart = gens.some(own);
+  return sorted.map((g) => ({ value: g._id, label: g.name, detail: workflowLine(g), ...(apart ? { group: own(g) ? "Image to image" : "Text to image" } : {}) }));
 }
 
 /** A queue body without what this workflow can't take: no checkpoint or

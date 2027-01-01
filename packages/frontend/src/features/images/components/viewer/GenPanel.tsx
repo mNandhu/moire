@@ -15,7 +15,6 @@ import { rulesHref } from "@/features/metadata/lib/workflows";
 import { ResolvePromptDialog } from "@/features/metadata/components/ResolvePromptDialog";
 import { ImageMoreSeeds } from "@/features/generate/components/MoreSeeds";
 import { ImageStyle } from "@/features/generate/components/ImageStyle";
-import { ImageHires } from "@/features/generate/components/Hires";
 import { StartFromImage } from "@/features/generate/components/StartImage";
 import { RemixButton, WorkflowLine } from "@/features/generate/components/Remix";
 import { BatchStrip } from "./BatchStrip";
@@ -380,7 +379,7 @@ export function GenPanel({
       <section className="space-y-4 px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-x-4">
           <p className="text-sm text-muted">No generation data in this file.</p>
-          <ImageHires info={{ image_id: imageId, source: "", workflow: null, seed: null, batch: null }} />
+          <StartFromImage imageId={imageId} size={{ width, height }} />
         </div>
         <div className="flex flex-wrap gap-1.5">
           <MetaChip label="Width" value={width} />
@@ -432,8 +431,7 @@ export function GenPanel({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {editRule}
           <div className="ml-auto flex flex-wrap items-center gap-x-4">
-            <StartFromImage info={info} size={{ width, height }} />
-            <ImageHires info={info} />
+            <StartFromImage imageId={imageId} size={{ width, height }} />
             <ImageMoreSeeds info={info} />
           </div>
         </div>

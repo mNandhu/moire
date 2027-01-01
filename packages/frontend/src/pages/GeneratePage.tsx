@@ -6,7 +6,7 @@ import { AssistantProvider } from "@/features/generate/components/AssistantProvi
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessagesSquare, SlidersHorizontal, Sparkles, Wand2 } from "lucide-react";
+import { ImagePlus, MessagesSquare, SlidersHorizontal, Sparkles, Wand2 } from "lucide-react";
 import { Conversation } from "@/features/generate/components/Conversation";
 import { cn } from "@/lib/cn";
 import { Button, ButtonLink, EmptyState, ResizeHandle } from "@/components/ui";
@@ -17,6 +17,7 @@ import { ComfyStatusLine } from "@/features/generate/components/ComfyStatusLine"
 import { useNarrowPage } from "@/hooks/useNarrowPage";
 import { useLocalPref } from "@/hooks/useLocalPref";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { fromImage, keepSetup, switchMode, type GenerateMode } from "@/features/generate/lib/generateModes";
 import { WorkflowPicker } from "@/features/generate/components/WorkflowPicker";
 import { useCivitaiOn } from "@/features/civitai/lib/civitai";
 import { FromCivitai } from "@/features/civitai/components/FromCivitai";
@@ -24,6 +25,7 @@ import { savedVersion } from "@/features/metadata/lib/modelNames";
 import { usePicked } from "@/features/civitai/hooks/usePicked";
 import { DownloadDialog } from "@/features/generate/components/DownloadDialog";
 import { awaitedFiles, planDownloads, type AskedDownload, type DownloadPlan } from "@/features/generate/lib/downloads";
+import { StartStage } from "@/features/generate/components/StartImage";
 import { RemixStrip, type RemixState } from "@/features/generate/components/Remix";
 import { blockedReason, countModeOf, defaultBatchSize, forWorkflow, ownCheckpoint, runBarOf } from "@/features/generate/lib/generatorRunBar";
 import { useCharacters } from "@/features/characters/lib/queries";
@@ -249,6 +251,22 @@ export default function GeneratePage() {
   const known = useModelBook(gen, form.checkpoint);
   const { book, base } = known;
   const modelsKnown = known.ready && (!!models || noModels);
+  const inConversation = params.get("mode") === "conversation";
+  /** The draft set up as it last was from text or from an image. */
+  const moveTo = (side: "text" | "image", to?: string) => {
+    const all = generators ?? [];
+    const setups = keepSetup(form, all);
+    setForm((f) => switchMode(f, side, all, setups, checkpoints, book, to));
+  };
+  // The mode switched to, until the draft is moved there: what there is to
+  // run, and what suits the checkpoint, may still be on its way.
+  const [bound, setBound] = useState<"text" | "image" | null>(null);
+  useEffect(() => {
+    if (!bound || !generators || !known.ready) return;
+    setBound(null);
+    if ((bound === "image") !== fromImage(form, generators)) moveTo(bound);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bound, generators, known.ready]);
   const chooseWorkflow = (id: string) => {
     const next = generators?.find((g) => g._id === id);
     setForm((f) => switchWorkflow(f, id, next, checkpoints, book));
@@ -264,8 +282,12 @@ export default function GeneratePage() {
   useEffect(() => {
     // With what says which checkpoint it runs, and on what.
     if (!asked || !generators?.some((g) => g._id === asked) || !modelsKnown) return;
-    if (asked !== form.workflow) chooseWorkflow(asked);
+    const needs = generators.find((g) => g._id === asked)!.starts === "needs";
+    // It says what it starts from, so it picks the mode too.
+    if (!inConversation && needs !== fromImage(form, generators)) moveTo(needs ? "image" : "text", asked);
+    else if (asked !== form.workflow) chooseWorkflow(asked);
     setParams((p) => {
+      if (p.get("mode") === "image") p.delete("mode");
       p.delete("workflow");
       return p;
     }, { replace: true });
@@ -322,7 +344,6 @@ export default function GeneratePage() {
   const civitai = useCivitaiOn();
   // One picked on CivitAI is on its way, not lost: ComfyUI downloads it once
   // the batch is queued. A conversation's own drafts can't ask that.
-  const inConversation = params.get("mode") === "conversation";
   const gone = (file: string) => !civitai || savedVersion(file) == null;
   const lost = (file: string) => inConversation || gone(file);
   // An empty list may only not have been read; a ComfyUI that has none yet
@@ -432,6 +453,19 @@ export default function GeneratePage() {
   const [lastSeed, noteSeed] = useLastSeed();
   // A conversation shows no starting image, so it sends none.
   const start = !inConversation && gen?.starts ? form.start : null;
+  // Drawing over an image: what comes of it shows beside it, so the output
+  // column goes and the composer has its room.
+  const staged = !!gen && !inConversation && (params.get("mode") === "image" || fromImage(form, generators));
+  const mode: GenerateMode = inConversation ? "conversation" : staged ? "image" : "manual";
+  // Said in the address once it is, so taking the image off leaves the place
+  // for another. A draft or workflow on its way in says for itself.
+  const unsaid = staged && params.get("mode") !== "image" && !asked && !askedStyle && !arriving && !bound;
+  useEffect(() => {
+    if (unsaid) setParams((p) => {
+      p.set("mode", "image");
+      return p;
+    }, { replace: true });
+  }, [unsaid, setParams]);
   const askToSend = useAskToSend();
   const queue = useMutation({
     mutationFn: async ({ secret, downloads }: { secret: boolean; downloads?: AskedDownload[] }) => {
@@ -591,11 +625,11 @@ export default function GeneratePage() {
   const openNav = useContext(MobileNavContext);
   const phone = useNarrowPage();
   // Room for the models and settings in a column beside the prompt.
-  const roomy = useMediaQuery("(min-width: 1440px)");
+  const roomy = useMediaQuery(`(min-width: ${staged ? 1100 : 1440}px)`);
   // The settings in a column of their own need about 1300px beside the
   // sidebar; with less they are the foot of the first one.
   const [navFolded] = useLocalPref("sidebar:collapsed", false);
-  const wide = useMediaQuery(`(min-width: ${navFolded ? 1440 : 1600}px)`);
+  const wide = useMediaQuery(`(min-width: ${(navFolded ? 1440 : 1600) - (staged ? 340 : 0)}px)`);
   // Folded to a strip, the first column leaves them that room anywhere (and
   // has no foot to hold them).
   const [aroundFolded, setAroundFolded] = useLocalPref("moire.generate.aroundFolded", false);
@@ -631,18 +665,21 @@ export default function GeneratePage() {
     };
   }, [queueButton]);
   const conversation = inConversation;
-  const setConversation = (enabled: boolean) => {
+  const setMode = (to: GenerateMode) => {
+    if (to === mode) return;
     const next = new URLSearchParams(window.location.search);
-    if (enabled) next.set("mode", "conversation");
-    else next.delete("mode");
+    if (to === "manual") next.delete("mode");
+    else next.set("mode", to);
     setParams(next, { replace: true });
+    // A conversation starts from text too.
+    setBound(to === "image" ? "image" : "text");
   };
   const modes = (
     <div className="flex shrink-0 rounded-xl border border-line bg-surface p-0.5">
       {/* Icons on a phone, so the workflow fits on the same row. */}
-      {([["Manual", SlidersHorizontal], ["Conversation", MessagesSquare]] as const).map(([label, Icon], i) => (
-        <Button key={label} size="sm" variant="ghost" active={conversation === !!i} aria-label={label} className="max-[359px]:px-2"
-          aria-pressed={conversation === !!i} onClick={() => setConversation(!!i)}>
+      {([["manual", "Manual", SlidersHorizontal], ["image", "Image to image", ImagePlus], ["conversation", "Conversation", MessagesSquare]] as const).map(([id, label, Icon]) => (
+        <Button key={id} size="sm" variant="ghost" active={mode === id} aria-label={label} className="max-[359px]:px-1.5"
+          aria-pressed={mode === id} onClick={() => setMode(id)}>
           <Icon size={16} className="sm:hidden" /><span className="max-sm:hidden">{label}</span>
         </Button>
       ))}
@@ -711,7 +748,7 @@ export default function GeneratePage() {
     missing: missing.length,
     failed: failed.length,
     absent,
-    noStart: !inConversation && gen?.starts === "needs" && !form.start,
+    noStart: staged && !form.start,
   });
   queueKey.current = () => {
     if (!conversation && !blocked && !queueing) press();
@@ -820,7 +857,7 @@ export default function GeneratePage() {
   const run = { blocked, ready, connected, pending: queueing, download, justQueued, onQueue: press, estimate };
   const runBar = (place?: "column" | "foot") => (
     <RunBar
-      workflow={!!generators?.length && <WorkflowPicker plain generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />}
+      workflow={!!generators?.length && <WorkflowPicker plain mode={mode} generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />}
       place={place}
       buttonRef={setQueueButton}
       gen={gen}
@@ -844,6 +881,14 @@ export default function GeneratePage() {
     />
   );
 
+  const calibration = (
+  <CalibrationHere canUseWorkflow={id => !generators || generators.some(g => g._id === id)} takePicked={(values, checkpoint, id) => {
+      const workflow = generators?.find(g => g._id === id);
+      if (!workflow) return;
+      setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, workflow, checkpoints, book), values, runBarOf(workflow).checkpoint ? checkpoint : null));
+    }} />
+  );
+
   return (
     <AssistantProvider form={form} setForm={setForm} layers={boardLayers}>
       <div className={conversation ? "flex h-full flex-col" : "contents"}>
@@ -861,7 +906,7 @@ export default function GeneratePage() {
           <div className="flex-1 max-sm:hidden" />
           {!conversation ? <div className="flex-1 sm:hidden" /> : generators && generators.length > 0 ? (
             <div className="flex min-w-0 justify-end max-sm:flex-1 max-sm:basis-32">
-              <WorkflowPicker generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
+              <WorkflowPicker mode={mode} generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
             </div>
           ) : (
             <span className="text-muted">
@@ -879,7 +924,7 @@ export default function GeneratePage() {
         phoneModes={modes}
         phoneTools={<>
           <ComfyStatusLine dot ready={gen ? ready : undefined} />
-          {generators?.length ? <WorkflowPicker generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
+          {generators?.length ? <WorkflowPicker mode={mode} generators={generators} value={gen?._id ?? "builtin"} onChange={chooseWorkflow} />
             : <span className="text-xs text-muted">Built-in</span>}
         </>}
         board={boardLayers} blocked={blocked} queuePending={queue.isPending}
@@ -903,7 +948,7 @@ export default function GeneratePage() {
         body={(checkpoint) => queueBody({ ...form, checkpoint: checkpoint ?? form.checkpoint })}><PageBody width="full" className="pb-0">
         {/* The output gives way first: the settings need 24rem, more than an
             open sidebar leaves them beside a full column on a small laptop. */}
-        <div ref={split} style={splitStyle} className="grid grid-cols-1 gap-5 lg:grid-cols-[var(--split)] lg:items-start">
+        <div ref={split} style={splitStyle} className={cn("grid grid-cols-1 gap-5", !staged && "lg:grid-cols-[var(--split)] lg:items-start")}>
           {/* From lg the run bar pins to the bottom of the view; long layers scroll above it. A phone has no room to spare for it. */}
           <div
             className={cn("relative flex min-w-0 flex-col gap-4 lg:min-h-[calc(100dvh-5.5rem)]", roomy && "pb-6")}
@@ -913,37 +958,35 @@ export default function GeneratePage() {
             {sources}
             {/* One sheet under everything the image is made from. */}
             <div role="group" aria-label="Composer" ref={sheet} style={roomy ? sheetStyle : undefined}
-              className={cn("relative rounded-2xl border border-white/[0.07] bg-surface shadow-panel", roomy && "grid flex-1", four && "grid-rows-[auto_1fr]")}>
+              className={cn("relative rounded-2xl border border-white/[0.07] bg-surface shadow-panel", roomy && "grid flex-1", roomy && (staged ? (four ? "grid-rows-[auto_auto_1fr]" : "grid-rows-[auto_1fr]") : four && "grid-rows-[auto_1fr]"))}>
+              {staged && <StartStage form={form} setForm={setForm} gen={gen} className="col-span-full rounded-t-2xl border-b border-line" />}
               {roomy ? layers() : <div className="flex min-w-0 flex-col">{layers()}</div>}
               {roomy && !aroundFolded && (
                 <ResizeHandle key={four ? "four" : "three"} label="Left column width" before measure={measureAround} onResize={(px) => setAroundWidth(px ?? 0)}
-                  preview={(px) => sheet.current?.style.setProperty("--around-width", `${px}px`)} className="left-[calc(var(--around)-0.375rem)] z-[4] w-3" />
+                  preview={(px) => sheet.current?.style.setProperty("--around-width", `${px}px`)} className={cn("left-[calc(var(--around)-0.375rem)] z-[4] w-3", staged && "row-start-2 row-end-[-1]")} />
               )}
             </div>
             {!roomy && <><div className="flex-1" />{runBar()}</>}
-            <ResizeHandle label="Output column width" measure={measureOutput} onResize={(px) => setOutputWidth(px ?? 0)}
-              preview={(px) => split.current?.style.setProperty("--output", `${px}px`)} className="-right-5 w-5 max-lg:hidden" />
+            {staged && calibration}
+            {!staged && <ResizeHandle label="Output column width" measure={measureOutput} onResize={(px) => setOutputWidth(px ?? 0)}
+              preview={(px) => split.current?.style.setProperty("--output", `${px}px`)} className="-right-5 w-5 max-lg:hidden" />}
           </div>
 
-          <aside
+          {!staged && <aside
             ref={output}
             // Scrolls without a bar: it sat over the batches' edge.
             className="space-y-4 pb-6 [scrollbar-width:none] lg:sticky lg:top-[5.5rem] lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto [&::-webkit-scrollbar]:hidden"
             aria-label="Output"
           >
             <DockedPin list="generate" />
-            <CalibrationHere canUseWorkflow={id => !generators || generators.some(g => g._id === id)} takePicked={(values, checkpoint, id) => {
-              const workflow = generators?.find(g => g._id === id);
-              if (!workflow) return;
-              setForm(f => withPicked(f.workflow === id ? f : switchWorkflow(f, id, workflow, checkpoints, book), values, runBarOf(workflow).checkpoint ? checkpoint : null));
-            }} />
+            {calibration}
             <QueueDeck />
             <UndoActionContext.Provider value={pushAction}>
               <TakeOutputContext.Provider value={takeOutput}>
                 <OutputFeed />
               </TakeOutputContext.Provider>
             </UndoActionContext.Provider>
-          </aside>
+          </aside>}
         </div>
       </PageBody></CalibrationHost>}
       {plan && (

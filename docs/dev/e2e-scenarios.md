@@ -131,15 +131,19 @@ Open the image, Generation tab, More seeds. Expected: four images queued exactly
 
 ## Generate: from an image
 
-Covered by `start-image.spec.ts`; a workflow with an image slot, by `test_generate_integration.py` and `generatorSetup.test.ts`.
+Covered by `start-image.spec.ts` (the mode switch and the Workflows tab too); a workflow with an image slot, by `test_generate_integration.py` and `generatorSetup.test.ts`.
 
 ### Hires
 
-Open an image Moiré queued, Generation tab, Hires. Expected: one image queued on its prompt, LoRAs, checkpoint and seed at 1.5x, drawn over the original; a picture with no rating, or an adult one, is asked about before it is sent, and Cancel queues nothing. Queue again and More seeds of such a batch ask too when the picture was rated adult since. The arrow beside it sets size, denoise, model and workflow, each with a ? that says what it does; the next click of an image of that base model repeats size, denoise and workflow. An image made elsewhere has the button too: its file says the recipe, or its AI tags the prompt. Where no workflow suits it (the base model is another, or nothing says), a click opens the options to choose one, and the next such image starts on it. With no workflow at all that can start from an image, the button opens workflow setup.
+Open an image Moiré queued, Generation tab, Hires. Expected: Generate opens and nothing is queued. The image leads the composer, with its size and the one it is drawn at (1.5x) and a Denoise of 0.35; its prompt, LoRAs, checkpoint and seed are filled in. The new image shows at the other side of the controls (a dashed place until then, its progress and Cancel while it is made), with Compare; each further try joins a strip under them by its denoise, and a click puts one back in that place. There is no output column, and no notification while the new image is on the screen. Queue queues one image; a picture with no rating, or an adult one, is asked about before it is sent, and Cancel queues nothing. Queue again and More seeds of such a batch ask too when the picture was rated adult since. A LoRA ComfyUI doesn't have stays in the list, marked, and Queue waits until it is changed or taken off. The workflow is one set up to start from an image for that base model, else the image's own. An image made elsewhere has the button too: its file says the recipe, or its AI tags the prompt. Where nothing says its base model, or no workflow is for it, or its checkpoint isn't installed, a notice says so.
 
 ### Image to image
 
-Image to image in the same row. Expected: Generate opens on the image's recipe with it as the starting image at its shape; the Denoise slider sets how much is drawn anew (its ? says how), another is picked from the library or dropped on it, and the X takes it off. Conversation never sends one.
+Image to image in the same row. Expected: as Hires, at the image's own shape, a Denoise of 0.5 and a new seed. Another image is picked from the library (Change) or dropped on it, and the X takes it off: its place stays, with the newest images beside it to pick from, and Queue waits for one. Manual, in the page's switch, brings the output column back. On a workflow that can't start from an image, the stage says the image isn't sent. Conversation never sends one.
+
+### Manual and Image to image in Generate
+
+Switch between Manual, Image to image and Conversation in Generate's header. Expected: the prompt, characters, LoRAs and checkpoint stay; the workflow, size and sampling are each mode's own and come back with it, the starting image too. Image to image opens on a workflow made to start from an image for that base model, else on one that can. Its workflow picker lists those made for it first, under their own heading; Manual's and Conversation's leave them out. The Workflows tab lists the two kinds apart, and Use in Generate opens the mode the workflow is for.
 
 ### In Conversation
 

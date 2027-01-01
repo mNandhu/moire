@@ -502,8 +502,8 @@ export type BatchInputs = {
   /** More seeds: the image it is of, and the batch the first of a chain of
    * them came from. */
   seeds?: { of: string; batch: number } | null;
-  /** The image it starts from; `scale` when Hires made it. */
-  start?: { of: string; denoise: number; scale?: number } | null;
+  /** The image it starts from. */
+  start?: { of: string; denoise: number } | null;
   /** Carries what a private turn wrote. */
   private?: boolean;
 };
@@ -530,6 +530,8 @@ export type BatchSummary = {
   created_at: number;
   width: number | null;
   height: number | null;
+  /** The image it started from, if it did. */
+  start_of?: string | null;
   state: BatchState;
   requests: number;
   failed: number;
@@ -717,42 +719,6 @@ export const requeueBatch = (id: number, secret: boolean, confirmed = false) =>
  * and `confirmed` as `requeueBatch`'s. */
 export const moreSeeds = (imageId: string, count: number, secret: boolean, confirmed = false) =>
   send<Batch>("/more-seeds", "POST", { image_id: imageId, count, private: secret, confirmed });
-/** What Hires of an image can run on: the workflow to start on first. None:
- * no workflow here takes an image of its base model. */
-export type HiresWorkflow = {
-  _id: string;
-  name: string;
-  /** Of the image's base model and able to take its recipe: it may run unasked. */
-  suits: boolean;
-  picks_checkpoint: boolean;
-  /** What it may run, and the one it starts on; null: the user's to pick. */
-  checkpoints: string[];
-  checkpoint: string | null;
-};
-export type HiresOptions = {
-  base: string | null;
-  checkpoint: string | null;
-  /** Where the prompt is from; null: it has none. */
-  prompt_from: "image" | "ai_tags" | null;
-  /** What can draw it larger, those that suit it first. */
-  workflows: HiresWorkflow[];
-  width: number;
-  height: number;
-  max_scale: number;
-};
-export const hiresKey = (imageId: string) => [...GENERATORS_KEY, "hires", imageId] as const;
-export const fetchHires = (imageId: string, signal?: AbortSignal) =>
-  api<HiresOptions>(`${BASE}/hires/${encodeURIComponent(imageId)}`, { signal });
-/** The image drawn again larger. A 409 asks for the user's word (`askToSend`). */
-export const makeHires = (body: {
-  image_id: string;
-  scale: number;
-  denoise: number;
-  generator_id: string;
-  checkpoint: string | null;
-  private: boolean;
-  confirmed: boolean;
-}) => send<Batch>("/hires", "POST", body);
 /** Null when the batch never ran: it is deleted rather than kept cancelled. */
 export const cancelBatch = (id: number) => send<Batch | null>(`/batches/${id}/cancel`, "POST");
 export const cancelRequest = (batchId: number, requestId: number) =>
@@ -816,12 +782,13 @@ export function useComfyModels() {
   });
 }
 
+export const profilesQuery = queryOptions({
+  queryKey: PROFILES_KEY,
+  queryFn: ({ signal }) => api<ModelProfiles>(`${BASE}/comfyui/profiles`, { signal }),
+  staleTime: 60_000,
+});
 export function useModelProfiles() {
-  return useQuery({
-    queryKey: PROFILES_KEY,
-    queryFn: ({ signal }) => api<ModelProfiles>(`${BASE}/comfyui/profiles`, { signal }),
-    staleTime: 60_000,
-  });
+  return useQuery(profilesQuery);
 }
 
 /** What the library knows of one checkpoint or LoRA
@@ -921,6 +888,9 @@ export type RemixDoc = RemixInfo & {
   sampling: Sampling;
   /** The image's checkpoint when ComfyUI has it. */
   checkpoint: string | null;
+  /** What the file calls it, installed or not, and its base model. */
+  model: string | null;
+  base: string | null;
   loras: (LoraPick & { installed: boolean })[];
 };
 
@@ -941,6 +911,8 @@ export function useRemix(imageId: string, enabled = true) {
 
 /** The full read, when Remix is clicked. */
 export const fetchRemix = (imageId: string) => api<RemixDoc>(remixUrl(imageId, true));
+/** The same of an image to draw over: one without generation data has it too. */
+export const fetchStart = (imageId: string) => api<RemixDoc>(`${remixUrl(imageId, true)}&bare=1`);
 
 export const presetsQuery = queryOptions({ queryKey: PRESETS_KEY, queryFn: ({ signal }) => api<Preset[]>(`${BASE}/presets`, { signal }) });
 export function usePresets() {
@@ -1213,8 +1185,8 @@ const liveBatchQuery = (id: number) => ({
   refetchIntervalInBackground: true,
 });
 
-/** Conversation's batches, each polled like `useBatch`. */
-export function useConversationBatches(ids: number[]) {
+/** Several batches, each polled like `useBatch`. */
+export function useLiveBatches(ids: number[]) {
   return useQueries({ queries: ids.map(liveBatchQuery) });
 }
 

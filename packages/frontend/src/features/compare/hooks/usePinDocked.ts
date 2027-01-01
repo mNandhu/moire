@@ -5,7 +5,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { STATUS_KEY, type ComfyStatus } from "@/features/generate/lib/generate";
 
 /** Whether the pinned image sits in the page (`docked`): Generate's output
- * column has a place for it (`has`), once it is a column, until it is detached
+ * column has a place for it (`has`; only Manual shows one), once it is a column, until it is detached
  * or dragged out. Everywhere else it floats. */
 export function usePinDocked() {
   const { pathname, search } = useLocation();
@@ -13,6 +13,6 @@ export function usePinDocked() {
   const [wanted, setDocked] = useLocalPref("moire.compare.pinDocked", true);
   // Generate's own read of it: without a ComfyUI there is no output column.
   const { data: noComfy } = useQuery({ queryKey: STATUS_KEY, enabled: false, select: (s: ComfyStatus) => !s.configured });
-  const has = column && !noComfy && pathname === "/generate" && new URLSearchParams(search).get("mode") !== "conversation";
+  const has = column && !noComfy && pathname === "/generate" && !new URLSearchParams(search).get("mode");
   return { has, docked: has && wanted, setDocked };
 }

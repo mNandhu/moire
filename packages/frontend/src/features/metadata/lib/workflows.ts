@@ -64,6 +64,8 @@ const CAPABILITIES: Array<[RegExp, string]> = [
   [/^(UltimateSDUpscale|ImageUpscaleWithModel|LatentUpscale.*|.*ESRGAN.*|SUPIR.*)$/i, "Upscale"],
 ];
 
+const FROM_IMAGE = "From an image";
+
 /**
  * What a workflow version does, from its full node set: where it starts
  * ("Text to image" from an empty latent, "From an image" from a loaded one)
@@ -77,7 +79,7 @@ export function versionLabel(row: Pick<SignatureRow, "node_types">): string {
   const source = has(/^Empty ?Latent/i)
     ? "Text to image"
     : has(/^LoadImage/)
-      ? "From an image"
+      ? FROM_IMAGE
       : null;
   const counts = new Map<string, number>();
   for (const [type, n] of types) {
@@ -93,7 +95,7 @@ export function versionLabel(row: Pick<SignatureRow, "node_types">): string {
   // Text-to-image is the default starting point, so it only names a version
   // that adds nothing; "From an image" always says something.
   if (steps.length) {
-    return (source === "From an image" ? [source, ...steps] : steps).join(" + ");
+    return (source === FROM_IMAGE ? [source, ...steps] : steps).join(" + ");
   }
   return source ?? "Workflow";
 }
@@ -251,6 +253,9 @@ export const rulesHref = (family: string | null | undefined, sig: string): strin
 /** What a workflow does, by the version most of its images were made with. */
 export const familyLabel = (family: Pick<WorkflowFamily, "versions">): string =>
   versionLabel(family.versions.reduce((a, b) => (b.row.count > a.row.count ? b : a)).row);
+
+/** Whether that version starts from an image, not from noise. */
+export const familyFromImage = (family: Pick<WorkflowFamily, "versions">): boolean => familyLabel(family).startsWith(FROM_IMAGE);
 
 /** When any of its versions was in use. */
 export function familyRange(family: Pick<WorkflowFamily, "versions">, now?: Date): string | null {

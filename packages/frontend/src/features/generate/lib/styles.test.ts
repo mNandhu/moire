@@ -59,6 +59,14 @@ describe("inStyle", () => {
     expect(inStyle({ ...draft, workflow: "mine" }, ink, { ...world, generators }).to).toBeUndefined();
   });
 
+  it("goes on starting as the draft does where it can, from text or from an image", () => {
+    const fixed = gen("fixed", { kind: "custom", starts: "can", slots: {} }), second = gen("second", { kind: "custom", starts: "needs" });
+    const r = inStyle({ ...draft, workflow: "fixed" }, { ...ink, workflow: "second" }, { ...world, generators: [fixed, second, builtin] });
+    expect(r.to?._id).toBe("builtin");
+    const needs = gen("needs", { kind: "custom", starts: "needs", slots: {} });
+    expect(inStyle({ ...draft, workflow: "needs" }, ink, { ...world, generators: [builtin, needs, second] }).to?._id).toBe("second");
+  });
+
   it("keeps the names of what isn't installed, and says so", () => {
     const gone = { ...ink, loras: [{ name: "lost", strength: 1 }] };
     expect(inStyle(draft, gone, world).form.loras[0].name).toBe("lost");

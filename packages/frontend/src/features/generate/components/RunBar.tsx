@@ -4,7 +4,6 @@ import { Check, CircleAlert, FlaskConical, Loader2, Lock, Wand2 } from "lucide-r
 import { Button, Card } from "@/components/ui";
 import { BatchName, CheckpointPicker, CountStepper, FixedValue, SeedControl, SizePicker } from "./fields";
 import { SamplingControl } from "./SamplingControl";
-import { StartImageField } from "./StartImage";
 import { useModelName } from "@/features/civitai/hooks/useModelName";
 import { canRunTest, testState, type RunBar as RunBarSlots } from "@/features/generate/lib/generatorRunBar";
 import { GENERATORS_KEY, RejectedError, invalidateQueue, refreshModels, startTest, type ComfyModels, type Generator, type NodeError } from "@/features/generate/lib/generate";
@@ -299,21 +298,9 @@ export function RunBar({
   const nameOf = useModelName();
   const hasSampling = bar.sampling;
   const ownBatchSize = bar.batchSize;
-  const queueButton = <RunButton {...run} count={form.count} countMode={countMode} />;
-  const start = form.start ?? null;
-  const setStart: React.ComponentProps<typeof StartImageField>["onChange"] = (start, size) => setForm((f) => ({ ...f, start, ...(bar.size ? size : {}) }));
-  // A row only once there is one to show, or one is missing: pinned under the
-  // sheet, every row here hides some of it.
-  const startRow = !!gen?.starts && (!!start || gen.starts === "needs");
-  const runButton = gen?.starts && !startRow ? (
-    <div className="flex gap-2">
-      <StartImageField small value={null} onChange={setStart} />
-      <div className="min-w-0 flex-1">{queueButton}</div>
-    </div>
-  ) : queueButton;
+  const runButton = <RunButton {...run} count={form.count} countMode={countMode} />;
   const settings = (
     <div className="run-settings space-y-3" role="group" aria-label="Run settings">
-    {startRow && <StartImageField value={start} needed={gen?.starts === "needs"} onChange={setStart} />}
     <div
       className={place === "column" ? cn("run-settings-column", hasSampling && "run-settings-paired") : cn("run-settings-grid", hasSampling && (place === "foot" ? "run-settings-two" : "run-settings-led"))}
       style={{

@@ -41,12 +41,10 @@ function useRemixInto() {
 }
 
 /** Opens Generate on a remix of an image, in Manual or a new conversation,
- * the image kept on screen beside what comes of it. `place`: there, whatever
- * was last chosen. */
-function useOpenRemix(place?: "manual") {
+ * the image kept on screen beside what comes of it. */
+function useOpenRemix() {
   const navigate = useNavigate();
-  const { into: chosen } = useRemixInto();
-  const into = place ?? chosen;
+  const { into } = useRemixInto();
   return async (form: GenerateForm, info: RemixInfo) => {
     const secret = await madeInPrivate(form, info);
     if (into === "manual") {
@@ -86,21 +84,16 @@ function useRemixWorkflow(info: RemixInfo) {
 /** Starts a remix of `imageId` on its own workflow (else the built-in) from
  * outside the Remix button, with `edit` applied to the draft first: the same
  * seed where that repeats the image, so the edit is the only change. `null`
- * until the image's workflow is known. `runs`: only a workflow it says yes to,
- * another ready one when the image's own isn't (`null` too with none).
- * `place` as `useOpenRemix`'s. */
-export function useStartRemix(imageId: string, { runs, place }: { runs?: (g: Generator) => boolean; place?: "manual" } = {}) {
-  const open = useOpenRemix(place);
+ * until the image's workflow is known. */
+export function useStartRemix(imageId: string) {
+  const open = useOpenRemix();
   const qc = useQueryClient();
   const toast = useToast();
   const { data: info } = useRemix(imageId);
   const { data: generators } = useGenerators();
   const remix = info && remixTarget(generators, info);
   if (!remix) return null;
-  const { exact } = remix;
-  const target = !runs || runs(remix.target) ? remix.target : generators?.find((g) => g.ready && runs(g));
-  if (!target) return null;
-  const own = remix.own && target === remix.target;
+  const { target, own, exact } = remix;
   return async (edit: (f: GenerateForm) => GenerateForm) => {
     try {
       const doc = await qc.fetchQuery({ queryKey: remixKey(imageId, true), queryFn: () => fetchRemix(imageId) });

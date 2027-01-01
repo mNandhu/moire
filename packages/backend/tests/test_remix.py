@@ -245,6 +245,14 @@ def test_linked_sampling_keeps_the_scanned_value():
 async def test_no_generation_data(client, seed):
     seed("L1:d.png")
     assert (await client.get("/generate/remix/L1:d.png")).status_code == 404
+    assert (await client.get("/generate/remix/L1:d.png?full=1")).status_code == 404
+    # To draw over it, its AI tags will do.
+    seed("L1:d2.png", tags=("maid", "manual:keep_out"))
+    d = (await client.get("/generate/remix/L1:d2.png?full=1&bare=1")).json()
+    assert d["prompt"] == "maid" and d["prompt_from"] == "ai_tags"
+    assert d["checkpoint"] is d["model"] is d["base"] is d["batch"] is None
+    gone = await client.get("/generate/remix/L1:gone.png?full=1&bare=1")
+    assert gone.status_code == 404
 
 
 async def test_no_prompt_starts_from_the_ai_tags(client, seed, monkeypatch):
