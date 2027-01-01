@@ -1,6 +1,6 @@
 import { useDeferredValue, useRef, useState, type DragEvent, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Columns2, ImagePlus, ImageUpscale, Replace, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Columns2, ImagePlus, ImageUpscale, Replace, Sparkles, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button, Input } from "@/components/ui";
 import { FieldHelp } from "@/components/ui/FieldHelp";
@@ -25,7 +25,7 @@ import { runBarOf } from "../lib/generatorRunBar";
 import { madeInPrivate } from "../lib/madeInPrivate";
 import { useBatchesInView } from "../lib/runInView";
 import { givenImage } from "../lib/pictures";
-import { formFromStart, scalesOf, START_DENOISE, startNote, startsFor, startSize, startTarget, takesOf, withStart, type Size, type StartKind, type Take } from "../lib/startImage";
+import { formFromStart, scalesOf, sizeAt, START_DENOISE, startNote, startsFor, startSize, startTarget, takesOf, withStart, type Size, type StartKind, type Take } from "../lib/startImage";
 import { remixTarget, type RemixState } from "./Remix";
 
 type Pick = { id: string; width?: number | null; height?: number | null };
@@ -144,7 +144,7 @@ function CancelTake({ id }: { id: number }) {
 
 /** Where the new image goes: the one made, or its place in the shape it will
  * have. While the next is made, how far it is lies over it. */
-function StartResult({ of, size, takes: { shown, going, failed, batches } }: { of: string; size: Size; takes: Takes }) {
+function StartResult({ of, size, takes: { shown, going, failed, batches }, onUse }: { of: string; size: Size; takes: Takes; /** It becomes the starting image, at its own size. */ onUse: (image: string, size?: Size) => void }) {
   const place = useRef<HTMLDivElement>(null);
   useBatchesInView(batches, place);
   const out = shown?.out;
@@ -161,6 +161,11 @@ function StartResult({ of, size, takes: { shown, going, failed, batches } }: { o
           <Link to={compareHref([of, out.image_id])} aria-label="Compare with the starting image" className={cn(PILL, "absolute right-2 top-2")}>
             <Columns2 size={13} /><span className="start-stage-word">Compare</span>
           </Link>
+          {!going && !failed && (
+            <button type="button" aria-label="Use as original" onClick={() => onUse(out.image_id, out.width && out.height ? sizeAt(shape, 1) : undefined)} className={cn(PILL, "absolute bottom-2 left-2")}>
+              <ArrowLeft size={13} /><span className="start-stage-word">Use as original</span>
+            </button>
+          )}
         </>
       ) : !going && !failed && (
         <span aria-hidden className="grid h-full place-items-center text-neutral-500"><Sparkles size={22} /></span>
@@ -283,7 +288,7 @@ export function StartStage({ form, setForm, gen, className }: {
         )}
         {gen.starts && <ArrowRight aria-hidden size={18} className="start-stage-arrow start-stage-in text-neutral-400" />}
         {gen.starts && <ArrowRight aria-hidden size={18} className="start-stage-arrow start-stage-out text-neutral-400" />}
-        {gen.starts && <StartResult of={start.image} size={sized ? form : shape} takes={takes} />}
+        {gen.starts && <StartResult of={start.image} size={sized ? form : shape} takes={takes} onUse={(image, size) => change({ ...start, image }, size)} />}
       </div>
       {gen.starts && <TakeStrip takes={takes} />}
       {choose.panel}

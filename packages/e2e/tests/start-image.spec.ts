@@ -98,6 +98,17 @@ test("Hires opens Generate on the image, larger, on its own seed, and queues not
   await tries.last().click();
   await expect(fresh).toHaveAttribute("href", first!);
 
+  // It takes the original's place, at its own size, to go on from; undo brings that back.
+  await stage(page).getByRole("button", { name: "Use as original" }).click();
+  const source = stage(page).getByRole("link", { name: "Open the starting image" });
+  await expect(source).toHaveAttribute("href", first!);
+  await expect(stage(page).getByRole("radio", { name: "1x", exact: true })).toBeChecked();
+  await expect(stage(page)).toContainText("1040×1520");
+  await expect(fresh).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(source).toHaveAttribute("href", viewerUrl(image));
+  await expect(tries).toHaveCount(2);
+
   // Its page starts with the one it was made from.
   await page.goto(`/generations/${larger._id}`);
   await expect(page.getByRole("group", { name: "Original" }).locator(`a[href="${viewerUrl(image)}"]`)).toBeVisible();
